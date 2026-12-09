@@ -37,6 +37,10 @@ export function createInertAudioService(): AudioService {
     interruptedFor: () => null,
     resumeInterrupted: ASYNC_NOOP,
     dismissInterrupted: NOOP,
+    startErrorFor: () => null,
+    dismissStartError: NOOP,
+    savingWarningFor: () => null,
+    dismissSavingWarning: NOOP,
     playerDiagnostics: () => null,
     dispose: ASYNC_NOOP,
   };

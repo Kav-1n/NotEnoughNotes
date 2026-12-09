@@ -590,3 +590,667 @@ There are 42 PNGs (14 states × 3 layouts) plus 3 probe files, all in
 
 Probe files: `webkit-portrait-probe.json`, `webkit-landscape-probe.json` and `webkit-slim-probe.json`. They hold the
 element sizes, ARIA values, axe results, smoothness counters and the M5 and M6 probe states quoted above.
+
+## Re-check 1 (2026-12-08, claude-opus-5-5)
+
+VERDICT: FIX NEEDED
+
+**Counts (new findings in this re-check):** 0 blocker · 2 major · 2 minor · 8 nit. Of the 23 in-scope items, 22 are
+fixed and n3 is partly fixed. R1 to R4 and both shared-UI exceptions are met. R5 is met except for one clause: the
+pill "never overlaps the page pill, toasts or banners". It stays clear of the page pill, but toasts cover it (RM1) and
+it covers every B8 banner (RM2).
+
+- **What:** re-check 1 of B8 UI fix round 1 by gemini-4-neon. I checked it against my findings above and the
+  coordinator rulings R1 to R5 (the last entry of "Coordinator rulings" in the B8 spec on main, `50e9a3c`; Kavin
+  confirmed R1 and R5 at 22:00 UTC).
+- **Checker:** Antigravity, Claude Opus 5.5 (a different model family from the author), task `task_27098d60ffc0`.
+- **Code checked:** `a6b61a9` on `Kav-1n/b8-uifix`, branched from `Kav1n/train-9-stage` at `3c97491`. That is eight
+  fix commits (`031c967` to `0eea8aa`) plus the hand-off note `docs/notes/B8-uifix.md`, 32 files in all.
+- **Report only:** no product or test code changed.
+  - The throwaway probe specs `e2e/zz-b8-recheck1.spec.ts` and `e2e/zz-b8-recheck1-import.spec.ts` were deleted
+    before this commit.
+  - Every temporary revert and mutation was restored. `git status` showed nothing but this note.
+  - Screenshots and probe files are in `.shots/b8-recheck1/`, which git ignores.
+
+### Summary for Kavin
+
+The fix round did what the first check asked. The moments when something goes wrong are now honest.
+- **Microphone problems:** blocked, busy and missing microphones each get their own message. Each message stays on
+  screen as a banner until you act. For blocked access there is a How to fix sheet with the Safari steps. The exact
+  iPadOS menu names stay marked unverified until someone tries them on an iPad.
+- **Failed start:** if starting fails after the microphone has opened, the microphone is released, no empty recording
+  is left behind, and a toast with **Try again** says what happened.
+- **Reload:** if the page reloads during a lecture, a warning banner says "Recording stopped when NotEnoughNotes
+  reloaded" and offers **Resume recording**, which continues the same recording. Until you act, it comes back after
+  every reload.
+- **Player:** the scrubber is about 360 pt wide on a full-size iPad (it was about 100 pt). The tap hint goes away after
+  three plays, "Paused" is written at every width, and the dark-mode highlight is lavender.
+- **Recordings pill:** a note now shows that it has audio. The pill sits above the page pill, hides at the right
+  times and opens the latest recording.
+
+Two things at the bottom of the screen are still wrong:
+1. **Toasts now cover the audio controls (RM1).** To stop toasts covering the page pill (M3), every toast moved up
+   52 pt, into the band where the recording pill and the player sit.
+   - In portrait, Split View and slim, the "Storage is full — audio not saving" warning stays up until storage
+     recovers. While it is up, it covers Pause and Stop of the running recording.
+   - The 8 s "Saved … Play" toast covers the scrubber of the player that its own Play button opens.
+2. **The Recordings pill sits on top of the audio banners (RM2).** R5 says it never overlaps banners, but it overlaps
+   all four B8 banners at every width. At 320 pt it covers the start of the "Resume recording" button.
+
+Both are layout fixes. After them come two minors and eight nits:
+- the audio corner follows the toolbar's dock setting even where the toolbar cannot dock at the bottom;
+- after you tap a banner button, keyboard focus is lost.
+
+### Item-by-item
+
+"Failure confirmed" means I took the fix out of the working tree, or changed one line, and ran the named test. It
+failed for the right reason, and I then restored the file. Unless a row says otherwise, unit tests are in
+`src/features/audio/`, `audioUi.test.tsx` is in `src/features/audio/ui/`, and E2E line numbers are in
+`e2e/b8-audio.spec.ts`.
+
+| Item | Fixed? | Test | Failure confirmed? | Runtime evidence |
+|---|---|---|---|---|
+| M1 Safari copy, How to fix | Yes | `service.test.ts:56`; `audioUi.test.tsx:409`; E2E `:452` | Yes. `serviceRuntime.ts` taken out: `:56` fails (`startErrorFor` missing). `ResumeRecordingBanner.tsx` taken out: `:409` fails ("Unable to find … Microphone access is blocked") | The sheet is `role=dialog`, `aria-modal` and labelled. Focus starts on a 44×44 Close. Size 280×360 at 320, 467×390 at 507, 600×341 at ≥ 820. On close, focus returns to a button. Paths marked **(unverified)** (`B8-uifix.md:49`, `:120`, `:123`) |
+| M2 errors told apart | Yes | `service.test.ts:91`; `audioUi.test.tsx:409` | Yes. `serviceRuntime.ts` taken out: `:91` fails | Separate "Microphone is in use" and "Microphone access is blocked" banners. No toast next to them (`micInUseToastCount` 0) |
+| M3 errors ≥ 8 s, banners, slim wrapping | Yes, but it caused RM1 | `service.test.ts:56`, `:91`; `overlays.test.tsx:346`; E2E `:452` | Partly. `serviceRuntime.ts` taken out: `:56` and `:91` fail. With the ToastPill and CSS changes taken out, every unit test still passes; only E2E `:452` guards the layout | At 320 the import-error toast is 280×90: 4 lines, a 16 pt icon, radius 16. No error toast goes in under 8 s |
+| M4 scrubber width | Yes | E2E `:365` (≥ 300 pt and ≥ 0.35 of the bar at ≥ 1024) | Not run (CSS, guarded only by E2E) | 357.6 of 880 pt (0.41) at 1024, 1180 and 1366; 257.6 at 820; 366.6 at 507; 179.6 at 320. Elapsed and total time show at every width |
+| M5 failure after `getUserMedia` (R4) | Yes | `service.test.ts:163`; E2E `:452` | Yes. `serviceRuntime.ts` taken out: `:163` fails ("promise rejected NotSupportedError instead of resolving"). Track-stop loop removed: `:163` fails | State idle, tracks `ended`, no new row. Toast "Couldn't start recording. Try again." with **Try again**. Retrying makes "Recording 4". No page errors |
+| M6 reload notice (R1) | Yes | `service.test.ts:448`, `:532`, `:550`; `audioUi.test.tsx:111`, `:409`; E2E `:189` | Yes. `serviceRuntime.ts` taken out: `:448` fails. `runBootRecovery` forced to always continue: `:448` fails. `persistInterruptedPrompts` made a no-op: `:448` fails | Exact copy, warning tone, mic-off icon. Resume keeps the `recordingId` (segments 1 → 2 → 3). The notice shows again after a second reload, never appears together with S13, and Resume clears it |
+| m1 tap hint | Yes | `audioUi.test.tsx:409` | Yes. `AudioPlayerBar.tsx` taken out: `:409` fails (the hint's Dismiss is not found) | Shows on the first 3 opens only (`constants.ts:28`). 44×44 Dismiss. A stroke-tap seek also dismisses it (`replay.ts:748`). Hidden under the menu |
+| m2 caption while paused | Yes | `audioUi.test.tsx:409` | Yes. `RecordingPill` and `FocusRecordingBadge` taken out: 2 tests fail ("expected `<span captionHint>` to be null") | No caption while paused |
+| m3 "Paused" written | Yes | `audioUi.test.tsx:409` | Yes, the same revert (2 tests fail) | "Paused" label 42.5×15.6 at every width. Focus badge reads "Paused 00:21". The toggle is named "Recording paused, 00:21, Audio recording controls" |
+| m4 slider value and drag | Yes | `audioUi.test.tsx:163` | Yes. `AudioPlayerBar.tsx` taken out: `:163` fails | `aria-valuetext` reads "9 seconds of 22 seconds" and `aria-describedby` is set. A drag writes the time 2 to 4 times (was 21) |
+| m5 menu semantics, focus | Yes, with two gaps (Rn2, Rn3) | `audioUi.test.tsx:409`; E2E `:421-428` (Escape returns focus) | Yes. `AudioPlayerBar.tsx` taken out: `:409` fails | `role=menu` and `menuitem`, arrow keys, Escape. Closing from More returns focus to "More options" |
+| m6 dark-mode halo | Yes | `src/features/audio/replay.test.ts:629` | Yes. `replay.ts` taken out: `:629` fails | Lavender halo (`webkit-landscape-player-playing-dark.png`) |
+| m7 batched redraws | Yes | `replay.test.ts:629` | Yes, the same revert | 1 overlay redraw per frame while panning |
+| m8 global pill names the notebook | Yes | `src/app/audio/GlobalRecordingPillFill.test.tsx` | Yes. Taken out: fails ("Unable to find button 'Back to Cross-Route Audio'") | "Back to {notebook}" |
+| n1 menu over the hint | Yes | E2E only | Not run (CSS) | Opaque menu, rgb(242, 239, 250). The hint is hidden while the menu is open |
+| n2 copy | Yes | E2E `:593` checks only the prefix "Nothing was recorded" | Not run (copy) | `src/ui/strings/editor.ts:105`, `:423`, `:431` and `:433` read as proposed |
+| n3 names and list | Partly | `service.test.ts:163` (a failed start uses no number) | Yes for names (`:163`). No test for the date | A failed start uses no number, and trashed recordings no longer count. The date never shows (Rn1), and default names can now repeat (Rn8) |
+| n4 halo ≥ 1 s | Yes | `replay.test.ts:629` | Yes. `replay.ts` taken out | |
+| n5 "Close player" | Yes | `audioUi.test.tsx:361-362` | Yes. `AudioPlayerBar.tsx` taken out: `:163` fails | The button is named "Close player" |
+| n6 empty rename | Yes | `audioUi.test.tsx:375`; `src/ui/overlays/overlays.test.tsx:318` | Yes. `Dialog.tsx` taken out: `:318` fails | Save is disabled while the trimmed name is empty |
+| n7 wasted renders | Yes | None (performance) | n/a | Memoised at `AudioPlayerBar.tsx:124-140`, `src/app/editor/audio/fills.tsx:46-52` and `extensionRuntime.ts:82` |
+| n9 one skip step | Yes | `audioUi.test.tsx:163` | Yes. Step changed from 5 s to 10 s: `:163` fails | Arrow keys 5 s; Shift+arrow, Page Up and Page Down 15 s; Home and End jump to the ends. Same at every width, and the slider's description says so |
+| R1 | Met | As M6 | As M6 | Kept on this device only (`LocalStore` meta, never synced). **Play** replaces Resume after 30 min (`:532`, `:550`). The S13 notice is persisted too (`s13AfterReload` 1). Dropped at boot when the notebook is purged or gone (`serviceRuntime.ts:1143-1147`) |
+| R2 | Met | As M1 and M2 | As M1 and M2 | Errors mapped by `err.name`. How to fix sheet. Safari paths marked **(unverified)** |
+| R3 | Met | As M3 | As M3 | No error message goes in under 8 s, and microphone errors are banners. Queue delay: see Rn5 |
+| R4 | Met | As M5 | As M5 | The microphone and the Web Lock are released. No row is created and no number is used. `onerror` seals the recording |
+| R5 | Partly | `audioUi.test.tsx:409`; E2E `:365` on slim, split, 1024 and pro13 | Yes. `AudioEditorOverlay.tsx` taken out: `:409` fails | Bottom-start, above the page pill. Hidden while recording, with the player open, in Focus mode and with the Zoom Box open (count 0, then back to 1). Named "Recordings, 1". 48×44 and icon-only at 320 and 507; 133.5×44 with its label at ≥ 820. Opens the most recent recording, never covers the page pill, and axe is clean. `06-audio.md:40` (the ruling's `:39`) is updated. **Fails "never overlaps toasts or banners"** (RM1, RM2) |
+| Exception 1 ToastPill | Met (scope) | E2E `:452` (toast geometry at 320) | Not run (CSS) | `ToastPill.tsx` only adds class names, and `Overlays.module.css:379-408` changes only layout. Its new bottom offset causes RM1 |
+| Exception 2 Dialog props | Met | `overlays.test.tsx:318` | Yes. `Dialog.tsx` taken out: `:318` fails | Both props are marked `// B8 (fix)`, the defaults are unchanged, and only Rename uses them (`AudioPlayerBar.tsx:648-651`) |
+
+### New findings
+
+Same severity scale as above. Overlaps are in px² of CSS pixels. "Blocked" means `elementFromPoint` at the control's
+centre returns the covering element. Widths: 320 = `webkit-slim`, 507 = `-split`, 820 = `-portrait`,
+1024 = `-1024`, 1180 = `-landscape`, 1366 = `-pro13`.
+
+#### RM1 (major). Toasts now sit in B8's bottom band and cover the recording pill and the player
+
+- **Cause:** Exception 1 moved `.toast` up into B8's band.
+  - Before (`3c97491`), the toast sat at `max(safe area, 24)`. A one-line toast ended at 68 pt, below B8's band.
+  - Now it sits at `max(safe area, 24) + 44 + 8` = 76 pt, centred, up to 440 pt wide
+    (`src/ui/overlays/Overlays.module.css:379-408`).
+  - B8's `.editorAnchor` also sits at 76 pt, or 88 pt below 744 pt (`src/features/audio/ui/Audio.module.css:13-26`).
+  - Toasts come from one FIFO queue (`src/app/status/toasts.ts:60-109`) and are drawn above everything
+    (`--z-toast`).
+- **Evidence:**
+
+| Toast | Covers | 320 | 507 | 820 | 1024 | 1180 | 1366 |
+|---|---|---|---|---|---|---|---|
+| "Storage is full — audio not saving. Free up space on this iPad." (stays up: `durationMs` 0) | recording pill | 11,698; pill, Pause and Stop blocked | 10,635; pill, Pause and Stop blocked | 6,045; Pause and Stop blocked | 761; covers the right 10 pt of Stop | none | none |
+| "Saved Recording N · mm:ss" with Play (8 s) | player | 12,880; scrubber blocked | 13,832; scrubber blocked | 17,429; Play/Pause and scrubber blocked | 17,441; scrubber blocked | not captured (the toast had expired under load) | 17,267; right half of the scrubber |
+| "Saved N seconds of audio before you left the app." | S13 banner | 14,504; "Resume recording" blocked | 16,975; title and body covered | 2,628 | 2,666 | 2,084 | 1,469 |
+| Saved toast, or the toast with the S13 banner | Recordings pill | 1,926 to 2,130; blocked | 250 to 506 | none | none | none | none |
+
+- **Screenshots:**
+  - Mine: `webkit-split-quota-toast-light.png`, `webkit-1024-quota-toast-light.png` (Stop half hidden),
+    `webkit-portrait-toast-with-player-light.png` and `webkit-split-s13-with-toast-light.png`.
+  - From the B8 spec's own run: `webkit-split-not-saving-warning-light.png`. The pill, its "Not saving" caption,
+    Pause and Stop all sit under the toast, and the test passes.
+  - The fixer's: `.shots/b8-uifix/webkit-portrait-not-saving-warning-light.png` and
+    `webkit-slim-recordings-pill-light.png`.
+- **Docked toolbar:** when the toolbar is docked at the bottom (the three-island layout, ≥ 820 pt), toasts now sit
+  directly on top of it, with 0 pt gap.
+- **Why major:** the quota warning never times out, and it appears exactly when the recording is at risk. In
+  portrait, the usual orientation for notes, and in Split View and slim, it hides Pause and Stop while recording. The
+  Saved toast's own Play button opens a player that the toast then covers.
+- **Why no test caught it:** `expectGeometryPass` (`e2e/support/geometry.ts`) never looks at toasts. The `@layout`
+  tests never measure a toast against B8's controls; `b8-audio.spec.ts:615-624` shows the quota toast and the
+  not-saving pill together and passes.
+- **Fix:**
+  - Give toasts a bottom offset that clears the editor's bottom chrome. For example, the audio overlay publishes its
+    height as a CSS variable on the editor root and `.toast` adds it; or toasts move above the band while it shows.
+  - Consider turning the quota warning into a `SafetyBanner` (it needs action, R3) or a state of the pill, which
+    already says "Not saving".
+  - Add `@layout` checks of toast against pill, Pause, Stop, scrubber, Play/Pause and banners at 320, 507, 820 and
+    1180.
+
+#### RM2 (major). The Recordings pill covers every B8 banner (R5)
+
+- **Cause:**
+  - Banners render in `.banners`, 20 pt from the bottom at `--z-toolbar`
+    (`src/app/editor/EditorScreen.module.css:31-36`).
+  - The Recordings pill is also at `--z-toolbar` and comes later in the DOM. It shows whenever the state is idle and
+    the notebook has a live recording (`src/app/editor/audio/fills.tsx:58-63`,
+    `src/features/audio/ui/AudioEditorOverlay.tsx:93`). Neither condition checks for a banner, and every B8 banner
+    appears while the state is idle.
+- **Evidence (pill × banner overlap):**
+
+| Banner | 320 | 507 | 820 | 1024 | 1180 | 1366 |
+|---|---|---|---|---|---|---|
+| S13 "Recording paused when you left the app" | 2,130 | 2,130 | 935 | 935 | 935 | 935 |
+| R1 "Recording stopped when NotEnoughNotes reloaded" | 2,130 | 2,130 | 935 | not measured (editor still opening) | in the shot (pill over the banner's top edge) | 935 |
+| "Microphone is in use" | 2,130 | 1,186 | 2,537 | 2,537 | 2,537 | 2,537 |
+| "Microphone access is blocked" | 2,130 | 2,101 | 2,537 | 2,537 | 2,537 | 2,537 |
+
+- **What it looks like:** the pill sits over the banner's icon and the start of its title.
+  - At 320 it covers the "R" of the **Resume recording** button, so a tap on the start of that button opens the player
+    instead (`webkit-slim-resume-banner-light.png`).
+  - Also visible in `webkit-split-s13-with-toast-light.png` (the "2" badge over the banner icon) and
+    `webkit-landscape-reload-banner-light.png`.
+- **Why major:** it breaks an owner-confirmed acceptance rule (R5, "never overlaps … banners") in every banner state at
+  every width. On the recovery banners at 320 it sits on the main action.
+- **Test gap:** `b8-audio.spec.ts:365` checks the pill only against the page pill (`:390-398`).
+- **Fix:**
+  - Hide the pill while `interruptedFor(notebookId)` or `startErrorFor(notebookId)` is set. `ResumeBannerFill`
+    (`fills.tsx:94-113`) already computes this.
+  - Or lift the pill above the banner stack.
+  - Add an `@layout` check with each banner shown.
+
+#### Rm1 (minor). The audio corner follows the raw dock preference, not the toolbar's real dock
+
+- **Cause:** `fills.tsx:83` passes `toolbarPrefs.dock`, and `AudioEditorOverlay.tsx:52` adds `anchorTop` whenever it
+  is `'bottom'`. But the toolbar docks at the bottom only in the three-island layout
+  (`src/ui/toolbar/EditorChrome.tsx:377-381`).
+- **Evidence:** with the dock preference set to bottom, the toolbar stays at the top at 320 and 507, yet the audio band
+  still moves to the top.
+  - At 320 the recording pill and the Recordings pill sit at y = 84, under the top toolbar (y 48 to 96). They overlap
+    it by 12 pt (Recordings pill × toolbar 521 px²; every centre hit still works).
+  - At 507 the band moves to the top-left below the toolbar. Nothing overlaps there, but the band has left the corner
+    the spec gives it.
+- **History:** present since B8; my first check missed it. The Recordings pill (R5) inherits it.
+- **Fix:** pass the effective dock (`dock === 'bottom' && layout.layout === 'three-island'`) instead of the preference.
+
+#### Rm2 (minor). After a B8 banner button, focus drops to the page body
+
+- **Evidence:** after Dismiss, `document.activeElement` is `BODY` at every width (`focusAfterBannerDismiss`).
+  - `SafetyBanner` has no focus handling.
+  - `ResumeRecordingBanner.tsx:60-62` and `:204-209` clear the notice without moving focus. Resume and Try again
+    unmount the banner the same way.
+  - This fails WCAG 2.4.3 Focus Order for keyboard and switch users.
+- **History:** present since B8 for S13. The fix round adds three more banners that behave the same way (reload,
+  microphone blocked, microphone in use).
+- **Fix:** after the action, move focus to a stable target: the mic button or Recordings pill, or the canvas.
+
+#### Nits
+
+- **Rn1. n3 is only partly fixed: the date never shows.**
+  - `AudioPlayerBar.tsx:129-132` tests `typeof rec.createdAt === 'number'`. But `RecordingEntry.createdAt` is an
+    `HlcTimestamp` `{ ms, counter }` (`src/model/notebook.ts:126`, `src/model/hlc.ts:15-18`), so the branch can never
+    run. Menu items read "Recording 1 · 00:22" at every width, and no test covers the date.
+  - Fix: `formatDate(rec.createdAt.ms)`, plus a test.
+- **Rn2. Closing a player opened from the Recordings pill does not return focus to the pill.**
+  - Focus goes to "Record audio" at 820, 1024, 1180 and 1366, and to "Notebook canvas" at 320 and 507.
+  - Cause: `restoreFocusAfterClose` (`AudioPlayerBar.tsx:48-58`) runs before `audio.closePlayer()` (`:625-626`). The
+    pill is not mounted at that moment, so the fallback skips it.
+  - The test comment at `audioUi.test.tsx:507` says the pill gets focus, but the test checks only that the pill
+    exists. Closing from More correctly returns focus to "More options".
+  - Fix: restore focus after the player unmounts (for example in a layout effect in the overlay), and assert
+    `toHaveFocus()`.
+- **Rn3. Tab inside the recordings menu** moves between items and leaves the menu open (`menuOpenAfterTab` 1 at every
+  width). The WAI-ARIA menu pattern closes the menu on Tab.
+- **Rn4. The R1 reload banner is not announced.** It is `role=region` with no live region and no `announce` call
+  (`resumeBannerAria.live` null). The microphone banners announce through `serviceRuntime.ts:244`, and S13 announces
+  through its toast. A screen-reader user learns of the stopped recording only by finding the banner.
+- **Rn5. A start failure right after Stop waits behind the Saved toast.**
+  - The FIFO queue shows one toast at a time (`toasts.ts:60-109`). "Couldn't start recording" appears only after the
+    8 s "Saved … Play" toast has gone. Until then, a failed tap on Record shows no feedback.
+  - Seen in the slim and pro13 probes, where the M5 capture shows "Saved Recording 3 · 00:07".
+  - Fix: let error toasts jump ahead of (or replace) an info toast.
+- **Rn6. Spoken durations are hard-coded English.**
+  - `formatSpokenDuration` (`src/features/audio/constants.ts:382-398`) and the "of" at `AudioPlayerBar.tsx:286` feed
+    `aria-valuetext` and the background toast, but they bypass the strings catalogue.
+  - Also, `readTapHintState()` reads `localStorage` on every render (`AudioPlayerBar.tsx:287`).
+- **Rn7. Stale test titles and docs:**
+  - `e2e/b8-audio.spec.ts:189` "…without S13 banner";
+  - the S14/A12 test at `service.test.ts:448` "never raises S13 banner";
+  - `audioUi.test.tsx:163` "±10s";
+  - the comment at `audioUi.test.tsx:507`;
+  - `docs/design/screens/06-audio.md:15` still gives the band as `bottom: 24 pt`; it is 76 pt, or 88 pt below 744 pt.
+- **Rn8. Default names can now repeat.**
+  - `serviceRuntime.ts:485-486` names a new recording `liveCount + 1`. Delete "Recording 1" of two, record again, and
+    there are two "Recording 2" entries. With no date in the menu (Rn1), only the length tells them apart.
+  - Fix: use one more than the highest "Recording N" among live recordings, or skip names already in use.
+
+#### Test gaps and scope notes (not counted)
+
+- **Delete drop:** no test covers dropping a stored notice when its notebook is deleted. The code prunes at boot only
+  when the notebook is purged or gone (`serviceRuntime.ts:1143-1147`). A trashed notebook keeps its notice, which is
+  harmless because the banner shows only inside that notebook and R1 says "trashed included".
+- **CSS-only fixes:** M4 width, the n1 opaque menu and the Exception 1 layout are guarded only by E2E, and only for
+  sizes, not overlaps.
+- **Scope:** `docs/design/ia.md` §4.2 (the states matrix: S13 row changed, new S13b row) was edited outside the allowed
+  "§8 audio rows and mic copy". The content matches R1. The coordinator can accept or revert it.
+- **n8 (out of scope):** n8 is still open and now applies to all four B8 banners. Every banner covers the page pill
+  (3,934 px², the page pill's centre blocked at every width).
+- **Loading state:** in the reload state the banner appears while the editor is still opening. The toolbar is a
+  10 pt sliver and a spinner shows (`webkit-1024` probe; `.shots/b8-uifix/webkit-portrait-m6-reload-banner-light.png`).
+  This is transient and not B8's to fix.
+
+### The shared ToastPill on other features' toasts (check 3)
+
+I checked the shared toasts at 320 pt (`webkit-slim`) in light and dark. With the new layout, each one wraps inside
+the pill, with a 16 pt icon and a 16 pt radius, and any action button stays inside the pill. Each toast sits 76 pt
+from the bottom, and in the library nothing fixed lies under it (`fixedOverlaps` is empty).
+
+| Toast | Owner | Size at 320 | Lines | Action | Screenshots |
+|---|---|---|---|---|---|
+| "Restored to Work" | library | 172×44 | 1 | none | `webkit-slim-library-restored-toast-light`, `-dark` |
+| "Imported 1 notebook." with Open (the import summary) | B11v | 275.8×58 | 1 | Open, 70×44, inside the pill | `webkit-slim-b11v-imported-one-toast-light`, `-dark` |
+| "Saved NotEnoughNotes-Backup-2026-12-08.nenbackup" | B11v | 280×52 | 2, broken after "Backup-" | none | `webkit-slim-b11v-backup-saved-toast-light` |
+| "Couldn't import "Lecture notes from the autumn term (damaged copy).nen" — the file appears damaged or unsupported." (`state.importError`, `backupJobs.ts:269`) | B11v | 280×90 | 4 | none | `webkit-slim-import-damaged-toast-light`, `-dark` |
+
+- **Rendering:** in the headless WebKit shots, the card text behind the toast shows faintly through the glass. The
+  glass tokens are unchanged since `3c97491`, so this is not part of the fix round.
+- **B3e (elements):** not in train 9 or on this branch. It is on `Kav-1n/b3e-elements` (`83f189e`), still in review, so
+  I could not run it. Its diff sends its toasts through the same queue and ToastPill:
+  - `Saved "{name}" to Elements` with Rename, or a longer "… Ink and shapes only; other items were skipped." with
+    Rename;
+  - `Deleted "{name}" from Elements` with Undo;
+  - "Could not stamp element on this page." and two danger toasts for the element limits.
+
+  After composition they get the same 76 pt offset, so in the editor they also sit in B8's band (RM1). Their layout at
+  320 pt is **(unverified)**. B3e's review or the composed train should check them.
+- **`e2e/u1-geometry.spec.ts` on `chromium-landscape`:** 5 passed (see below).
+
+### Checks run (all on `a6b61a9`, port 5890, `. scripts/env.sh` first)
+
+| Check | Result |
+|---|---|
+| `npm run build:e2e` | exit 0 |
+| `npm run build` | exit 0 |
+| `npm run check:bundle` | PASS. Library entry 189.6 KB gz (train 9: 189.5). Editor chunk 185.9 KB (183.7, so +2.2). Precache 6.15 MB |
+| `npm run check:dist` | passed (321 files, CSP OK) |
+| `npm run typecheck` | 4 projects passed |
+| `npm run lint` | exit 0 |
+| `npx vitest run --maxWorkers=2` on the 11 audio, overlay and status test files the round touches | 11 files, 62 tests passed |
+| `e2e/b8-audio.spec.ts`, `chromium-landscape` | 6 passed (59.7 s) |
+| `e2e/b8-audio.spec.ts`, `webkit-landscape` | 6 passed (1.8 m) |
+| `e2e/b8-audio.spec.ts`, `webkit-portrait` | 6 passed (1.2 m) |
+| `e2e/b8-audio.spec.ts`, `webkit-slim`, `-split`, `-1024`, `-pro13` (the 3 `@layout` tests) | 3 passed on each (55.1 s, 44.7 s, 46.2 s, 55.2 s) |
+| `e2e/u1-geometry.spec.ts`, `chromium-landscape` | 5 passed (16.9 s) |
+| Throwaway probe spec on slim (toasts only), portrait, landscape, split, 1024 and pro13 | all passed; the probes and screenshots are listed below |
+| Throwaway probe on `webkit-slim`: B11v backup export, then the import summary toast | 1 passed (33.1 s) |
+| `git merge-tree --write-tree Kav1n/train-9-stage a6b61a9` (train 9 now `63cc156`) | clean, tree `dfb7c888` |
+
+- **Run settings:** Playwright ran one spec per command, one run at a time, with
+  `E2E_PORT=5890 E2E_WORKERS=2 nice -n 10 npx playwright test <spec> --project=<p> --workers=2`.
+- **Strings:** 28 audio keys added (38 → 66), none removed. `src/ui/strings/editor.ts` now has about 385 keys, so
+  re-run typecheck after composition (TS2590 risk). `audio.micDenied` now carries the Safari copy.
+
+**Taking each fix out (each file restored afterwards):**
+
+| Change | Result |
+|---|---|
+| `serviceRuntime.ts` taken out | 4 tests fail: A14 and M2/R2/R3 (no `startErrorFor`), M5/R4/n3 (rejects instead of resolving), S14/A12 boot recovery ("expected null to match object") |
+| M5 track-stop loop removed | `service.test.ts:163` fails ("expected false to be true") |
+| `runBootRecovery` forced to always continue | `service.test.ts:448` fails |
+| `persistInterruptedPrompts` made a no-op | `service.test.ts:448` fails ("expected undefined to be true") |
+| `ResumeRecordingBanner.tsx` taken out | `audioUi.test.tsx:409` fails |
+| `AudioPlayerBar.tsx` taken out | `audioUi.test.tsx:163` and `:409` fail |
+| `RecordingPill` and `FocusRecordingBadge` taken out | 2 tests fail |
+| `replay.ts` taken out | `replay.test.ts:629` fails ("expected [] to have a length of 1") |
+| `GlobalRecordingPill` and its fill taken out | `GlobalRecordingPillFill.test.tsx` fails |
+| `Dialog.tsx` taken out | `overlays.test.tsx:318` fails |
+| `AudioEditorOverlay.tsx` taken out | `audioUi.test.tsx:409` fails ("Unable to find nen-recordings-pill") |
+| n9 step changed from 5 s to 10 s | `audioUi.test.tsx:163` fails |
+| `ToastPill.tsx` and `Overlays.module.css` taken out | every unit test passes (the layout is guarded only by E2E) |
+
+**Probe numbers not quoted above:**
+- Steady playback: 60 to 67 mutations in the bar per 2 s, and 0 `getBoundingClientRect` calls.
+- axe is clean in every state probed, in light and dark: pills, player, menu, all banners, the help sheet and the
+  toasts.
+- With the M5 mock, the probes logged no page errors (`m5.newErrors` empty).
+
+### Screenshots inspected
+
+- **Mine, in `.shots/b8-recheck1/`:** 309 PNGs and 13 probe files (`webkit-<layout>-probe.json`,
+  `webkit-<layout>-toasts-probe.json`, `webkit-slim-import-summary-probe.json`). I read every probe and looked at
+  these PNGs:
+  - slim: `resume-banner-light`, `s13-with-toast-light`, `m5-start-failed-light`, `dock-bottom-saved-toast-light`,
+    `import-damaged-toast-light`, `library-restored-toast-dark`, `b11v-imported-one-toast-light`,
+    `b11v-imported-one-toast-dark`, `b11v-backup-saved-toast-light`;
+  - portrait: `toast-with-player-light`;
+  - landscape: `reload-banner-light`, `player-menu-light`, `player-playing-dark`;
+  - split: `s13-with-toast-light`, `quota-toast-light`, `not-saving-warning-light` (the last from the B8 spec's own
+    run);
+  - 1024: `quota-toast-light`;
+  - pro13: `recordings-pill-light`.
+- **The fixer's, in `.shots/b8-uifix/`:** `webkit-portrait-not-saving-warning-light`,
+  `webkit-slim-recordings-pill-light`, `webkit-portrait-m6-reload-banner-light` and `webkit-slim-mic-help-sheet-dark`.
+- **My first check's:** `.shots/b8-ui-check/webkit-slim-resume-banner-light.png`, for comparison.
+
+### Ready-to-paste KNOWN_ISSUES lines (findings below major)
+
+```
+- B8 (Rm1): the audio corner follows the raw toolbar dock preference; with "bottom" set at 320/507 pt (toolbar still on top) the recording and Recordings pills move to the top and overlap the toolbar by 12 pt at 320 (`src/app/editor/audio/fills.tsx:83`, `AudioEditorOverlay.tsx:52`; real dock rule `EditorChrome.tsx:377-381`).
+- B8 (Rm2): after Dismiss, Resume or Try again on a B8 banner, keyboard focus drops to <body> (WCAG 2.4.3; `ResumeRecordingBanner.tsx:60-62`, `:204-209`).
+- B8 (Rn1): the recordings menu never shows the date: `AudioPlayerBar.tsx:129-132` treats `createdAt` (an HlcTimestamp) as a number.
+- B8 (Rn2): closing a player opened from the Recordings pill sends focus to Record audio or the canvas, not the pill (`AudioPlayerBar.tsx:48-58`, `:625-626`).
+- B8 (Rn3): Tab inside the recordings menu leaves the menu open (WAI-ARIA menu pattern closes it).
+- B8 (Rn4): the R1 reload banner is not announced to screen readers (no live region, no announce call).
+- B8 (Rn5): a start failure right after Stop is shown only after the 8 s Saved toast (FIFO toast queue, `src/app/status/toasts.ts`).
+- B8 (Rn6): `formatSpokenDuration` and the "of" in the scrubber's aria-valuetext are hard-coded English (`src/features/audio/constants.ts:382-398`, `AudioPlayerBar.tsx:286`).
+- B8 (Rn7): stale test titles and docs (`e2e/b8-audio.spec.ts:189`, `service.test.ts:448`, `audioUi.test.tsx:163`, `:507`; `06-audio.md:15` "bottom: 24 pt").
+- B8 (Rn8): default recording names can repeat after a delete (`serviceRuntime.ts:485-486` uses live count + 1).
+- B8: the iPadOS/Safari microphone paths in the How to fix sheet are unverified on a device.
+- B8 (n8, deferred): every B8 banner (resume, reload, microphone in use, microphone blocked) covers the page pill.
+```
+
+## Re-check 2 (2026-12-09, claude-opus-5-5)
+
+VERDICT: FIX NEEDED
+
+**Counts (new findings in this re-check):** 0 blocker · 0 major · 4 minor · 3 nit.
+- **Product:** every round 2 item is fixed. At every width I probed, once the layout had settled, no toast covers the
+  recording pill, Pause, Stop, the player, the Recordings pill, a B8 banner, the page pill or a toolbar docked at the
+  bottom. The Recordings pill hides under every banner I could raise. R1 to R5 and both shared-UI exceptions are met;
+  R5 now includes "never overlaps toasts or banners". One edge is left: Settings opened over the editor keeps the
+  editor's clearance, so a toast there floats higher than usual (Rt7, nit).
+- **Why FIX NEEDED:** the four minors are tests that the 23:57 UTC ruling made part of the fix, and they are missing or
+  test the wrong code: RM1's required `@layout` checks (Rt1), one RM2 check per banner (Rt2), any test for Rm1 (Rt3), and
+  `toHaveFocus()` on the app's Rm2 path (Rt4). Rt1 is shown by a mutation: removing the reset on unmount leaves every B8
+  E2E test green. The next round is test-only, apart from folding one duplicate helper (Rt5) and the Settings edge
+  (Rt7).
+
+- **What:** re-check 2 of B8 UI fix round 2 by gemini-4-neon. I checked it against re-check 1's findings and the
+  coordinator rulings of 2026-12-08 23:57 UTC (RM1, RM2, Rm1, Rm2, the in-scope nits, the `ia.md` acceptance, "each new or
+  changed test fails on `48b5571`").
+- **Checker:** Antigravity, Claude Opus 5.5 (a different model family from the author), task `task_45859972f2b0`.
+- **Code checked:** `0fcb6c8` on `Kav-1n/b8-uifix`. That is two code commits (`7467430`, `9c137bf`) and the note commit
+  `0fcb6c8` on top of `48b5571`: 17 files, one of them new (`src/features/audio/ui/bottomClearance.ts`).
+- **Report only:** no product or test code changed.
+  - The throwaway probe spec `e2e/zz-b8-recheck2.spec.ts` was deleted before this commit.
+  - Every temporary revert and mutation was restored, and `dist-e2e` was rebuilt clean afterwards. `git status` showed
+    nothing but this note.
+  - Screenshots, probe JSON and probe logs are in `.shots/b8-recheck2/`, which git ignores.
+
+### Summary for Kavin
+
+Round 2 fixed both problems at the bottom of the screen.
+- **Toasts no longer cover anything.** A toast now rises so that it sits 8 pt above whatever is at the bottom: the
+  recording pill, the player, the Recordings pill, an audio banner, or a toolbar docked at the bottom. I measured this at
+  seven widths from 320 to 1366 pt, in Chromium and WebKit, while rotating the iPad, with the toolbar docked at the top
+  and at the bottom, and while banners came and went under a toast. In the Library, toasts stay where they were. One
+  small gap: if you open Settings from inside a notebook (for example from the sync popover), a toast there floats as
+  high as it would in the notebook.
+- **"Storage is full" is now a banner.** It stays while storage is full and has Dismiss. The recording pill, still
+  saying "Not saving", sits above it, and Pause and Stop stay usable.
+- **The Recordings pill steps aside** while an audio banner shows, and comes back when the banner goes.
+- **The small things are fixed too:** the recordings menu shows the date ("Recording 1 · 00:11 · Dec 9, 2026"), focus
+  goes somewhere sensible after a banner button or after closing the player, Tab closes the menu, the reload banner is
+  read out by screen readers, and default names no longer repeat.
+
+What is missing is tests, not behaviour. You asked for specific automated checks so these bugs cannot quietly come
+back, and several are not there:
+- nothing checks a toast against the recording pill, Pause or Stop, or against four of the five audio banners;
+- if the line that resets the toast position when you leave the editor were deleted, every audio test would still
+  pass, and Library toasts would then float 52 pt too high;
+- the "Recordings pill steps aside" check covers one banner of five;
+- nothing tests the Split View dock fix, and the focus test exercises a copy of the code that the app never runs.
+
+That is a small round, almost all tests.
+
+### Item-by-item
+
+"Failure confirmed" means I took the fix out of the working tree (the file as at `48b5571`) or changed one line, ran the
+named test, saw it fail for the right reason, and restored the file. Unit tests are in `src/features/audio/`,
+`audioUi.test.tsx` is in `src/features/audio/ui/`, and E2E line numbers are in `e2e/b8-audio.spec.ts`. "Probe" is my
+throwaway spec on `chromium-landscape` at 320×800, 507×1180, 744×1133, 820×1180, 1024×768, 1180×820 and 1366×1024, and on
+`webkit-portrait` at 320×800, 820×1180 and 1180×820; the WebKit numbers match Chromium's to within 1 pt, apart from one
+short lag after a resize (see "Checked and not a finding").
+
+| Item | Fixed? | Test | Failure confirmed? | Runtime evidence |
+|---|---|---|---|---|
+| RM1 toasts clear the bottom chrome; quota warning becomes a banner | Yes. Tests incomplete (Rt1) | Unit `service.test.ts:784` (quota → banner, no toast), `:873` (write error → banner). E2E `:638-655` (quota banner and copy, no toast, pill above banner), `:679-686` (toast vs S13 banner, inside `if (toast.count() > 0)`), `:693-697` (Saved toast vs Recordings pill), `:700-713` (toast vs scrubber and Play/Pause, inside `if (toast.count() > 0)`), `:719-778` (toolbar docked at the bottom, ≥ 1024) | Yes. `serviceRuntime.ts` taken out: `:784` and `:873` fail (`rt?.savingWarningFor is not a function`). Clearance never published (`bottomClearance.ts:45` `> 0` → `< 0`): E2E `:684` fails (toast bottom 744 > banner top 739). Reset on unmount removed (`AudioEditorOverlay.tsx:148`): all 6 B8 tests pass, so nothing guards it (Rt1) | Probe: 0 px² overlap and every vertical gap ≥ 8 pt, at every size, against the recording pill (8), Pause and Stop (10 at 320/507, 12 at ≥ 744), the scrubber, Play/Pause and tap hint (8 to the player), the Recordings pill (8), the quota and mic-blocked banners (8 to the banner or to the pill above it), the page pill and the toolbar docked at the bottom (8 at 744–1366). Quota banner: stays while writes fail, copy kept, Dismiss works, the pill keeps "Not saving", Pause and Stop hit-test as themselves above the banner |
+| RM2 Recordings pill hides under every B8 banner | Yes. Tests incomplete (Rt2) | Unit `audioUi.test.tsx:537`; E2E `:678` (S13 only) | Yes. `!bannerActive` → `true` at `AudioEditorOverlay.tsx:72`: `:537` fails ("expected `<button>` to be null") | Hidden with the mic-blocked banner at all 7 widths (probe E) and back as "Recordings, N" after Dismiss (E2). Hidden with S13 (E2E `:678`) and with the reload banner (probe H6 on both engines, at 1180×820 and 820×1180; back after Dismiss, H7). Quota is moot: the pill never shows while recording |
+| Rm1 effective dock | Yes. No test (Rt3) | None | n/a | Dock set to bottom at 320 and 507: the toolbar stays on top, the recording pill stays in the bottom corner and the toast sits 8 pt above it (clearance 68 px, the same as with the top dock). At 744–1366 the toolbar docks at the bottom, the audio corner moves to the top and the toast sits 8 pt above the toolbar |
+| Rm2 focus after a banner action | Yes. The test misses the app path (Rt4) | Unit `audioUi.test.tsx:571`; E2E `:502-509`, `:526-533` (`not.toBe('BODY')`) | Partly. `ResumeRecordingBanner.tsx` taken out: `:571` fails. But it exercises `restoreFocusAfterAudioBanner` (`ResumeRecordingBanner.tsx:21-27`, `:87-93`), which the app never reaches; the app path is `fills.tsx:36-41`, `:157-162` | Quota Dismiss: Record audio at ≥ 744; the canvas at 320 and 507 (Record audio sits in More and the Recordings pill hides while recording). Mic Dismiss: Record audio at ≥ 744; the Recordings pill at 320 and 507. Reload-banner Dismiss: Record audio at 1180×820 and 820×1180 (probe H7). The order matches the ruling everywhere |
+| Rn1 date in the menu | Yes | `audioUi.test.tsx:373` | Yes. `AudioPlayerBar.tsx` taken out: "expected 'Lecture 1 · 01:00' to match /· \d{2}:\d{2} · .+\d{4}/" | "Recording 1 · 00:11 · Dec 9, 2026" (`webkit-slim-player-menu-light`) |
+| Rn2 focus back to the pill | Yes | `audioUi.test.tsx:520`; E2E `:450-456` (`toBeFocused`) | Yes. `AudioEditorOverlay.tsx` taken out: `:520` fails (focus on body) | After Close, focus is on the Recordings pill at all 7 widths (probe D2) |
+| Rn3 Tab closes the menu | Yes | `audioUi.test.tsx:377` | Yes. Tab branch removed: "expected `<div role=menu>` to be null" | Unit only. The branch closes without `preventDefault`, so focus moves on |
+| Rn4 reload banner announced | Yes | `service.test.ts:538` | Yes. `serviceRuntime.ts` taken out: "expected false to be true" | `deps.announce` runs for the stored reload notice at boot |
+| Rn7 stale titles and docs | Yes | n/a | n/a | `06-audio.md:15` gives 76/88 pt and the 8 pt lift; the titles at E2E `:189`, `service.test.ts:448` and `audioUi.test.tsx:163` are current |
+| Rn8 no repeated names | Yes | `service.test.ts:1238` | Yes. `serviceRuntime.ts` taken out: `['Recording 2', 'Recording 2']` | Next free number above the highest English "Recording N", then skips names in use |
+| Rn5, Rn6 kept as KNOWN_ISSUES lines | Accurate | n/a | n/a | Rn5: `audio.startFailed` (`serviceRuntime.ts:256`) and Saved (`:809`) both last 8 s (`constants.ts:22`); the queue is FIFO (`src/app/status/toasts.ts:50`, `:60`, `:92`, `:109`). Seen live: at 820 a "Saved Recording 10" toast was still up after Recording 11 was saved. Rn6: `constants.ts:384` and the "of" at `AudioPlayerBar.tsx:300` (`aria-valuetext` `:505`). The lines would be more useful with these line numbers |
+| `ia.md` §4.2 | Accepted (ruling 6) | n/a | n/a | Not touched in round 2 |
+| Scope | Met | n/a | n/a | All 17 files are on the round 1 list or are the RM1 mechanism (`bottomClearance.ts`, one line of `Overlays.module.css`, `Audio.module.css`) |
+| R1 | Met | As M6 (re-check 1) | Not re-run | Unchanged in round 2 apart from Rn4. B8 E2E passes on 6 projects (`chromium-landscape` and 5 WebKit ones), including the boot-recovery test `:189` |
+| R2 | Met | As M1, M2 | Not re-run | Copy and How to fix unchanged (mic-blocked banner in `chromium-landscape-r2-320-mic-banner-with-toast-light`) |
+| R3 | Met | As M3 | Not re-run | Errors still ≥ 8 s; the quota warning is now a banner, so it no longer times out at all |
+| R4 | Met | `service.test.ts:163` | Not re-run | Unchanged |
+| R5 | Met | `audioUi.test.tsx:537`; E2E `:365`, `:678`, `:693-697` | As RM2 | "Never overlaps toasts or banners" now holds at runtime (RM1, RM2 rows); the guards are partial (Rt1, Rt2) |
+| Exception 1 ToastPill | Met | E2E `:564-566` (toast geometry at 320) | n/a | `ToastPill.tsx` untouched. The only shared change is `.toast` `bottom` gaining `+ var(--nen-editor-bottom-clearance, 0px)` (`Overlays.module.css:381-385`). Library toast 76 pt from the bottom after leaving the editor (probe H1). Settings opened over the editor keeps the editor's clearance: with the player open the toast sat 194 pt from the bottom instead of 76 (probe H3, Rt7) |
+| Exception 2 Dialog props | Met | `src/ui/overlays/overlays.test.tsx:318` | n/a | `Dialog.tsx` not touched in round 2; the test passes |
+
+### New findings
+
+Same severity scale as above. Overlaps are in px² of CSS pixels; "gap" is the element's top minus the toast's bottom.
+
+#### Rt1 (minor). RM1's required `@layout` checks are only partly there, and the reset is unguarded
+
+The ruling required checks of a toast against the pill, Pause, Stop, the scrubber, Play/Pause and each banner at 320,
+507, 820 and 1180 (plus 1024 for Stop), and against the toolbar docked at the bottom at 1180. What exists:
+- **Missing:** a toast against the recording pill, Pause or Stop, at any width (none at 1024 for Stop either). A toast
+  against the mic-blocked, mic-in-use, reload or quota banners: the quota step asserts that no toast shows (`:646`),
+  then checks only the pill against the banner.
+- **Conditional:** the S13 check (`:680`) and the scrubber and Play/Pause checks (`:703`) run only
+  `if ((await toast.count()) > 0)`. If the toast stops appearing, the checks are skipped and the test still passes.
+- **Too loose:** every check allows the toast to touch the element (`≤ top + 1`). The ruling's 8 pt gap is not asserted
+  anywhere.
+- **Reset unguarded:** with `setAudioOverlayBottomTop(0)` removed from the overlay's cleanup (`AudioEditorOverlay.tsx:148`),
+  all 6 B8 E2E tests pass on `chromium-landscape`. In the product, leaving the editor with the Recordings pill showing
+  would then leave `--nen-editor-bottom-clearance` at 52 px, and every Library and Settings toast would sit 52 pt too
+  high. Nothing checks that Library or Settings toasts stay at 76 pt.
+- **What does guard RM1:** with the clearance never published, `:684` fails (S13). So one conditional check is the only
+  tripwire for the whole mechanism.
+- **Fix:** unconditional `@layout` checks at the ruled widths that assert a gap of at least 8 pt (toast vs recording
+  pill, Pause, Stop, scrubber, Play/Pause, each banner); a check that a toast in the Library and in Settings sits 76 pt
+  from the bottom after leaving the editor with the pill showing.
+
+#### Rt2 (minor). RM2 is checked for one banner of five
+
+- The ruling asked for one `@layout` check per banner. Only S13 has one (`:678`). Mic blocked, mic in use, the reload
+  banner and quota have none.
+- The unit test (`audioUi.test.tsx:537`) passes `bannerActive` straight into `AudioEditorOverlay`. Nothing tests the
+  `hasBanner` derivation in `AudioOverlayFill` (`fills.tsx:60`), which is where a banner could be forgotten.
+- Runtime is right (RM2 row). Fix: assert `toHaveCount(0)` on `nen-recordings-pill` while each banner shows, and
+  `toBeVisible()` after it goes.
+
+#### Rt3 (minor). Rm1 has no test
+
+- `isThreeIsland` and `effectiveDock` (`fills.tsx:87-89`) match the toolbar's rule (`rows.ts`, `EditorChrome.tsx:377-381`),
+  and the probe shows the right result at 320 and 507. But no unit test renders `AudioOverlayFill`, and the bottom-dock
+  E2E runs only at ≥ 1024 (`:721`). Taking the fix out would pass every test, against ruling 7.
+- Fix: at 320 or 507 with the dock set to bottom, assert that the recording pill stays below the page's vertical middle
+  and does not overlap the toolbar.
+
+#### Rt4 (minor). The Rm2 test checks code the app never runs, and the E2E only checks "not BODY"
+
+- The app restores focus in `ResumeBannerFill` (`fills.tsx:36-41`, `:157-162`): Record audio, then the Recordings pill,
+  then `main[tabindex]`. `ResumeRecordingBanner.tsx:21-27` and `:87-93` hold a copy, `restoreFocusAfterAudioBanner`, but in
+  the app the fill returns `null` and unmounts the banner first, so the copy never runs.
+- `audioUi.test.tsx:571` tests the copy. E2E `:509` and `:533` assert only `not.toBe('BODY')`, so focus landing on any
+  wrong element passes. The ruling asked for `toHaveFocus()` on the right target.
+- Fix: in E2E, `toBeFocused()` on Record audio at ≥ 744 and on the Recordings pill (or the canvas while recording) at
+  320; test the fill rather than the banner in unit tests.
+
+#### Nits
+
+- **Rt5. Two focus helpers.** `restoreFocusAfterAudioBanner` (`ResumeRecordingBanner.tsx:21-27`) duplicates
+  `restoreFocusAfterBanner` (`fills.tsx:36-41`). The two target lists can drift; keep one.
+- **Rt6. The docked toolbar's top is a constant.** `BOTTOM_DOCK_TOOLBAR_TOP_PX = 76` (`fills.tsx:34`, "24 + 52") is
+  correct today (the toast sits 8 pt above the toolbar at 744–1366), but unlike the banner and the overlay it is not
+  measured, so a change to the toolbar's height or offset would silently break RM1 for the docked toolbar.
+- **Rt7. Settings over the editor keeps the editor's clearance.** Settings renders over the editor, which stays mounted
+  and inert behind it (`src/app/router/router.ts:44`), so the overlay never unmounts and its reset never runs.
+  - Probe H3 (player open, `#/settings`; `chromium-landscape` at 1180×820 and `webkit-portrait` at 820×1180):
+    `--nen-editor-bottom-clearance` stayed 118 px, and the toast sat 194 pt from the bottom instead of 76, over Settings
+    content.
+  - Users get there from the editor: the document pill's sync chip (`SyncChipFill.tsx:43`) or the More row
+    (`SyncStatusRowFill.tsx:27`) opens the sync popover, whose Sync settings button (`SyncPanel.tsx:205-211`) opens
+    Settings → Sync.
+  - Settings has no bottom chrome to protect, so the toast just floats higher than usual: 52 pt with the Recordings pill,
+    66 to 118 with the player (without and with its tap hint), up to 226 with the player at 320.
+  - Fix: publish the clearance only while the editor is the active route, and add this case to Rt1's Library and
+    Settings check.
+
+#### Checked and not a finding
+
+- **Portrait flake.** `e2e/b8-audio.spec.ts` on `webkit-portrait` with `--repeat-each=3` through the server queue: 18 of
+  18 passed (5.8 min). The fixer's one failure (`Cannot load blob:` on the first run, `B8-uifix.md:161`) did not recur,
+  and its trace is gone. It is a test flake, not a race that can lose audio: recorded audio is written as 1 s chunks to
+  IndexedDB, and blob URLs are only made for playback (`player.ts:260`, revoked at `:126`). The fixture fails a test on
+  any unexpected `console.error` (`e2e/support/test.ts:109-115`), which is how a WebKitGTK media message can fail it.
+  The cause stays **(unverified)**.
+- **Train 9.** `git merge-tree --write-tree Kav1n/train-9-stage 0fcb6c8` (train 9 now `c8ac422`) is clean, tree
+  `f7bebf9`. Round 2 adds no string keys (nothing under `src/ui/strings`, and every `t()` key in added lines already
+  existed), so no new TS2590 risk.
+- **Toasts move up whenever the Recordings pill shows**, even at ≥ 744 where the centred toast and the corner pill do not
+  overlap (toast 128 pt from the bottom instead of 76). That is the single mechanism the ruling asked for, and the toast
+  stays clear of the page; not a finding.
+- **Scope note (not counted, unverified):** `ResumeRecordingBanner` measures its own wrapper, not the whole banner stack.
+  A non-B8 banner stacked above a B8 banner could still meet a toast. Toasts and non-B8 banners were outside the ruling.
+- **n8 (deferred, still open):** every B8 banner, the quota banner included, covers the page pill (`pagePill` hit-test
+  false in probe C and E at every width).
+- **WebKit lags after a resize to 320 with the tap hint (not counted, unverified on a device).** With the player, its tap
+  hint and a toast up, 744×1133 → 320×800:
+  - Chromium had the new clearance (226 px) within 0.4 s.
+  - WebKit still had 118 px at 0.4 s, so the toast overlapped the player's top row (recording menu, speed, Close) by
+    100 pt (16,240 px²; Play/Pause and the scrubber still hit-tested as themselves). It had 226 px by 1.5 s. Without the
+    tap hint, WebKit was right at 0.4 s (174 px).
+  - The overlay re-measures on `resize` and through a `ResizeObserver` (`AudioEditorOverlay.tsx:111-149`), and the WebKit
+    runs were under `nice -n 10` on a loaded server. So I count it as a short lag during a Split View resize, not a
+    finding.
+  - New `@layout` checks made right after a viewport change should poll (`expect.poll`) rather than read once, or they
+    will flake on WebKit.
+- **The first WebKit probe's stall was a test-helper race, not a product bug.** `startToolbarRecording`
+  (`e2e/support/audio.ts:398-406`, not changed in round 2) checks `isVisible()` once; if Record audio is not visible yet,
+  it opens More and clicks a `menuitem` with no timeout. Right after the viewport went back to 820, the toolbar had not
+  re-laid out (Record audio appeared 199 ms later in the re-run), so it waited for a More item that the 820 layout does
+  not have, until I stopped it. New multi-width tests (Rt1, Rt3) that call it right after `setViewportSize` can hang the
+  same way; they should wait for the toolbar first.
+- **Glass toast over page text in WebKit.** At 320 the toast now sits over the page's "Add new page" area. In the WebKit
+  shots (`webkit-portrait-r2-320-quota-banner-dark`, `webkit-portrait-r2-rot-320-player-taphint-toast-light`) the text
+  under the toast and the tap hint shows through; Chromium blurs it (`chromium-landscape-r2-320-quota-banner-dark`). The
+  glass style (`--glass-bg` at 0.87–0.93 alpha plus `backdrop-filter`, `src/design/tokens.css:101-102`, `:470-471`) is
+  unchanged, so the test WebKit probably does not render the blur **(unverified)**. Not a B8 finding; worth a look on a
+  device.
+
+### The clearance mechanism (check 3)
+
+- **Published only while bottom chrome shows.** No recordings and no pill: no variable (320 idle). Recordings pill: 52 px
+  (64 at 320/507). Recording pill: 60 px (68). Player with the tap hint: 118 px (226 at 320, where the player wraps to
+  three rows). Quota banner: 74–75 px (139–140 at 320, where the banner wraps to three lines). Mic banner: 26–27 px (100
+  at 320). Toolbar docked at the bottom: 8 px.
+- **The right parts.** It takes the highest of the banner top, the overlay top and the docked toolbar top
+  (`bottomClearance.ts:39-42`), and the overlay itself rises above the banner, so the stack is counted once. The toast
+  lands 8 pt above the topmost part in every probe state.
+- **Rotation and width changes.** With the player and a toast up, 820×1180 → 1180×820 → 744×1133 → 320×800 kept the
+  toast 8 pt above the player each time: clearance 66, 66, 66 and 174 px without the tap hint, and 118, 118, 118 and
+  226 px with it. The one exception was WebKit with the tap hint: at 0.4 s after the change to 320 the toast still
+  overlapped the player, and by 1.5 s it was 8 pt above it (see "Checked and not a finding").
+- **Dock.** Docked bottom: 8 px; back to top: 52 px (64 at 320/507) at once.
+- **Banners under a toast.** A mic banner raised under a showing toast moved it up (140 → 177 pt from the bottom at
+  320), and Dismiss moved it back to 140. Starting a recording under a showing toast moved it from 140 to 144.
+- **Reset.** Library after the editor with the player open: no variable, toast 76 pt from the bottom (H1,
+  `chromium-landscape-r2-library-toast-after-editor-light`). Back in the editor the player was still open (it stays
+  open across routes) and the variable was 118 px again (H2). Settings over the editor: still 118 px, toast 194 pt from
+  the bottom (H3, Rt7). After a reload: 52 px with the Recordings pill (H5). After a reload mid-recording, with the
+  reload banner: 28 px (H6), and 52 px after Dismiss (H7). These are the `chromium-landscape` numbers at 1180×820;
+  `webkit-portrait` at 820×1180 gave the same, except 15 px with the reload banner (its top 83 pt from the bottom there,
+  96 at 1180).
+- **Two toasts in a row:** not probed separately. Every `.toast` reads the same root variable, so the next toast in the
+  queue lands in the same place.
+
+### Checks run (all on `0fcb6c8`, port 5890, `. scripts/env.sh` first)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | exit 0 (57 s) |
+| `npm run lint` | exit 0 (222 s) |
+| `npx vitest run --maxWorkers=2 src/features/audio src/app/audio src/app/editor/audio src/ui/overlays src/ui/status src/ui/strings` | 11 files, 63 tests passed |
+| `npm run build` | exit 0 |
+| `npm run check:bundle` | PASS. Initial JS 189.6 KB gz (≤ 200), editor chunk 186.5 KB (≤ 250; re-check 1: 185.9). Precache 6.15 MB, 317 files |
+| `npm run check:dist` | passed (321 files, CSP OK) |
+| `npm run build:e2e` | exit 0 (and again, clean, after the mutations) |
+| `e2e/b8-audio.spec.ts`, `chromium-landscape` | 6 passed (1.3 min) |
+| `e2e/b8-audio.spec.ts`, `webkit-landscape` | 6 passed (3.5 min) |
+| `e2e/b8-audio.spec.ts`, `webkit-portrait`, `--repeat-each=3`, through `ci-slot.sh` | 18 passed (5.8 min) |
+| `e2e/b8-audio.spec.ts`, `webkit-slim`, `-split`, `-1024` (the 3 `@layout` tests) | 3 passed on each: `webkit-slim` (1.7 min), `webkit-split` (55.7 s), `webkit-1024` (1.0 min) |
+| `e2e/u1-geometry.spec.ts`, `chromium-landscape` and `webkit-slim` | 5 passed (20.9 s); 1 passed (23.3 s) |
+| Throwaway probe, `chromium-landscape` (7 sizes, dock, rotation, reset) | Full run: every size, dock and rotation step had 0 px² overlap and gaps ≥ 8 pt; it then failed at H2 on a mistake in my probe (it expected the Recordings pill, but the player stays open across routes). Reset-only re-run: passed (19.2 s, H0–H7). Rotation re-run with the tap hint: passed (11.6 s), 8 pt gaps at every step (226 px at 320) |
+| Throwaway probe, `webkit-portrait` (320, 820, 1180, dock, rotation, reset) | Full run: every size, dock and rotation step matched Chromium to within 1 pt; it then stalled at H0 on a helper race and I stopped it after 5 min (exit 130). Rotation and reset re-run: passed (41.5 s), H0–H7 as in Chromium. Timed rotation re-run: passed (18.7 s), with the 0.4–1.5 s lag at 320 (both under "Checked and not a finding") |
+| `git merge-tree --write-tree Kav1n/train-9-stage 0fcb6c8` | clean, tree `f7bebf9` |
+
+- **Run settings:** one spec per command, one Playwright run at a time on port 5890, `--workers=2` (the probes 1),
+  WebKit under `nice -n 10`, `--retries=0`. The portrait repeat run went through the shared queue.
+
+**Taking each fix out (each file restored afterwards):**
+
+| Change | Result |
+|---|---|
+| `serviceRuntime.ts` as at `48b5571` | 4 tests fail: `service.test.ts:538` Rn4 ("expected false to be true"), `:784` and `:873` RM1 (`rt?.savingWarningFor is not a function`), `:1238` Rn8 (`['Recording 2','Recording 2']`) |
+| `AudioPlayerBar.tsx` as at `48b5571` | `audioUi.test.tsx:373` Rn1 fails (no date) |
+| Rn3 Tab branch removed | `audioUi.test.tsx:377` fails (menu still open) |
+| `AudioEditorOverlay.tsx` as at `48b5571` | `audioUi.test.tsx:520` Rn2 fails (focus on body) |
+| RM2: `!bannerActive` → `true` (`AudioEditorOverlay.tsx:72`) | `audioUi.test.tsx:537` fails |
+| `ResumeRecordingBanner.tsx` as at `48b5571` | `audioUi.test.tsx:571` Rm2 fails (focus not on Record audio) |
+| RM1-a: clearance never published (`bottomClearance.ts:45`), E2E on `chromium-landscape` | 1 failed, 5 passed: `:684` (toast bottom 744 > S13 banner top 739) |
+| RM1-b: no reset on unmount (`AudioEditorOverlay.tsx:148`), E2E on `chromium-landscape` | 6 passed: unguarded (Rt1) |
+
+### Screenshots inspected
+
+- **Mine, in `.shots/b8-recheck2/`:** 225 PNGs and 12 probe files: a JSON file and a log for each probe run (full,
+  reset-only and rotation runs on Chromium; full, rotation-and-reset and timed rotation runs on WebKit). I read all the
+  probe output and looked at these PNGs:
+  - `chromium-landscape-r2-320-quota-banner-light`: banner at the bottom with its copy and Dismiss, the recording pill
+    ("00:01 Not saving", Pause, Stop) above it, the Saved toast above the pill;
+  - `chromium-landscape-r2-320-toast-while-recording-light`: toast, recording pill and page pill stacked with clear gaps;
+  - `chromium-landscape-r2-320-mic-banner-with-toast-light`: toast 8 pt above the mic-blocked banner, no Recordings
+    pill;
+  - `chromium-landscape-r2-820-toast-with-player-light`: toast 8 pt above the full-width player, page pill below;
+  - `chromium-landscape-r2-dock-1180-dock-bottom-toast-light`: toast above the bottom toolbar, Recordings pill moved
+    under the document pill;
+  - `chromium-landscape-r2-library-toast-after-editor-light`: Library toast at its usual place;
+  - `webkit-slim-player-menu-light`: the menu item with the date;
+  - `webkit-portrait-r2-320-quota-banner-dark`: the same stack in the dark theme, with the page's "Choose template…"
+    label showing through the glass toast (see "Checked and not a finding");
+  - `webkit-portrait-r2-dock-320-dock-bottom-toast-light`: dock set to bottom at 320, the toolbar still on top (Rm1),
+    the Recordings pill ("12") above the page pill, the toast above the Recordings pill;
+  - `webkit-portrait-r2-rot-320-player-taphint-toast-light`: 3 s after 744 → 320 with the player and its tap hint: the
+    toast, the tap hint, the player and the page pill stacked with clear gaps.
+- **The fixer's, in `.shots/b8-uifix-r2/`:** `webkit-slim-not-saving-warning-light`, `webkit-slim-toast-with-player-light`,
+  `webkit-landscape-dock-bottom-toast-light` and `webkit-portrait-m6-reload-banner-light` (the reload banner with no
+  Recordings pill). They match my probe numbers.
+- **Library and B11v toasts at 320:** not re-shot. Round 2 changes only the `.toast` bottom offset, and the variable is
+  unset once the editor unmounts (probe H1; Settings over the editor is the exception, Rt7), so re-check 1's sizes
+  stand ("Restored to Work" 172×44; "Imported 1 notebook." with Open 275.8×58, Open 70×44; both 76 pt from the bottom).
+
+### Ready-to-paste KNOWN_ISSUES lines (findings below major)
+
+```
+- B8 (Rt1): RM1's required @layout checks are partial: no E2E checks a toast against the recording pill/Pause/Stop or the mic-blocked, mic-in-use, reload and quota banners; the S13 and player checks run only if a toast shows (`e2e/b8-audio.spec.ts:680`, `:703`); no check asserts the 8 pt gap; removing the reset on unmount (`AudioEditorOverlay.tsx:148`) leaves every B8 test green.
+- B8 (Rt2): the Recordings-pill-hides-under-banners rule (RM2) is E2E-checked for the S13 banner only (`e2e/b8-audio.spec.ts:678`); the `hasBanner` derivation in `src/app/editor/audio/fills.tsx:60` is untested.
+- B8 (Rt3): the effective-dock fix (Rm1, `src/app/editor/audio/fills.tsx:87-89`) has no test; the bottom-dock E2E runs only at >= 1024 pt.
+- B8 (Rt4): the Rm2 unit test covers `restoreFocusAfterAudioBanner` in `ResumeRecordingBanner.tsx:21-27`, which the app never runs; the app path (`fills.tsx:36-41`, `:157-162`) is only checked as "focus is not BODY" (`e2e/b8-audio.spec.ts:509`, `:533`).
+- B8 (Rt5): two copies of the after-banner focus helper (`ResumeRecordingBanner.tsx:21-27`, `src/app/editor/audio/fills.tsx:36-41`).
+- B8 (Rt6): the bottom-docked toolbar's top is a constant (`BOTTOM_DOCK_TOOLBAR_TOP_PX = 76`, `src/app/editor/audio/fills.tsx:34`), not measured like the banner and the overlay.
+- B8 (Rt7): Settings opened over the editor (e.g. from the sync popover) keeps `--nen-editor-bottom-clearance`, because the editor stays mounted behind Settings; toasts there sit higher than usual by the editor's clearance (52 pt with the Recordings pill, 66–118 with the player, up to 226 at 320).
+- B8 (Rn5): a start failure right after Stop is shown only after the 8 s Saved toast (`constants.ts:22`; FIFO queue `src/app/status/toasts.ts:50-109`).
+- B8 (Rn6): `formatSpokenDuration` (`src/features/audio/constants.ts:384`) and the "of" in the scrubber's aria-valuetext (`AudioPlayerBar.tsx:300`) are hard-coded English.
+- B8: the iPadOS/Safari microphone paths in the How to fix sheet are unverified on a device.
+- B8 (n8, deferred): every B8 banner (resume, reload, microphone in use, microphone blocked, storage full) covers the page pill.
+```

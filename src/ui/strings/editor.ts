@@ -95,19 +95,19 @@ export const editorStrings = {
   'pages.applyAll': 'All pages',
   'pages.applyDefault': 'New page default',
   'audio.recording': 'Recording',
-  'audio.linkingInk': 'Lining up with your audio',
+  'audio.linkingInk': 'Your writing is linked to this audio',
   'audio.paused': 'Paused',
   'audio.stop': 'Stop recording',
   'audio.skipBack': 'Back 15 seconds',
   'audio.skipForward': 'Forward 15 seconds',
   'audio.tapInkHint': 'Tap any handwritten stroke to jump to that moment',
   'audio.savedToast': 'Saved {title} · {duration}',
-  'audio.backgroundSavedToast': 'Recording saved at {duration} before leaving the app',
+  'audio.backgroundSavedToast': 'Saved {duration} of audio before you left the app.',
   'audio.resumeBannerTitle': 'Recording paused when you left the app',
   'audio.resumeBannerBody': 'Everything up to that point is saved.',
   'audio.resumeBannerCta': 'Resume recording',
   'audio.micPermissionDenied':
-    'Microphone access is turned off. Turn it on in iPad Settings → Privacy & Security → Microphone.',
+    'Microphone is blocked for this site. In Safari, tap aA → Website Settings → Microphone → Allow.',
   // src: docs/design/ia.md §4.1
   'editor.moreWithStatus': 'More options, {status}',
   // src: docs/design/screens/12-help-splash.md §1
@@ -420,7 +420,7 @@ export const editorStrings = {
   // src: docs/task-specs/reviews/B8-fix.md Ruling 1
   'audio.notSavingCaption': 'Not saving',
   // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.saveWarningQuota': 'Storage is full — audio not saving',
+  'audio.saveWarningQuota': 'Storage is full — audio not saving. Free up space on this iPad.',
   // src: docs/task-specs/reviews/B8-fix.md Ruling 1
   'audio.saveWarningError': 'Cannot save audio — retrying',
   // src: docs/task-specs/reviews/B8-fix.md Ruling 1
@@ -428,9 +428,69 @@ export const editorStrings = {
   // src: docs/task-specs/reviews/B8-fix.md Ruling 1
   'audio.partialSaveErrorToast': 'Saved {duration} of {title} — latest audio could not be saved.',
   // src: docs/task-specs/reviews/B8-fix.md Ruling 1
-  'audio.saveErrorToast': 'Could not save this recording.',
+  'audio.saveErrorToast': 'Could not save this recording. Check the microphone and try again.',
   // src: docs/task-specs/reviews/B8-fix.md Ruling 6
-  'audio.nothingRecordedToast': 'Nothing was recorded',
+  'audio.nothingRecordedToast': 'Nothing was recorded. Check the microphone and try again.',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micBlockedTitle': 'Microphone access is blocked',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.howToFix': 'How to fix',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpTitle': 'Allow microphone access',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpSafariHeading': 'In Safari',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpSafariStep1': 'Tap aA (Page Settings) in the address bar.',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpSafariStep2': 'Tap Website Settings → Microphone → Allow, then reload.',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpSettingsHeading': 'In iPad Settings (Safari & Home Screen app)',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpSettingsStep1':
+    'Open Settings → Apps → Safari → Settings for Websites → Microphone and choose Allow or Ask.',
+  // src: docs/notes/B8-ui-check.md M1, R2
+  'audio.micHelpSettingsStep2':
+    'If you opened NotEnoughNotes from the Home Screen, also open this site once in Safari and allow Microphone in Website Settings.',
+  // src: docs/notes/B8-ui-check.md M2, R2
+  'audio.micInUseTitle': 'Microphone is in use',
+  // src: docs/notes/B8-ui-check.md M2, R2
+  'audio.micInUse': 'The microphone is being used by another app. Close it and try again.',
+  // src: docs/notes/B8-ui-check.md M2, R2
+  'audio.micMissingTitle': 'No microphone found',
+  // src: docs/notes/B8-ui-check.md M2, R2
+  'audio.micMissing': 'No microphone found. Connect or enable one and try again.',
+  // src: docs/notes/B8-ui-check.md M2, R2
+  'audio.recordingUnsupportedTitle': 'Recording isn’t supported here',
+  // src: docs/notes/B8-ui-check.md M2, R2
+  'audio.recordingUnsupported':
+    'This browser can’t record audio. Open NotEnoughNotes in Safari to record.',
+  // src: docs/notes/B8-ui-check.md M2, M5, R2, R4
+  'audio.startFailed': 'Couldn’t start recording. Try again.',
+  // src: docs/notes/B8-ui-check.md M2, R3
+  'audio.tryAgain': 'Try again',
+  // src: docs/notes/B8-ui-check.md M5, R4
+  'audio.recorderErrorSavedToast': 'Recording stopped. Audio up to {duration} is saved.',
+  // src: docs/notes/B8-ui-check.md M6, R1
+  'audio.reloadedBannerTitle': 'Recording stopped when NotEnoughNotes reloaded',
+  // src: docs/notes/B8-ui-check.md M6, R1
+  'audio.reloadedBannerBody': 'Everything recorded before that is saved.',
+  // src: docs/notes/B8-ui-check.md m1
+  'audio.dismissTapHint': 'Dismiss tip',
+  // src: docs/notes/B8-ui-check.md m2
+  'audio.recordingInNotebook': 'Recording in {title}',
+  // src: docs/notes/B8-ui-check.md m8
+  'audio.backToNotebook': 'Back to {title}',
+  // src: docs/notes/B8-ui-check.md m3
+  'audio.focusBadgeRecordingLabel': 'Recording, {duration}, Audio recording controls',
+  // src: docs/notes/B8-ui-check.md m3
+  'audio.focusBadgePausedLabel': 'Recording paused, {duration}, Audio recording controls',
+  // src: docs/notes/B8-ui-check.md n5
+  'audio.closePlayer': 'Close player',
+  // src: docs/notes/B8-ui-check.md n9
+  'audio.scrubberHelp':
+    'Left or Right Arrow moves 5 seconds; Shift plus Arrow, Page Up or Page Down moves 15 seconds; Home and End jump to start or end.',
+  // src: docs/notes/B8-ui-check.md R5
+  'audio.recordingsPillLabel': 'Recordings, {count}',
   // endregion B8
   // region B12
   // src: docs/adr/0006-input-gestures-platform-bridge.md §3 (2/3-finger hold HUD "Undo ×3")
