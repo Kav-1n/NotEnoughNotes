@@ -77,6 +77,25 @@ function noopSubscribe(): () => void {
   return () => undefined;
 }
 
+const PAGE_DRAG_MIME = 'application/x-nen-page-id';
+
+function hasPageDragType(ev: DragEvent<HTMLElement>, hasActivePageDrag: boolean): boolean {
+  const dt = ev.dataTransfer as DataTransfer | null | undefined;
+  const types = dt?.types;
+  if (!types) return hasActivePageDrag;
+  const list = Array.from(types);
+  if (list.length === 0) return hasActivePageDrag;
+  return list.includes(PAGE_DRAG_MIME) || list.includes('text/plain');
+}
+
+function readTransferredPageId(ev: DragEvent<HTMLElement>): string {
+  try {
+    return ev.dataTransfer.getData(PAGE_DRAG_MIME) || ev.dataTransfer.getData('text/plain') || '';
+  } catch {
+    return '';
+  }
+}
+
 function PageThumbnailCard({
   page,
   index,
@@ -84,11 +103,13 @@ function PageThumbnailCard({
   active,
   selectMode,
   selected,
+  pinnedOffscreen,
   onToggleSelect,
   onSelectPage,
   onOpenMenu,
   onDragStart,
   onDragEnd,
+  canAcceptDragOver,
   onDropOnCard,
 }: {
   readonly page: PageEntry;
@@ -97,11 +118,13 @@ function PageThumbnailCard({
   readonly active: boolean;
   readonly selectMode: boolean;
   readonly selected: boolean;
+  readonly pinnedOffscreen?: boolean;
   readonly onToggleSelect: (pageId: string) => void;
   readonly onSelectPage: (pageId: string) => void;
   readonly onOpenMenu: (page: PageEntry, index: number, ev: MouseEvent<HTMLButtonElement>) => void;
   readonly onDragStart: (pageId: string, ev: DragEvent<HTMLElement>) => void;
   readonly onDragEnd: () => void;
+  readonly canAcceptDragOver: (ev: DragEvent<HTMLElement>) => boolean;
   readonly onDropOnCard: (
     targetPageId: string,
     targetIndex: number,
@@ -135,6 +158,21 @@ function PageThumbnailCard({
       role="listitem"
       aria-setsize={total}
       aria-posinset={pageNum}
+      aria-hidden={pinnedOffscreen ? true : undefined}
+      style={
+        pinnedOffscreen
+          ? {
+              position: 'fixed',
+              top: -9999,
+              left: -9999,
+              width: 1,
+              height: 1,
+              opacity: 0,
+              pointerEvents: 'none',
+              overflow: 'hidden',
+            }
+          : undefined
+      }
       className={[
         styles.thumbCard,
         active ? styles.thumbCardActive : '',
@@ -148,7 +186,9 @@ function PageThumbnailCard({
       }}
       onDragEnd={onDragEnd}
       onDragOver={(ev) => {
-        ev.preventDefault();
+        if (canAcceptDragOver(ev)) {
+          ev.preventDefault();
+        }
       }}
       onDrop={(ev) => {
         const rect = ev.currentTarget.getBoundingClientRect();
@@ -279,8 +319,10 @@ export function PageNavigator({
   const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
   const [bookmarkDraft, setBookmarkDraft] = useState('');
   const draggedPageId = useRef<string | null>(null);
+  const [draggingPageId, setDraggingPageId] = useState<string | null>(null);
   const dragPointerYRef = useRef<number | null>(null);
   const dragRafRef = useRef<number | null>(null);
+  const clearDragTimerRef = useRef<number | null>(null);
 
   const pagesVersion = useSyncExternalStore(
     (cb) => ctx.pages.subscribe(cb),
@@ -333,11 +375,34 @@ export function PageNavigator({
     () => (pages.length > 0 && startIndex <= endIndex ? pages.slice(startIndex, endIndex + 1) : []),
     [pages, startIndex, endIndex],
   );
+  const pinnedDraggedEntry = useMemo(() => {
+    if (draggingPageId === null) return null;
+    const idx = pages.findIndex((p) => p.id === draggingPageId);
+    if (idx < 0 || (idx >= startIndex && idx <= endIndex)) return null;
+    const page = pages[idx];
+    return page ? { page, index: idx } : null;
+  }, [draggingPageId, pages, startIndex, endIndex]);
+  const renderedCards = useMemo(() => {
+    const entries: {
+      readonly page: PageEntry;
+      readonly index: number;
+      readonly pinnedOffscreen: boolean;
+    }[] = [];
+    if (pinnedDraggedEntry && pinnedDraggedEntry.index < startIndex) {
+      entries.push({ ...pinnedDraggedEntry, pinnedOffscreen: true });
+    }
+    visiblePages.forEach((page, offset) => {
+      entries.push({ page, index: startIndex + offset, pinnedOffscreen: false });
+    });
+    if (pinnedDraggedEntry && pinnedDraggedEntry.index > endIndex) {
+      entries.push({ ...pinnedDraggedEntry, pinnedOffscreen: true });
+    }
+    return entries;
+  }, [pinnedDraggedEntry, visiblePages, startIndex, endIndex]);
   const showEndDropCard = !statusSnap.readOnly && (endRow + 1) * cols >= pages.length;
 
   // Keep reading position and focused card across drawer/grid/Sheet switches (Ruling 1, KNOWN_ISSUES:226)
   const focusedPageIdRef = useRef<string | null>(null);
-  const lastDragOverTsRef = useRef<number>(0);
   const lastViewRef = useRef<{
     modeKey: string;
     firstVisiblePage: number;
@@ -375,6 +440,9 @@ export function PageNavigator({
           focusedPageIdRef.current = cardId;
           lastViewRef.current.focusedPageId = cardId;
         }
+      } else if (!inList) {
+        focusedPageIdRef.current = null;
+        lastViewRef.current.focusedPageId = null;
       }
     }
   }, [open, modeKey, firstVisibleRow, cols, pages.length, scrollTop, rowHeight]);
@@ -495,16 +563,19 @@ export function PageNavigator({
   }, [menuState]);
 
   // Ruling 12 & KNOWN_ISSUES:221: drag auto-scroll near top/bottom 48 px edge of scroll body;
-  // stops on dragend/drop (including document-level when source card virtualises away), dragleave,
-  // or > 150 ms without dragover.
+  // stops on dragleave out of the body, dragend, or drop. Dragged card stays mounted while dragging
+  // so its own dragend always fires, and document listeners clear draggedPageId via setTimeout(0).
   const stopDragAutoScroll = useCallback((): void => {
     dragPointerYRef.current = null;
-    draggedPageId.current = null;
-    lastDragOverTsRef.current = 0;
     if (dragRafRef.current !== null) {
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
     }
+  }, []);
+
+  const clearDraggedPage = useCallback((): void => {
+    draggedPageId.current = null;
+    setDraggingPageId(null);
   }, []);
 
   const ensureDragAutoScroll = useCallback((): void => {
@@ -514,12 +585,7 @@ export function PageNavigator({
       const y = dragPointerYRef.current;
       const el = scrollBodyRef.current;
       const now = performance.now();
-      if (
-        y === null ||
-        !el ||
-        draggedPageId.current === null ||
-        (lastDragOverTsRef.current > 0 && now - lastDragOverTsRef.current > 150)
-      ) {
+      if (y === null || !el || draggedPageId.current === null) {
         stopDragAutoScroll();
         return;
       }
@@ -555,15 +621,27 @@ export function PageNavigator({
     if (!open) return;
     const onGlobalDragEnd = (): void => {
       stopDragAutoScroll();
+      if (clearDragTimerRef.current !== null) {
+        window.clearTimeout(clearDragTimerRef.current);
+      }
+      clearDragTimerRef.current = window.setTimeout(() => {
+        clearDragTimerRef.current = null;
+        clearDraggedPage();
+      }, 0);
     };
     document.addEventListener('dragend', onGlobalDragEnd, true);
     document.addEventListener('drop', onGlobalDragEnd, true);
     return () => {
       document.removeEventListener('dragend', onGlobalDragEnd, true);
       document.removeEventListener('drop', onGlobalDragEnd, true);
+      if (clearDragTimerRef.current !== null) {
+        window.clearTimeout(clearDragTimerRef.current);
+        clearDragTimerRef.current = null;
+      }
       stopDragAutoScroll();
+      clearDraggedPage();
     };
-  }, [open, stopDragAutoScroll]);
+  }, [open, stopDragAutoScroll, clearDraggedPage]);
 
   useEffect(() => {
     const el = scrollBodyRef.current;
@@ -606,7 +684,7 @@ export function PageNavigator({
       pendingFocusIndexRef.current = null;
       btn.focus();
     }
-  }, [open, startIndex, endIndex, pages.length]);
+  }, [open, modeKey, startIndex, endIndex, pages.length]);
   const viewportSnap = useSyncExternalStore(
     (cb) => engine.subscribe('viewport', cb),
     () => engine.getSnapshot('viewport'),
@@ -845,7 +923,7 @@ export function PageNavigator({
               ? [
                   {
                     id: 'clear-page',
-                    label: ctx.actions.get('page.clear')?.title ?? 'Clear page',
+                    label: ctx.actions.get('page.clear')?.title ?? t('toolOptions.clearPage'),
                     icon: 'eraser' as const,
                     disabled: readOnly,
                     onSelect: () => {
@@ -955,10 +1033,9 @@ export function PageNavigator({
           setScrollTop(ev.currentTarget.scrollTop);
         }}
         onDragOver={(ev) => {
-          if (draggedPageId.current !== null) {
+          if (draggedPageId.current !== null && hasPageDragType(ev, true)) {
             ev.preventDefault();
             dragPointerYRef.current = ev.clientY;
-            lastDragOverTsRef.current = performance.now();
             ensureDragAutoScroll();
           }
         }}
@@ -986,7 +1063,11 @@ export function PageNavigator({
               const target = ev.target;
               if (target instanceof HTMLElement) {
                 const pageId = target.closest('[data-page-id]')?.getAttribute('data-page-id');
-                if (pageId) focusedPageIdRef.current = pageId;
+                if (pageId) {
+                  focusedPageIdRef.current = pageId;
+                  lastViewRef.current.focusedPageId = pageId;
+                  lastViewRef.current.wasFocusedInList = true;
+                }
               }
             }}
             onBlur={(ev) => {
@@ -1015,73 +1096,84 @@ export function PageNavigator({
               }
             }}
           >
-            {visiblePages.map((page, offset) => {
-              const index = startIndex + offset;
-              return (
-                <PageThumbnailCard
-                  key={page.id}
-                  page={page}
-                  index={index}
-                  total={pages.length}
-                  active={page.id === currentPageId}
-                  selectMode={selectMode}
-                  selected={selectedIds.has(page.id)}
-                  onToggleSelect={toggleSelect}
-                  onSelectPage={(id) => {
-                    void ctx.actions.invoke(
-                      'page.goTo',
-                      { screen: 'editor', source: 'menu' },
-                      { pageId: id },
-                    );
-                  }}
-                  onOpenMenu={handleOpenMenu}
-                  onDragStart={(id, ev) => {
-                    draggedPageId.current = id;
-                    try {
-                      ev.dataTransfer.setData('text/plain', id);
-                      ev.dataTransfer.effectAllowed = 'move';
-                    } catch {
-                      // Synthetic DragEvents in WebKit may have a null/readonly dataTransfer.
-                    }
-                  }}
-                  onDragEnd={stopDragAutoScroll}
-                  onDropOnCard={(targetId, targetIdx, after, ev) => {
-                    ev.preventDefault();
-                    stopDragAutoScroll();
-                    let transferred = '';
-                    try {
-                      transferred = ev.dataTransfer.getData('text/plain');
-                    } catch {
-                      // Synthetic DragEvents in WebKit may have a null dataTransfer.
-                    }
-                    const sourceId = draggedPageId.current ?? transferred;
-                    draggedPageId.current = null;
-                    if (!sourceId || sourceId === targetId) return;
-                    const beforePageId = after ? (pages[targetIdx + 1]?.id ?? null) : targetId;
-                    if (beforePageId === sourceId) return;
-                    void ctx.actions.invoke(
-                      'page.reorder',
-                      { screen: 'editor', source: 'gesture' },
-                      { pageId: sourceId, beforePageId },
-                    );
-                  }}
-                />
-              );
-            })}
+            {renderedCards.map(({ page, index, pinnedOffscreen }) => (
+              <PageThumbnailCard
+                key={page.id}
+                page={page}
+                index={index}
+                total={pages.length}
+                active={page.id === currentPageId}
+                selectMode={selectMode}
+                selected={selectedIds.has(page.id)}
+                pinnedOffscreen={pinnedOffscreen}
+                onToggleSelect={toggleSelect}
+                onSelectPage={(id) => {
+                  void ctx.actions.invoke(
+                    'page.goTo',
+                    { screen: 'editor', source: 'menu' },
+                    { pageId: id },
+                  );
+                }}
+                onOpenMenu={handleOpenMenu}
+                onDragStart={(id, ev) => {
+                  if (clearDragTimerRef.current !== null) {
+                    window.clearTimeout(clearDragTimerRef.current);
+                    clearDragTimerRef.current = null;
+                  }
+                  draggedPageId.current = id;
+                  setDraggingPageId(id);
+                  try {
+                    ev.dataTransfer.setData(PAGE_DRAG_MIME, id);
+                    ev.dataTransfer.setData('text/plain', id);
+                    ev.dataTransfer.effectAllowed = 'move';
+                  } catch {
+                    // Synthetic DragEvents in WebKit may have a null/readonly dataTransfer.
+                  }
+                }}
+                onDragEnd={() => {
+                  stopDragAutoScroll();
+                  clearDraggedPage();
+                }}
+                canAcceptDragOver={(ev) => hasPageDragType(ev, draggedPageId.current !== null)}
+                onDropOnCard={(targetId, targetIdx, after, ev) => {
+                  if (!hasPageDragType(ev, draggedPageId.current !== null)) return;
+                  ev.preventDefault();
+                  stopDragAutoScroll();
+                  const transferred = readTransferredPageId(ev);
+                  const sourceId =
+                    transferred.length > 0 ? transferred : (draggedPageId.current ?? '');
+                  clearDraggedPage();
+                  if (!sourceId || sourceId === targetId) return;
+                  if (!pages.some((p) => p.id === sourceId)) return;
+                  const beforePageId = after ? (pages[targetIdx + 1]?.id ?? null) : targetId;
+                  if (beforePageId === sourceId) return;
+                  void ctx.actions.invoke(
+                    'page.reorder',
+                    { screen: 'editor', source: 'gesture' },
+                    { pageId: sourceId, beforePageId },
+                  );
+                }}
+              />
+            ))}
             {showEndDropCard && (
               <div
                 role="listitem"
                 className={styles.thumbCard}
                 data-testid="navigator-end-drop"
                 onDragOver={(ev) => {
-                  ev.preventDefault();
+                  if (hasPageDragType(ev, draggedPageId.current !== null)) {
+                    ev.preventDefault();
+                  }
                 }}
                 onDrop={(ev) => {
+                  if (!hasPageDragType(ev, draggedPageId.current !== null)) return;
                   ev.preventDefault();
                   stopDragAutoScroll();
-                  const sourceId = draggedPageId.current ?? ev.dataTransfer.getData('text/plain');
-                  draggedPageId.current = null;
-                  if (sourceId) {
+                  const transferred = readTransferredPageId(ev);
+                  const sourceId =
+                    transferred.length > 0 ? transferred : (draggedPageId.current ?? '');
+                  clearDraggedPage();
+                  if (sourceId && pages.some((p) => p.id === sourceId)) {
                     void ctx.actions.invoke(
                       'page.reorder',
                       { screen: 'editor', source: 'gesture' },
