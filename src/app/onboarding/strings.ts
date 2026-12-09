@@ -17,6 +17,18 @@ export const onboardingStrings = {
   'onboarding.typoWord': 'typooo',
   // src: docs/design/screens/10-onboarding.md §2
   'onboarding.secretNote': 'Secret note: Made by Kav1n · 100% free & offline',
+  /*
+   * Frozen Welcome seed text (welcome-v1). ADR-0003 §1: a shipped seed never changes. These two
+   * strings build Exercise 4 on the seeded Welcome page 2; editing them changes the seed bytes and
+   * fails the golden SHA-256 in welcomeSeed.test.ts. The exercises card shows the live en.ts
+   * `onboarding.ex4Title` / `onboarding.ex4Hint` instead. New note wording needs a Welcome v2 seed
+   * (new seed id, client id, notebook and page ids).
+   */
+  // src: docs/design/ia.md §8, v1 onboarding.ex4Title (frozen welcome-v1 seed, ADR-0003 §1)
+  'onboarding.seedV1Ex4Title': 'Draw a rough circle and pause briefly',
+  // src: docs/design/ia.md §8, v1 onboarding.ex4Hint (frozen welcome-v1 seed, ADR-0003 §1)
+  'onboarding.seedV1Ex4Hint':
+    'Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.',
   // src: docs/design/screens/10-onboarding.md §2
   'onboarding.allDone': 'All 5 exercises done — keep writing here or open your Library.',
   // src: docs/task-specs/B13.md §11.3

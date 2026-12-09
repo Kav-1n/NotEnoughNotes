@@ -12,6 +12,8 @@
  * - Visible morph (ruling 7): resamples raw and fitted shape to the same count by arc length,
  *   aligns start and direction, and interpolates by `progress` over `snapMorphMs`. Under reduced
  *   motion, draws the final shape once with no ticks.
+ * - Size gate (HF3): a recognised fit replaces the stroke only when `holdSnapAllowed` passes, so
+ *   letters and words never snap; sizes are measured on screen through `screenScale` (camera zoom).
  */
 import {
   SHAPE_KIND,
@@ -27,6 +29,7 @@ import {
 } from '@/ink';
 import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import { INPUT_CONFIG } from '../input/config';
+import { holdSnapAllowed } from './holdGate';
 
 const DEG_TO_RAD = Math.PI / 180;
 const PEN_LOCK_ANGLES = Object.freeze([
@@ -51,6 +54,8 @@ export interface DrawHoldOptions {
   readonly angleLock: boolean;
   readonly reducedMotion: boolean;
   readonly canSnap?: () => boolean;
+  /** CSS px per page pt (the camera zoom) for the HF3 size gate, read when the hold fires; default 1. */
+  readonly screenScale?: () => number;
   readonly getPoints: () => PointColumns;
   readonly getRawStroke: () => StrokeData;
   readonly onSnap: (fit: ShapeFit, wetStroke: StrokeData, at: number) => void;
@@ -408,8 +413,7 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
     morphTimer = null;
   }
 
-  function recognize(): ShapeFit | null {
-    const pts = options.getPoints();
+  function recognize(pts: PointColumns): ShapeFit | null {
     if (options.mode === 'straight') {
       return straightLine(pts, HIGHLIGHTER_LOCK_ANGLES, angleTolRad);
     }
@@ -441,9 +445,12 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       timer = null;
       if (cancelled || snapped || !options.enabled) return;
       if (options.canSnap && !options.canSnap()) return;
-      const fit = recognize();
+      const pts = options.getPoints();
+      const fit = recognize(pts);
       // Nit 16: validate fit BEFORE finishing the builder so a null result never leaves a finished builder.
       if (fit === null || !isValidShape(fit)) return;
+      // HF3: only clear shapes bigger than handwriting snap on hold; letters and words stay as written.
+      if (!holdSnapAllowed(fit, pts, options.screenScale?.() ?? 1, options.mode)) return;
       const raw = options.getRawStroke();
       const regenerated = shapeSamples(fit, raw);
       if (regenerated === null) return;

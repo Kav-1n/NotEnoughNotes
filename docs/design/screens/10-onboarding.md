@@ -21,7 +21,7 @@ Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe
   1. **Write your name** — blank ruled signature line. Accepts **any** pen or finger stroke and checks off with **`"Pen strokes work ✓"`** (`R13`, `D3 14`); a subtle `"Pressure active"` line appears **only** when non-zero pressure is actually detected (never shown by default, so finger and USB-C Apple Pencil users pass cleanly). *(No handedness question during onboarding — keeps onboarding short; Writing hand is a P1 setting in Settings → Pencil & Touch, `R12`.)*
   2. **Undo & Redo** — pre-drawn lavender squiggle; prompt *"2-finger tap to Undo, 3-finger tap to Redo — or tap Undo above."*
   3. **Scribble to erase** — handwritten `"typooo"` word; prompt *"Scratch back and forth over the typo with your pen — no tool switch needed."*
-  4. **Draw & hold a circle** — dashed ring guide; prompt *"Draw a rough circle and pause briefly to snap it clean."*
+  4. **Draw & hold a circle** — dashed ring guide; prompt *"Draw a big circle and pause briefly to snap it clean."*
   5. **Pinch to zoom** — miniature `"Secret note: Made by Kav1n · 100% free & offline"` text inside a tiny frame; prompt *"Pinch open (or press ⌘+) to read the hidden note."*
 - **Re-openable Anytime:** Available forever under **Settings → Help → Reopen Welcome Notebook** (`SET-2`).
 

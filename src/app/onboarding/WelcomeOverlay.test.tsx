@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   Engine,
@@ -611,6 +611,38 @@ describe('[ONB-1] WelcomeOverlay detectors, pinch rules, parity buttons, and pan
       handle.services.docStore.release(pageDocId(WELCOME_PAGE_IDS[1]));
     } finally {
       await engine.destroy();
+      await handle.dispose();
+    }
+  });
+
+  it('HF3 copy round: the Exercise 4 card shows the approved title and hint', async () => {
+    const approvedTitle = 'Draw a big circle and pause briefly';
+    const approvedHint =
+      'Hold your tip still for half a second to snap clean lines, rectangles, and circles drawn bigger than your writing — or use the Shapes tool.';
+    expect(t('onboarding.ex4Title')).toBe(approvedTitle);
+    expect(t('onboarding.ex4Hint')).toBe(approvedHint);
+
+    const handle = await createTestServices();
+    const fake = createFakeEngineWithCtx();
+    try {
+      render(
+        <ServicesProvider services={handle.services as never}>
+          <WelcomeOverlay
+            engine={fake.engine}
+            notebookId={WELCOME_NOTEBOOK_ID}
+            widthClass="expanded"
+            hand="right"
+          />
+        </ServicesProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId('welcome-progress-pill'));
+      const row = screen.getByTestId('welcome-ex-ex4');
+      expect(within(row).getByText(approvedTitle)).toBeTruthy();
+      expect(within(row).getByText(approvedHint)).toBeTruthy();
+      expect(row.textContent).not.toContain('rough circle');
+    } finally {
+      unregisterOnboardingEngineContext(fake.engine);
       await handle.dispose();
     }
   });
