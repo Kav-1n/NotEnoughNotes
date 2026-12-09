@@ -943,13 +943,14 @@ test.describe('D4b Library shell and flush sidebar', () => {
 
       await page.goto('./#/trash');
       await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+      await setRootTextPercent(page, tc.pct);
+      await page.getByRole('button', { name: `Restore ${label}`, exact: true }).click();
+      // Show the banner after Restore so docStore.flush() does not clear save === 'error'.
       if (tc.cantSave) {
         await ensureCantSaveBanner(page);
       } else {
         await ensureUpdateBanner(page);
       }
-      await setRootTextPercent(page, tc.pct);
-      await page.getByRole('button', { name: `Restore ${label}`, exact: true }).click();
 
       const toast = page.getByTestId('nen-toast-pill');
       await expect(toast).toBeVisible();
