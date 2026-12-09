@@ -167,9 +167,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       // `Exports/`; signed out or without a sync engine, they save locally. Read once per notebook.
       writeExport: () => {
         const sync = services.sync;
-        return sync === undefined || sync.engine.status().account === null
-          ? null
-          : (notebookId, title, pdf) => sync.writeExport(notebookId, title, pdf);
+        return sync?.engine.status().account ? sync.writeExport.bind(sync) : null;
       },
       registerHost: (Component) => {
         cleanups.push(registerSlotFill('app.overlay', { id: 'b7.exportHost', Component }));
@@ -189,13 +187,14 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   );
   {
     // R8: Settings → Sync shows `sync.exportPdfBackups` while the exporter is registered. The registry loads by
-    // `import()` (the sync chunks already hold it), so the library entry carries only the call. B14's preloadError
-    // handler makes a failed chunk resolve undefined, so the catch covers the callback too.
+    // `import()` (the sync chunks already hold it), so the library entry carries only the call. It reads the module
+    // without destructuring: Vite turns a destructured `import()` into a larger tree-shaking wrapper, in the entry.
+    // B14's preloadError handler makes a failed chunk resolve undefined, so the catch covers the callback too.
     let exporterDisposed = false;
     let offExporter: (() => void) | null = null;
     void import('./sync/extensions')
-      .then(({ registerPdfBackupExporter }) => {
-        if (!exporterDisposed) offExporter = registerPdfBackupExporter(exportPdfBackups);
+      .then((extensions) => {
+        if (!exporterDisposed) offExporter = extensions.registerPdfBackupExporter(exportPdfBackups);
       })
       .catch(() => undefined);
     cleanups.push(() => {

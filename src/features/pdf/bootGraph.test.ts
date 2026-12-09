@@ -230,16 +230,17 @@ describe('compose region B7', () => {
     expect(region).toContain('const requestBlob = createLateRequestBlob(() => services.sync);');
     expect(region.match(/^\s*requestBlob,$/gm)).toHaveLength(2);
     expect(region.match(/\bwriteExport: \(\) => \{/g)).toHaveLength(1);
-    expect(region).toContain('sync === undefined || sync.engine.status().account === null');
     expect(region).toContain(
-      '(notebookId, title, pdf) => sync.writeExport(notebookId, title, pdf)',
+      'return sync?.engine.status().account ? sync.writeExport.bind(sync) : null;',
     );
   });
 
   it('registers the PDF backups with B11w’s exporter registry once, unregistering on dispose (R8)', () => {
     expect(region.match(/registerPdfBackupExporter\(/g)).toHaveLength(1);
+    // Not destructured, so Vite adds no tree-shaking wrapper to the library entry.
+    expect(region).toMatch(/import\('\.\/sync\/extensions'\)\s*\.then\(\(extensions\) => \{/);
     expect(region).toMatch(
-      /if \(!exporterDisposed\) offExporter = registerPdfBackupExporter\(exportPdfBackups\);/,
+      /if \(!exporterDisposed\) offExporter = extensions\.registerPdfBackupExporter\(exportPdfBackups\);/,
     );
     expect(region).toMatch(
       /cleanups\.push\(\(\) => \{\s*exporterDisposed = true;\s*offExporter\?\.\(\);\s*\}\);/,
