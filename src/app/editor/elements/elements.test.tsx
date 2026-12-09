@@ -1438,4 +1438,49 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('portals the non-modal card options menu inside the enclosing landmark with the menu name announced once (T12 d4d-contrast:427)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Landmark Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <div role="region" aria-label="Additional options" data-testid="overlay-landmark">
+            <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+          </div>
+        </ServicesProvider>,
+      );
+
+      const trigger = screen.getByRole('button', { name: 'Options for Landmark Card' });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      const landmark = screen.getByTestId('overlay-landmark');
+      const menus = screen.getAllByRole('menu', { name: 'Options for Landmark Card' });
+      expect(menus).toHaveLength(1);
+      const [menu] = menus;
+      if (!menu) throw new Error('Expected Options for Landmark Card menu');
+      expect(landmark.contains(menu)).toBe(true);
+      expect(menu.closest('[role="region"], main, aside, nav, header, footer')).toBe(landmark);
+      expect(screen.queryAllByRole('region', { name: 'Options for Landmark Card' })).toHaveLength(
+        0,
+      );
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('menu', { name: 'Options for Landmark Card' })).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
 });
