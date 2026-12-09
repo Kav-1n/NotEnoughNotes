@@ -1379,4 +1379,68 @@ describe('HF4c: focused text box 2-finger pinch handover (Rank 4)', () => {
     expect(rig.cam.zoomAt).toHaveBeenCalled();
     expect(rig.router.liveTokens).toBe(0);
   });
+
+  it('clears editableTouches when an editable touch lifts outside the viewport (no ghost finger)', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    const chrome = document.createElement('header');
+    document.body.append(chrome);
+    // Finger 1 starts inside focused editable, drags outside, and lifts over chrome.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(chrome, 'pointerup', {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 10,
+      timeStamp: 40,
+    });
+    // Subsequent 1-finger tap inside focused editable stays native with 0 live tokens.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 110,
+      clientY: 100,
+      timeStamp: 100,
+    });
+    expect(rig.router.liveTokens).toBe(0);
+    firePointer(editor, 'pointerup', {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 110,
+      clientY: 100,
+      timeStamp: 140,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+    // Subsequent 1-finger drag on canvas does not pair with a ghost finger.
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 300,
+      timeStamp: 200,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 200,
+      timeStamp: 230,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 200,
+      timeStamp: 260,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
 });

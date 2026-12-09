@@ -1028,10 +1028,16 @@ export function createRouter(options: RouterOptions): Router {
     return false;
   }
 
+  function clearEditable(id: number): boolean {
+    const hadTouch = editableTouches.delete(id);
+    const hadId = editableIds.delete(id);
+    if (hadTouch) syncWindowListeners();
+    return hadId;
+  }
+
   listen('pointerdown', (e) => {
     // A new down ends any earlier use of this id: an editable down whose up landed elsewhere must not mask it.
-    editableIds.delete(e.pointerId);
-    editableTouches.delete(e.pointerId);
+    clearEditable(e.pointerId);
     const type = asPointerType(e.pointerType);
     if (type === null || !host.isCanvasTarget(e.target)) return;
     const editable =
@@ -1041,7 +1047,10 @@ export function createRouter(options: RouterOptions): Router {
       editableIds.add(e.pointerId);
       if (type === 'touch') {
         const down = normalizePointerEvent(e, 'down', host.caps, host.config());
-        if (down !== null) editableTouches.set(e.pointerId, down);
+        if (down !== null) {
+          editableTouches.set(e.pointerId, down);
+          syncWindowListeners();
+        }
       }
       return;
     }
@@ -1052,6 +1061,7 @@ export function createRouter(options: RouterOptions): Router {
         host.tap?.(latest);
         handle(latest, false);
       }
+      syncWindowListeners();
     }
     const raw = normalizePointerEvent(e, 'down', host.caps, host.config());
     if (raw === null) return;
@@ -1103,8 +1113,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointerup', (e) => {
-    editableTouches.delete(e.pointerId);
-    if (editableIds.delete(e.pointerId)) return;
+    if (clearEditable(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'up', host.caps, host.config());
     if (raw === null) return;
     host.tap?.(raw);
@@ -1112,8 +1121,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointercancel', (e) => {
-    editableTouches.delete(e.pointerId);
-    if (editableIds.delete(e.pointerId)) return;
+    if (clearEditable(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'cancel', host.caps, host.config());
     if (raw === null) return;
     host.tap?.(raw);
@@ -1122,11 +1130,14 @@ export function createRouter(options: RouterOptions): Router {
 
   // Window fallback (B1b-fix ruling 7.1). A touch has no pointer capture, so its move, up or cancel can land outside
   // the viewport (over EditorChrome) and never reach the listeners above; its contact would then stay down and wedge
-  // every later two-finger gesture. While any contact is down, capture-phase window listeners route those events for
-  // live contacts. An event whose path runs through the viewport is left to the viewport listeners, so each event is
-  // handled once.
+  // every later two-finger gesture. While any contact or editable touch is down, capture-phase window listeners route
+  // those events for live contacts and clear editable touches that lift outside the viewport (HF4c finding 2).
   function onWindowPointer(e: PointerEvent): void {
-    if (!contacts.has(e.pointerId) || e.composedPath().includes(viewport)) return;
+    if (e.composedPath().includes(viewport)) return;
+    if (e.type === 'pointerup' || e.type === 'pointercancel') {
+      if (clearEditable(e.pointerId)) return;
+    }
+    if (!contacts.has(e.pointerId)) return;
     const kind: RawPointerKind =
       e.type === 'pointermove' ? 'move' : e.type === 'pointerup' ? 'up' : 'cancel';
     const start = performance.now();
@@ -1137,7 +1148,7 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   function syncWindowListeners(): void {
-    const want = !destroyed && contacts.size > 0;
+    const want = !destroyed && (contacts.size > 0 || editableTouches.size > 0);
     if (want === windowAttached) return;
     windowAttached = want;
     for (const type of WINDOW_POINTER_TYPES) {
@@ -1412,6 +1423,7 @@ export function createRouter(options: RouterOptions): Router {
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
     editableIds.clear();
     editableTouches.clear();
+    syncWindowListeners();
     // region B12 (the shield forgets contacts that ended without their events)
     palm?.reset?.();
     // endregion B12
