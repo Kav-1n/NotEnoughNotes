@@ -401,9 +401,7 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
 const TIP_QUIET_MS = 1_500;
 
 test.describe('[ONB-2] Contextual one-time tips', () => {
-  test('[ONB-2] shows once on trigger, never on second trigger, never while pen contact is held, and never with tips off (Ruling 8)', async ({
-    page,
-  }) => {
+  test('[ONB-2] shows once on trigger and never on second trigger (Ruling 8)', async ({ page }) => {
     // 1. Trigger once -> shows; second trigger -> shows nothing
     await page.goto('./#/');
     await waitForAppReady(page);
@@ -450,7 +448,7 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
     await page.waitForTimeout(TIP_QUIET_MS + 1_000);
     expect(await page.getByTestId('nen-toast-pill').isVisible()).toBe(false);
 
-    // Release pen contact -> tip now shows after 150 ms quiet window
+    // Release pen contact -> tip now shows after the 150 ms idle gate and 1.5 s quiet window
     await page.evaluate(() => {
       const PointerEventCtor = (
         globalThis as unknown as {
