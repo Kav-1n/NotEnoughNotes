@@ -38,8 +38,5 @@ export const ZOOM_STEP = 1.25;
  */
 export const WHEEL_ZOOM_FACTOR = 0.01;
 
-/** Settled zoom is rounded to 1/64 for tile rendering (ADR-0002 §6). */
-export const ZOOM_QUANTUM = 64;
-
 /** Duration of a smooth `scrollToPage` (ms); instant under reduced motion. */
 export const SMOOTH_SCROLL_MS = 300;
