@@ -628,6 +628,17 @@ test.describe('D4b Library shell and flush sidebar', () => {
       }
 
       if (vp.width >= 1024) {
+        const sidebarRect = await page.evaluate(() => {
+          const g = globalThis as unknown as GlobalDomLike;
+          const nav = g.document.querySelector('nav[aria-label="Library navigation"]');
+          const panel = nav?.parentElement;
+          return panel ? panel.getBoundingClientRect().right : 0;
+        });
+        expect(
+          hostBox?.x ?? 0,
+          `banner host overlaps pinned sidebar at ${String(vp.width)}`,
+        ).toBeGreaterThanOrEqual(sidebarRect);
+
         // Scroll sidebar nav to bottom so footer ("Turn on sync", "Settings") is checked against banner
         await page.evaluate(() => {
           const g = globalThis as unknown as GlobalDomLike;
