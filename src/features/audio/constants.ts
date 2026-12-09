@@ -338,6 +338,8 @@ export interface AudioService {
   dismissInterrupted(notebookId: string): void;
   startErrorFor?(notebookId: string): AudioStartError | null;
   dismissStartError?(notebookId: string): void;
+  savingWarningFor?(notebookId: string): AudioSaveProblem | null;
+  dismissSavingWarning?(notebookId: string): void;
   playerDiagnostics(): {
     readonly liveElementCount: number;
     readonly lastTransitionGapMs: number;

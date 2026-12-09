@@ -160,7 +160,7 @@ describe('src/features/audio/ui & extensionRuntime — RecordingPill, GlobalReco
     }
   });
 
-  it('mounts AudioEditorOverlay + AudioPlayerBar + 7 actions: scrubber keyboard (±10s/±15s/Home/End) & tap, speed cycle, Rename & danger-Dialog Delete', async () => {
+  it('mounts AudioEditorOverlay + AudioPlayerBar + 7 actions: scrubber keyboard (±5s/±15s/Home/End) & tap, speed cycle, Rename & danger-Dialog Delete', async () => {
     const h = await createTestServices();
     try {
       const nb = h.services.library.accessor.notebooks.create({ title: 'Player UI' });
@@ -361,13 +361,22 @@ describe('src/features/audio/ui & extensionRuntime — RecordingPill, GlobalReco
       // n5: Close button has specific accessible name "Close player"
       expect(screen.getByTestId('nen-audio-close').getAttribute('aria-label')).toBe('Close player');
 
-      // m5 & n1: selector has aria-haspopup="menu", menu has role="menu" + menuitemradio, hides tap hint while open, Escape returns focus to selector
+      // m5 & n1 & Rn1 & Rn3: selector has aria-haspopup="menu", menu shows formatted date from HlcTimestamp, Tab closes menu, Escape returns focus to selector
       const selectorBtn = screen.getByTestId('nen-audio-selector');
       expect(selectorBtn.getAttribute('aria-haspopup')).toBe('menu');
       fireEvent.click(selectorBtn);
-      expect(screen.getByRole('menu', { name: 'Recordings' })).toBeTruthy();
-      expect(screen.getByRole('menuitemradio').getAttribute('aria-checked')).toBe('true');
+      const menu = screen.getByRole('menu', { name: 'Recordings' });
+      expect(menu).toBeTruthy();
+      const radioItem = screen.getByRole('menuitemradio');
+      expect(radioItem.getAttribute('aria-checked')).toBe('true');
+      // Rn1: menu item shows formatted date from HlcTimestamp createdAt.ms (e.g. "Nov 14, 2023" or similar year)
+      expect(radioItem.textContent).toMatch(/· \d{2}:\d{2} · .+\d{4}/);
       expect(screen.queryByTestId('nen-audio-tap-hint')).toBeNull();
+      // Rn3: Tab inside the menu closes it
+      fireEvent.keyDown(menu, { key: 'Tab' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      fireEvent.click(selectorBtn);
+      expect(screen.getByRole('menu', { name: 'Recordings' })).toBeTruthy();
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByRole('menu')).toBeNull();
       expect(document.activeElement).toBe(selectorBtn);
@@ -504,12 +513,65 @@ describe('src/features/audio/ui & extensionRuntime — RecordingPill, GlobalReco
       fireEvent.click(screen.getByTestId('nen-audio-tap-hint-dismiss'));
       expect(screen.queryByTestId('nen-audio-tap-hint')).toBeNull();
 
-      // Close player (m5): Recordings pill reappears and receives focus
+      // Close player (m5, Rn2): Recordings pill reappears and receives focus
       fireEvent.click(screen.getByTestId('nen-audio-close'));
       await waitFor(() => {
         expect(screen.queryByTestId('nen-audio-player')).toBeNull();
-        expect(screen.getByTestId('nen-recordings-pill')).toBeTruthy();
+        expect(document.activeElement).toBe(screen.getByTestId('nen-recordings-pill'));
       });
+
+      // RM2: Recordings pill hides when any B8 banner is active
+      rerender(
+        <OverlayHost>
+          <AudioEditorOverlay
+            engine={fakeEngine}
+            audio={harness.audio}
+            notebookId={nb.id}
+            hand="right"
+            dock="top"
+            focusMode={false}
+            bannerActive
+          />
+        </OverlayHost>,
+      );
+      expect(screen.queryByTestId('nen-recordings-pill')).toBeNull();
+      rerender(
+        <OverlayHost>
+          <AudioEditorOverlay
+            engine={fakeEngine}
+            audio={harness.audio}
+            notebookId={nb.id}
+            hand="right"
+            dock="top"
+            focusMode={false}
+            bannerActive={false}
+          />
+        </OverlayHost>,
+      );
+      expect(screen.getByTestId('nen-recordings-pill')).toBeTruthy();
+
+      // Rm2: dismissing a B8 banner returns focus to a stable control (never document.body)
+      const dismissHarness = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+        captureOptions: { denyPermission: true },
+      });
+      await dismissHarness.audio.record(nb.id);
+      const rm2View = render(
+        <OverlayHost>
+          <button type="button" data-item-id="record">
+            Record audio
+          </button>
+          <ResumeRecordingBanner audio={dismissHarness.audio} notebookId={nb.id} />
+        </OverlayHost>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await waitFor(() => {
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Record audio' }));
+      });
+      rm2View.unmount();
+      await dismissHarness.audio.dispose();
 
       // Reopen player: tap hint stays hidden (m1)
       fireEvent.click(screen.getByTestId('nen-recordings-pill'));

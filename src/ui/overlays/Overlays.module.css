@@ -381,7 +381,7 @@
   position: fixed;
   inset-block-end: calc(
     max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
-      var(--size-touch-min) + var(--space-2)
+      var(--size-touch-min) + var(--space-2) + var(--nen-editor-bottom-clearance, 0px)
   );
   inset-inline: var(--size-edge-band);
   margin-inline: auto;

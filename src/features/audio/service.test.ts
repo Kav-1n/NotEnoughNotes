@@ -445,7 +445,7 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
     }
   });
 
-  it('recovers orphan recChunks on boot (existing notebook, missing entry, gone notebook -> recoveredFrom), skips live Web Locks, and never raises S13 banner (S14, A12)', async () => {
+  it('recovers orphan recChunks on boot (existing notebook, missing entry, gone notebook -> recoveredFrom), skips live Web Locks, and raises persisted reload notice for existing notebook (S14, A12, R1)', async () => {
     const sharedLocks = createFakeLockManager();
     const h = await createTestServices();
     try {
@@ -530,6 +530,12 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
         priorDurationMs: 2000,
       });
       expect(reloadPrompt?.offerPlayOnly).toBeFalsy();
+      // Rn4: reload notice is announced politely to screen readers
+      expect(
+        tabB.announcements.some((a) =>
+          a.includes('Recording stopped when NotEnoughNotes reloaded'),
+        ),
+      ).toBe(true);
       if (recoveredNb) {
         expect(tabB.audio.interruptedFor(recoveredNb.id)).toBeNull();
       }
@@ -769,14 +775,15 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       });
       expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: null });
 
-      // Chunk 2 fails (attempt 2) -> warning toast shown + savingProblem === 'quota'
+      // Chunk 2 fails (attempt 2) -> RM1 SafetyBanner warning (not blocking durationMs:0 toast) + savingProblem === 'quota'
       h.clock.advance(1_000);
       rec?.emitChunk(new Uint8Array([20]));
       await vi.waitFor(() => {
         expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: 'quota' });
       });
-      expect(harness.activeToasts).toContainEqual(
-        expect.objectContaining({ key: 'audio.saveWarningQuota', tone: 'warning', durationMs: 0 }),
+      expect(harness.audio.savingWarningFor?.(nb.id)).toBe('quota');
+      expect(harness.activeToasts.some((item) => item.key === 'audio.saveWarningQuota')).toBe(
+        false,
       );
 
       // Chunk 3 also sees attempt 3 fail (chunk 2 stays at head of pending queue!)
@@ -792,10 +799,8 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       await vi.waitFor(() => {
         expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: null });
       });
-      // Persistent warning toast was dismissed when writes recovered!
-      expect(harness.activeToasts.some((item) => item.key === 'audio.saveWarningQuota')).toBe(
-        false,
-      );
+      // Persistent warning banner was cleared when writes recovered!
+      expect(harness.audio.savingWarningFor?.(nb.id)).toBeNull();
 
       await harness.audio.stop();
 
@@ -865,15 +870,14 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       await vi.waitFor(() => {
         expect(harness.audio.state()).toMatchObject({ kind: 'recording', savingProblem: 'error' });
       });
-      expect(harness.activeToasts).toContainEqual(
-        expect.objectContaining({ key: 'audio.saveWarningError', tone: 'warning', durationMs: 0 }),
+      expect(harness.audio.savingWarningFor?.(nb.id)).toBe('error');
+      expect(harness.activeToasts.some((item) => item.key === 'audio.saveWarningError')).toBe(
+        false,
       );
 
       await expect(harness.audio.stop()).resolves.toBeUndefined();
       expect(harness.audio.state()).toEqual({ kind: 'idle' });
-      expect(harness.activeToasts.some((item) => item.key === 'audio.saveWarningError')).toBe(
-        false,
-      );
+      expect(harness.audio.savingWarningFor?.(nb.id)).toBeNull();
       expect(harness.toasts).toContainEqual(
         expect.objectContaining({ key: 'audio.partialSaveErrorToast', tone: 'danger' }),
       );
@@ -1187,6 +1191,51 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
         kind: 'playing',
         positionMs: 1_500,
       });
+
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('Rn8: never repeats a default recording name after deleting an earlier recording', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Unique Names' });
+      const harness = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+      });
+
+      // Record Recording 1
+      await harness.audio.record(nb.id);
+      h.clock.advance(1_100);
+      await harness.audio.stop();
+
+      // Record Recording 2
+      await harness.audio.record(nb.id);
+      h.clock.advance(1_100);
+      await harness.audio.stop();
+
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      const beforeDelete = nbAcc.recordings.list();
+      expect(beforeDelete.map((r) => r.title)).toEqual(['Recording 1', 'Recording 2']);
+
+      // Delete Recording 1, then record again -> must be "Recording 3" (never duplicate "Recording 2")
+      const rec1Id = beforeDelete[0]?.id;
+      if (!rec1Id) throw new Error('expected Recording 1');
+      await harness.audio.deleteRecording(nb.id, rec1Id);
+
+      await harness.audio.record(nb.id);
+      h.clock.advance(1_100);
+      await harness.audio.stop();
+
+      const after = nbAcc.recordings.list();
+      expect(after.map((r) => r.title)).toEqual(['Recording 2', 'Recording 3']);
 
       h.services.docStore.release(nbDocId);
       await harness.audio.dispose();

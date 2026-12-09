@@ -126,6 +126,8 @@ export interface AudioServiceRuntime {
   dismissInterrupted(notebookId: string): void;
   startErrorFor(notebookId: string): AudioStartError | null;
   dismissStartError(notebookId: string): void;
+  savingWarningFor(notebookId: string): AudioSaveProblem | null;
+  dismissSavingWarning(notebookId: string): void;
   playerDiagnostics(): {
     readonly liveElementCount: number;
     readonly lastTransitionGapMs: number;
@@ -199,6 +201,7 @@ export function createAudioServiceRuntime(
   let pendingFinalize: Promise<unknown> = Promise.resolve();
   const interruptedByNotebook = new Map<string, InterruptedRecordingPrompt>();
   const startErrorByNotebook = new Map<string, AudioStartError>();
+  const savingWarningByNotebook = new Map<string, AudioSaveProblem>();
   const isDisposedNow = (): boolean => disposed;
   const hasActiveRecNow = (): boolean => activeRec !== null;
   const isActivePlayerHandle = (h: ActivePlaybackHandle): boolean => activePlayer === h;
@@ -353,6 +356,7 @@ export function createAudioServiceRuntime(
     const rec = activeRec;
     activeRec = null;
     dismissWarningToastOf(rec);
+    savingWarningByNotebook.delete(rec.notebookId);
     const totalMs = Math.max(rec.priorDurationMs, Math.round(rec.session.totalOffsetMs()));
 
     setInterruptedPrompt(rec.notebookId, {
@@ -482,8 +486,22 @@ export function createAudioServiceRuntime(
           priorDurationMs = Math.max(resumePrompt.priorDurationMs, storedDuration);
         } else {
           recordingId = deps.ids.newId();
-          const liveCount = nbAcc.recordings.list().length;
-          title = t('audio.defaultTitle', { index: liveCount + 1 });
+          // Rn8: never repeat a live default recording name after deleting an earlier recording
+          const liveRecs = nbAcc.recordings.list();
+          const liveTitles = new Set(liveRecs.map((r) => r.title));
+          let maxIndex = 0;
+          for (const r of liveRecs) {
+            const m = /^Recording (\d+)$/.exec(r.title.trim());
+            if (m?.[1]) {
+              const n = Number.parseInt(m[1], 10);
+              if (Number.isFinite(n) && n > maxIndex) maxIndex = n;
+            }
+          }
+          let nextIndex = Math.max(maxIndex + 1, liveRecs.length + 1);
+          while (liveTitles.has(t('audio.defaultTitle', { index: nextIndex }))) {
+            nextIndex += 1;
+          }
+          title = t('audio.defaultTitle', { index: nextIndex });
           needsCreateRow = true;
           segmentIndex = 0;
           priorDurationMs = 0;
@@ -568,13 +586,14 @@ export function createAudioServiceRuntime(
             if (disposed || handleRef === null || activeRec !== handleRef) return;
             handleRef.savingProblem = problem;
             dismissWarningToastOf(handleRef);
+            // RM1: surface storage-full / save warnings via B8 SafetyBanner rather than a blocking durationMs:0 toast
             if (problem !== null) {
-              const dismiss = deps.showToast?.({
-                key: problem === 'quota' ? 'audio.saveWarningQuota' : 'audio.saveWarningError',
-                tone: 'warning',
-                durationMs: 0,
-              });
-              handleRef.dismissWarningToast = dismiss ?? null;
+              savingWarningByNotebook.set(notebookId, problem);
+              deps.announce?.(
+                t(problem === 'quota' ? 'audio.saveWarningQuota' : 'audio.saveWarningError'),
+              );
+            } else {
+              savingWarningByNotebook.delete(notebookId);
             }
             if (currentState.kind === 'recording' || currentState.kind === 'paused') {
               setState({ ...currentState, savingProblem: problem }, false);
@@ -668,6 +687,7 @@ export function createAudioServiceRuntime(
     const rec = activeRec;
     activeRec = null;
     dismissWarningToastOf(rec);
+    savingWarningByNotebook.delete(rec.notebookId);
     releaseWakeLockOf(rec);
     setState({ kind: 'idle' }, true);
 
@@ -1113,6 +1133,16 @@ export function createAudioServiceRuntime(
       }
     },
 
+    savingWarningFor(notebookId) {
+      return savingWarningByNotebook.get(notebookId) ?? null;
+    },
+
+    dismissSavingWarning(notebookId) {
+      if (savingWarningByNotebook.delete(notebookId)) {
+        stateEmitter.emit();
+      }
+    },
+
     playerDiagnostics() {
       if (activePlayer === null) return null;
       return {
@@ -1127,6 +1157,7 @@ export function createAudioServiceRuntime(
 
       // 1. Rehydrate device-local interrupted notices (S13 / M6) and drop any whose notebook was deleted (R1).
       let hydratedAny = false;
+      let hasReloadedNotice = false;
       try {
         const saved: unknown = await deps.store.tx(['meta'], 'readonly', (tx) =>
           tx.objectStore('meta').get(INTERRUPTED_PROMPTS_META_KEY),
@@ -1156,6 +1187,9 @@ export function createAudioServiceRuntime(
                 ...(offerPlayOnly ? { offerPlayOnly: true } : {}),
               });
               hydratedAny = true;
+              if (parsed.reason === 'reloaded') {
+                hasReloadedNotice = true;
+              }
             }
           }
           if (pruned) {
@@ -1202,9 +1236,14 @@ export function createAudioServiceRuntime(
           ...(offerPlayOnly ? { offerPlayOnly: true } : {}),
         });
         addedNotice = true;
+        hasReloadedNotice = true;
       }
 
       if (hydratedAny || addedNotice) {
+        if (hasReloadedNotice) {
+          // Rn4: announce the R1 reload notice politely to screen readers
+          deps.announce?.(`${t('audio.reloadedBannerTitle')}. ${t('audio.reloadedBannerBody')}`);
+        }
         stateEmitter.emit();
       }
     },

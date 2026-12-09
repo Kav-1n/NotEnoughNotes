@@ -39,6 +39,8 @@ export interface AudioPlayerBarProps {
   readonly state: Extract<AudioState, { readonly kind: 'playing' | 'pausedPlayback' }>;
   readonly recordings: readonly RecordingEntry[];
   readonly strokeTicks: readonly number[];
+  /** When false, parent overlay restores focus after player unmounts (Rn2). Defaults to true for standalone renders. */
+  readonly manageCloseFocus?: boolean;
 }
 
 const DEFAULT_FLAT_BARS: readonly number[] = Array.from({ length: 36 }, (_, i) =>
@@ -63,6 +65,7 @@ export function AudioPlayerBar({
   state,
   recordings,
   strokeTicks,
+  manageCloseFocus = true,
 }: AudioPlayerBarProps): JSX.Element {
   const scrubberHelpId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -121,15 +124,23 @@ export function AudioPlayerBar({
     () => buildWaveformBars(activeEntry?.segments ?? [], 36) ?? DEFAULT_FLAT_BARS,
     [activeEntry?.segments],
   );
-  // n7: memoise per-recording durations and formatted dates instead of recomputing on every tick
+  // n7 + Rn1: memoise per-recording durations and formatted dates (createdAt is an HlcTimestamp { ms, counter })
   const recordingMenuEntries = useMemo(
     () =>
       recordings.map((rec) => {
         const durMs = buildSegmentTimeline(rec.segments).totalDurationMs;
+        const rawCreatedAt: unknown = rec.createdAt;
+        const createdAtMs =
+          typeof rawCreatedAt === 'number'
+            ? rawCreatedAt
+            : typeof rawCreatedAt === 'object' &&
+                rawCreatedAt !== null &&
+                'ms' in rawCreatedAt &&
+                typeof (rawCreatedAt as { readonly ms?: unknown }).ms === 'number'
+              ? (rawCreatedAt as { readonly ms: number }).ms
+              : 0;
         const dateStr =
-          typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) && rec.createdAt > 0
-            ? formatDate(rec.createdAt)
-            : '';
+          Number.isFinite(createdAtMs) && createdAtMs > 0 ? formatDate(createdAtMs) : '';
         return {
           rec,
           durationStr: formatAudioDuration(durMs),
@@ -192,6 +203,9 @@ export function AudioPlayerBar({
     } else if (ev.key === 'End') {
       ev.preventDefault();
       items[items.length - 1]?.focus();
+    } else if (ev.key === 'Tab') {
+      // Rn3: WAI-ARIA menu pattern closes the menu on Tab
+      setMenuOpen(false);
     }
   };
 
@@ -622,7 +636,9 @@ export function AudioPlayerBar({
             onPointerDown={onPointerDownGuard}
             onClick={(ev) => {
               if (guardClick(ev)) return;
-              restoreFocusAfterClose(invokerRef.current);
+              if (manageCloseFocus) {
+                restoreFocusAfterClose(invokerRef.current);
+              }
               audio.closePlayer();
             }}
           >

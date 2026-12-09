@@ -97,6 +97,8 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     dismissInterrupted: (id) => rt?.dismissInterrupted(id),
     startErrorFor: (id) => rt?.startErrorFor(id) ?? null,
     dismissStartError: (id) => rt?.dismissStartError(id),
+    savingWarningFor: (id) => rt?.savingWarningFor(id) ?? null,
+    dismissSavingWarning: (id) => rt?.dismissSavingWarning(id),
     playerDiagnostics: () => rt?.playerDiagnostics() ?? null,
     dispose: () => {
       if (off) return Promise.resolve();

@@ -12,7 +12,7 @@
 
 - **Trigger:** `mic` button (`44×44 pt`) in the Editor Right Utility Pill (`expanded`/`wide`/`regular`) or Overflow menu (`medium`/`compact`).
 - **Palm-Safe Non-Writing Placement (`R12`):**
-  - When Toolbar is docked **Top** (default), **Left**, or **Right**: Audio Pill / Playback Bar sits in the **non-writing bottom corner** (`bottom: 24 pt, left: 20 pt` for right-handed default; `bottom: 24 pt, right: 20 pt` for left-handed `P1`, or centered if wide Playback Bar needs full span, always clearing `24 pt` bottom and `20 pt` side bands).
+  - When Toolbar is docked **Top** (default), **Left**, or **Right**: Audio Pill / Playback Bar / Recordings Pill sits in the **non-writing bottom corner** above the page pill (`bottom: 76 pt`, or `88 pt` below `744 pt`, `left: 20 pt` for right-handed default; `right: 20 pt` for left-handed `P1`, lifting above any active B8 banner with an `8 pt` gap and always clearing `20 pt` side bands).
   - When Toolbar is docked **Bottom**: Audio Pill floats cleanly at **`top: 20 pt`**, centered between Left Document Pill and Right Utility Pill (or at `top: 84 pt` on narrow screens).
   - **Palm Guard:** Audio controls carry `.nen-palm-guarded` (`data-pen-active="true"` ignores touches while a pen contact is active and during post-pen touch lockout) and require a deliberate tap so resting palms never pause or stop a lecture recording.
 - **Interrupted Recording Recovery (`AUD-1`, `R2f`, `R2h`):** Local 1-second chunk flushing runs silently (`recChunks` store, ADR-0003 §5); Screen Wake Lock stays active while recording.

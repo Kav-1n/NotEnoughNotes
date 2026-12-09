@@ -10,18 +10,24 @@
   }
 }
 
-/* Editor overlay anchor: sits in non-writing corner above PageIndicatorPill (76px from bottom) */
+/* Editor overlay anchor: sits in non-writing corner above PageIndicatorPill (76px from bottom) and clears any active B8 banner (RM1) */
 .editorAnchor {
   position: fixed;
   z-index: var(--z-toolbar);
   pointer-events: auto;
-  inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2));
+  inset-block-end: max(
+    calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2)),
+    calc(var(--nen-audio-banner-top, 0px) + var(--space-2))
+  );
   max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
 }
 
 @media (max-width: 743px) {
   .editorAnchor {
-    inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-5));
+    inset-block-end: max(
+      calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-5)),
+      calc(var(--nen-audio-banner-top, 0px) + var(--space-2))
+    );
   }
 }
 
