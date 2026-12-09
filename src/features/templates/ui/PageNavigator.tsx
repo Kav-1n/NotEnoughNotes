@@ -335,13 +335,22 @@ export function PageNavigator({
   );
   const showEndDropCard = !statusSnap.readOnly && (endRow + 1) * cols >= pages.length;
 
-  // Keep reading position across drawer/grid/Sheet switches (Ruling 1)
+  // Keep reading position and focused card across drawer/grid/Sheet switches (Ruling 1, KNOWN_ISSUES:226)
+  const focusedPageIdRef = useRef<string | null>(null);
+  const lastDragOverTsRef = useRef<number>(0);
   const lastViewRef = useRef<{
     modeKey: string;
     firstVisiblePage: number;
     atBottom: boolean;
     wasFocusedInList: boolean;
-  }>({ modeKey, firstVisiblePage: 0, atBottom: false, wasFocusedInList: false });
+    focusedPageId: string | null;
+  }>({
+    modeKey,
+    firstVisiblePage: 0,
+    atBottom: false,
+    wasFocusedInList: false,
+    focusedPageId: null,
+  });
 
   // Track latest firstVisiblePage for the current mode so a switch knows where the user was.
   useLayoutEffect(() => {
@@ -358,9 +367,15 @@ export function PageNavigator({
         scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - rowHeight,
       );
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
-      lastViewRef.current.wasFocusedInList = Boolean(
-        activeEl && gridListRef.current?.contains(activeEl),
-      );
+      const inList = Boolean(activeEl && gridListRef.current?.contains(activeEl));
+      lastViewRef.current.wasFocusedInList = inList;
+      if (inList && activeEl instanceof HTMLElement) {
+        const cardId = activeEl.closest('[data-page-id]')?.getAttribute('data-page-id') ?? null;
+        if (cardId !== null) {
+          focusedPageIdRef.current = cardId;
+          lastViewRef.current.focusedPageId = cardId;
+        }
+      }
     }
   }, [open, modeKey, firstVisibleRow, cols, pages.length, scrollTop, rowHeight]);
 
@@ -389,28 +404,32 @@ export function PageNavigator({
     if (lastViewRef.current.modeKey === modeKey) return;
     const anchorPage = lastViewRef.current.firstVisiblePage;
     const anchorAtBottom = lastViewRef.current.atBottom;
-    const restoreFocus = lastViewRef.current.wasFocusedInList;
+    const restoreFocus = lastViewRef.current.wasFocusedInList || focusedPageIdRef.current !== null;
+    const focusedId = focusedPageIdRef.current ?? lastViewRef.current.focusedPageId;
+    const focusedIdx = focusedId !== null ? pages.findIndex((p) => p.id === focusedId) : -1;
+    const targetPage = focusedIdx >= 0 ? focusedIdx : anchorPage;
     lastViewRef.current = {
       modeKey,
-      firstVisiblePage: anchorPage,
+      firstVisiblePage: targetPage,
       atBottom: anchorAtBottom,
       wasFocusedInList: false,
+      focusedPageId: focusedId,
     };
     setMeasuredPitch(null);
-    pendingAnchorRef.current = { page: anchorPage, atBottom: anchorAtBottom };
+    pendingAnchorRef.current = { page: targetPage, atBottom: anchorAtBottom };
     const el = scrollBodyRef.current;
     if (!el) return;
     if (el.clientHeight > 0) {
       setViewportHeight(el.clientHeight);
     }
-    const targetRow = Math.floor(anchorPage / cols);
+    const targetRow = Math.floor(targetPage / cols);
     const nextTop = anchorAtBottom ? el.scrollHeight : Math.max(0, targetRow * defaultRowHeight);
     el.scrollTop = nextTop;
     setScrollTop(el.scrollTop);
     if (restoreFocus && pages.length > 0) {
-      pendingFocusIndexRef.current = Math.max(0, Math.min(pages.length - 1, anchorPage));
+      pendingFocusIndexRef.current = Math.max(0, Math.min(pages.length - 1, targetPage));
     }
-  }, [open, modeKey, cols, defaultRowHeight, pages.length]);
+  }, [open, modeKey, cols, defaultRowHeight, pages]);
 
   // Ruling 6: measure actual row pitch (card height + grid row gap) via ResizeObserver.
   useLayoutEffect(() => {
@@ -475,9 +494,13 @@ export function PageNavigator({
     }
   }, [menuState]);
 
-  // Ruling 12: drag auto-scroll near top/bottom 48 px edge of scroll body.
+  // Ruling 12 & KNOWN_ISSUES:221: drag auto-scroll near top/bottom 48 px edge of scroll body;
+  // stops on dragend/drop (including document-level when source card virtualises away), dragleave,
+  // or > 150 ms without dragover.
   const stopDragAutoScroll = useCallback((): void => {
     dragPointerYRef.current = null;
+    draggedPageId.current = null;
+    lastDragOverTsRef.current = 0;
     if (dragRafRef.current !== null) {
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
@@ -490,11 +513,16 @@ export function PageNavigator({
     const tick = (): void => {
       const y = dragPointerYRef.current;
       const el = scrollBodyRef.current;
-      if (y === null || !el || draggedPageId.current === null) {
-        dragRafRef.current = null;
+      const now = performance.now();
+      if (
+        y === null ||
+        !el ||
+        draggedPageId.current === null ||
+        (lastDragOverTsRef.current > 0 && now - lastDragOverTsRef.current > 150)
+      ) {
+        stopDragAutoScroll();
         return;
       }
-      const now = performance.now();
       const dtSec = Math.min(0.25, Math.max(0.008, (now - lastTs) / 1000));
       lastTs = now;
       const rect = el.getBoundingClientRect();
@@ -521,13 +549,21 @@ export function PageNavigator({
       dragRafRef.current = requestAnimationFrame(tick);
     };
     dragRafRef.current = requestAnimationFrame(tick);
-  }, []);
+  }, [stopDragAutoScroll]);
 
   useEffect(() => {
-    return () => {
+    if (!open) return;
+    const onGlobalDragEnd = (): void => {
       stopDragAutoScroll();
     };
-  }, [stopDragAutoScroll]);
+    document.addEventListener('dragend', onGlobalDragEnd, true);
+    document.addEventListener('drop', onGlobalDragEnd, true);
+    return () => {
+      document.removeEventListener('dragend', onGlobalDragEnd, true);
+      document.removeEventListener('drop', onGlobalDragEnd, true);
+      stopDragAutoScroll();
+    };
+  }, [open, stopDragAutoScroll]);
 
   useEffect(() => {
     const el = scrollBodyRef.current;
@@ -922,7 +958,14 @@ export function PageNavigator({
           if (draggedPageId.current !== null) {
             ev.preventDefault();
             dragPointerYRef.current = ev.clientY;
+            lastDragOverTsRef.current = performance.now();
             ensureDragAutoScroll();
+          }
+        }}
+        onDragLeave={(ev) => {
+          const next = ev.relatedTarget;
+          if (!(next instanceof Node) || !ev.currentTarget.contains(next)) {
+            stopDragAutoScroll();
           }
         }}
         onDrop={() => {
@@ -938,6 +981,19 @@ export function PageNavigator({
             style={{
               paddingTop: `${String(startRow * rowHeight)}px`,
               paddingBottom: `${String(Math.max(0, totalRows - 1 - endRow) * rowHeight)}px`,
+            }}
+            onFocus={(ev) => {
+              const target = ev.target;
+              if (target instanceof HTMLElement) {
+                const pageId = target.closest('[data-page-id]')?.getAttribute('data-page-id');
+                if (pageId) focusedPageIdRef.current = pageId;
+              }
+            }}
+            onBlur={(ev) => {
+              const next = ev.relatedTarget;
+              if (next instanceof Node && !ev.currentTarget.contains(next)) {
+                focusedPageIdRef.current = null;
+              }
             }}
             onKeyDown={(ev: KeyboardEvent<HTMLDivElement>) => {
               const target = ev.target as HTMLElement | null;

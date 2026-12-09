@@ -554,6 +554,26 @@ export function CropOverlay({ engine }: { readonly engine: Engine }): JSX.Elemen
     (cb) => (controller ? controller.state.subscribe(cb) : () => undefined),
     () => (controller ? controller.state.getSnapshot() : null),
   );
+  const croppingPageId = snap?.cropping?.pageId ?? null;
+
+  // Exit crop mode if a selection (e.g. ⌘A) becomes non-empty or the active page changes (KNOWN_ISSUES:261).
+  useEffect(() => {
+    if (controller === null || croppingPageId === null) return;
+    const check = (): void => {
+      const sel = engine.getSnapshot('selection');
+      const pg = engine.getSnapshot('page');
+      if (!sel.empty || (pg.pageId !== null && pg.pageId !== croppingPageId)) {
+        controller.cancel();
+      }
+    };
+    const offSel = engine.subscribe('selection', check);
+    const offPage = engine.subscribe('page', check);
+    return () => {
+      offSel();
+      offPage();
+    };
+  }, [engine, controller, croppingPageId]);
+
   if (controller === null || snap?.cropping == null) return null;
   return <Session controller={controller} session={snap.cropping} revision={snap.revision} />;
 }
