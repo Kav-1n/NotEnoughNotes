@@ -2,10 +2,20 @@ import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Engine } from '@/engine';
+import {
+  parseTrace,
+  TRACE_FORMAT,
+  TRACE_VERSION,
+  type NenTrace,
+  type TraceRecorder,
+} from '@/engine/traces/trace';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
+import type { AnchorRect, MoreRowItem } from '@/ui/toolbar';
 import { ServicesProvider, type AppServices } from '../services';
 import { registerSlotFill, resetSlots } from '../slots';
 import { resetStatusStore, statusStore } from '../status';
+import { registerHudEngine, type HudEngineSource } from './hud/hudEngine';
+import { clearHudForced, setHudForcedByHook } from './hud/hudParam';
 
 interface FakeSession {
   engine: Engine;
@@ -26,6 +36,15 @@ let readyResult: () => Promise<void> = () => Promise.resolve();
 let engineMounted = true;
 let toolStyles: Record<string, unknown> = { ballpoint: {} };
 const engineListeners = new Map<string, Set<() => void>>();
+
+/** The More menu props EditorScreen last handed the (mocked) chrome. */
+interface ChromeMoreProps {
+  readonly moreExtraItems?: readonly MoreRowItem[];
+  readonly moreOpen?: boolean;
+  readonly onMoreOpenChange?: (open: boolean) => void;
+  readonly onActivate?: (id: string, anchorRect: AnchorRect) => void;
+}
+let chrome: ChromeMoreProps = {};
 
 vi.mock('./mountEngine', () => ({
   mountEngine(options: Record<string, unknown>) {
@@ -61,20 +80,25 @@ vi.mock('./mountEngine', () => ({
 }));
 
 vi.mock('@/ui/toolbar', () => ({
-  EditorChrome: (props: {
-    syncState?: string;
-    syncSlot?: (presentation: 'chipShort') => ReactNode;
-    statusRow?: ReactNode;
-    puckAccessory?: ReactNode;
-    pageIndicator?: ReactNode;
-  }) => (
-    <div data-testid="chrome" data-sync={props.syncState}>
-      {props.syncSlot?.('chipShort')}
-      {props.statusRow}
-      {props.puckAccessory}
-      {props.pageIndicator}
-    </div>
-  ),
+  EditorChrome: (
+    props: ChromeMoreProps & {
+      syncState?: string;
+      syncSlot?: (presentation: 'chipShort') => ReactNode;
+      statusRow?: ReactNode;
+      puckAccessory?: ReactNode;
+      pageIndicator?: ReactNode;
+    },
+  ) => {
+    chrome = props;
+    return (
+      <div data-testid="chrome" data-sync={props.syncState}>
+        {props.syncSlot?.('chipShort')}
+        {props.statusRow}
+        {props.puckAccessory}
+        {props.pageIndicator}
+      </div>
+    );
+  },
 }));
 
 const { default: EditorScreen } = await import('./EditorScreen');
@@ -87,6 +111,7 @@ let handle: TestServicesHandle;
 let services: AppServices;
 
 beforeEach(async () => {
+  chrome = {};
   sessions.length = 0;
   mountCalls.length = 0;
   pageUnavailable = false;
@@ -330,5 +355,173 @@ describe('EditorScreen', () => {
     expect(screen.getByTestId('tools-fill').textContent).toBe('ballpoint,highlighter');
     view.unmount();
     expect(engineListeners.get('toolSettings')?.size).toBe(0);
+  });
+});
+
+describe('EditorScreen More menu: Export ink trace (HF6)', () => {
+  const MORE_BUTTON: AnchorRect = {
+    left: 1120,
+    top: 8,
+    right: 1164,
+    bottom: 52,
+    width: 44,
+    height: 44,
+  };
+  const traceRow = (): MoreRowItem | undefined =>
+    chrome.moreExtraItems?.find((item) => item.label === 'Export ink trace');
+
+  afterEach(() => {
+    clearHudForced();
+  });
+
+  it('keeps Export ink trace out of the More menu while the diagnostics HUD is hidden', async () => {
+    render(screenFor());
+    await act(() => Promise.resolve());
+    expect(chrome.moreExtraItems).toBeDefined();
+    expect(traceRow()).toBeUndefined();
+  });
+
+  it('shows Export ink trace, with the download icon, while the diagnostics.hud setting is on', async () => {
+    render(screenFor());
+    await act(() => Promise.resolve());
+    expect(traceRow()).toBeUndefined();
+    await act(() => services.device.set('diagnostics.hud', true));
+    expect(traceRow()).toMatchObject({
+      label: 'Export ink trace',
+      icon: 'download',
+      group: 'help',
+    });
+    expect(traceRow()?.disabled).not.toBe(true);
+    // One row, after every other row of its group, at every width (a persistent extra item, Amendment 8).
+    expect(chrome.moreExtraItems?.filter((item) => item.label === 'Export ink trace')).toHaveLength(
+      1,
+    );
+    expect(chrome.moreExtraItems?.at(-1)).toBe(traceRow());
+    await act(() => services.device.set('diagnostics.hud', false));
+    expect(traceRow()).toBeUndefined();
+  });
+
+  it('shows Export ink trace while ?hud=1 or the e2e hook forces the HUD on', async () => {
+    render(screenFor());
+    await act(() => Promise.resolve());
+    act(() => {
+      setHudForcedByHook(true);
+    });
+    expect(services.device.get('diagnostics.hud')).toBe(false);
+    expect(traceRow()).toMatchObject({
+      label: 'Export ink trace',
+      icon: 'download',
+      group: 'help',
+    });
+    act(() => {
+      clearHudForced();
+    });
+    expect(traceRow()).toBeUndefined();
+  });
+
+  it("closes the menu, then downloads the mounted editor's trace ring and leaves it recording", async () => {
+    const ring: NenTrace = {
+      format: TRACE_FORMAT,
+      version: TRACE_VERSION,
+      recordedAt: '2026-12-09T21:40:00.000Z',
+      userAgent: 'iPad',
+      viewport: {
+        width: 1180,
+        height: 820,
+        dpr: 2,
+        zoom: 1.5,
+        fitWidth: true,
+        pageId: 'pg-7',
+        topPt: 12,
+      },
+      events: [
+        {
+          kind: 'down',
+          pointerId: 51,
+          pointerType: 'pen',
+          button: 0,
+          buttons: 1,
+          t: 0,
+          x: 300,
+          y: 240,
+          width: 1,
+          height: 1,
+          pressure: 0.4,
+          shiftKey: false,
+          altKey: false,
+          samples: [],
+          predicted: [],
+        },
+        {
+          kind: 'down',
+          pointerId: 7,
+          pointerType: 'touch',
+          button: 0,
+          buttons: 1,
+          t: 640,
+          x: 520,
+          y: 400,
+          width: 41.7,
+          height: 41.7,
+          pressure: 0.5,
+          shiftKey: false,
+          altKey: false,
+          samples: [],
+          predicted: [],
+        },
+      ],
+    };
+    const trace = {
+      recording: false,
+      ringSize: ring.events.length,
+      tap: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(() => null),
+      recent: vi.fn(() => ring),
+      setRing: vi.fn(),
+      clearRing: vi.fn(),
+    } satisfies TraceRecorder;
+    const source: HudEngineSource = {
+      diagnostics: {} as HudEngineSource['diagnostics'],
+      trace,
+      pageDocs: () => 1,
+      tileBytes: () => 0,
+    };
+    const unregister = registerHudEngine(source);
+    try {
+      const saveFile = vi.spyOn(services.bridge, 'saveFile');
+      const invoke = vi.spyOn(services.actions, 'invoke');
+      await services.device.set('diagnostics.hud', true);
+      render(screenFor());
+      await act(() => Promise.resolve());
+      act(() => {
+        chrome.onMoreOpenChange?.(true);
+      });
+      expect(chrome.moreOpen).toBe(true);
+      const row = traceRow();
+      if (row === undefined) throw new Error('no Export ink trace row');
+
+      act(() => {
+        chrome.onActivate?.(row.id, MORE_BUTTON);
+      });
+      // EditorScreen closes the menu itself (not only through the menu's own onClose).
+      expect(chrome.moreOpen).toBe(false);
+      expect(saveFile).toHaveBeenCalledTimes(1);
+      const [blob, name] = saveFile.mock.calls[0] ?? [];
+      if (blob === undefined) throw new Error('nothing saved');
+      expect(name).toMatch(/^notenoughnotes-\d{8}-\d{6}\.nentrace\.json$/);
+      expect(blob.type).toBe('application/json');
+      expect(parseTrace(JSON.parse(await blob.text()))).toEqual(ring);
+      expect(trace.recent).toHaveBeenCalledTimes(1);
+      // Exporting reads the ring; it never stops, clears or switches it off.
+      expect(trace.stop).not.toHaveBeenCalled();
+      expect(trace.clearRing).not.toHaveBeenCalled();
+      expect(trace.setRing).not.toHaveBeenCalled();
+      // The row is the editor's own, not a registry action.
+      expect(invoke).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
   });
 });
