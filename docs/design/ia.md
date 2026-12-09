@@ -477,7 +477,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `search.groupTextPdf` | `Typed text & PDFs` |
 | `search.groupHandwriting` | `Handwriting` |
 | `search.indexing` | `Updating search index…` |
-| `search.hwrOptInPrompt` | `Download the on-device English model (~60 MB) to search handwriting offline.` |
+| `search.hwrOptInPrompt` | `Download the on-device English model ({size}) to search handwriting offline.` |
 | `search.inNotePlaceholder` | `Find in notebook…` |
 | `search.hitCount` | `{current} of {total}` |
 | `sync.off` | `Sync is off` |
@@ -658,8 +658,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.backupImport` | `Import` |
 | `settings.backupExport` | `Export` |
 | `settings.hwrTitle` | `English handwriting model` |
-| `settings.hwrPrivacyNote` | `~60 MB download · Runs on this iPad. Your handwriting never leaves your device.` |
-| `settings.hwrDownload` | `Download (~60 MB)` |
+| `settings.hwrPrivacyNote` | `{size} download · Runs on this iPad. Your handwriting never leaves your device.` |
+| `settings.hwrDownload` | `Download ({size})` |
 | `settings.hwrDownloading` | `Downloading English handwriting model · {done} of {total} MB` |
 | `settings.hwrRecognizing` | `Recognizing handwriting · {done} of {total} pages` |
 | `settings.hwrRemove` | `Remove handwriting model` |

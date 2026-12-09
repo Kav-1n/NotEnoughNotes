@@ -361,7 +361,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
   const mutable = !readOnly;
 
   useEffect(() => {
-    if (!isSearching) return;
+    // B10 (R13, named exception): a registered search provider makes its own announcement.
+    if (!isSearching || searchProvider) return;
     const timer = window.setTimeout(() => {
       announce(
         notebooks.length === 1
@@ -372,7 +373,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [announce, isSearching, query, notebooks.length]);
+  }, [announce, isSearching, searchProvider, query, notebooks.length]);
 
   function navigate(target: Route) {
     mem.set('searchOrigin', null);

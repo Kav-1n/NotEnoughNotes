@@ -646,6 +646,31 @@ export const editorStrings = {
   // src: docs/design/screens/11-settings.md §2.3 (Double option of the 3-finger tap)
   'shortcuts.touchDoubleTap3': '3-finger double-tap',
   // endregion B12
+  // region B10
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.noMatches': '0 matches',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.prevMatch': 'Previous match',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.nextMatch': 'Next match',
+  // src: docs/design/screens/07-search.md §2.1 · PRD SRCH-1
+  'search.closeFind': 'Close find',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertNeedsModel':
+    'Convert to text uses the on-device English handwriting model. Download it once to continue.',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.converting': 'Recognizing handwriting…',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.previewLabel': 'Recognized text',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertApply': 'Convert',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertFailed': 'The ink could not be converted. It is unchanged.',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.nothingToConvert': 'No handwriting was recognized in the selection.',
+  // src: docs/design/screens/04-selection-objects.md (Convert to Text) · PRD SEL-3
+  'recognition.convertDone': 'Converted to text',
+  // endregion B10
   // region U2
   // src: docs/design/components.md §1.3
   'toolOptions.presetAdd': 'Save current pen as preset',

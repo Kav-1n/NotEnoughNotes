@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "pageIndex": 0,
+  "size": { "w": 612, "h": 792 },
+  "items": [
+    {
+      "str": "Photosynthesis in C4 plants",
+      "box": { "x": 72, "y": 90, "w": 220, "h": 14 },
+      "dir": "ltr",
+      "eol": true
+    },
+    {
+      "str": "Light reactions and the Calvin cycle",
+      "box": { "x": 72, "y": 110, "w": 244, "h": 14 },
+      "dir": "ltr",
+      "eol": true
+    }
+  ]
+}

@@ -9,6 +9,8 @@ import {
   type NenDocInput,
   type NenOmittedEntry,
 } from '@/features/export';
+import type { RecognitionClient } from '@/features/recognition'; // B10
+import type { SearchClient } from '@/features/search'; // B10
 import { type Clock, scheduleClockTimer } from '@/lib/clock';
 import { createEmitter, type Emitter, type Unsubscribe } from '@/lib/emitter';
 import { createIdFactory, type IdFactory } from '@/lib/ids';
@@ -129,7 +131,13 @@ export interface TestDeviceSettingValueMap {
   readonly 'library.recoveredDismissed': readonly string[];
   // endregion B9
   // region B10
-  // B10: search / recognition device-only state
+  // B10: the installed handwriting model (`null` until a verified download finishes)
+  readonly 'recognition.model': {
+    readonly id: string;
+    readonly revision: string;
+    readonly bytes: number;
+    readonly installedAt: number;
+  } | null;
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
@@ -246,6 +254,8 @@ export interface TestServices {
   // region B7
   // endregion B7
   // region B10
+  search?: SearchClient;
+  recognition?: RecognitionClient;
   // endregion B10
 }
 
@@ -504,6 +514,24 @@ const TEST_DEVICE_RULES: {
   },
   // endregion B8
   // region B10
+  'recognition.model': {
+    defaultValue: null,
+    parse(raw: unknown) {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+      const r = raw as Record<string, unknown>;
+      return typeof r.id === 'string' &&
+        r.id.length > 0 &&
+        typeof r.revision === 'string' &&
+        r.revision.length > 0 &&
+        typeof r.bytes === 'number' &&
+        Number.isFinite(r.bytes) &&
+        r.bytes >= 0 &&
+        typeof r.installedAt === 'number' &&
+        Number.isFinite(r.installedAt)
+        ? { id: r.id, revision: r.revision, bytes: r.bytes, installedAt: r.installedAt }
+        : null;
+    },
+  },
   // endregion B10
   // region B13
   'appearance.theme': testEnumRule(['system', 'light', 'dark'] as const, 'system'),

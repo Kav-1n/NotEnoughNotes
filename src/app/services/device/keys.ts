@@ -309,7 +309,37 @@ export const DEVICE_KEY_SPECS = {
   },
   // endregion B9
   // region B10
-  // B10: search / recognition device-only state
+  // B10: the installed handwriting model (`null` until a verified download finishes; SRCH-2, ADR-0005 §6).
+  'recognition.model': (() => {
+    interface RecognitionModelDeviceRecord {
+      readonly id: string;
+      readonly revision: string;
+      readonly bytes: number;
+      readonly installedAt: number;
+    }
+    const spec: DeviceKeySpec<RecognitionModelDeviceRecord | null> = {
+      defaultValue: null,
+      parse(raw: unknown): RecognitionModelDeviceRecord | null {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+        const r = raw as Record<string, unknown>;
+        if (
+          typeof r.id !== 'string' ||
+          r.id.length === 0 ||
+          typeof r.revision !== 'string' ||
+          r.revision.length === 0 ||
+          typeof r.bytes !== 'number' ||
+          !Number.isFinite(r.bytes) ||
+          r.bytes < 0 ||
+          typeof r.installedAt !== 'number' ||
+          !Number.isFinite(r.installedAt)
+        ) {
+          return null;
+        }
+        return { id: r.id, revision: r.revision, bytes: r.bytes, installedAt: r.installedAt };
+      },
+    };
+    return spec;
+  })(),
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)

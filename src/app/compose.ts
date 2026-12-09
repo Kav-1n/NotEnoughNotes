@@ -1,6 +1,7 @@
 import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B8
 import { createEditorRegistries } from '@/engine/registries';
 import { composeAudioLazily } from '@/features/audio/boot'; // B8
+import { bootSearch } from '@/features/search/boot'; // B10
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -42,6 +43,9 @@ import { hydrateTheme } from './theme/hydrateTheme'; // B13
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
+import { COVERS, readCover } from './library/covers'; // B10
+import { registerLibrarySearchProvider } from './library/search'; // B10
+import { bootRecognition } from '@/features/recognition/boot'; // B10
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -129,8 +133,6 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B8
   // GlobalRecordingPillFill lazy-registers in step 6 on first active recording so Library boot stays lean.
   // endregion B8
-  // region B10
-  // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
   noteHudLaunch(win.location); // B12: `?hud=1` before step 8's router normalizes the URL
   const keymap = createLazyKeymap({
@@ -197,6 +199,30 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     }),
   );
   // endregion B4
+  // region B10
+  // After step 7 (R1, the B4 precedent): the wires read services.library, services.device and the store. Only the
+  // boots are imported; each loads its wire (the client facade with the Library results or the Settings card) with
+  // `import()`, and the runtimes, the worker connections, minisearch and ORT load later still. Without an installed
+  // model nothing more of recognition loads; every model and ORT file comes from our origin's `BASE_URL` (R5).
+  cleanups.push(
+    bootSearch(services, {
+      createWorker: () =>
+        new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' }),
+      registerResults: registerLibrarySearchProvider,
+      coverColor: (value) => {
+        const cover = readCover(value);
+        return cover.kind === 'palette' ? COVERS[cover.id].color : null;
+      },
+    }),
+    bootRecognition(services, {
+      createWorker: () =>
+        new Worker(new URL('../workers/recognition.ts', import.meta.url), { type: 'module' }),
+      win,
+      registerCard: (Component) =>
+        registerSlotFill('settings.recognition', { id: 'b10.recognition', Component }),
+    }),
+  );
+  // endregion B10
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));

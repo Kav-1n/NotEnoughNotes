@@ -26,6 +26,7 @@
     "check:deps": "node scripts/check-deps.ts",
     "audit": "node scripts/audit.ts",
     "icons": "node scripts/icons.ts",
+    "fetch:models": "node scripts/fetch-models.ts",
     "gen:licenses": "node scripts/gen-licenses.ts",
     "ci": "node scripts/ci.ts"
   },

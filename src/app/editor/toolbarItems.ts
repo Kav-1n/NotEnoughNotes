@@ -75,6 +75,7 @@ const EXTRA_MORE = [
   ['audio.openPlayer', 'tools', 'audio-lines'],
   // endregion B8
   // region B10
+  ['find.inNotebook', 'page', 'file-search'],
   // endregion B10
   // region B14p
   ['tool.select:laser', 'tools', 'laser'],

@@ -6,9 +6,7 @@ import { openEditor, strokeCount } from './support/editor.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
 import { centreInViewport, pointer } from './support/pointer.ts';
 import {
-  fakeActionCalls,
   invokeAction,
-  registerFakeAction,
   selectionSnapshot,
   type SelectionHookSnapshot,
 } from './support/selection.ts';
@@ -285,15 +283,28 @@ test.describe('recolour and re-weight', () => {
 });
 
 test.describe('Convert to text', () => {
-  test('SEL-3 positive: a registered action shows the button and runs', async ({ page }) => {
+  // B10's real `selection.convertToText` (the coordinator allowed B10 to update this case): without the model the
+  // sheet offers the download, and Cancel leaves the ink as it was.
+  test('SEL-3 positive: the real action opens the Convert sheet, and Cancel keeps the ink', async ({
+    page,
+  }) => {
     await openEditor(page);
-    await registerFakeAction(page, 'selection.convertToText');
     await ink(page);
     await lassoWith(page, 'pen');
+    const strokes = await strokeCount(page);
     const button = bar(page).getByRole('button', { name: 'Convert to text' });
     await expect(button).toBeVisible();
     await button.click();
-    await expect.poll(() => fakeActionCalls(page, 'selection.convertToText')).toBe(1);
+    const sheet = page.getByRole('dialog', { name: 'Convert to text' });
+    await expect(
+      sheet.getByText(
+        'Convert to text uses the on-device English handwriting model. Download it once to continue.',
+      ),
+    ).toBeVisible();
+    await expect(sheet.getByRole('button', { name: /^Download \(/ })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(sheet).toBeHidden();
+    expect(await strokeCount(page)).toBe(strokes);
   });
 });
 
