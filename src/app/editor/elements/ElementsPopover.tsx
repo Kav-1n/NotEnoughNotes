@@ -46,6 +46,9 @@ import {
 import { elementsText, showElementsToast } from './strings';
 import { renderElementThumbnailCanvas } from './thumbnail';
 
+/** Time after the arming pointer's `pointerup` before an unclaimed click suppressor clears (T11a fix round 1, issue 4). */
+const CLICK_SUPPRESS_AFTER_UP_MS = 1_000;
+
 interface CardMenuAnchor {
   readonly left: number;
   readonly top: number;
@@ -324,9 +327,16 @@ export function ElementsPopover({
         ev.preventDefault();
         clearClickSuppressRef.current?.();
         const armingEvent = ev;
+        const armingPointerId = ev.pointerId;
+        let upTimer: ReturnType<typeof setTimeout> | null = null;
         const clear = (): void => {
+          if (upTimer !== null) {
+            clearTimeout(upTimer);
+            upTimer = null;
+          }
           document.removeEventListener('mousedown', suppressMouseDown, true);
           document.removeEventListener('click', swallowClick, true);
+          document.removeEventListener('pointerup', onPointerUp, true);
           document.removeEventListener('pointercancel', clear, true);
           document.removeEventListener('pointerdown', onNextPointerDown, true);
           document.removeEventListener('keydown', clear, true);
@@ -334,6 +344,9 @@ export function ElementsPopover({
             clearClickSuppressRef.current = null;
           }
         };
+        // Cheap guard: once pointerdown is cancelled, browsers send no compatibility mousedown for
+        // that press, but iPadOS Safari might still send one after a cancelled touch pointerdown
+        // (unverified; H1 checks it on an iPad).
         const suppressMouseDown = (mdEv: MouseEvent): void => {
           mdEv.preventDefault();
         };
@@ -342,12 +355,18 @@ export function ElementsPopover({
           clickEv.stopPropagation();
           clear();
         };
+        const onPointerUp = (upEv: PointerEvent): void => {
+          if (upEv.pointerId !== armingPointerId) return;
+          document.removeEventListener('pointerup', onPointerUp, true);
+          upTimer = setTimeout(clear, CLICK_SUPPRESS_AFTER_UP_MS);
+        };
         const onNextPointerDown = (nextEv: PointerEvent): void => {
           if (nextEv === armingEvent) return;
           clear();
         };
         document.addEventListener('mousedown', suppressMouseDown, true);
         document.addEventListener('click', swallowClick, true);
+        document.addEventListener('pointerup', onPointerUp, true);
         document.addEventListener('pointercancel', clear, true);
         document.addEventListener('pointerdown', onNextPointerDown, true);
         document.addEventListener('keydown', clear, true);
