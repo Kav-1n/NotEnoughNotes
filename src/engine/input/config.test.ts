@@ -35,7 +35,7 @@ describe('[GEST-1][INK-6] INPUT_CONFIG', () => {
   it('has the palm defaults and ranges of ADR-0006 §2', () => {
     const palm = Object.fromEntries(PALM_CONFIG_NAMES.map((n) => [n, INPUT_CONFIG[n]]));
     expect(palm).toEqual({
-      contactSizePt: { value: 80, min: 64, max: 112 },
+      contactSizePt: { value: 88, min: 64, max: 112 },
       penLockoutMs: { value: 300, min: 100, max: 600 },
       grazingMs: { value: 50, min: 0, max: 120 },
       penArrivalMs: { value: 750, min: 300, max: 1500 },

@@ -367,7 +367,10 @@ export function populateWelcomeNotebook(options: PopulateWelcomeOptions): void {
       frame: WELCOME_LAYOUT.ex4Prompt,
       z: 'a1',
       createdAt,
-      content: buildTextContent(`4. ${t('onboarding.ex4Title')}\n${t('onboarding.ex4Hint')}`),
+      // Frozen welcome-v1 seed text, not the live card copy (ADR-0003 §1; see ./strings.ts).
+      content: buildTextContent(
+        `4. ${tOnboarding('onboarding.seedV1Ex4Title')}\n${tOnboarding('onboarding.seedV1Ex4Hint')}`,
+      ),
       style: { face: 'inter', size: 14, color: '#191820' },
       autoWidth: false,
     },

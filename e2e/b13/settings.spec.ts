@@ -1,5 +1,5 @@
 import { expectNoAxeViolations } from '../support/axe.ts';
-import { fingerDrag, fingerTap, IPAD_FINGERTIP_PT } from '../support/fingers.ts';
+import { fingerDrag, fingerSequence, fingerTap, IPAD_FINGERTIP_PT } from '../support/fingers.ts';
 import { setColorScheme } from '../support/media.ts';
 import { shot } from '../support/shot.ts';
 import { expect, test, waitForAppReady } from '../support/test.ts';
@@ -369,15 +369,54 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(details).toHaveAttribute('open', '');
     const contact = page.getByTestId('b12-row-palm.contactSizePt');
     await contact.scrollIntoViewIfNeeded();
-    await expect(contact.getByRole('slider')).toHaveValue('80');
-    await expect(contact).toContainText('80 pt');
+    await expect(contact.getByRole('slider')).toHaveValue('88');
+    await expect(contact).toContainText('88 pt');
     await shot(page, testInfo, 'hf1-palm-contact-80-light-landscape');
 
     await page.setViewportSize({ width: 820, height: 1180 });
     await setColorScheme(page, 'dark');
     await contact.scrollIntoViewIfNeeded();
-    await expect(contact.getByRole('slider')).toHaveValue('80');
+    await expect(contact.getByRole('slider')).toHaveValue('88');
     await shot(page, testInfo, 'hf1-palm-contact-80-dark-portrait');
+  });
+
+  test('[GEST-1] Test Pad accepts growing-width scroll and 83.4 pt two-finger tap while rejecting 93.8 pt palm (HF4b)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await setColorScheme(page, 'light');
+    await page.goto('./#/settings/gestures');
+    await waitForAppReady(page);
+
+    const pad = page.locator('[data-testid="b12-test-pad-host"] canvas').first();
+    await expect(pad).toBeVisible();
+
+    // Growing-width 1-finger scroll (41.7 -> 83.4 pt) lights 1-Finger Scroll, not Palm Ignored.
+    await fingerDrag(
+      pad,
+      [{ x: 140, y: 140 }],
+      { x: 0, y: -90 },
+      { steps: 4, widths: [IPAD_FINGERTIP_PT, 52.1, 62.5, 72.9, 83.4] },
+    );
+    await expect(page.getByTestId('test-pad-chip-scroll1')).toHaveAttribute('data-active', 'true');
+    await expect(page.getByTestId('test-pad-chip-palm')).toHaveCount(0);
+
+    // 2-finger tap with one finger at 83.4 pt lights 2-Finger Undo, not Palm Ignored.
+    await fingerSequence(pad, [
+      { type: 'down', finger: 0, x: 120, y: 100, t: 0, width: 52.1, height: 52.1 },
+      { type: 'down', finger: 1, x: 200, y: 100, t: 8, width: 83.4, height: 83.4 },
+      { type: 'up', finger: 0, x: 120, y: 100, t: 38, width: 52.1, height: 52.1 },
+      { type: 'up', finger: 1, x: 200, y: 100, t: 40, width: 83.4, height: 83.4 },
+    ]);
+    await expect(page.getByTestId('test-pad-chip-undo2')).toHaveAttribute('data-active', 'true');
+    await expect(page.getByTestId('test-pad-chip-palm')).toHaveCount(0);
+
+    // A 93.8 pt palm lights Palm Ignored.
+    await fingerSequence(pad, [
+      { type: 'down', finger: 0, x: 160, y: 100, t: 0, width: 93.8, height: 93.8 },
+      { type: 'up', finger: 0, x: 160, y: 100, t: 30, width: 93.8, height: 93.8 },
+    ]);
+    await expect(page.getByTestId('test-pad-chip-palm')).toHaveAttribute('data-active', 'true');
   });
 
   test('[SET-2] About renders branding, version, lazy licences viewer, and passes axe light & dark', async ({

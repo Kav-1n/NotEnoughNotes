@@ -5,8 +5,10 @@ import {
   MAX_SAMPLES,
   SHAPE_KIND,
   TOOL,
+  createOutlineBuilder,
   decodeStroke,
   outlineStroke,
+  recognizeShape,
   shapeSamples,
   type Outline,
   type PointerReading,
@@ -15,6 +17,18 @@ import {
 import { DEFAULT_GESTURES, createNotebookHistory, prefsOf, type PageAccessor } from '@/model';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createFakeClock } from '@/test/data';
+import { shapeCorpus } from '@/test/ink/shapeCorpus';
+import {
+  CAPITALS_AND_DIGITS,
+  DELIBERATE_SHAPES,
+  HIGHLIGHTER_NEVER,
+  HIGHLIGHTER_STRAIGHT,
+  TABLE_C_STROKES,
+  UNITS_PER_X_HEIGHT,
+  trace,
+  type CorpusStroke,
+  type Trace,
+} from '@/test/ink/handwritingCorpus';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { createActionRegistry } from '../actions';
 import { createDefaultToolSettings } from '../core/defaults';
@@ -56,6 +70,7 @@ import {
   getToolsRuntime,
   installTools,
 } from './index';
+import { steadyLiftReadings } from './pen';
 import { DEFAULT_ERASER_OPTIONS } from './toolsState';
 
 function reading(x: number, y: number, t: number, pressure = 0.5): PointerReading {
@@ -142,6 +157,8 @@ async function createRig(
     reducedMotion?: boolean;
     hoverPreview?: boolean;
     consumeStrokeEnd?: boolean;
+    /** Camera zoom (CSS px per page pt), read by the HF3 hold snap size gate; default 1. */
+    zoom?: number;
   } = {},
 ) {
   const clock = createFakeClock(1000);
@@ -210,6 +227,7 @@ async function createRig(
   let activeId: ToolId = BALLPOINT_ID;
   const gestures: GestureEvent[] = [];
   const haptics: string[] = [];
+  const hapticCalls: { kind: string; at: { x: number; y: number }; pageId?: string }[] = [];
   const wetDraws: { outline: Outline; paint: WetPaint }[] = [];
   let wetClears = 0;
   let overlayRequests = 0;
@@ -278,8 +296,8 @@ async function createRig(
   };
 
   const camera = {
-    state: () => ({ pageId: 'p1', topPt: 0, zoom: 1, fitWidth: true }),
-    zoom: () => 1,
+    state: () => ({ pageId: 'p1', topPt: 0, zoom: opts.zoom ?? 1, fitWidth: true }),
+    zoom: () => opts.zoom ?? 1,
     fitWidthZoom: () => 1,
     isFitWidth: () => true,
     minZoom: () => 0.5,
@@ -346,8 +364,9 @@ async function createRig(
     clock,
     settings: install.settings,
     invalidate: () => undefined,
-    haptic: (kind) => {
+    haptic: (kind, at, pageId) => {
       haptics.push(kind);
+      hapticCalls.push(pageId === undefined ? { kind, at } : { kind, at, pageId });
     },
     strings: TEST_STRINGS,
     strokeEnd: {
@@ -384,6 +403,7 @@ async function createRig(
     ctx,
     gestures,
     haptics,
+    hapticCalls,
     wetDraws,
     strokeEndCandidates,
     storedStrokes,
@@ -1981,4 +2001,407 @@ describe('B3-fix3 rulings 2 & 8 (real-tool overlay lifecycle, MAX_SAMPLES cap)',
       expect(overCap.haptics).toEqual([]);
     },
   );
+});
+
+describe('HF3 hold snap size gate, tip pulse seam and steady lift pressure', () => {
+  type Rig = Awaited<ReturnType<typeof createRig>>;
+  /** Page origin of the HF3 strokes, pt. */
+  const ORIGIN = 120;
+  /** A rest long enough for the 450 ms timer even when tremor moves the anchor once early in it. */
+  const HOLD_MS = 1000;
+
+  function corpusStroke(list: readonly CorpusStroke[], name: string): CorpusStroke {
+    const found = list.find((s) => s.name === name);
+    if (found === undefined) throw new Error(`no corpus stroke named ${name}`);
+    return found;
+  }
+
+  /**
+   * Draws `tr` (CSS px, ms) with `tool` at `zoom` (page pt = px / zoom): one reading per event with the fake clock
+   * advanced between readings, then a lift at the last position. Returns the tip in page pt.
+   */
+  function drawTrace(rig: Rig, tool: Tool, tr: Trace, zoom: number): { x: number; y: number } {
+    let prevT = tr.t[0] ?? 0;
+    let last = reading(ORIGIN, ORIGIN, 0);
+    for (let i = 0; i < tr.x.length; i++) {
+      const t = tr.t[i] ?? prevT;
+      rig.clock.advance(t - prevT);
+      prevT = t;
+      last = reading(ORIGIN + (tr.x[i] ?? 0) / zoom, ORIGIN + (tr.y[i] ?? 0) / zoom, t);
+      if (i === 0) tool.onPointerDown(pointer([last]));
+      else tool.onPointerMove(pointer([last]));
+    }
+    tool.onPointerUp(pointer([last]));
+    return { x: last.x, y: last.y };
+  }
+
+  const holdShapes = (rig: Rig) => rig.gestures.filter((g) => g.kind === 'holdShape');
+
+  it.each([1, 2.5])(
+    'pen at zoom %s: letters held 1 s at an x-height of 18 px stay as written (no shape, haptic or gesture)',
+    async (zoom) => {
+      const rig = await createRig({ reducedMotion: true, zoom });
+      try {
+        const pen = rig.makeTool(createBallpoint);
+        const glyphs = [
+          corpusStroke(TABLE_C_STROKES, 'l (down-stroke)'),
+          corpusStroke(TABLE_C_STROKES, 'o'),
+          corpusStroke(TABLE_C_STROKES, 'w'),
+          corpusStroke(CAPITALS_AND_DIGITS, 'O'),
+          corpusStroke(CAPITALS_AND_DIGITS, 'D'),
+          corpusStroke(CAPITALS_AND_DIGITS, 'L'),
+        ];
+        for (const [i, glyph] of glyphs.entries()) {
+          const tr = trace(glyph.vs, {
+            scale: 18 / UNITS_PER_X_HEIGHT,
+            speed: 20,
+            amp: 0,
+            seed: i + 1,
+            holdAt: 'end',
+            holdMs: HOLD_MS,
+          });
+          drawTrace(rig, pen, tr, zoom);
+        }
+        const stored = rig.storedStrokes();
+        expect(stored).toHaveLength(glyphs.length);
+        expect(stored.map((s) => s.shape)).toEqual(glyphs.map(() => undefined));
+        expect(rig.haptics).toEqual([]);
+        expect(holdShapes(rig)).toEqual([]);
+      } finally {
+        rig.destroy();
+      }
+    },
+  );
+
+  it.each([1, 2.5])(
+    'pen at zoom %s: a deliberate line, box and circle held 1 s still snap, with one alignment haptic at the tip',
+    async (zoom) => {
+      const cases: [string, number][] = [
+        ['line 160 px at 30°', SHAPE_KIND.line],
+        ['rectangle 100 × 50 px', SHAPE_KIND.rectangle],
+        ['circle 70 px', SHAPE_KIND.ellipse],
+      ];
+      for (const [i, [name, kind]] of cases.entries()) {
+        const rig = await createRig({ reducedMotion: true, zoom });
+        try {
+          const pen = rig.makeTool(createBallpoint);
+          const tr = trace(corpusStroke(DELIBERATE_SHAPES, name).vs, {
+            scale: 1,
+            speed: 250,
+            amp: 0,
+            seed: i + 1,
+            holdAt: 'end',
+            holdMs: HOLD_MS,
+          });
+          const tip = drawTrace(rig, pen, tr, zoom);
+          expect(
+            rig.storedStrokes().map((s) => s.shape?.kind),
+            name,
+          ).toEqual([kind]);
+          expect(rig.hapticCalls, name).toHaveLength(1);
+          const [call] = rig.hapticCalls;
+          expect(call?.kind).toBe('alignment');
+          expect(call?.pageId).toBe('p1');
+          expect(call?.at.x ?? Number.NaN).toBeCloseTo(tip.x, 6);
+          expect(call?.at.y ?? Number.NaN).toBeCloseTo(tip.y, 6);
+          expect(holdShapes(rig), name).toHaveLength(1);
+        } finally {
+          rig.destroy();
+        }
+      }
+    },
+  );
+
+  it('highlighter at zoom 1.79: a held 120 px stroke straightens; a held circle, zigzag, check mark or short stroke stays', async () => {
+    const zoom = 1.79;
+    const run = async (vs: CorpusStroke['vs'], jitter: number, seed: number) => {
+      const rig = await createRig({ reducedMotion: true, zoom });
+      try {
+        const tool = rig.makeTool(createHighlighter);
+        const tr = trace(vs, {
+          scale: 1,
+          speed: 250,
+          amp: 0,
+          seed,
+          holdAt: 'end',
+          holdMs: HOLD_MS,
+          jitter,
+        });
+        drawTrace(rig, tool, tr, zoom);
+        return {
+          kinds: rig.storedStrokes().map((s) => s.shape?.kind),
+          haptics: [...rig.haptics],
+        };
+      } finally {
+        rig.destroy();
+      }
+    };
+    for (const [i, c] of HIGHLIGHTER_STRAIGHT.entries()) {
+      const out = await run(c.vs, c.jitter, i + 1);
+      expect(out.kinds, c.name).toEqual([SHAPE_KIND.line]);
+      expect(out.haptics, c.name).toEqual(['alignment']);
+    }
+    for (const [i, c] of HIGHLIGHTER_NEVER.entries()) {
+      const out = await run(c.vs, c.jitter, i + 11);
+      expect(out.kinds, c.name).toEqual([undefined]);
+      expect(out.haptics, c.name).toEqual([]);
+    }
+  });
+
+  it('the Shapes tool still fits handwriting-size shapes as before: it does not use the hold gate', async () => {
+    const rig = await createRig({ reducedMotion: true, zoom: 1 });
+    try {
+      const style = rig.install.settings.style(BALLPOINT_ID);
+      const circle = Array.from({ length: 49 }, (_, i): [number, number] => {
+        const a = (i / 48) * 2 * Math.PI;
+        return [20 + 10 * Math.cos(a), 20 + 10 * Math.sin(a)];
+      });
+      const box: [number, number][] = [
+        [0, 0],
+        [36, 0],
+        [36, 20],
+        [0, 20],
+        [0, 0],
+      ];
+      const shortLine: [number, number][] = [
+        [0, 0],
+        [30, 0],
+      ];
+      const shapes: [string, [number, number][]][] = [
+        ['circle 20 pt', circle],
+        ['box 36 × 20 pt', box],
+        ['line 30 pt', shortLine],
+      ];
+      for (const [name, vs] of shapes) {
+        const readings = trace(vs, {
+          scale: 1,
+          speed: 200,
+          amp: 0,
+          seed: 1,
+          holdAt: 'none',
+          holdMs: 0,
+        });
+        const pts = readings.x.map((x, i) =>
+          reading(ORIGIN + x, ORIGIN + (readings.y[i] ?? 0), readings.t[i] ?? 0),
+        );
+        // What the Shapes tool's own recogniser makes of these samples (it is not gated).
+        const builder = createOutlineBuilder({
+          tool: TOOL.ballpoint,
+          style,
+          pointerType: 'pen',
+          twistSeen: false,
+        });
+        builder.push(pts);
+        const expected = recognizeShape(
+          builder.finish({ createdAt: rig.ctx.hlc.now() }).stroke.samples,
+        );
+        expect(expected, name).not.toBeNull();
+
+        const before = rig.storedStrokes().length;
+        const tool = rig.makeTool(createShapeTool);
+        tool.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+        for (const r of pts.slice(1)) tool.onPointerMove(pointer([r]));
+        tool.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
+        const stored = rig.storedStrokes();
+        expect(stored.length, name).toBe(before + 1);
+        const kinds = stored.map((s) => s.shape?.kind);
+        expect(kinds.at(-1), name).toBe(expected?.kind);
+      }
+      expect(rig.haptics).toEqual([]);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it.each([0.5, 2.5])(
+    'the Shapes tool at zoom %s commits what recognizeShape makes of the shape corpus, at full and handwriting size',
+    async (zoom) => {
+      const rig = await createRig({ reducedMotion: true, zoom });
+      try {
+        const style = rig.install.settings.style(BALLPOINT_ID);
+        const items = shapeCorpus(7, 2);
+        let fitted = 0;
+        for (const [i, item] of items.entries()) {
+          for (const scale of [1, 0.15]) {
+            const name = `${item.category} #${String(i)} × ${String(scale)}`;
+            let minX = Infinity;
+            let minY = Infinity;
+            for (let k = 0; k < item.x.length; k++) {
+              minX = Math.min(minX, item.x[k] ?? 0);
+              minY = Math.min(minY, item.y[k] ?? 0);
+            }
+            const pts = Array.from(item.x, (x, k) =>
+              reading(
+                ORIGIN + (x - minX) * scale,
+                ORIGIN + ((item.y[k] ?? 0) - minY) * scale,
+                k * 4,
+              ),
+            );
+            // What the Shapes tool's own commit makes of these samples: recognise, then keep the fit only if valid.
+            const builder = createOutlineBuilder({
+              tool: TOOL.ballpoint,
+              style,
+              pointerType: 'pen',
+              twistSeen: false,
+            });
+            builder.push(pts);
+            const raw = builder.finish({ createdAt: rig.ctx.hlc.now() }).stroke;
+            const fit = recognizeShape(raw.samples);
+            const expected = fit !== null && shapeSamples(fit, raw) !== null ? fit : null;
+            if (expected !== null) fitted++;
+
+            const before = rig.storedStrokes().length;
+            const tool = rig.makeTool(createShapeTool);
+            tool.onPointerDown(pointer([pts[0] ?? reading(0, 0, 0)]));
+            for (const r of pts.slice(1)) tool.onPointerMove(pointer([r]));
+            tool.onPointerUp(pointer([pts.at(-1) ?? reading(0, 0, 0)]));
+            const stored = rig.storedStrokes();
+            expect(stored.length, name).toBe(before + 1);
+            const shape = stored.at(-1)?.shape;
+            expect(shape?.kind, name).toBe(expected?.kind);
+            // Lines may be angle-locked by the tool; every other fit is stored as recognised.
+            if (expected !== null && expected.kind !== SHAPE_KIND.line) {
+              const got = Array.from(shape?.params ?? []);
+              expect(got, name).toHaveLength(expected.params.length);
+              for (const [k, v] of expected.params.entries()) {
+                expect(got[k] ?? Number.NaN, `${name} param ${String(k)}`).toBeCloseTo(v, 3);
+              }
+            }
+          }
+        }
+        // The corpus exercises fits at both sizes, including many far below the hold gate's floors.
+        expect(fitted).toBeGreaterThan(items.length);
+        expect(rig.haptics).toEqual([]);
+        expect(holdShapes(rig)).toEqual([]);
+      } finally {
+        rig.destroy();
+      }
+    },
+  );
+
+  describe('option D: steady pressure at the lift', () => {
+    const up = (x: number, y: number, t: number): PointerReading => ({
+      ...reading(x, y, t, 0),
+      buttons: 0,
+    });
+
+    it('steadyLiftReadings keeps the last measured pressure for pressure-0 and non-finite pen readings only', () => {
+      const lift = [reading(1, 1, 10, 0.4), up(1, 1, 18)];
+      expect(steadyLiftReadings(lift, 'pen', 'measured', 0.6).map((r) => r.pressure)).toEqual([
+        0.4, 0.4,
+      ]);
+      expect(steadyLiftReadings([up(1, 1, 18)], 'pen', 'measured', 0.6)[0]?.pressure).toBe(0.6);
+      const nan = [{ ...reading(1, 1, 18), pressure: Number.NaN }];
+      expect(steadyLiftReadings(nan, 'pen', 'measured', 0.3)[0]?.pressure).toBe(0.3);
+      // Readings are copied, never changed in place.
+      expect(lift[1]?.pressure).toBe(0);
+      // Untouched: no zero reading, pressure not measured (simulated or pending), touch, mouse, no pressure yet.
+      const full = [reading(1, 1, 18, 0.5)];
+      expect(steadyLiftReadings(full, 'pen', 'measured', 0.6)).toBe(full);
+      for (const source of ['simulated', 'pending'] as const) {
+        expect(steadyLiftReadings(lift, 'pen', source, 0.6)).toBe(lift);
+      }
+      for (const type of ['touch', 'mouse'] as const) {
+        expect(steadyLiftReadings(lift, type, 'measured', 0.6)).toBe(lift);
+      }
+      expect(steadyLiftReadings(lift, 'pen', 'measured', null)).toBe(lift);
+    });
+
+    it('a measured pen stroke keeps its end pressure when the lift reports pressure 0', async () => {
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const pen = rig.makeTool(createBallpoint);
+        // At the last position (iPad Safari) and a little further on.
+        for (const dx of [0, 0.5]) {
+          pen.onPointerDown(pointer([reading(10, 40, 0, 0.5)]));
+          pen.onPointerMove(pointer([reading(20, 40, 8, 0.55)]));
+          pen.onPointerMove(pointer([reading(30, 40, 16, 0.6)]));
+          pen.onPointerUp(pointer([up(30 + dx, 40, 24)]));
+        }
+        for (const stroke of rig.storedStrokes()) {
+          expect(stroke.pressureMode).toBe('measured');
+          const pressure = Array.from(stroke.samples.pressure ?? []);
+          expect(pressure.length).toBeGreaterThanOrEqual(3);
+          expect(Math.min(...pressure)).toBeGreaterThan(0.45);
+          expect(pressure.at(-1) ?? 0).toBeCloseTo(0.6, 2);
+        }
+        expect(rig.storedStrokes()).toHaveLength(2);
+      } finally {
+        rig.destroy();
+      }
+    });
+
+    it('two readings: down 0.5 then a pressure-0 lift stores [0.5, 0.5]; a pending stroke keeps its zeros', async () => {
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const pen = rig.makeTool(createBallpoint);
+        pen.onPointerDown(pointer([reading(10, 60, 0, 0.5)]));
+        pen.onPointerUp(pointer([up(14, 60, 8)]));
+        // Pending at the lift (down with pressure 0 and buttons 1): the probe decides, readings unchanged.
+        pen.onPointerDown(pointer([reading(10, 90, 100, 0)]));
+        pen.onPointerUp(pointer([up(14, 90, 108)]));
+        const [measured, pending] = rig.storedStrokes();
+        expect(measured?.pressureMode).toBe('measured');
+        const kept = Array.from(measured?.samples.pressure ?? []);
+        expect(kept).toHaveLength(2);
+        for (const p of kept) expect(p).toBeCloseTo(0.5, 2);
+        expect(pending?.pressureMode).toBe('measured');
+        expect(Array.from(pending?.samples.pressure ?? [])).toEqual([0, 0]);
+      } finally {
+        rig.destroy();
+      }
+    });
+
+    it('a touch stroke keeps its readings: stored as the builder makes of them, lift pressure 0 included', async () => {
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const style = rig.install.settings.style(BALLPOINT_ID);
+        const touch = (r: PointerReading): PointerReading => ({ ...r, pointerType: 'touch' });
+        const rs = [reading(10, 40, 0, 0.5), reading(20, 40, 8, 0.6), reading(30, 40, 16, 0.7)].map(
+          touch,
+        );
+        const lift = touch(up(30, 40, 24));
+        const builder = createOutlineBuilder({
+          tool: TOOL.ballpoint,
+          style,
+          pointerType: 'touch',
+          twistSeen: false,
+        });
+        builder.push(rs);
+        builder.push([lift]);
+        const expected = builder.finish({ createdAt: rig.ctx.hlc.now() }).stroke;
+
+        const pen = rig.makeTool(createBallpoint);
+        const at = (r: PointerReading): ToolPointer => ({ ...pointer([r]), pointerType: 'touch' });
+        pen.onPointerDown(at(rs[0] ?? lift));
+        for (const r of rs.slice(1)) pen.onPointerMove(at(r));
+        pen.onPointerUp(at(lift));
+        const [stored] = rig.storedStrokes();
+        expect(stored?.pressureMode).toBe(expected.pressureMode);
+        expect(stored?.samples.x.length).toBe(expected.samples.x.length);
+        const want = Array.from(expected.samples.pressure ?? []);
+        const got = Array.from(stored?.samples.pressure ?? []);
+        expect(got).toHaveLength(want.length);
+        for (const [k, v] of want.entries()) expect(got[k] ?? Number.NaN).toBeCloseTo(v, 3);
+      } finally {
+        rig.destroy();
+      }
+    });
+
+    it('a stroke without pressure (three zero readings, simulated) is stored as before', async () => {
+      const rig = await createRig({ reducedMotion: true });
+      try {
+        const pen = rig.makeTool(createBallpoint);
+        pen.onPointerDown(pointer([reading(10, 40, 0, 0)]));
+        pen.onPointerMove(pointer([reading(20, 40, 8, 0)]));
+        pen.onPointerMove(pointer([reading(30, 40, 16, 0)]));
+        pen.onPointerUp(pointer([up(30, 40, 24)]));
+        const [stroke] = rig.storedStrokes();
+        expect(stroke?.pressureMode).toBe('simulated');
+        expect(stroke?.samples.pressure).toBeUndefined();
+      } finally {
+        rig.destroy();
+      }
+    });
+  });
 });

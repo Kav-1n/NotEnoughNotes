@@ -118,8 +118,8 @@ function liveTouch(r: ReturnType<typeof rig>, id: number, init?: { x?: number; s
 
 describe('[GEST-1] palm shield: rule 1, contact size', () => {
   it.each([
-    [80, 'hold'],
-    [80.01, 'reject'],
+    [88, 'hold'],
+    [88.01, 'reject'],
   ] as const)('a %s pt touch-down is %s (palm above contactSizePt)', (size, verdict) => {
     const r = rig();
     expect(r.touch('down', 1, { size })).toBe(verdict);
@@ -128,8 +128,8 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
 
   it('reads the larger of width and height', () => {
     const r = rig();
-    expect(r.touch('down', 1, { width: 8, height: 80.01 })).toBe('reject');
-    expect(r.touch('down', 2, { width: 80.01, height: 8 })).toBe('reject');
+    expect(r.touch('down', 1, { width: 8, height: 88.01 })).toBe('reject');
+    expect(r.touch('down', 2, { width: 88.01, height: 8 })).toBe('reject');
     expect(r.palms).toEqual([
       ['size', 1],
       ['size', 2],
@@ -146,8 +146,8 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
     const r = rig();
     expect(r.touch('down', 1)).toBe('hold');
     expect(r.touch('down', 2)).toBe('hold');
-    expect(r.touch('move', 1, { size: 80 })).toBe('pass');
-    expect(r.touch('move', 1, { size: 80.01 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 100 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 100.01 })).toBe('reject');
     expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
     r.clock.advance(50);
     expect(r.hooks.releaseAll).toHaveBeenCalledWith([2]);
@@ -159,7 +159,7 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
     liveTouch(r, 1);
     r.shield.noteCameraClaim([1], 1000);
     r.moveCamera(PAGE_B);
-    expect(r.touch('move', 1, { size: 81 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 101 })).toBe('reject');
     expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
     expect(r.touch('move', 1, { size: 10 })).toBe('reject');
     expect(r.palms).toEqual([['size', 1]]);
@@ -186,7 +186,8 @@ describe('[GEST-1] palm shield: rule 1 at real iPad contact sizes (HF1)', () => 
     [52.1, 'hold'],
     [62.5, 'hold'],
     [73.0, 'hold'],
-    [83.4, 'reject'],
+    [83.4, 'hold'],
+    [93.8, 'reject'],
     [104.2, 'reject'],
   ] as const)('a %s pt touch-down is %s', (size, verdict) => {
     const r = rig();
@@ -214,17 +215,154 @@ describe('[GEST-1] palm shield: rule 1 at real iPad contact sizes (HF1)', () => 
     expect(r.hooks.rollbackCamera).toHaveBeenCalledWith(since);
   });
 
-  it('reclassifies a live finger that grows to 90 pt mid-drag and rolls its camera claim back', () => {
+  it('reclassifies a live finger that grows to 104.2 pt mid-drag and rolls its camera claim back', () => {
     const r = rig();
     liveTouch(r, 1, { size: 41.7 });
     r.shield.noteCameraClaim([1], r.clock.monotonic());
     r.moveCamera(PAGE_B);
     expect(r.touch('move', 1, { size: 62.5 })).toBe('pass');
-    expect(r.touch('move', 1, { size: 90 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
     expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
     expect(r.palms).toEqual([['size', 1]]);
     r.clock.advance(200);
     expect(r.camera()).toEqual(PAGE_A);
+  });
+});
+
+describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm window (HF4b)', () => {
+  it.each([
+    [41.7, 'hold'],
+    [52.1, 'hold'],
+    [62.5, 'hold'],
+    [72.9, 'hold'],
+    [83.4, 'hold'],
+    [93.8, 'reject'],
+    [104.2, 'reject'],
+  ] as const)('a %s pt touch-down is %s', (size, verdict) => {
+    const r = rig();
+    expect(r.touch('down', 1, { size })).toBe(verdict);
+    expect(r.palms).toEqual(verdict === 'reject' ? [['size', 1]] : []);
+  });
+
+  it('keeps a live finger that steps up 41.7 → 83.4 pt and 72.9 → 93.8 pt mid-gesture without rollback', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 41.7 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    for (const size of [52.1, 62.5, 72.9, 83.4, 93.8]) {
+      r.clock.advance(16);
+      expect(r.touch('move', 1, { size })).toBe('pass');
+    }
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([]);
+    expect(r.camera()).toEqual(PAGE_B);
+  });
+
+  it('keeps a held finger that flattens from 62.5 to 83.4 pt inside the grazing buffer', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 62.5 })).toBe('hold');
+    r.clock.advance(16);
+    expect(r.touch('move', 1, { size: 72.9 })).toBe('pass');
+    r.clock.advance(16);
+    expect(r.touch('move', 1, { size: 83.4 })).toBe('pass');
+    r.clock.advance(18);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+    expect(r.palms).toEqual([]);
+  });
+
+  it('rejects a palm that lands at 52.1 pt and grows to 104.2 pt within 100 ms and rolls camera back', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 52.1 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    // 95 ms after down (inside the 150 ms growth window): palm settles to 104.2 pt.
+    r.clock.advance(45);
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.palms).toEqual([['size', 1]]);
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_A);
+  });
+
+  it('stops size-reclassifying a live finger after the 150 ms growth window', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 52.1 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    // 160 ms after down (past the 150 ms growth window): finger stays live even if thumb flattens.
+    r.clock.advance(110);
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('pass');
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([]);
+    expect(r.camera()).toEqual(PAGE_B);
+  });
+
+  it('still rejects a resting palm while the Pencil writes (rules 2 and 4 unchanged)', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 52.1 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    r.clock.advance(200);
+    // Pen arrives at 250 ms (< penArrivalMs 750): touch becomes palm and camera rolls back.
+    r.pen('down');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.hooks.rollbackCamera).toHaveBeenCalled();
+    // Another palm landing while the pen is down is rejected by lockout.
+    expect(r.touch('down', 2, { size: 52.1 })).toBe('reject');
+    expect(r.palms).toEqual([
+      ['pen', 1],
+      ['lockout', 2],
+    ]);
+  });
+
+  it('rejects and rolls back reviewer probe a1 (slow palm reaching 114.6 pt at 200 ms)', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 62.5 });
+    const since = r.clock.monotonic() - 50;
+    r.shield.noteCameraClaim([1], since);
+    r.moveCamera(PAGE_B);
+    expect(r.touch('move', 1, { size: 72.9 })).toBe('pass');
+    r.clock.advance(25); // 75 ms
+    expect(r.touch('move', 1, { size: 83.4 })).toBe('pass');
+    r.clock.advance(25); // 100 ms
+    expect(r.touch('move', 1, { size: 93.8 })).toBe('pass');
+    r.clock.advance(50); // 150 ms
+    expect(r.touch('move', 1, { size: 93.8 })).toBe('pass');
+    r.clock.advance(25); // 175 ms (> 150 ms window; 104.2 <= 109 late cap)
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('pass');
+    r.clock.advance(25); // 200 ms (114.6 > 109 late cap; 200 < 750 penArrivalMs -> roll back)
+    expect(r.touch('move', 1, { size: 114.6 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.palms).toEqual([['size', 1]]);
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_A);
+  });
+
+  it('keeps an 83.4 pt finger that reaches 104.2 pt at 400 ms as a finger', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 83.4 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic() - 50);
+    r.moveCamera(PAGE_B);
+    r.clock.advance(350); // 400 ms
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('pass');
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([]);
+    expect(r.camera()).toEqual(PAGE_B);
+  });
+
+  it('ends a scroll without a camera jump when a palm passes 109 pt after > 750 ms', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 62.5 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic() - 50);
+    r.moveCamera(PAGE_B);
+    r.clock.advance(750); // 800 ms (> penArrivalMs 750)
+    expect(r.touch('move', 1, { size: 114.6 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([['size', 1]]);
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_B);
   });
 });
 
@@ -363,7 +501,7 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
       const r = rig({ overrides: { contactSizePt: 80 } });
       expect(r.touch('down', 1, { size: 30 })).toBe('hold');
       r.clock.advance(5);
-      expect(r.touch('move', 1, { size: 90 })).toBe('reject');
+      expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
       r.clock.advance(5);
       r.touch('up', 1);
       r.clock.advance(38);
@@ -390,7 +528,7 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
     const r = rig();
     r.touch('down', 1);
     expect(r.clock.pendingTimers()).toBe(1);
-    expect(r.touch('move', 1, { size: 90 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
     expect(r.clock.pendingTimers()).toBe(0);
     r.touch('up', 1);
     expect(r.touch('down', 2)).toBe('hold');
@@ -714,7 +852,7 @@ describe('[GEST-1] palm shield: rule 4, pen arrival', () => {
     liveTouch(s, 1);
     s.shield.noteCameraClaim([1], s.clock.monotonic());
     s.moveCamera(PAGE_B);
-    s.touch('move', 1, { size: 100 });
+    s.touch('move', 1, { size: 104.2 });
     s.clock.advance(16);
     expect(s.camera()).not.toEqual(PAGE_A);
     s.clock.advance(400);

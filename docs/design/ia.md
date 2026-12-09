@@ -256,6 +256,10 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 > rows keep today's text: `src/ui/strings/strings.test.ts` checks this table against `en.ts` verbatim, so B10 edits
 > the rows and `en.ts` in the same commit.
 
+> Amended 2026-12-09 (HF3): the seeded Welcome note keeps the v1 Exercise 4 wording until a Welcome v2 seed
+> (ADR-0003 §1; frozen `onboarding.seedV1Ex4*` strings in `src/app/onboarding/strings.ts`); the
+> `onboarding.ex4Title` and `onboarding.ex4Hint` rows below are the exercises card's wording.
+
 Every user-facing string across all 12 screens and mockups lives here (zero inline literals). Counts use `Intl.PluralRules` in production (`ARCHITECTURE §6.9`).
 
 | Key | English Text |
@@ -601,8 +605,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `onboarding.ex2TryUndo` | `Try Undo button` |
 | `onboarding.ex3Title` | `Scratch over a mistake to erase it` |
 | `onboarding.ex3Hint` | `No tool switch needed — scratch back and forth over ink with any pen.` |
-| `onboarding.ex4Title` | `Draw a rough circle and pause briefly` |
-| `onboarding.ex4Hint` | `Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.` |
+| `onboarding.ex4Title` | `Draw a big circle and pause briefly` |
+| `onboarding.ex4Hint` | `Hold your tip still for half a second to snap clean lines, rectangles, and circles drawn bigger than your writing — or use the Shapes tool.` |
 | `onboarding.ex5Title` | `Pinch open to read the tiny secret note` |
 | `onboarding.ex5Hint` | `1 finger scrolls smoothly while Apple Pencil draws; 2 fingers pinch smoothly up to 800%.` |
 | `onboarding.ex5ZoomBtn` | `Zoom in with button` |

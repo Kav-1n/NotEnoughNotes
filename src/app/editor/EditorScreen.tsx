@@ -18,6 +18,12 @@ import { usePresentStore } from './present';
 import { watchNotebook } from './purgeWatch';
 import { toolsUiStore, useToolsUiStore } from './tools';
 import { toolbarItems } from './toolbarItems';
+import {
+  saveTraceFromEditor,
+  TRACE_EXPORT_ROW_ID,
+  traceExportRow,
+  useHudShown,
+} from './hud/traceExportRow';
 import styles from './EditorScreen.module.css';
 
 type MountedEditor = ReturnType<typeof mountEngine>;
@@ -53,6 +59,7 @@ function NotebookEditor({
   const presenting = usePresentStore((s) => s.presenting);
   const puckCornerSetting = services.device.get('toolbar.puckCorner');
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
+  const hudShown = useHudShown(services.device);
 
   useEffect(() => {
     const container = host.current;
@@ -189,6 +196,8 @@ function NotebookEditor({
     readOnly: status?.readOnly === true,
     presetFeedback,
   });
+  // HF6: while the diagnostics HUD shows, the More menu can save this editor's trace ring (Settings cannot reach it).
+  const moreRows = hudShown ? [...more, traceExportRow()] : more;
   // Slot fills mount only against an installed engine, never the stub state before `docs.open` settles.
   const slotProps =
     editor && status?.mounted === true ? { engine: editor.engine, notebookId } : null;
@@ -205,6 +214,11 @@ function NotebookEditor({
   function activate(id: string, rect: AnchorRect): void {
     if (id === 'back') {
       router.back();
+      return;
+    }
+    if (id === TRACE_EXPORT_ROW_ID) {
+      setMoreOpen(false);
+      saveTraceFromEditor(services);
       return;
     }
     const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -306,7 +320,7 @@ function NotebookEditor({
             <Slot name="editor.documentPill.sync" presentation={presentation} />
           )}
           statusRow={<Slot name="editor.more.statusRow" />}
-          moreExtraItems={more}
+          moreExtraItems={moreRows}
           {...(editor && {
             zoomPercent: Math.round(editor.engine.getSnapshot('viewport').zoom * 100),
             onZoomChange: zoom,

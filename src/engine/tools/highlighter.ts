@@ -140,6 +140,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
         angleLock: true,
         reducedMotion: ctx.camera.reducedMotion,
         canSnap: () => builder.sampleCount <= MAX_SAMPLES,
+        screenScale: () => ctx.camera.zoom(),
         getPoints: () => ({ x: pointsX, y: pointsY }),
         getRawStroke: () => {
           if (cachedRaw === null) {
@@ -153,7 +154,7 @@ export const createHighlighter: ToolFactory = (ctx: ToolContext): Tool => {
           ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
           const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
           const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
-          ctx.haptic('alignment', { x: lastX, y: lastY });
+          ctx.haptic('alignment', { x: lastX, y: lastY }, p.pageId);
           ctx.emitGesture({ kind: 'holdShape', at: atTime });
         },
         onAdjust: (_fit, wetStroke) => {

@@ -113,7 +113,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
     expect(DEVICE_KEY_SPECS.penSeen.defaultValue).toBe(false);
 
     expect(PALM_KEY_RANGES).toEqual({
-      'palm.contactSizePt': { defaultValue: 80, min: 64, max: 112 },
+      'palm.contactSizePt': { defaultValue: 88, min: 64, max: 112 },
       'palm.penLockoutMs': { defaultValue: 300, min: 100, max: 600 },
       'palm.grazingMs': { defaultValue: 50, min: 0, max: 120 },
       'palm.penArrivalMs': { defaultValue: 750, min: 300, max: 1500 },
@@ -170,7 +170,7 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
         'readwrite',
         async (tx) => {
           const prefs = tx.objectStore('prefs');
-          await prefs.put(10, 'palm.contactSizePt'); // below 64 -> clamps to 64
+          await prefs.put(5, 'palm.edgeGuardPt'); // below 16 -> clamps to 16
           await prefs.put(999, 'palm.penLockoutMs'); // above 600 -> clamps to 600
           await prefs.put(Number.NaN, 'palm.grazingMs'); // non-finite -> default 50
           await prefs.put('bogus', 'oneFingerMode'); // invalid enum -> default 'scroll'
@@ -182,7 +182,7 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
       );
 
       const opened = await openDeviceSettings({ store });
-      expect(opened.device.get('palm.contactSizePt')).toBe(64);
+      expect(opened.device.get('palm.edgeGuardPt')).toBe(16);
       expect(opened.device.get('palm.penLockoutMs')).toBe(600);
       expect(opened.device.get('palm.grazingMs')).toBe(50);
       expect(opened.device.get('oneFingerMode')).toBe('scroll');
@@ -200,7 +200,7 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
         'handedness',
         'hoverPreview',
         'oneFingerMode',
-        'palm.contactSizePt',
+        'palm.edgeGuardPt',
         'palm.grazingMs',
         'palm.penLockoutMs',
       ]);
@@ -213,6 +213,60 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
       opened.broadcast.close();
     } finally {
       store.close();
+    }
+  });
+
+  it('drops legacy pre-HF1 palm.contactSizePt rows (< 64) on load so default 88 applies, while keeping 64..112 (HF4b)', async () => {
+    for (const legacy of [32, 40, 56]) {
+      const idb = createIsolatedIdb();
+      const clock = createFakeClock();
+      const store = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+      try {
+        await store.tx(
+          ['prefs'],
+          'readwrite',
+          async (tx) => {
+            await tx.objectStore('prefs').put(legacy, 'palm.contactSizePt');
+          },
+          { durability: 'strict' },
+        );
+        const opened = await openDeviceSettings({ store });
+        expect(opened.device.get('palm.contactSizePt')).toBe(88);
+        const stored = await store.tx(['prefs'], 'readonly', async (tx) =>
+          tx.objectStore('prefs').get('palm.contactSizePt'),
+        );
+        expect(stored).toBeUndefined();
+        opened.dispose();
+        opened.broadcast.close();
+      } finally {
+        store.close();
+      }
+    }
+
+    for (const valid of [64, 112]) {
+      const idb = createIsolatedIdb();
+      const clock = createFakeClock();
+      const store = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+      try {
+        await store.tx(
+          ['prefs'],
+          'readwrite',
+          async (tx) => {
+            await tx.objectStore('prefs').put(valid, 'palm.contactSizePt');
+          },
+          { durability: 'strict' },
+        );
+        const opened = await openDeviceSettings({ store });
+        expect(opened.device.get('palm.contactSizePt')).toBe(valid);
+        const stored = await store.tx(['prefs'], 'readonly', async (tx) =>
+          tx.objectStore('prefs').get('palm.contactSizePt'),
+        );
+        expect(stored).toBe(valid);
+        opened.dispose();
+        opened.broadcast.close();
+      } finally {
+        store.close();
+      }
     }
   });
 

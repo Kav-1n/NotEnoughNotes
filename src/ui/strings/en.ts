@@ -258,9 +258,9 @@ export const en = {
   'onboarding.ex2TryUndo': 'Try Undo button',
   'onboarding.ex3Title': 'Scratch over a mistake to erase it',
   'onboarding.ex3Hint': 'No tool switch needed — scratch back and forth over ink with any pen.',
-  'onboarding.ex4Title': 'Draw a rough circle and pause briefly',
+  'onboarding.ex4Title': 'Draw a big circle and pause briefly',
   'onboarding.ex4Hint':
-    'Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.',
+    'Hold your tip still for half a second to snap clean lines, rectangles, and circles drawn bigger than your writing — or use the Shapes tool.',
   'onboarding.ex5Title': 'Pinch open to read the tiny secret note',
   'onboarding.ex5Hint':
     '1 finger scrolls smoothly while Apple Pencil draws; 2 fingers pinch smoothly up to 800%.',

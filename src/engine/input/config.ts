@@ -21,9 +21,11 @@ export const INPUT_CONFIG = Object.freeze({
   // --- Palm shield (ADR-0006 §2). Device overrides `palm.<name>` arrive through `DeviceSettings.palm`, clamped. ---
   /**
    * Compared with the contact diameter, `max(width, height)`. WebKit on iOS reports `PointerEvent.width/height` as
-   * 2 × `UITouch.majorRadius`, so an iPad fingertip arrives about 42–63 pt wide and a palm above about 83 (HF1).
+   * 2 × `UITouch.majorRadius` (steps of ~10.42 pt), so fingertips arrive about 41.7–83.4 pt wide and palms from about
+   * 93.8 pt (HF1, HF4b). On move, `shield.ts` adds `PALM_GROWTH_MARGIN_PT` (12 pt) during `PALM_GROWTH_WINDOW_MS`
+   * (150 ms) so a fingertip flattening mid-gesture is not reclassified while a palm that lands small is still rejected.
    */
-  contactSizePt: entry(80, 64, 112),
+  contactSizePt: entry(88, 64, 112),
   penLockoutMs: entry(300, 100, 600),
   grazingMs: entry(50, 0, 120),
   penArrivalMs: entry(750, 300, 1500),

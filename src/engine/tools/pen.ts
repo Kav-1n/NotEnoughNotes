@@ -20,6 +20,9 @@ import {
   type AudioRef,
   type FinishOptions,
   type OutlineBuilder,
+  type PointerReading,
+  type PointerType,
+  type PressureSource,
   type StrokeData,
   type StrokeStyle,
   type ToolCode,
@@ -73,6 +76,47 @@ export function audioAtPenDown(clock: RecordingClock | undefined): AudioRef | nu
   return isValidAudio(audio) ? audio : null;
 }
 
+/**
+ * HF3 (option D): a lifting pen often reports its last reading at the last position with pressure 0 (buttons 0).
+ * For a stroke whose pressure is measured, that reading would thin the committed end where the wet ink was full, so
+ * a lift reading with pressure 0 (or none) takes the last measured pressure. Input level only: strokes from a pen
+ * without pressure (simulated, USB-C Pencil), touch and mouse, and strokes whose source is still pending, keep their
+ * readings, and so does the pressure probe, which counts a `buttons 0` reading as measured.
+ */
+export function steadyLiftReadings(
+  readings: readonly PointerReading[],
+  pointerType: PointerType,
+  source: PressureSource,
+  lastPressure: number | null,
+): readonly PointerReading[] {
+  if (pointerType !== 'pen' || source !== 'measured' || lastPressure === null) return readings;
+  let last = lastPressure;
+  let out: PointerReading[] | null = null;
+  for (let i = 0; i < readings.length; i++) {
+    const r = readings[i];
+    if (r === undefined) continue;
+    if (Number.isFinite(r.pressure) && r.pressure > 0) {
+      last = r.pressure;
+      continue;
+    }
+    out ??= readings.slice();
+    out[i] = { ...r, pressure: last };
+  }
+  return out ?? readings;
+}
+
+/** The last finite pressure above 0 in `readings`, else `fallback`. */
+function lastMeasuredPressure(
+  readings: readonly PointerReading[],
+  fallback: number | null,
+): number | null {
+  let last = fallback;
+  for (const r of readings) {
+    if (Number.isFinite(r.pressure) && r.pressure > 0) last = r.pressure;
+  }
+  return last;
+}
+
 interface PenContact {
   readonly pageId: string;
   readonly builder: OutlineBuilder;
@@ -83,6 +127,8 @@ interface PenContact {
   readonly audioAtDown: AudioRef | null;
   rawStroke: StrokeData | null;
   wetMorphStroke: StrokeData | null;
+  /** The last pressure above 0 pushed to the builder (option D), `null` before one. */
+  lastPressure: number | null;
 }
 
 export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
@@ -217,6 +263,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           audioAtDown,
           rawStroke: null,
           wetMorphStroke: null,
+          lastPressure: null,
         };
 
         const hold = createDrawHold({
@@ -228,6 +275,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           reducedMotion: ctx.camera.reducedMotion,
           // Nit 18: do not snap when the raw stroke would split into multiple pieces.
           canSnap: () => builder.sampleCount <= MAX_SAMPLES,
+          screenScale: () => ctx.camera.zoom(),
           getPoints: () => ({ x: pointsX, y: pointsY }),
           getRawStroke: () => {
             if (cachedRaw === null) {
@@ -241,7 +289,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
             ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
             const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
             const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
-            ctx.haptic('alignment', { x: lastX, y: lastY });
+            ctx.haptic('alignment', { x: lastX, y: lastY }, p.pageId);
             ctx.emitGesture({ kind: 'holdShape', at: atTime });
           },
           onAdjust: (_fit, wetStroke) => {
@@ -255,6 +303,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         Object.assign(c, contactWithHold);
         contacts.set(p.pointerId, c);
         builder.push(p.samples);
+        c.lastPressure = lastMeasuredPressure(p.samples, c.lastPressure);
         for (const s of p.samples) {
           pointsX.push(s.x);
           pointsY.push(s.y);
@@ -268,6 +317,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         checkUsbcPressure(p);
         if (!c.hold?.snapped) {
           c.builder.push(p.samples);
+          c.lastPressure = lastMeasuredPressure(p.samples, c.lastPressure);
           for (const s of p.samples) {
             c.pointsX.push(s.x);
             c.pointsY.push(s.y);
@@ -280,7 +330,10 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         const c = contacts.get(p.pointerId);
         if (c === undefined) return;
         if (!c.hold?.snapped) {
-          c.builder.push(p.samples);
+          // Option D (HF3): a pressure-0 lift reading never changes a measured stroke's end.
+          c.builder.push(
+            steadyLiftReadings(p.samples, p.pointerType, c.builder.pressureSource, c.lastPressure),
+          );
         }
         try {
           commit(c);

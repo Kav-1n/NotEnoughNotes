@@ -183,6 +183,8 @@ export async function fingerHold(
 
 export interface FingerDragOptions extends FingerContactOptions {
   readonly steps?: number;
+  /** Optional contact diameter per step (index 0 = down, subsequent indices = moves/up). */
+  readonly widths?: readonly number[];
 }
 
 /**
@@ -196,16 +198,34 @@ export async function fingerDrag(
 ): Promise<void> {
   const contacts = await resolveContacts(target, startPoints, options);
   const steps = Math.max(1, options.steps ?? 5);
+  const widths = options.widths ?? null;
 
   await target.evaluate(
-    (el, payload: { list: SerializedContact[]; dx: number; dy: number; steps: number }) => {
+    (
+      el,
+      payload: {
+        list: SerializedContact[];
+        dx: number;
+        dy: number;
+        steps: number;
+        widths: readonly number[] | null;
+      },
+    ) => {
       const PointerEventCtor = (
         globalThis as unknown as {
           PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
         }
       ).PointerEvent;
       const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+      const sizeAt = (stepIdx: number, fallbackW: number, fallbackH: number) => {
+        if (payload.widths === null || payload.widths.length === 0) {
+          return { width: fallbackW, height: fallbackH };
+        }
+        const s = payload.widths[Math.min(stepIdx, payload.widths.length - 1)] ?? fallbackW;
+        return { width: s, height: s };
+      };
 
+      const downSize = sizeAt(0, payload.list[0]?.width ?? 22, payload.list[0]?.height ?? 22);
       for (const c of payload.list) {
         targetEl.dispatchEvent(
           new PointerEventCtor('pointerdown', {
@@ -217,8 +237,8 @@ export async function fingerDrag(
             isPrimary: c.isPrimary,
             clientX: c.clientX,
             clientY: c.clientY,
-            width: c.width,
-            height: c.height,
+            width: payload.widths !== null ? downSize.width : c.width,
+            height: payload.widths !== null ? downSize.height : c.height,
             pressure: 0.5,
             button: 0,
             buttons: 1,
@@ -228,6 +248,7 @@ export async function fingerDrag(
 
       for (let step = 1; step <= payload.steps; step++) {
         const t = step / payload.steps;
+        const moveSize = sizeAt(step, payload.list[0]?.width ?? 22, payload.list[0]?.height ?? 22);
         for (const c of payload.list) {
           targetEl.dispatchEvent(
             new PointerEventCtor('pointermove', {
@@ -239,8 +260,8 @@ export async function fingerDrag(
               isPrimary: c.isPrimary,
               clientX: c.clientX + payload.dx * t,
               clientY: c.clientY + payload.dy * t,
-              width: c.width,
-              height: c.height,
+              width: payload.widths !== null ? moveSize.width : c.width,
+              height: payload.widths !== null ? moveSize.height : c.height,
               pressure: 0.5,
               button: -1,
               buttons: 1,
@@ -249,6 +270,11 @@ export async function fingerDrag(
         }
       }
 
+      const upSize = sizeAt(
+        payload.steps,
+        payload.list[0]?.width ?? 22,
+        payload.list[0]?.height ?? 22,
+      );
       for (const c of [...payload.list].reverse()) {
         targetEl.dispatchEvent(
           new PointerEventCtor('pointerup', {
@@ -260,8 +286,8 @@ export async function fingerDrag(
             isPrimary: c.isPrimary,
             clientX: c.clientX + payload.dx,
             clientY: c.clientY + payload.dy,
-            width: c.width,
-            height: c.height,
+            width: payload.widths !== null ? upSize.width : c.width,
+            height: payload.widths !== null ? upSize.height : c.height,
             pressure: 0,
             button: 0,
             buttons: 0,
@@ -269,7 +295,7 @@ export async function fingerDrag(
         );
       }
     },
-    { list: contacts, dx: delta.x, dy: delta.y, steps },
+    { list: contacts, dx: delta.x, dy: delta.y, steps, widths },
   );
 }
 
@@ -449,7 +475,7 @@ export async function fingerPinch(target: Locator, options: FingerPinchOptions):
 }
 
 /**
- * Simulates a large resting palm contact (`width >= 64`, `height >= 80`, R4a §1 & §5) for palm-rejection tests.
+ * Simulates a large resting palm contact (`width >= 96`, `height >= 104.2`, > 88 pt cutoff) for palm-rejection tests.
  */
 export async function palmContact(
   target: Locator,
@@ -458,8 +484,8 @@ export async function palmContact(
 ): Promise<void> {
   await fingerTap(target, [point], {
     basePointerId: options.pointerId ?? 301,
-    width: options.width ?? 68,
-    height: options.height ?? 84,
+    width: options.width ?? 96,
+    height: options.height ?? 104.2,
   });
 }
 
@@ -551,6 +577,9 @@ export interface TimedTouchStep {
   readonly x: number;
   readonly y: number;
   readonly t: number;
+  /** Optional per-step contact diameter override (CSS px). */
+  readonly width?: number;
+  readonly height?: number;
 }
 
 /**
@@ -576,8 +605,8 @@ export async function fingerSequence(
       x: s.x,
       y: s.y,
       t: s.t,
-      width,
-      height,
+      width: s.width ?? width,
+      height: s.height ?? height,
     })),
   );
 }
@@ -618,6 +647,8 @@ export interface FingerPinchTimedOptions extends FingerPinchOptions {
   readonly stepMs?: number;
   /** Milliseconds the fingers rest at the end distance before they lift (default 0: still closing at the lift). */
   readonly restMs?: number;
+  /** Optional contact diameter per step (index 0 = down, subsequent indices = moves/up). */
+  readonly widths?: readonly number[];
 }
 
 /**
@@ -635,21 +666,29 @@ export async function fingerPinchTimed(
   const { x: cx, y: cy } = options.center;
   const startHalf = options.startDistance / 2;
   const endHalf = options.endDistance / 2;
+  const widths = options.widths;
+  const sizeAt = (idx: number): { width?: number; height?: number } => {
+    if (widths === undefined || widths.length === 0) return {};
+    const s = widths[Math.min(idx, widths.length - 1)];
+    return s === undefined ? {} : { width: s, height: s };
+  };
   const seq: TimedTouchStep[] = [
-    { type: 'down', finger: 0, x: cx - startHalf, y: cy, t: 0 },
-    { type: 'down', finger: 1, x: cx + startHalf, y: cy, t: 0.1 },
+    { type: 'down', finger: 0, x: cx - startHalf, y: cy, t: 0, ...sizeAt(0) },
+    { type: 'down', finger: 1, x: cx + startHalf, y: cy, t: 0.1, ...sizeAt(0) },
   ];
   for (let s = 1; s <= steps; s++) {
     const half = startHalf + (endHalf - startHalf) * (s / steps);
+    const sz = sizeAt(s);
     seq.push(
-      { type: 'move', finger: 0, x: cx - half, y: cy, t: s * stepMs },
-      { type: 'move', finger: 1, x: cx + half, y: cy, t: s * stepMs + 0.5 },
+      { type: 'move', finger: 0, x: cx - half, y: cy, t: s * stepMs, ...sz },
+      { type: 'move', finger: 1, x: cx + half, y: cy, t: s * stepMs + 0.5, ...sz },
     );
   }
   const liftAt = steps * stepMs + 1 + rest;
+  const endSz = sizeAt(steps);
   seq.push(
-    { type: 'up', finger: 1, x: cx + endHalf, y: cy, t: liftAt },
-    { type: 'up', finger: 0, x: cx - endHalf, y: cy, t: liftAt + 0.5 },
+    { type: 'up', finger: 1, x: cx + endHalf, y: cy, t: liftAt, ...endSz },
+    { type: 'up', finger: 0, x: cx - endHalf, y: cy, t: liftAt + 0.5, ...endSz },
   );
   await fingerSequence(target, seq, {
     basePointerId: options.basePointerId ?? 201,
