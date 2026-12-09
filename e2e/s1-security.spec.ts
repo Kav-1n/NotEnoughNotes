@@ -7,17 +7,19 @@
  *   image files (EXIF GPS, an SVG polyglot) (surfaces 2, 3 and 9's file side), with the PDF worker probed in place.
  * - [SEC-7] Hash routes with markup, `__proto__` and `constructor` ids (surface 7), then a window `eval` probe.
  * - [SEC-1] Sign-in and sign-out against the fake Google (`e2e/sync/routes.ts`): only the mocked Google origins,
- *   R1's scopes, no token in a URL or a storage surface, revocation by POST body (surface 1).
+ *   R1's scopes, no token in a URL or a storage surface, revocation by POST body (surface 1). Since S1 fix round 1,
+ *   also an OAuth fragment at boot when local storage fails (SecurityError) or never opens (a blocked upgrade): the
+ *   token leaves the address bar all the same.
  * - [SEC-9] The service worker's scope, its same-origin Cache Storage and the policy on an offline cold start.
  *
  * Every test serves the app with the header policy (a context route copies each same-origin response and adds the
  * headers; `vite preview` sends none), checks it on the document response, and fails on any CSP violation (the
  * `errorGuard` fixture), any request outside the allowed origins, injected markup, prototype pollution or a write
  * to `window.__nenXssCanary`: an init script makes it an accessor whose setter reports to the test, so every payload
- * below sets it with its own number and the test names the one that ran. The journey is split into six tests to stay
+ * below sets it with its own number and the test names the one that ran. The journey is split into seven tests to stay
  * inside the 240 s timeout on WebKit.
  *
- * Service workers are blocked in the first five tests, as B11w's specs do, so the routes see every request (WebKit's
+ * Service workers are blocked in the first six tests, as B11w's specs do, so the routes see every request (WebKit's
  * Playwright neither routes nor reports requests a service worker answers); [SEC-9] runs with the worker. A worker's
  * own CSP violations never reach the window listener, so the PDF worker probe asserts its `EvalError` directly.
  * The hostile PDF is built here with pdf-lib from B7's `fonts.pdf`. The theme hint (surface 12) is unit-covered in
@@ -212,6 +214,22 @@ interface S1Window {
     readonly services?: { readonly services: S1Services };
     readonly sync?: { exportBackup?(): Promise<S1BackupExport> };
   };
+}
+
+/** The IndexedDB surface the boot-storage probes patch (the e2e TS project has no DOM lib). */
+interface S1IdbRequest {
+  readonly result: unknown;
+  addEventListener(type: string, listener: () => void): void;
+}
+
+interface S1IdbGlobal {
+  readonly indexedDB: unknown;
+  readonly IDBFactory: {
+    readonly prototype: {
+      open: (this: unknown, name: string, version?: number) => S1IdbRequest;
+    };
+  };
+  __nenS1Hold?: { readonly name: string; readonly version: number };
 }
 
 function isWebUrl(url: URL): boolean {
@@ -1153,6 +1171,65 @@ test.describe('S1 security journey, service workers blocked', () => {
     expect(world.escaped).toEqual([]);
     expect(modelRequests(armed.requests)).toEqual([]);
     await expectInert(page, armed, errorGuard, baseline);
+  });
+
+  test('[SEC-1] an OAuth fragment leaves the address bar even when local storage fails or never opens (S1 fix round 1)', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const origin = appOrigin(baseURL);
+    const token = 'ya29.s1-fix1-boot-token';
+    const fragment = `#access_token=${token}&token_type=Bearer&expires_in=3599&state=s1fix1`;
+
+    // A locked-down profile: opening the app's database throws a SecurityError, so boot ends on its failure screen.
+    await page.addInitScript(() => {
+      // The prototype, not an expando on the instance, which WebKit can drop (as in b2w-boot.spec.ts).
+      const proto = (globalThis as unknown as S1IdbGlobal).IDBFactory.prototype;
+      const open = proto.open;
+      proto.open = function (this: unknown, name: string, version?: number): S1IdbRequest {
+        if (name === 'notenoughnotes') {
+          throw new DOMException('S1 fix round 1: storage refused', 'SecurityError');
+        }
+        return version === undefined ? open.call(this, name) : open.call(this, name, version);
+      };
+    });
+    await page.goto(`./${fragment}`);
+    await expect(page.getByTestId('nen-boot-failure')).toBeVisible();
+    await expect(page).toHaveURL(`${origin}/#/`);
+    expect(leakingSurfaces(await tokenSurfaces(page), [token])).toEqual([]);
+
+    // An older connection that never closes blocks the upgrade forever: the store never opens and boot stays on the
+    // splash.
+    const held = await context.newPage();
+    try {
+      await held.addInitScript(() => {
+        const g = globalThis as unknown as S1IdbGlobal;
+        const proto = g.IDBFactory.prototype;
+        const open = proto.open;
+        const first = open.call(g.indexedDB, 'nen-s1-hold', 1);
+        first.addEventListener('success', () => {
+          g.__nenS1Hold = first.result as NonNullable<S1IdbGlobal['__nenS1Hold']>;
+        });
+        proto.open = function (this: unknown, name: string, version?: number): S1IdbRequest {
+          if (name === 'notenoughnotes') return open.call(this, 'nen-s1-hold', 2);
+          return version === undefined ? open.call(this, name) : open.call(this, name, version);
+        };
+      });
+      await held.goto(`./${fragment}`);
+      await expect(held.getByTestId('nen-splash')).toBeVisible();
+      await expect(held).toHaveURL(`${origin}/#/`);
+      expect(leakingSurfaces(await tokenSurfaces(held), [token])).toEqual([]);
+      // The holding connection is still open at version 1: the app's upgrade never ran.
+      expect(
+        await held.evaluate(() => {
+          const hold = (globalThis as unknown as S1IdbGlobal).__nenS1Hold;
+          return hold === undefined ? null : { name: hold.name, version: hold.version };
+        }),
+      ).toEqual({ name: 'nen-s1-hold', version: 1 });
+    } finally {
+      await held.close();
+    }
   });
 });
 

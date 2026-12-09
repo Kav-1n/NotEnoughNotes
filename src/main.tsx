@@ -4,7 +4,7 @@ import type { InstalledE2eHooks } from '@/app/e2eHooks';
 import { pwaStatus } from '@/app/pwaEvents';
 import { runAppBoot } from '@/app/services'; // B2w
 import type { ServicesE2eInstaller } from '@/app/services/e2e'; // B2w
-import { completeBootAuthRedirect } from '@/app/sync/bootRedirect'; // B11w
+import { completeBootAuthRedirect, scrubBootAuthFragment } from '@/app/sync/bootRedirect'; // B11w; S1: scrub
 import '@/design/tokens.css';
 import '@/design/fonts.css';
 import '@/design/global.css';
@@ -75,6 +75,10 @@ async function boot(): Promise<void> {
     } // B11w
   } // B11w
 
+  // S1 fix round 1: an OAuth fragment leaves the address bar before boot awaits or renders anything, so a store that
+  // fails or never opens cannot leave the token in the URL; until boot step 2 it lives only in `bootHash`.
+  let bootHash = scrubBootAuthFragment(); // S1
+
   let e2eHooks: InstalledE2eHooks | null = null;
   let servicesE2e: ServicesE2eInstaller | null = null; // B2w
   if (import.meta.env.MODE === 'e2e') {
@@ -90,7 +94,10 @@ async function boot(): Promise<void> {
     allowGallery: import.meta.env.MODE === 'e2e',
     async openLocalStoreFn(opts) {
       const store = await openLocalStore(opts); // B11w: boot step 1
-      await completeBootAuthRedirect(store); // B11w: boot step 2, before the device loads and the router starts
+      const hash = bootHash; // S1: the fragment captured before boot awaited anything
+      bootHash = ''; // S1: handed over once; no copy stays behind
+      // B11w: boot step 2, before the device loads and the router starts; S1: completes the fragment scrubbed above
+      await completeBootAuthRedirect(store, { location: { hash } }); // B11w, S1
       return store; // B11w
     }, // B11w
     async createPlatformBridgeFn() {
