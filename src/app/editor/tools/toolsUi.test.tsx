@@ -596,6 +596,69 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
     expect(Number(hueSlider.value)).toBe(orangeHue);
   });
 
+  it('V1 fix round 3 (R3 RV-A & RV-B): controlled ColorPicker square drag keeps thumb/hue and half-typed hex drafts are preserved', () => {
+    function ControlledPicker(): JSX.Element {
+      const [color, setColor] = useState('#7151B8FF');
+      return (
+        <ColorPicker
+          mode="pen"
+          value={color}
+          customColors={[]}
+          onChange={setColor}
+          onAddCustomColor={() => undefined}
+          onDeleteCustomColor={() => undefined}
+        />
+      );
+    }
+
+    render(<ControlledPicker />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+    const hueSlider = screen.getByRole<HTMLInputElement>('slider', { name: 'Hue' });
+    fireEvent.change(hueSlider, { target: { value: '200' } });
+    expect(hueSlider.value).toBe('200');
+
+    const square = screen.getByRole('group', { name: 'Lightness and chroma' });
+    vi.spyOn(square, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+      right: 200,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // RV-A: dragging the square in a controlled picker must not fight the sync effect
+    // (on M-ref where lastSquareHex6Ref is not set, re-projecting rounded sRGB shifts hue & thumb)
+    fireEvent.pointerDown(square, { clientX: 60, clientY: 70, buttons: 1, pointerId: 1 });
+    const thumb = square.querySelector('span');
+    expect(thumb?.style.left).toBe('30%');
+    expect(thumb?.style.top).toBe('70%');
+    expect(hueSlider.value).toBe('200');
+
+    fireEvent.pointerMove(square, { clientX: 150, clientY: 25, buttons: 1, pointerId: 1 });
+    expect(thumb?.style.left).toBe('75%');
+    expect(thumb?.style.top).toBe('25%');
+    expect(hueSlider.value).toBe('200');
+
+    // RV-B: half-typed hex drafts stay intact while typing; a full 6-digit hex moves thumb & hue
+    const hexInput = screen.getByLabelText<HTMLInputElement>('Hex color');
+    for (const partial of ['#', '#9', '#93', '#937', '#9373', '#9373D']) {
+      fireEvent.change(hexInput, { target: { value: partial } });
+      expect(hexInput.value).toBe(partial);
+      expect(hueSlider.value).toBe('200');
+    }
+    fireEvent.change(hexInput, { target: { value: '#2E7D32' } });
+    expect(hexInput.value).toBe('#2E7D32');
+    const greenHue = Number(hueSlider.value);
+    expect(greenHue).toBeGreaterThan(125);
+    expect(greenHue).toBeLessThan(165);
+    expect(thumb?.style.left).not.toBe('75%');
+  });
+
   it('ruling 13 nit 27: DockPopover puck-corner control at 320pt renders accessible 44pt grid buttons', () => {
     Object.defineProperty(window, 'innerWidth', { value: 320, configurable: true });
     const onPuckCornerChange = vi.fn();

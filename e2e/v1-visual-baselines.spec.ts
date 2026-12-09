@@ -1,10 +1,10 @@
 /**
  * V1 D4: Committed WebKit Visual Baselines (docs/task-specs/V1.md §4.3, R4).
  *
- * Update procedure (Nit 11):
- *   1. Rebuild and regenerate all 57 Linux WebKit baselines through the shared server queue:
+ * Update procedure (Nit 11, R7):
+ *   1. Rebuild and regenerate changed Linux WebKit baselines through the shared server queue:
  *      /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p <port> -r "$PWD" \
- *        -c 'timeout 2700 dbus-run-session -- sh -c "npm run build:e2e && npm run e2e:baselines -- --update-snapshots=all --workers=2 && npm run e2e:baselines -- --workers=2"'
+ *        -c 'timeout 2700 dbus-run-session -- sh -c "npm run build:e2e && npm run e2e:baselines:update -- --workers=2 && npm run e2e:baselines -- --workers=2"'
  *   2. Open and visually inspect every changed PNG; verify each file is < 250 KB and the full set
  *      is < 15 MB.
  *   3. Commit the updated PNGs in the same commit as the UI change that moved pixels.
@@ -743,7 +743,11 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     if (await pausePlayBtn.isVisible().catch(() => false)) {
       await pausePlayBtn.click();
     }
-    const audioMasks = [page.getByTestId('nen-audio-time'), page.getByTestId('nen-audio-scrubber')];
+    const audioMasks = [
+      page.getByTestId('nen-audio-selector'),
+      page.getByTestId('nen-audio-time'),
+      page.getByTestId('nen-audio-scrubber'),
+    ];
     await setColorScheme(page, 'light');
     await expectBaselineShot(page, 'audio-player-bar-light.png', {
       mask: audioMasks,

@@ -124,8 +124,8 @@
   }
 }
 
-/* V1 fix round 2 (issue 8): at 200% root text (~8-9em container), reflow into 2x2 grid and vertical tabs without changing 100% look */
-@container (max-width: 14.5em) {
+/* V1 fix round 3 (R1): .section inherits 17px body font; 13.75em (233.75px at 100%) stays single-row at 100% (238px/14.0em at 320, 286px/16.82em at 1180) and stacks from 120% at 320 / 125% at 1180 before row overflow */
+@container (max-width: 13.75em) {
   .penTypeControl {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

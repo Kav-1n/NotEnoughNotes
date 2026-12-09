@@ -58,10 +58,15 @@ async function setRootFontSize(page: Page, value: string): Promise<void> {
 
 /**
  * Verifies every button inside a segmented control (`radiogroup` or `tablist`) stays inside its
- * container, has zero horizontal text overflow, and never overlaps a sibling button.
+ * container, has zero horizontal text overflow, never overlaps a sibling button, and optionally
+ * requires all buttons to share a single horizontal row (`singleRow: true`).
  */
-async function expectSegmentedButtonsClean(container: Locator, context: string): Promise<void> {
-  const issues = await container.evaluate((el) => {
+async function expectSegmentedButtonsClean(
+  container: Locator,
+  context: string,
+  options: { readonly singleRow?: boolean } = {},
+): Promise<void> {
+  const issues = await container.evaluate((el, singleRow) => {
     interface RectLike {
       readonly left: number;
       readonly right: number;
@@ -85,6 +90,15 @@ async function expectSegmentedButtonsClean(container: Locator, context: string):
       clientWidth: b.clientWidth,
     }));
     const problems: string[] = [];
+    if (singleRow && rects.length >= 2) {
+      const firstTop = rects[0]?.rect.top ?? 0;
+      const spread = Math.max(...rects.map((r) => Math.abs(r.rect.top - firstTop)));
+      if (spread > 2) {
+        problems.push(
+          `expected single row, got tops=[${rects.map((r) => `${r.label}@${String(Math.round(r.rect.top))}`).join(', ')}]`,
+        );
+      }
+    }
     for (const item of rects) {
       if (item.scrollWidth > item.clientWidth + 1) {
         problems.push(
@@ -108,7 +122,7 @@ async function expectSegmentedButtonsClean(container: Locator, context: string):
       }
     }
     return problems;
-  });
+  }, Boolean(options.singleRow));
   expect(issues, `${context}: ${issues.join('; ')}`).toEqual([]);
 }
 
@@ -247,7 +261,7 @@ test('[LIB-1] [SET-1] V1 D3: Library geometry/truncation sweep and rendered-text
   expect(RENDERED_PLACEHOLDER_RE.exec(moreText)).toBeNull();
 });
 
-test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have zero truncated or overlapping controls at 100% and 200% root text', async ({
+test('[TOOL-1] [INK-7] V1 D3 item 11: Pen, Study Tape, Highlighter, and Shapes popovers stay single-row at 100% and never overflow from 100% to 200% root text', async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -256,8 +270,9 @@ test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have z
   );
   await openEditor(page);
 
-  for (const rootScale of ['100%', '200%'] as const) {
-    await setRootFontSize(page, rootScale === '100%' ? '' : rootScale);
+  for (const rootScale of ['100%', '110%', '120%', '125%', '135%', '150%', '200%'] as const) {
+    const isDefault = rootScale === '100%';
+    await setRootFontSize(page, isDefault ? '' : rootScale);
     for (const vp of [
       { width: 1180, height: 820 },
       { width: 320, height: 800 },
@@ -265,6 +280,7 @@ test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have z
       await page.setViewportSize(vp);
       await settleTransitions(page);
 
+      // 1. Pen options sheet/popover
       const penBtn = page.getByRole('button', { name: /^Pen\b/i }).first();
       await penBtn.click();
       await settleTransitions(page);
@@ -282,14 +298,17 @@ test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have z
       await expectSegmentedButtonsClean(
         penDialog.getByRole('radiogroup', { name: 'Pen type' }),
         `Pen type (${rootScale}) @ ${String(vp.width)}`,
+        { singleRow: isDefault },
       );
       await expectSegmentedButtonsClean(
         penDialog.getByRole('tablist', { name: 'Color palette' }),
         `Pen color tabs (${rootScale}) @ ${String(vp.width)}`,
+        { singleRow: isDefault },
       );
       await page.keyboard.press('Escape');
       await expect(penDialog).toBeHidden();
 
+      // 2. Study Tape options sheet/popover
       await selectMoreItem(page, 'Study Tape');
       const tapeDialog = page.getByRole('dialog', { name: 'Study Tape' });
       if (!(await tapeDialog.isVisible().catch(() => false))) {
@@ -302,8 +321,52 @@ test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have z
         tapeTrunc,
         `Study Tape options (${rootScale}) @ ${String(vp.width)}x${String(vp.height)} truncated: ${JSON.stringify(tapeTrunc)}`,
       ).toEqual([]);
+      await expectSegmentedButtonsClean(
+        tapeDialog.getByRole('tablist', { name: 'Color palette' }),
+        `Study Tape color tabs (${rootScale}) @ ${String(vp.width)}`,
+        { singleRow: isDefault },
+      );
       await page.keyboard.press('Escape');
       await expect(tapeDialog).toBeHidden();
+
+      // 3. Highlighter & Shapes popovers at 100% where the toolbar offers them
+      if (isDefault) {
+        const hlBtn = page.getByRole('button', { name: /^Highlighter\b/i }).first();
+        if (await hlBtn.isVisible().catch(() => false)) {
+          await hlBtn.click();
+          await settleTransitions(page);
+          const hlDialog = page.getByRole('dialog', { name: 'Highlighter options' });
+          if (!(await hlDialog.isVisible().catch(() => false))) {
+            await hlBtn.click();
+          }
+          await expect(hlDialog).toBeVisible();
+          await expectSegmentedButtonsClean(
+            hlDialog.getByRole('tablist', { name: 'Color palette' }),
+            `Highlighter color tabs (100%) @ ${String(vp.width)}`,
+            { singleRow: true },
+          );
+          await page.keyboard.press('Escape');
+          await expect(hlDialog).toBeHidden();
+        }
+
+        const shapesBtn = page.getByRole('button', { name: /^Shapes\b/i }).first();
+        if (await shapesBtn.isVisible().catch(() => false)) {
+          await shapesBtn.click();
+          await settleTransitions(page);
+          const shapesDialog = page.getByRole('dialog', { name: 'Shapes options' });
+          if (!(await shapesDialog.isVisible().catch(() => false))) {
+            await shapesBtn.click();
+          }
+          await expect(shapesDialog).toBeVisible();
+          const shapesTrunc = await findTruncatedControls(page);
+          expect(
+            shapesTrunc,
+            `Shapes options (100%) @ ${String(vp.width)}x${String(vp.height)} truncated: ${JSON.stringify(shapesTrunc)}`,
+          ).toEqual([]);
+          await page.keyboard.press('Escape');
+          await expect(shapesDialog).toBeHidden();
+        }
+      }
     }
   }
   await setRootFontSize(page, '');

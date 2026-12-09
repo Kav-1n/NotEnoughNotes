@@ -6,7 +6,7 @@
  * - Previews go through B1a `resolvePenInk`, `adaptCustomInk`, `resolveHighlighterInk`; stored hex never changes.
  * - Custom colours are written ONLY via `prefs.setPaletteColor` / `prefs.deletePaletteColor`.
  */
-import { useEffect, useRef, useState, type JSX, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX, type PointerEvent } from 'react';
 import {
   DEFAULT_DARK_PAPER,
   HIGHLIGHTER_PALETTE,
@@ -204,7 +204,7 @@ export function ColorPicker({
   });
   const lastSquareHex6Ref = useRef<string | null>(currentHex6);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (lastSquareHex6Ref.current === currentHex6) return;
     lastSquareHex6Ref.current = null;
     const [, nextC, rawH] = srgbToOklch(currentHex6);
