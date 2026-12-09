@@ -3,8 +3,9 @@
  * an image is planned as on the main thread for one selection, written by the `export` worker's handler in process
  * (both request types, as `src/workers/export.ts` routes them) and read back: the SVG's viewBox and embedded font, the
  * PDF's one page of the crop size, the PNG's print look, crop and scale on a stubbed canvas. Also the file names and
- * MIME types, the 30 s deadline (a plain `Error`, the worker terminated), cancel (`AbortError`) and the caps
- * (`ExportCapError`). The browser test `e2e/c2-selection-export.spec.ts` reopens real files.
+ * MIME types, a selected image whose bytes are not on this device (one skipped item in every format), the 30 s
+ * deadline (a plain `Error`, the worker terminated), cancel (`AbortError`) and the caps (`ExportCapError`). The browser
+ * test `e2e/c2-selection-export.spec.ts` reopens real files.
  */
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -142,6 +143,18 @@ async function seed(handle: TestServicesHandle): Promise<Seeded> {
       }),
     ),
   );
+  // An image whose bytes were never stored here, as one still to sync to this device.
+  services.items.register(
+    itemKind('t-lost', () =>
+      Promise.resolve({
+        kind: 'image',
+        sha256: 'f'.repeat(64),
+        mime: 'image/png',
+        frame: IMAGE_FRAME,
+        crop: null,
+      }),
+    ),
+  );
   const write = async (entry: PageEntry, fill: (p: ReturnType<typeof pageOf>) => void) => {
     const p = pageOf(await services.docStore.open(pageDocId(entry.id)), services.model);
     p.ensureMeta({ pageId: entry.id, notebookId }, 'local');
@@ -154,6 +167,7 @@ async function seed(handle: TestServicesHandle): Promise<Seeded> {
     p.createItem({ id: 'i1', kind: 't-text', frame: TEXT_FRAME }, 'local');
     p.createItem({ id: 'i2', kind: 't-image', frame: IMAGE_FRAME }, 'local');
     p.createItem({ id: 'i3', kind: 't-image', frame: IMAGE_FRAME }, 'local');
+    p.createItem({ id: 'i4', kind: 't-lost', frame: IMAGE_FRAME }, 'local');
   });
   await write(other, (p) => {
     p.setStroke('s1', strokeBytes(TOOL.ballpoint, '#191820ff', 1000), 'local');
@@ -398,6 +412,44 @@ describe('[SEL-2] exportSelection, end to end in Node', () => {
     );
     expect(art.close).toHaveBeenCalledTimes(1);
     expect([canvas.width, canvas.height]).toEqual([0, 0]);
+  });
+
+  it('counts a selected image whose bytes are not on this device as one skipped item, in every format', async () => {
+    const log = newLog();
+    const selection = { ...seeded.selection, itemIds: ['i1', 'i2', 'i4'] };
+    const svg = await exportSelection(deps(seeded, log), request(seeded, { selection }));
+    const pdf = await exportSelection(
+      deps(seeded, log),
+      request(seeded, { format: 'pdf', selection }),
+    );
+    // The PNG on a stubbed canvas: the engine draws the ink, the plan counts the image it could not read.
+    const ctx = new Proxy({}, { get: () => () => undefined, set: () => true });
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ctx,
+        toBlob(callback: (blob: Blob | null) => void) {
+          callback(new Blob([PNG], { type: PNG_MIME_TYPE }));
+        },
+      }),
+    });
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 1224, height: 1584, close: () => undefined }),
+    );
+    const png = await exportSelection(
+      deps(seeded, log),
+      request(seeded, {
+        format: 'png',
+        selection,
+        renderSelection: () => Promise.resolve(new Blob([PNG], { type: PNG_MIME_TYPE })),
+      }),
+    );
+    // The ready card's skipped note reads this count; the same selection without `i4` skips nothing (above).
+    expect([svg.skipped, pdf.skipped, png.skipped]).toEqual([1, 1, 1]);
+    // Only i2 is drawn; the missing image leaves no element behind.
+    expect([...(await svg.file.blob.text()).matchAll(/<image /g)]).toHaveLength(1);
+    expect(log.terminated).toBe(log.created);
   });
 
   it('stops with a plain Error after the deadline and terminates the worker', async () => {

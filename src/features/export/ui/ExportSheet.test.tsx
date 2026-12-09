@@ -813,6 +813,39 @@ describe('ExportSheet for a selection (C2)', () => {
     expect(screen.queryByRole('radiogroup', { name: t('export.rangeLabel') })).toBeNull();
   });
 
+  it('moves the format choice and focus with the arrow keys, wrapping, and Appearance follows it', async () => {
+    const h = harness();
+    renderSelectionSheet(h);
+    await ready();
+    const png = screen.getByRole('radio', { name: t('export.formatPng') });
+    const svg = screen.getByRole('radio', { name: t('export.formatSvg') });
+    const pdf = screen.getByRole('radio', { name: t('export.formatPdf') });
+    const appearance = () =>
+      screen.queryByRole('radiogroup', { name: t('export.appearanceLabel') });
+    expect([png.tabIndex, svg.tabIndex, pdf.tabIndex]).toEqual([0, -1, -1]);
+
+    fireEvent.keyDown(png, { key: 'ArrowRight' });
+    expect(checked(svg)).toBe('true');
+    expect(document.activeElement).toBe(svg);
+    expect(appearance()).not.toBeNull();
+    fireEvent.keyDown(svg, { key: 'ArrowDown' });
+    expect(checked(pdf)).toBe('true');
+    expect(document.activeElement).toBe(pdf);
+    expect(appearance()).not.toBeNull();
+    fireEvent.keyDown(pdf, { key: 'ArrowRight' });
+    expect(checked(png)).toBe('true');
+    expect(document.activeElement).toBe(png);
+    expect(appearance()).toBeNull();
+    fireEvent.keyDown(png, { key: 'ArrowLeft' });
+    expect(checked(pdf)).toBe('true');
+    fireEvent.keyDown(pdf, { key: 'Home' });
+    expect(checked(png)).toBe('true');
+    fireEvent.keyDown(png, { key: 'End' });
+    expect(checked(pdf)).toBe('true');
+    expect(document.activeElement).toBe(pdf);
+    expect([png.tabIndex, svg.tabIndex, pdf.tabIndex]).toEqual([-1, -1, 0]);
+  });
+
   it('keeps the whole-notebook sheet unmarked', async () => {
     const h = harness();
     renderSheet(h);
@@ -927,6 +960,14 @@ describe('ExportSheet for a selection (C2)', () => {
       format: 'svg',
       options: { style: 'print', includeLines: true },
     });
+  });
+
+  it('notes an item the selection export had to leave out on the ready card', async () => {
+    const h = harness();
+    vi.mocked(exportSelection).mockResolvedValueOnce(selectionFile('png', { skipped: 1 }));
+    renderSelectionSheet(h);
+    await ready();
+    expect((await prepareToReady()).textContent).toContain(t('export.skippedNoteOne'));
   });
 
   it('shows the too-large message for a selection over a cap, and the failure message otherwise', async () => {

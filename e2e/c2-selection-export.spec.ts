@@ -3,7 +3,8 @@
  *
  * Projects: the export, Cancel and axe rows run on chromium-landscape, webkit-landscape and webkit-portrait (the PNG
  * text, too-large and failed rows on chromium-landscape only), and the sheet layout row (`@layout`) runs on
- * webkit-split (507 pt), webkit-1024 and webkit-slim (320 pt). The PNG text row is expected to fail until C2b.
+ * webkit-split (507 pt), webkit-1024, webkit-pro13 (1366 pt) and webkit-slim (320 pt). The PNG text row is expected
+ * to fail until C2b.
  *
  * The files are read the way B7's spec reads them: Save to Files is a browser download and Share goes through a
  * `navigator.share` stub (the unit rig's FakeBridge `savedFiles` / `sharedPayloads` do not exist in the app). With
@@ -36,7 +37,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from './support/
 
 const EXPORT_ROWS = ['chromium-landscape', 'webkit-landscape', 'webkit-portrait'] as const;
 const CHROMIUM = ['chromium-landscape'] as const;
-const LAYOUT_ROWS = ['webkit-split', 'webkit-1024', 'webkit-slim'] as const;
+const LAYOUT_ROWS = ['webkit-split', 'webkit-1024', 'webkit-pro13', 'webkit-slim'] as const;
 
 /** A seeded notebook's page (`DEFAULT_PAGE_SIZE`, A4 in pt). */
 const A4 = { w: 595.28, h: 841.89 } as const;
@@ -948,7 +949,7 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     }
   });
 
-  test('[SEL-2][PDF-2] @layout @layout-only the selection Export sheet fits Split View, 1024 and 320 pt', async ({
+  test('[SEL-2][PDF-2] @layout @layout-only the selection Export sheet fits Split View, 320, 1024 and 1366 pt', async ({
     page,
   }, testInfo) => {
     onlyOn(testInfo, LAYOUT_ROWS);
