@@ -29,27 +29,31 @@ const baseURL = `http://localhost:${String(port)}${base}`;
 /**
  * Q1 `@perf` benchmarks (`e2e/perf/**`, ADR-0007 §9) stay out of the 8 default projects (R5): every default project
  * ignores the folder and inverts `@perf`. `perf-chromium` and `perf-webkit` exist only when `NEN_PERF=1`, which
- * `npm run bench` (`scripts/bench.ts`) sets, so `npm run e2e` and CI never list them.
+ * `npm run bench` (`scripts/bench.ts`) sets, so `npm run e2e` and CI never list them. The perf projects match only
+ * `*.perf.spec.ts`, so the folder's helpers are never loaded as test files, and record no Playwright trace, which
+ * would add its own work to every timed frame.
  */
 const PERF_SPECS = '**/perf/**';
+const PERF_TESTS = '**/perf/**/*.perf.spec.ts';
 const PERF_USE = {
   viewport: { width: 1180, height: 820 },
   deviceScaleFactor: 2,
   hasTouch: true,
+  trace: 'off',
 } as const;
 const perfProjects =
   process.env.NEN_PERF === '1'
     ? [
         {
           name: 'perf-chromium',
-          testMatch: PERF_SPECS,
+          testMatch: PERF_TESTS,
           grep: /@perf/,
           timeout: 900_000,
           use: { browserName: 'chromium' as const, ...PERF_USE },
         },
         {
           name: 'perf-webkit',
-          testMatch: PERF_SPECS,
+          testMatch: PERF_TESTS,
           grep: /@perf/,
           timeout: 900_000,
           use: { browserName: 'webkit' as const, ...PERF_USE },
