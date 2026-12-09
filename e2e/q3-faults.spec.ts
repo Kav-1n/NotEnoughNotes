@@ -1,6 +1,6 @@
 import { openEditor, strokeCount } from './support/editor.ts';
 import { drawPenStroke } from './support/pen.ts';
-import { expect, test, type Page } from './support/test.ts';
+import { expect, test, type Page, type TestInfo } from './support/test.ts';
 
 /**
  * Q3 Browser Fault-Injection E2E Suite (`Q3.md` Deliverables & Tests, ruling R3).
@@ -53,19 +53,23 @@ function saveStatus(page: Page): Promise<string | null> {
   });
 }
 
-test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webkit-portrait)', () => {
-  test.beforeEach((_fixtures, testInfo) => {
-    test.skip(
-      !['chromium-landscape', 'webkit-landscape', 'webkit-portrait'].includes(
-        testInfo.project.name,
-      ),
-      'Q3 E2E suite is pinned to chromium-landscape, webkit-landscape, and webkit-portrait (R3)',
-    );
-  });
+/**
+ * Runs the test only on Q3's projects (ruling R3). Called inside each test, as `e2e/editor-ink.spec.ts` does: a
+ * `beforeEach` hook would need an empty destructuring pattern for its fixtures, which Playwright requires and ESLint's
+ * `no-empty-pattern` rejects.
+ */
+function q3ProjectsOnly(testInfo: TestInfo): void {
+  test.skip(
+    !['chromium-landscape', 'webkit-landscape', 'webkit-portrait'].includes(testInfo.project.name),
+    'Q3 E2E suite is pinned to chromium-landscape, webkit-landscape, and webkit-portrait (R3)',
+  );
+}
 
+test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webkit-portrait)', () => {
   test('[SYNC-1] mid-commit stroke + reload preserves stroke via D11 unload stash and cancels E2 gesture cleanly', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    q3ProjectsOnly(testInfo);
     await openEditor(page);
     const viewport = page.locator('.viewport');
     await drawPenStroke(
@@ -113,7 +117,8 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
   test('[SYNC-2] two-tab coherence and E4 active-stroke deferral across sibling pages', async ({
     context,
     page,
-  }) => {
+  }, testInfo) => {
+    q3ProjectsOnly(testInfo);
     await openEditor(page);
     const editorUrl = page.url();
     const viewportA = page.locator('.viewport');
@@ -169,7 +174,8 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
   test('[SYNC-1][SYNC-2] offline/online flip and IDB fault recovery preserve committed strokes', async ({
     context,
     page,
-  }) => {
+  }, testInfo) => {
+    q3ProjectsOnly(testInfo);
     await openEditor(page);
     const viewport = page.locator('.viewport');
 
@@ -188,7 +194,10 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
 
     // Inject transient IDB fault during second stroke, then clear faults and flip back online.
     await page.evaluate(() => {
-      (globalThis as unknown as BrowserGlobals).__nen?.services?.failNextTx('QuotaExceededError', 2);
+      (globalThis as unknown as BrowserGlobals).__nen?.services?.failNextTx(
+        'QuotaExceededError',
+        2,
+      );
     });
     await drawPenStroke(
       page,
@@ -213,7 +222,10 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
     await expect.poll(() => strokeCount(page), { timeout: 15_000 }).toBe(2);
   });
 
-  test('[SYNC-1] B14 waiting SW update aborts reload when IDB flush fails', async ({ page }) => {
+  test('[SYNC-1] B14 waiting SW update aborts reload when IDB flush fails', async ({
+    page,
+  }, testInfo) => {
+    q3ProjectsOnly(testInfo);
     await openEditor(page);
     const viewport = page.locator('.viewport');
 
