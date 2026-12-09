@@ -486,6 +486,9 @@ describe('src/app/editor/audio/fills — AudioOverlayFill & ResumeBannerFill (Rt
 
       // Unrelated [role="toolbar"] is ignored -> uses 76 pt fallback (76 + 8 - 76 = 8px)
       stubRect(screen.getByTestId('other-toolbar'), 140);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
       await waitFor(() => {
         expect(
           document.documentElement.style.getPropertyValue('--nen-editor-bottom-clearance'),
