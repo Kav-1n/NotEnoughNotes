@@ -42,10 +42,16 @@ function listOf(editor: Editor): ListKind {
   return null;
 }
 
-/** The colour of the active `textStyle` mark, or `null` when the selection carries none. */
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * The colour of the active `textStyle` mark, or `null` when the selection carries none. Only `#RRGGBB` passes, the
+ * same rule the schema renders by: a synced or imported document can carry any string as the mark's colour, and the
+ * format bar paints this value as a CSS `background` (S1-F2).
+ */
 function markColorOf(editor: Editor): string | null {
   const color: unknown = editor.getAttributes('textStyle').color;
-  return typeof color === 'string' && color !== '' ? color : null;
+  return typeof color === 'string' && HEX.test(color) ? color : null;
 }
 
 export function createLiveEditor(o: LiveEditorOptions): LiveEditor {
