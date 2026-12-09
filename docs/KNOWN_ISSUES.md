@@ -166,6 +166,18 @@ the coordinator moves them to **Resolved**.
   clean. In T1's repeat runs, one WebKit `Reload` click in the D7 test (`e2e/pwa-shell.spec.ts:427`) hung 116 s (cause
   unverified; T1 bounds the wait), and the causes of the `pwa-shell.spec.ts:348` and `shell.spec.ts:213` failures are
   unverified (probably axe mid-transition, now waited on).
+- (CI) Train 10's CI at load 55–77 on 16 vCPU (2026-12-09): three tests failed, then passed 2 of 2 alone. On
+  webkit-landscape, [SET-1] (`e2e/b13/settings.spec.ts:54`) kept System checked after the Dark click, so `data-theme`
+  did not become `dark` within 15 s (`:135`), and [SET-2] (`:340`) kept Check for updates disabled with an empty status
+  for 10 s (`:349`) while `reg.update()` (`pwaEvents.checkForUpdate`) waited, probably behind the new service worker's
+  precache install. SET-2 also timed out on chromium-landscape at load 72.6 in Q1's re-check and passed on a rerun. On
+  chromium-landscape, [ONB-1]'s keyboard run (`e2e/b13/onboarding.spec.ts:356`) reached the Welcome notebook through
+  Help → Reopen Welcome, but the overlay did not show within 15 s (`:394`), and the trace records no request for the
+  overlay's lazy chunk after the test's reload, so the gate (`src/app/onboarding/install.ts:122-145`) most likely
+  rendered nothing. Cause not found (unverified: the gate and the overlay subscribe to `onboarding.completed` in an
+  effect, which misses a change made before the effect runs). Follow-ups: give the update status a longer wait or stub
+  `reg.update()` in SET-2; if SET-1 recurs, trace the radio click; read `onboarding.completed` with
+  `useSyncExternalStore` in the gate and the overlay.
 - (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
   dedicated test.
@@ -832,6 +844,15 @@ the coordinator moves them to **Resolved**.
 - (T9a, B10, B7) Search (`src/features/search/client.ts:46-70`, `runtime.ts:67`) and the PDF text job
   (`src/features/pdf/lateBoot.ts:148`) need handling for a failed lazy load, including the `undefined` that an online
   failure resolves, so that they retry later (T9a note, P4).
+- (T9a, B10, tests) A search runtime load can start while the page unloads: the scheduler runs pending waits at once
+  when the document hides (`src/lib/scheduler/index.ts:89-99`), so the search client's quiet wait
+  (`src/features/search/client.ts:73-75`) imports the runtime during a reload or a navigation to Google, which then
+  cancels it. WebKit logs the cancelled load as a JavaScript console error ("Cannot load … due to access control
+  checks."), which Playwright reports as a page error: train 10's CI failed the Reconnect test this way
+  (`e2e/b11w-sync-status.spec.ts:274`, `:289` after the allowance) (it failed 1 of 2 runs alone). Harmless to the user.
+  `9f1ca45` allows such cancelled loads (a JS chunk, or Google's token request as in train 9's CI) in "the hour runs
+  out" only. Follow-up: start no lazy load while the page is hidden (wait for `visible`), in the search client or in
+  `scheduler.quiet()`.
 - (T9a, D4b) In portrait the status host (fixed at 84 px, centred) covers the library header's sync chip, Open sidebar
   and Library options, and the `anotherTab` banner has no dismiss, so all three stay unreachable while it shows. The R10
   gate (`e2e/support/geometry.ts`) does not check banners covering controls. D4b moves the host, for example below the
