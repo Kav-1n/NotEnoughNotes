@@ -325,6 +325,7 @@ export function ElementsPopover({
         clearClickSuppressRef.current?.();
         const armingEvent = ev;
         const clear = (): void => {
+          document.removeEventListener('mousedown', suppressMouseDown, true);
           document.removeEventListener('click', swallowClick, true);
           document.removeEventListener('pointercancel', clear, true);
           document.removeEventListener('pointerdown', onNextPointerDown, true);
@@ -332,6 +333,9 @@ export function ElementsPopover({
           if (clearClickSuppressRef.current === clear) {
             clearClickSuppressRef.current = null;
           }
+        };
+        const suppressMouseDown = (mdEv: MouseEvent): void => {
+          mdEv.preventDefault();
         };
         const swallowClick = (clickEv: MouseEvent): void => {
           clickEv.preventDefault();
@@ -342,6 +346,7 @@ export function ElementsPopover({
           if (nextEv === armingEvent) return;
           clear();
         };
+        document.addEventListener('mousedown', suppressMouseDown, true);
         document.addEventListener('click', swallowClick, true);
         document.addEventListener('pointercancel', clear, true);
         document.addEventListener('pointerdown', onNextPointerDown, true);
