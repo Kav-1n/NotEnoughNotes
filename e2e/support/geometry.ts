@@ -434,23 +434,30 @@ export function v1MinCanvasPctFor(vw: number, mode: V1CanvasShareMode = 'resting
 
 /**
  * Measures honest canvas share for V1 D3 item 1 by delegating to `auditPageGeometry`.
+ * Computes the R8 threshold once from `audit.vw` so `passed` and `audit.errors` always agree.
  */
 export async function measureCanvasShare(
   page: Page,
   mode: V1CanvasShareMode = 'resting',
 ): Promise<V1CanvasShareReport> {
-  const vp = page.viewportSize();
-  const initialMin = vp ? v1MinCanvasPctFor(vp.width, mode) : 0;
-  const audit = await auditPageGeometry(page, { minCanvasPct: initialMin });
-  const minCanvasPct = v1MinCanvasPctFor(audit.vw, mode);
-  const canvasPct = audit.canvasPct ?? 0;
+  const rawAudit = await auditPageGeometry(page, { minCanvasPct: 0 });
+  const minCanvasPct = v1MinCanvasPctFor(rawAudit.vw, mode);
+  const canvasPct = rawAudit.canvasPct ?? 0;
+  const passed = canvasPct >= minCanvasPct;
+  const errors = passed
+    ? rawAudit.errors
+    : [
+        ...rawAudit.errors,
+        `canvas=${canvasPct.toFixed(2)}% < ${String(minCanvasPct)}% @ ${String(rawAudit.vw)}x${String(rawAudit.vh)}`,
+      ];
+  const audit: GeometryAuditResult = passed ? rawAudit : { ...rawAudit, errors };
   return {
     vw: audit.vw,
     vh: audit.vh,
     mode,
     canvasPct,
     minCanvasPct,
-    passed: canvasPct >= minCanvasPct,
+    passed,
     audit,
   };
 }
@@ -462,11 +469,13 @@ export interface V1TruncationRecord {
   readonly scrollWidth: number;
   readonly clientWidth: number;
   readonly overflowPx: number;
+  readonly clippedElementTag: string;
 }
 
 /**
- * Finds visible non-ellipsis buttons, pills, tabs and segmented controls whose text overflows
- * horizontally (`scrollWidth > clientWidth + 1`) for V1 D3 item 2.
+ * Finds visible non-ellipsis buttons, pills, tabs, segmented controls, menu items, switches,
+ * options and links whose own box or inner overflowing label descendant clips horizontally
+ * (`scrollWidth > clientWidth + 1`) for V1 D3 item 2.
  */
 export async function findTruncatedControls(page: Page): Promise<readonly V1TruncationRecord[]> {
   return page.evaluate(() => {
@@ -492,6 +501,7 @@ export async function findTruncatedControls(page: Page): Promise<readonly V1Trun
       parentElement: DomElementLike | null;
       getAttribute: (name: string) => string | null;
       getBoundingClientRect: () => DomRectLike;
+      querySelectorAll: (sel: string) => Iterable<DomElementLike>;
     }
 
     const g = globalThis as unknown as {
@@ -518,19 +528,33 @@ export async function findTruncatedControls(page: Page): Promise<readonly V1Trun
       return r.width > 0 && r.height > 0;
     };
 
-    const CONTROL_SEL = ['button', "[role='button']", "[role='tab']", "[role='radio']"].join(',');
+    const CONTROL_SEL = [
+      'button',
+      'a[href]',
+      "[role='button']",
+      "[role='tab']",
+      "[role='radio']",
+      "[role='menuitem']",
+      "[role='menuitemradio']",
+      "[role='menuitemcheckbox']",
+      "[role='switch']",
+      "[role='option']",
+    ].join(',');
     const truncated: V1TruncationRecord[] = [];
 
     for (const el of g.document.querySelectorAll(CONTROL_SEL)) {
       if (!isVisible(el)) continue;
       const st = g.getComputedStyle(el);
-      if (st.textOverflow === 'ellipsis') continue;
-      if (el.clientWidth <= 0) continue;
-      if (el.scrollWidth > el.clientWidth + 1) {
-        const label = (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
-          .trim()
-          .replace(/\s+/g, ' ')
-          .slice(0, 64);
+      const label = (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 64);
+
+      if (
+        st.textOverflow !== 'ellipsis' &&
+        el.clientWidth > 0 &&
+        el.scrollWidth > el.clientWidth + 1
+      ) {
         truncated.push({
           label,
           tag: el.tagName,
@@ -538,7 +562,30 @@ export async function findTruncatedControls(page: Page): Promise<readonly V1Trun
           scrollWidth: el.scrollWidth,
           clientWidth: el.clientWidth,
           overflowPx: el.scrollWidth - el.clientWidth,
+          clippedElementTag: el.tagName,
         });
+        continue;
+      }
+
+      // Check descendants whose computed overflow-x clips/scrolls (e.g. inner label spans).
+      for (const child of el.querySelectorAll('*')) {
+        if (!isVisible(child)) continue;
+        const cst = g.getComputedStyle(child);
+        if (cst.overflowX === 'visible') continue;
+        if (cst.textOverflow === 'ellipsis') continue;
+        if (child.clientWidth <= 0) continue;
+        if (child.scrollWidth > child.clientWidth + 1) {
+          truncated.push({
+            label,
+            tag: el.tagName,
+            role: el.getAttribute('role'),
+            scrollWidth: child.scrollWidth,
+            clientWidth: child.clientWidth,
+            overflowPx: child.scrollWidth - child.clientWidth,
+            clippedElementTag: child.tagName,
+          });
+          break;
+        }
       }
     }
 
