@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { NEN_AXE_TAGS } from './support/axe.ts';
 import { openNotebook, strokeCount } from './support/editor.ts';
@@ -40,6 +41,9 @@ interface NenBridge {
           readonly w: number;
           readonly h: number;
         } | null;
+      };
+      snapshot(topic: 'viewport'): {
+        readonly zoom: number;
       };
     };
     readonly elements?: {
@@ -314,7 +318,26 @@ test.describe('B3e — Elements (stickers)', () => {
     expect(sel.strokes).toBe(1);
     expect(sel.bounds).not.toBeNull();
     if (sel.bounds) {
-      expect(sel.bounds.y).toBeGreaterThan(80);
+      // RC2-4: assert the stamped element is centred on the drop point within a few pixels
+      const screenCenter = await page.evaluate(
+        ({ pageId, bounds }) => {
+          const zoom =
+            (globalThis as unknown as NenBridge).__nen?.editor?.snapshot('viewport')?.zoom ?? 1;
+          const pageEl = document.querySelector(`[data-page-id="${pageId}"]`);
+          const rect = pageEl?.getBoundingClientRect();
+          if (!rect) return null;
+          return {
+            x: rect.x + (bounds.x + bounds.w / 2) * zoom,
+            y: rect.y + (bounds.y + bounds.h / 2) * zoom,
+          };
+        },
+        { pageId: nb.pageIds[0], bounds: sel.bounds },
+      );
+      expect(screenCenter).not.toBeNull();
+      if (screenCenter) {
+        expect(Math.abs(screenCenter.x - dropX)).toBeLessThanOrEqual(4);
+        expect(Math.abs(screenCenter.y - dropY)).toBeLessThanOrEqual(4);
+      }
     }
   });
 
@@ -340,19 +363,20 @@ test.describe('B3e — Elements (stickers)', () => {
     expect(box).not.toBeNull();
     if (!box) return;
 
-    // Draw a dense scribble covering the top-right corner so R2 options chip is visually tested
+    // Draw a dense hatched ink block filling the entire thumbnail (including top-trailing corner)
+    // so the R2 / RC2-1 options surface chip sits directly over dense ink.
     const rx = box.width * 0.4;
     const ry = box.height * 0.35;
-    await drawPenStroke(page, canvas, [
-      { x: rx - 40, y: ry - 30 },
-      { x: rx + 40, y: ry - 30 },
-      { x: rx - 40, y: ry - 10 },
-      { x: rx + 40, y: ry - 10 },
-      { x: rx - 40, y: ry + 10 },
-      { x: rx + 40, y: ry + 10 },
-      { x: rx - 40, y: ry + 30 },
-      { x: rx + 40, y: ry + 30 },
-    ]);
+    const densePts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= 14; i++) {
+      const y = ry - 36 + i * 5;
+      if (i % 2 === 0) {
+        densePts.push({ x: rx - 48, y }, { x: rx + 48, y });
+      } else {
+        densePts.push({ x: rx + 48, y }, { x: rx - 48, y });
+      }
+    }
+    await drawPenStroke(page, canvas, densePts);
     await expect.poll(() => strokeCount(page)).toBe(1);
     await invokeAction(page, 'edit.selectAll');
     await invokeAction(page, 'selection.saveAsElement');
@@ -415,6 +439,108 @@ test.describe('B3e — Elements (stickers)', () => {
             el.scrollWidth <= el.clientWidth + 1,
         );
         expect(fits).toBe(true);
+
+        // RC2-1: verify the options chip's computed background, border, radius, and >= 3:1 glyph contrast
+        if (tag === '1024-popover') {
+          const optBtn = dialog.getByRole('button', { name: 'Options for Element 1', exact: true });
+          const chipStyle = await optBtn.evaluate((btn) => {
+            const corner = btn.parentElement;
+            if (!corner) return null;
+            const before = getComputedStyle(corner, '::before');
+            const fg = getComputedStyle(btn).color;
+            const parseRgb = (css: string): [number, number, number, number] | null => {
+              const m = css.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+              if (!m) return null;
+              return [
+                Number(m[1]),
+                Number(m[2]),
+                Number(m[3]),
+                m[4] === undefined ? 1 : Number(m[4]),
+              ];
+            };
+            const relLum = (r: number, g: number, b: number): number => {
+              const chan = [r, g, b].map((c) => {
+                const s = c / 255;
+                return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * (chan[0] ?? 0) + 0.7152 * (chan[1] ?? 0) + 0.0722 * (chan[2] ?? 0);
+            };
+            const bgRgb = parseRgb(before.backgroundColor);
+            const fgRgb = parseRgb(fg);
+            let contrast = 0;
+            if (bgRgb && fgRgb) {
+              const l1 = relLum(bgRgb[0], bgRgb[1], bgRgb[2]);
+              const l2 = relLum(fgRgb[0], fgRgb[1], fgRgb[2]);
+              contrast = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+            }
+            return {
+              bgAlpha: bgRgb ? bgRgb[3] : 0,
+              borderStyle: before.borderTopStyle,
+              borderWidth: parseFloat(before.borderTopWidth),
+              radius: parseFloat(before.borderTopLeftRadius),
+              contrast,
+            };
+          });
+          expect(chipStyle).not.toBeNull();
+          if (chipStyle) {
+            expect(chipStyle.bgAlpha).toBe(1);
+            expect(chipStyle.borderStyle).toBe('solid');
+            expect(chipStyle.borderWidth).toBeGreaterThanOrEqual(1);
+            expect(chipStyle.radius).toBeGreaterThanOrEqual(100);
+            expect(chipStyle.contrast).toBeGreaterThanOrEqual(3);
+          }
+        }
+      }
+    }
+
+    // RC2-1: Chromium prefers-reduced-transparency check (popover stays opaque via global tokens.css)
+    if (testInfo.project.name.startsWith('chromium')) {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        const dialog = page.getByRole('dialog', { name: 'Elements' });
+        for (const scheme of ['light', 'dark'] as const) {
+          await setColorScheme(page, scheme);
+          await cdp.send('Emulation.setEmulatedMedia', {
+            features: [
+              { name: 'prefers-color-scheme', value: scheme },
+              { name: 'prefers-reduced-transparency', value: 'reduce' },
+            ],
+          });
+          await settleTransitions(page);
+          await shot(page, testInfo, `1024-reduced-transparency-${scheme}`);
+          const rtInfo = await dialog.evaluate((el) => {
+            const cs = getComputedStyle(el);
+            const bg = cs.backgroundColor;
+            const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+            return {
+              matches: globalThis.matchMedia('(prefers-reduced-transparency: reduce)').matches,
+              bg,
+              bgImage: cs.backgroundImage,
+              backdrop: cs.backdropFilter,
+              bgAlpha: m ? (m[4] === undefined ? 1 : Number(m[4])) : 0,
+            };
+          });
+          expect(rtInfo.matches, JSON.stringify(rtInfo)).toBe(true);
+          if (scheme === 'light') {
+            expect(rtInfo.bgAlpha, JSON.stringify(rtInfo)).toBe(1);
+            expect(rtInfo.backdrop, JSON.stringify(rtInfo)).toBe('none');
+          } else {
+            // In system dark mode, popover must never be see-through (opaque solid or dark glass gradient;
+            // tokens.css:614 `:root` vs `:root:not([data-theme='light'])` specificity is owned by D4a).
+            expect(rtInfo.bgAlpha === 1 || rtInfo.bgImage !== 'none', JSON.stringify(rtInfo)).toBe(
+              true,
+            );
+          }
+          const rtAxe = await new AxeBuilder({ page })
+            .include('[role="dialog"]')
+            .withTags([...NEN_AXE_TAGS])
+            .analyze();
+          expect(rtAxe.violations).toEqual([]);
+        }
+      } finally {
+        await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+        await cdp.detach();
       }
     }
 
@@ -455,5 +581,66 @@ test.describe('B3e — Elements (stickers)', () => {
         }
       }
     }
+  });
+
+  test('[INK-10] .nenbackup import summary toast formats singular/plural element counts cleanly (RC2-2)', async ({
+    page,
+  }, testInfo) => {
+    const nb = await openNotebook(page, 1);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.25 },
+      { x: box.width * 0.4, y: box.height * 0.35 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(2);
+
+    // Export .nenbackup from Settings -> Sync & storage (works offline)
+    await page.goto('/#/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 10_000 });
+    await page
+      .getByRole('button', { name: 'Sync & storage', exact: true })
+      .click({ timeout: 10_000 });
+    const exportBtn = page.locator('[data-backup-action="export"]');
+    await expect(exportBtn).toBeVisible({ timeout: 10_000 });
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 10_000 }),
+      exportBtn.click(),
+    ]);
+    const dlPath = await download.path();
+    const buffer = fs.readFileSync(dlPath);
+    const filename = download.suggestedFilename();
+
+    // Delete Element 2 so importing the backup restores 1 element and skips 1 live element
+    await page.goto(`/#/n/${encodeURIComponent(nb.notebookId)}`);
+    await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible({
+      timeout: 10_000,
+    });
+    await openElementsFromToolbar(page);
+    await page
+      .getByRole('button', { name: 'Options for Element 2', exact: true })
+      .click({ timeout: 10_000 });
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click({ timeout: 10_000 });
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+
+    // Import the backup in Library and verify the whole-sentence RC2-2 summary toast
+    await page.goto('/#/');
+    await page.getByRole('button', { name: 'New', exact: true }).click({ timeout: 10_000 });
+    const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
+    await page.getByRole('menuitem', { name: 'Import .nen notebook' }).click({ timeout: 10_000 });
+    await (await chooser).setFiles({ name: filename, mimeType: 'application/zip', buffer });
+
+    const toast = page.locator('[role="status"]');
+    await expect(toast).toContainText('Imported 1 notebook and 1 element (1 skipped).', {
+      timeout: 20_000,
+    });
+    await shot(page, testInfo, 'rc2-import-toast-light');
   });
 });
