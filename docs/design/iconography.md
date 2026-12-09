@@ -49,7 +49,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | Function | Lucide Icon Name | React Component | Notes |
 |---|---|---|---|
 | **Rename (Edit Name)** | `pencil` | `<Pencil />` | Rename action only (Ballpoint uses custom `ballpoint-pen`) |
-| **Fineliner Pen** | `pen` | `<Pen />` | Monoline / fineliner pen type |
+| **Fineliner Pen** | `pen-tool` | `<PenTool />` | Monoline / fineliner pen type (Lucide v1.88.0, ISC; Kavin approved 2026-12-09, V1 item 10) |
 | **Graphite Pencil** | `pencil-line` | `<PencilLine />` | Pressure/tilt graphite pencil (B3x) |
 | **Highlighter** | `highlighter` | `<Highlighter />` | Matches reference visual direction |
 | **Eraser** *(generic)* | `eraser` | `<Eraser />` | Matches reference; pair with custom `stroke-eraser` / `partial-eraser` in popover |

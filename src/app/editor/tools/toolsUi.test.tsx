@@ -918,7 +918,7 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
     });
 
     const { container: bpExpected } = render(<Icon name="ballpoint-pen" size={24} />);
-    const { container: flExpected } = render(<Icon name="pen" size={24} />);
+    const { container: flExpected } = render(<Icon name="pen-tool" size={24} />);
     const bpInner = bpExpected.querySelector('svg')?.innerHTML;
     const flInner = flExpected.querySelector('svg')?.innerHTML;
     expect(bpInner).toBeTruthy();

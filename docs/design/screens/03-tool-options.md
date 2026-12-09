@@ -17,7 +17,7 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ## 2. Per-Tool Popover Specifications
 
 ### 2.1 Pen Options (`INK-1`, `INK-2`, `INK-4`)
-1. **Pen Type (`SegmentedControl`, 3 segments):** **Ballpoint** (`pencil`), **Fountain** (`cg-fountain-pen`), **Fineliner** (`pen`). *(Note for USB-C Pencil without pressure: subtle info caption `"Velocity width active for USB-C Pencil"` appears automatically when `pressure === 0` is detected.)*
+1. **Pen Type (`SegmentedControl`, 4 segments):** **Ballpoint** (`ballpoint-pen`), **Fountain** (`fountain-pen`), **Fineliner** (`pen-tool`), **Pencil** (`pencil-line`, `B3x`). *(Note for USB-C Pencil without pressure: subtle info caption `"Velocity width active for USB-C Pencil"` appears automatically when `pressure === 0` is detected.)*
 2. **Ink Color Picker (`ColorPicker`):**
    - Segmented tabs (`role="tablist"`): **Curated** (12 D1 adaptive pens in a 6×2 grid of `44×44` swatch buttons with `26 pt` visual circles) · **Color-blind safe** (8 AA-tuned Okabe-Ito pens with plain human names; never labeled "Okabe-Ito" in UI chrome, `R8`) · **Custom** (saved custom swatches + OKLCH lightness/chroma square + hue rail + hex input `#7151B8` + `pipette` eyedropper).
    - **Selected cue:** `2 px` `border.accent` outer ring + auto-contrasted centered `check` icon (never color alone).
