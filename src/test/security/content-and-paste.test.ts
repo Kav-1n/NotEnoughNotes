@@ -63,7 +63,7 @@ import {
 import { openPdf, setPdfjsForTests, type Pdfjs } from '@/features/pdf/pdfjs';
 import { MAX_CUSTOM_TEMPLATE_BYTES, importImageTemplate } from '@/features/templates';
 import { isSafeLinkHref, openSafeLink, parseTextStyle } from '@/features/text';
-import { createLiveEditor } from '@/features/text/editor/liveEditor';
+import { createLiveEditor, withoutBaseElements } from '@/features/text/editor/liveEditor';
 import { renderStatic } from '@/features/text/static/render';
 import { checkFragment } from '@/features/text/table';
 import type { LiveEditor, LiveEditorCallbacks } from '@/features/text/types';
@@ -819,6 +819,79 @@ describe('surface 2: live editor (TipTap over Yjs)', () => {
       expect(seen.length).toBeGreaterThan(0);
       expect(seen.filter((c) => c !== null)).toEqual([]);
     }
+  });
+
+  /** Whether the HTML parser builds a `<base>` element from `html`. */
+  const parsesToBase = (html: string): boolean =>
+    new DOMParser().parseFromString(html, 'text/html').querySelector('base') !== null;
+
+  it('withoutBaseElements turns every <base> start tag into an empty comment and builds no new one (S1-F5)', () => {
+    // Each raw form is a live <base> to the HTML parser (the positive control below proves it).
+    const live: readonly (readonly [string, string])[] = [
+      ['<p>a</p><base href="https://evil.example/"><p>b</p>', '<p>a</p><!><p>b</p>'],
+      ['<BASE HREF=x>', '<!>'],
+      ['<base/href=x>', '<!>'],
+      ['<base\thref=x\n>', '<!>'],
+      ['<base>', '<!>'],
+      ['<base title=">" href="https://evil.example/">', '<!>" href="https://evil.example/">'],
+      ['<svg><base href=x></svg>', '<svg><!></svg>'],
+    ];
+    // Look-alikes the parser reads as no <base>: they must stay that way.
+    const inert: readonly (readonly [string, string])[] = [
+      ['<ba<base>se href=x>', '<ba<!>se href=x>'],
+      ['<base<base x>href=x>', '<base<!>href=x>'],
+      ['<!-- <base href=x> --><p>after</p>', '<!-- <!> --><p>after</p>'],
+      ['<basefont size=3><based>', '<basefont size=3><based>'],
+      ['&lt;base href=x&gt;', '&lt;base href=x&gt;'],
+      ['<p>x</p><base href=x', '<p>x</p><base href=x'],
+    ];
+    expect(live.filter(([raw]) => !parsesToBase(raw)).map(([raw]) => raw)).toEqual([]);
+    expect(inert.filter(([raw]) => parsesToBase(raw)).map(([raw]) => raw)).toEqual([]);
+    const all = [...live, ...inert];
+    expect(all.map(([raw]) => withoutBaseElements(raw))).toEqual(all.map(([, out]) => out));
+    expect(all.filter(([, out]) => parsesToBase(out)).map(([, out]) => out)).toEqual([]);
+    // Deleting or blanking the tag instead would build a live <base> from the first two look-alikes.
+    expect(parsesToBase('<ba<base>se href=x>'.replace('<base>', ''))).toBe(true);
+    expect(parsesToBase('<base<base x>href=x>'.replace('<base x>', ' '))).toBe(true);
+    // The empty comment never closes a comment it sits in, so nothing after it turns into markup.
+    const commented = withoutBaseElements('<!-- <base href=x> <img src=x> --><p>after</p>');
+    expect(new DOMParser().parseFromString(commented, 'text/html').querySelector('img')).toBeNull();
+
+    // Seeded fuzz over the pieces of a tag: the output never parses to a <base>.
+    const pieces = [...'< > / ! - = " base BaSe ba se href=x <!-- -->'.split(' '), ' ', '\t', '\n'];
+    let liveInputs = 0;
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(...pieces), { maxLength: 24 }), (parts) => {
+        const raw = parts.join('');
+        if (parsesToBase(raw)) liveInputs += 1;
+        return !parsesToBase(withoutBaseElements(raw));
+      }),
+      { seed: 0x5eed, numRuns: 1000 },
+    );
+    expect(liveInputs).toBeGreaterThan(0);
+  });
+
+  it('a pasted <base> never reaches the document ProseMirror parses clipboard HTML in (S1-F5)', async () => {
+    const created = vi.spyOn(DOMImplementation.prototype, 'createHTMLDocument');
+    const fragment = fragmentOf((r) => {
+      text(element(r, 'paragraph'), 'start ');
+    });
+    const { host, editor, invalid } = await mount(fragment);
+    editor.focus();
+    paste(host, {
+      'text/html': '<p>kept</p><base href="https://evil.example/"><BASE/href=//evil.example/2>',
+      'text/plain': 'kept',
+    });
+    await wait(30);
+
+    const docs = created.mock.results.flatMap((r) => (r.type === 'return' ? [r.value] : []));
+    expect(docs.length).toBeGreaterThan(0);
+    expect(docs.map((d) => d.querySelectorAll('base').length)).toEqual(docs.map(() => 0));
+    expect(docs.map((d) => d.baseURI).filter((uri) => uri.includes('evil.example'))).toEqual([]);
+    expect(host.textContent).toContain('kept');
+    expect(fragment.toJSON()).toContain('kept');
+    expect(domProblems(host, null)).toEqual([]);
+    expect(invalid).not.toHaveBeenCalled();
   });
 });
 
