@@ -41,4 +41,5 @@
   z-index: var(--z-sheet);
   background: var(--bg-app);
   overflow-y: auto;
+  scroll-padding-block-end: var(--nen-status-band, 0px);
 }

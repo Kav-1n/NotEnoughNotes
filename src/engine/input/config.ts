@@ -19,7 +19,11 @@ function entry(value: number, min: number = value, max: number = value): ConfigE
 
 export const INPUT_CONFIG = Object.freeze({
   // --- Palm shield (ADR-0006 §2). Device overrides `palm.<name>` arrive through `DeviceSettings.palm`, clamped. ---
-  contactSizePt: entry(40, 32, 56),
+  /**
+   * Compared with the contact diameter, `max(width, height)`. WebKit on iOS reports `PointerEvent.width/height` as
+   * 2 × `UITouch.majorRadius`, so an iPad fingertip arrives about 42–63 pt wide and a palm above about 83 (HF1).
+   */
+  contactSizePt: entry(80, 64, 112),
   penLockoutMs: entry(300, 100, 600),
   grazingMs: entry(50, 0, 120),
   penArrivalMs: entry(750, 300, 1500),

@@ -787,7 +787,7 @@ describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
 
   it('reports a palm with its reason and pointer id', () => {
     const r = rig();
-    expect(r.touch('down', 4, { x: 300, y: 300 }, at(0), 41)).toBe('reject');
+    expect(r.touch('down', 4, { x: 300, y: 300 }, at(0), 81)).toBe('reject');
     expect(r.events).toEqual([
       { kind: 'palm', at: r.clock.now(), detail: { reason: 'size', pointerId: 4 } },
     ]);
@@ -809,13 +809,13 @@ describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
 describe('[GEST-1] installGestures: live device settings', () => {
   it('applies palm settings at once, clamped to their ranges', () => {
     const r = rig();
-    expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 40)).not.toBe('reject');
-    r.changeDevice({ palm: { contactSizePt: 32 } });
-    expect(r.touch('down', 2, { x: 300, y: 300 }, at(10), 33)).toBe('reject');
-    // 10 pt is below the 32 pt minimum: the shield uses 32.
+    expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 80)).not.toBe('reject');
+    r.changeDevice({ palm: { contactSizePt: 64 } });
+    expect(r.touch('down', 2, { x: 300, y: 300 }, at(10), 65)).toBe('reject');
+    // 10 pt is below the 64 pt minimum: the shield uses 64.
     r.changeDevice({ palm: { contactSizePt: 10 } });
-    expect(r.touch('down', 3, { x: 300, y: 300 }, at(20), 32)).not.toBe('reject');
-    expect(r.touch('down', 4, { x: 300, y: 300 }, at(30), 32.5)).toBe('reject');
+    expect(r.touch('down', 3, { x: 300, y: 300 }, at(20), 64)).not.toBe('reject');
+    expect(r.touch('down', 4, { x: 300, y: 300 }, at(30), 64.5)).toBe('reject');
   });
 
   it('reads the 1-finger mode at each touch', () => {
@@ -900,7 +900,7 @@ describe('[GEST-1] installGestures: destroy', () => {
     r.bridge.emitPencilTap({ preferredAction: 'switchEraser' });
     expect(r.runs).toEqual([]);
     // A destroyed shield lets everything pass and reports nothing.
-    expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 60)).toBe('pass');
+    expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 120)).toBe('pass');
     expect(r.events).toEqual([]);
   });
 });

@@ -273,11 +273,11 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     expect(count('redo3')).toBe(1);
     drag({ id: 21, x: 400, y: 300 }, 3_000);
     expect(count('scroll1')).toBe(1);
-    // A contact wider than `palm.contactSizePt` (40 pt) is a palm.
+    // A contact wider than `palm.contactSizePt` (80 pt) is a palm.
     at(4_000);
-    fire('pointerdown', { id: 31, x: 500, y: 500, size: 50 });
+    fire('pointerdown', { id: 31, x: 500, y: 500, size: 100 });
     at(4_100);
-    fire('pointerup', { id: 31, x: 500, y: 500, size: 50 });
+    fire('pointerup', { id: 31, x: 500, y: 500, size: 100 });
     expect(count('palm')).toBe(1);
     expect(pad.getSnapshot().lastGesture).toMatchObject({
       kind: 'palm',
@@ -362,11 +362,11 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     multiTap(2, 2_000);
     expect(count('undo2')).toBe(1);
 
-    await device.set('palm.contactSizePt', 56);
+    await device.set('palm.contactSizePt', 112);
     at(3_000);
-    fire('pointerdown', { id: 31, x: 500, y: 500, size: 50 });
+    fire('pointerdown', { id: 31, x: 500, y: 500, size: 100 });
     at(3_100);
-    fire('pointerup', { id: 31, x: 500, y: 500, size: 50 });
+    fire('pointerup', { id: 31, x: 500, y: 500, size: 100 });
     expect(count('palm')).toBe(0);
 
     // One finger draws instead of scrolling once `oneFingerMode` is `draw`.
@@ -489,10 +489,10 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
 
     // A palm-sized contact, a drawing finger, an ignored finger and the pen.
     at(4_000);
-    fire('pointerdown', { id: 54, x: 500, y: 500, size: 50 });
+    fire('pointerdown', { id: 54, x: 500, y: 500, size: 100 });
     await until(() => contact(54)?.claim === 'palm');
     at(4_100);
-    fire('pointerup', { id: 54, x: 500, y: 500, size: 50 });
+    fire('pointerup', { id: 54, x: 500, y: 500, size: 100 });
 
     await device.set('oneFingerMode', 'draw');
     slide(55, 6_000);
@@ -519,10 +519,10 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     await settle(pad.mount(container));
     const { prefs, device } = handle.services;
     prefs.accessor.setGesture('touch.tap2', 'none');
-    await device.set('palm.contactSizePt', 56);
+    await device.set('palm.contactSizePt', 112);
     await settle(pad.resetDefaults());
     expect(prefs.accessor.get('gestures')['touch.tap2']).toBe(DEFAULT_GESTURES['touch.tap2']);
-    expect(device.get('palm.contactSizePt')).toBe(40);
+    expect(device.get('palm.contactSizePt')).toBe(80);
     expect(announce).toHaveBeenCalledWith(t('settings.resetDone'));
     // The pad engine follows at once.
     multiTap(2, 1_000);

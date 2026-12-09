@@ -32,7 +32,7 @@ import {
 } from '@/ui/overlays';
 import { Button, IconButton, SearchField, TagChip } from '@/ui/primitives';
 import { SafetyBanner } from '@/ui/status/SafetyBanner';
-import { t } from '@/ui/strings';
+import { t, tPlural } from '@/ui/strings';
 import { formatNumber } from '@/ui/strings/format';
 import { sidebarModeFor, useLargeText, useWidthClass } from '../layout';
 import { formatRoute, type Route, type ScreenComponentProps } from '../router';
@@ -1037,7 +1037,11 @@ export default function Library({ route, router }: ScreenComponentProps) {
             open
             destructive
             title={t('library.emptyTrashConfirmTitle')}
-            body={t('library.emptyTrashConfirmBody', { count: formatNumber(trashItems.length) })}
+            body={tPlural(
+              trashItems.length,
+              { one: 'library.emptyTrashConfirmBodyOne', other: 'library.emptyTrashConfirmBody' },
+              { count: formatNumber(trashItems.length) },
+            )}
             confirmLabel={t('library.emptyTrash')}
             onClose={closePanel}
             onConfirm={() => {
@@ -1569,6 +1573,7 @@ export default function Library({ route, router }: ScreenComponentProps) {
                 <ul className={styles.folderTiles}>
                   {visibleFolders.map((entry) => {
                     const target = { kind: 'folder', id: entry.id } as const;
+                    const notebookCount = active.filter((item) => item.folder === entry.id).length;
                     return (
                       <li
                         key={entry.id}
@@ -1605,11 +1610,11 @@ export default function Library({ route, router }: ScreenComponentProps) {
                           <span>
                             <strong>{entry.name}</strong>
                             <small>
-                              {t('library.notebookCount', {
-                                count: formatNumber(
-                                  active.filter((item) => item.folder === entry.id).length,
-                                ),
-                              })}
+                              {tPlural(
+                                notebookCount,
+                                { one: 'library.notebookCountOne', other: 'library.notebookCount' },
+                                { count: formatNumber(notebookCount) },
+                              )}
                             </small>
                           </span>
                           <Icon name="chevron-right" size="sm" />

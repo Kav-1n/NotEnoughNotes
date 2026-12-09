@@ -427,7 +427,7 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
       expect(palmSlider).toBeDefined();
       if (!palmSlider) return;
       handle.services.prefs.accessor.set('gestures', { 'touch.tap2': 'none' }, LOCAL_ORIGIN);
-      await handle.services.device.set(palmSlider.key, 40);
+      await handle.services.device.set(palmSlider.key, 96);
 
       const { unmount } = render(
         <ServicesProvider services={handle.services as never}>
@@ -473,7 +473,7 @@ describe('[SET-1] [SET-2] [GEST-3] SettingsScreen, slots, sections, and GestureT
       expect(handle.services.prefs.accessor.get('gestures')).toMatchObject({
         'touch.tap2': 'none',
       });
-      expect(handle.services.device.get(palmSlider.key)).toBe(40);
+      expect(handle.services.device.get(palmSlider.key)).toBe(96);
       unmount();
 
       // Ruling 16: GesturesSection mounts cleanly under <StrictMode>

@@ -82,7 +82,7 @@ function clampedNumberSpec(defaultValue: number, min: number, max: number): Devi
  * Exported so B1b/B12's `engine/input/config.ts` parity test can assert equality.
  */
 export const PALM_KEY_RANGES = {
-  'palm.contactSizePt': { defaultValue: 40, min: 32, max: 56 },
+  'palm.contactSizePt': { defaultValue: 80, min: 64, max: 112 },
   'palm.penLockoutMs': { defaultValue: 300, min: 100, max: 600 },
   'palm.grazingMs': { defaultValue: 50, min: 0, max: 120 },
   'palm.penArrivalMs': { defaultValue: 750, min: 300, max: 1500 },

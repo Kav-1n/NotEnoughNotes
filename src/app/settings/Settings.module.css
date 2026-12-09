@@ -161,7 +161,7 @@
   background: var(--bg-app);
   color: var(--text-primary);
   padding-block-start: calc(var(--size-window-controls-h) + var(--space-1));
-  padding-block-end: var(--size-bottom-safe-min);
+  padding-block-end: max(var(--size-bottom-safe-min), var(--nen-status-band, 0px));
 }
 
 .stackHeader {

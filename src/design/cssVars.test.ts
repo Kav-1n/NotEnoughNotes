@@ -1,3 +1,5 @@
+// eslint-disable-next-line nen/import-boundaries -- test-only AST scan of TS/TSX string literals for CSS custom properties (never shipped)
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 
@@ -15,39 +17,14 @@ export const RUNTIME_SET_VARS: ReadonlySet<string> = new Set([
   '--popover-space', // src/ui/overlays/Popover.tsx (computePopoverPosition)
   '--nen-audio-banner-top', // src/features/audio/ui/bottomClearance.ts
   '--nen-editor-bottom-clearance', // src/features/audio/ui/bottomClearance.ts
+  '--nen-status-height', // src/app/status/StatusHost.tsx (ResizeObserver on docked banner host)
 ]);
 
 /**
- * Undefined CSS custom properties present at CP-19 base 3e87139.
- * D4b and D4c fix these without editing this test (no staleness check); D4d empties the map.
+ * Undefined CSS custom properties remaining in `src/` CSS. Emptied by D4d after D4b and D4c
+ * resolved all 22 CP-19 offenders; kept exported as an empty record for compatibility.
  */
-export const KNOWN_UNDEFINED: Readonly<Record<string, readonly string[]>> = {
-  'src/app/editor/inkExtras/ZoomBoxPane.module.css': ['--z-base'],
-  'src/app/editor/tools/ui/ToolsUi.module.css': [
-    '--accent-soft',
-    '--duration-snappy',
-    '--ease-snappy',
-    '--font-mono',
-    '--glass-blur',
-    '--surface-canvas',
-    '--surface-elevated',
-    '--text-sm',
-    '--text-xs',
-    '--z-overlay',
-  ],
-  'src/app/library/smartViews/SmartViews.module.css': [
-    '--border-default',
-    '--dur-fast',
-    '--ease-standard',
-    '--radius-pill',
-    '--text-footnote',
-    '--text-subheadline',
-    '--weight-medium',
-  ],
-  'src/features/audio/ui/Audio.module.css': ['--accent-highlight'],
-  'src/features/text/text.module.css': ['--surface-raised'],
-  'src/features/text/ui/FormatBar.module.css': ['--surface-glass', '--surface-raised'],
-};
+export const KNOWN_UNDEFINED: Readonly<Record<string, readonly string[]>> = {};
 
 const DECL_RE = /(--[A-Za-z0-9_-]+)\s*:/g;
 const VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)/g;
@@ -56,42 +33,80 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-function collectCssFiles(dir: string): string[] {
+function stripHtmlAndCssComments(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/**
+ * Extracts string and template-literal contents from TS/TSX source via the TypeScript AST so
+ * regex literals, comments, and JSX syntax never desynchronise string boundaries.
+ */
+function extractStringLiterals(source: string, filePath: string): string[] {
+  const kind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, false, kind);
+  const literals: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      literals.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return literals;
+}
+
+function collectFiles(dir: string, predicate: (name: string) => boolean): string[] {
   const fs = getNodeFs();
   const path = getNodePath();
   const files: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      files.push(...collectCssFiles(full));
-    } else if (entry.name.endsWith('.css')) {
+      files.push(...collectFiles(full, predicate));
+    } else if (predicate(entry.name)) {
       files.push(full);
     }
   }
   return files.sort();
 }
 
-describe('CSS custom property audit', () => {
-  it('[APP-1] every var() in src CSS is declared, runtime-set or a listed D4 offender', () => {
-    const fs = getNodeFs();
-    const path = getNodePath();
-    const root = getRepoRoot();
-    const cssFiles = collectCssFiles(path.join(root, 'src'));
-    expect(cssFiles.length).toBeGreaterThan(0);
+function collectDeclaredCssVars(): {
+  readonly sources: readonly { readonly relPath: string; readonly cleaned: string }[];
+  readonly declared: ReadonlySet<string>;
+} {
+  const fs = getNodeFs();
+  const path = getNodePath();
+  const root = getRepoRoot();
+  const cssFiles = collectFiles(path.join(root, 'src'), (name) => name.endsWith('.css'));
+  expect(cssFiles.length).toBeGreaterThan(0);
 
-    const sources = cssFiles.map((fullPath) => ({
-      relPath: path.relative(root, fullPath).replaceAll('\\', '/'),
-      cleaned: stripComments(fs.readFileSync(fullPath, 'utf8')),
-    }));
+  const sources = cssFiles.map((fullPath) => ({
+    relPath: path.relative(root, fullPath).replaceAll('\\', '/'),
+    cleaned: stripComments(fs.readFileSync(fullPath, 'utf8')),
+  }));
 
-    const declared = new Set<string>();
-    for (const { cleaned } of sources) {
-      for (const match of cleaned.matchAll(DECL_RE)) {
-        if (match[1]) {
-          declared.add(match[1]);
-        }
+  const declared = new Set<string>();
+  for (const { cleaned } of sources) {
+    for (const match of cleaned.matchAll(DECL_RE)) {
+      if (match[1]) {
+        declared.add(match[1]);
       }
     }
+  }
+
+  return { sources, declared };
+}
+
+describe('CSS custom property audit', () => {
+  it('[APP-1] every var() in src CSS is declared or runtime-set', () => {
+    expect(Object.keys(KNOWN_UNDEFINED)).toEqual([]);
+    const { sources, declared } = collectDeclaredCssVars();
 
     const unexpected: string[] = [];
     for (const { relPath, cleaned } of sources) {
@@ -107,6 +122,61 @@ describe('CSS custom property audit', () => {
       }
     }
 
+    expect(unexpected).toEqual([]);
+  });
+
+  it('[APP-1] every var() in src TS/TSX strings and index.html is declared or runtime-set', () => {
+    const fs = getNodeFs();
+    const path = getNodePath();
+    const root = getRepoRoot();
+    const { declared } = collectDeclaredCssVars();
+
+    const tsFiles = collectFiles(
+      path.join(root, 'src'),
+      (name) =>
+        (name.endsWith('.ts') || name.endsWith('.tsx')) &&
+        !name.endsWith('.test.ts') &&
+        !name.endsWith('.test.tsx') &&
+        !name.endsWith('.spec.ts'),
+    );
+    expect(tsFiles.length).toBeGreaterThan(0);
+
+    const unexpected: string[] = [];
+    let scannedVars = 0;
+
+    for (const fullPath of tsFiles) {
+      const relPath = path.relative(root, fullPath).replaceAll('\\', '/');
+      const raw = fs.readFileSync(fullPath, 'utf8');
+      const seen = new Set<string>();
+      for (const lit of extractStringLiterals(raw, relPath)) {
+        for (const match of lit.matchAll(VAR_RE)) {
+          const name = match[1];
+          if (!name) continue;
+          scannedVars += 1;
+          if (seen.has(name)) continue;
+          seen.add(name);
+          if (!declared.has(name) && !RUNTIME_SET_VARS.has(name)) {
+            unexpected.push(`${relPath}: ${name}`);
+          }
+        }
+      }
+    }
+
+    const indexPath = path.join(root, 'index.html');
+    const indexHtml = stripHtmlAndCssComments(fs.readFileSync(indexPath, 'utf8'));
+    const seenIndex = new Set<string>();
+    for (const match of indexHtml.matchAll(VAR_RE)) {
+      const name = match[1];
+      if (!name) continue;
+      scannedVars += 1;
+      if (seenIndex.has(name)) continue;
+      seenIndex.add(name);
+      if (!declared.has(name) && !RUNTIME_SET_VARS.has(name)) {
+        unexpected.push(`index.html: ${name}`);
+      }
+    }
+
+    expect(scannedVars).toBeGreaterThan(0);
     expect(unexpected).toEqual([]);
   });
 });

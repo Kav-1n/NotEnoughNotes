@@ -35,7 +35,7 @@ describe('[GEST-1][INK-6] INPUT_CONFIG', () => {
   it('has the palm defaults and ranges of ADR-0006 §2', () => {
     const palm = Object.fromEntries(PALM_CONFIG_NAMES.map((n) => [n, INPUT_CONFIG[n]]));
     expect(palm).toEqual({
-      contactSizePt: { value: 40, min: 32, max: 56 },
+      contactSizePt: { value: 80, min: 64, max: 112 },
       penLockoutMs: { value: 300, min: 100, max: 600 },
       grazingMs: { value: 50, min: 0, max: 120 },
       penArrivalMs: { value: 750, min: 300, max: 1500 },
@@ -109,14 +109,14 @@ describe('[GEST-1] resolveInputConfig', () => {
 
   it('clamps device overrides of the palm thresholds and ignores overrides of unranged entries', () => {
     const resolved = resolveInputConfig({
-      contactSizePt: 31.99,
+      contactSizePt: 63.99,
       penLockoutMs: 601,
       grazingMs: 0,
       edgeGuardPt: 16.01,
       handoverMs: Number.NaN,
       panSlopPt: 20,
     });
-    expect(resolved.contactSizePt).toBe(32);
+    expect(resolved.contactSizePt).toBe(64);
     expect(resolved.penLockoutMs).toBe(600);
     expect(resolved.grazingMs).toBe(0);
     expect(resolved.edgeGuardPt).toBe(16.01);
@@ -143,7 +143,7 @@ describe('[GEST-1] resolveInputConfig', () => {
 });
 
 describe('[INK-9] resolveRouterConfig (Q1, R7)', () => {
-  const palm = { contactSizePt: 44, penLockoutMs: 601, edgeGuardPt: 16.01 };
+  const palm = { contactSizePt: 88, penLockoutMs: 601, edgeGuardPt: 16.01 };
 
   it('equals resolveInputConfig(palm) exactly without an override (the HUD hidden)', () => {
     expect(resolveRouterConfig(palm, null)).toEqual(resolveInputConfig(palm));

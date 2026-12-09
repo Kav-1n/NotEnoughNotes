@@ -62,6 +62,15 @@ export type SyncSlotRenderer = (
 
 const MENU_DRIFT_PT = 10;
 
+const TOOL_TILE_SLOTS: ReadonlySet<string> = new Set([
+  'pen',
+  'highlighter',
+  'eraser',
+  'lasso',
+  'shapes',
+  'text',
+]);
+
 export interface ToolbarItemButtonProps {
   readonly item: ToolbarItem;
   readonly onActivate: (id: string, anchorRect: AnchorRect) => void;
@@ -247,7 +256,7 @@ export function ToolbarItemButton({
       icon={item.icon}
       label={item.label}
       selected={item.pressed}
-      tile={item.id.startsWith('tool.select:')}
+      tile={TOOL_TILE_SLOTS.has(item.slot)}
       expanded={item.expanded}
       hasPopover={item.hasPopover}
       disabled={item.disabled}

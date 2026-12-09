@@ -167,7 +167,7 @@ Additional D4 component rules (coordinator rulings 15–16):
 - **Accessibility:** Two explicit `<button>` elements (*"Decrease line spacing"*, *"Increase line spacing"*) + `aria-live="polite"` value readout.
 
 ### 3.5 Text Field & Search Field (`TextField`, `SearchField`)
-- **Anatomy:** Single-line input (`min-height: 44px`, `radius.md: 8px`, `padding: 0 12px`, `bg.surface` or `bg.surfaceSubtle`, `1.5px solid border.control`). `SearchField` adds a leading `16 pt` `search` icon, placeholder (*"Search notes, handwriting, PDFs..."* in `text.tertiary`, `4.78:1` on `bg.surfaceSubtle` `#EDF0F2` and `5.33:1` on `bg.surface` `#FCFCFC`), optional trailing filter chip, and a `44×44 pt` clear `x` button when non-empty.
+- **Anatomy:** Single-line input (`min-height: 44px`, `radius.md: 8px`, `padding: 0 12px`, `bg.surface` or `bg.surfaceSubtle`, `1.5px solid border.control`). `SearchField` adds a leading `16 pt` `search` icon, placeholder (*"Notes, ink, PDFs…"* in `text.tertiary`, `4.78:1` on `bg.surfaceSubtle` `#EDF0F2` and `5.33:1` on `bg.surface` `#FCFCFC`), optional trailing filter chip, and a `44×44 pt` clear `x` button when non-empty.
 - **States:** Default, Hover (`border.accent` subtle tint), Focused (`border-color: focus.ring` + `0 0 0 3px focus.halo`), Error (`border-color: status.danger` + inline helper error message with `circle-exclamation-point`), Disabled.
 - **Tokens:** `bg.surface`, `border.control`, `focus.ring`, `focus.halo`, `text.primary`, `text.tertiary`, `status.danger`, `radius.md`.
 - **Accessibility:** Explicit `<label>` (or `aria-label` for search); Apple Pencil **Scribble enabled** inside inputs; blurs automatically when Pencil starts inking on canvas (preventing iPadOS 3-finger text gesture collisions per R3 §4).

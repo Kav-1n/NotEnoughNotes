@@ -269,7 +269,7 @@ describe('[GEST-1] palm shield on a real engine: every touch survives its own wi
     // Touch 1 lands small, grows into a palm at 5 ms and lifts at 10 ms.
     r.touch('down', 1, 0, 30);
     r.at(5);
-    r.touch('move', 1, 5, 45);
+    r.touch('move', 1, 5, 90);
     r.at(10);
     r.touch('up', 1, 10);
     // Touch 2 grazes the glass at 48–49 ms; the Pencil hovers in at 55 ms, inside Touch 2's window (to 98 ms).

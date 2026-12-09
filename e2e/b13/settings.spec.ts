@@ -1,5 +1,5 @@
 import { expectNoAxeViolations } from '../support/axe.ts';
-import { fingerDrag, fingerTap } from '../support/fingers.ts';
+import { fingerDrag, fingerTap, IPAD_FINGERTIP_PT } from '../support/fingers.ts';
 import { setColorScheme } from '../support/media.ts';
 import { shot } from '../support/shot.ts';
 import { expect, test, waitForAppReady } from '../support/test.ts';
@@ -335,6 +335,49 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
       'aria-checked',
       'true',
     );
+  });
+
+  test('[GEST-1] Palm rejection shows Contact size 80 pt and a real iPad fingertip scrolls the Test Pad (HF1)', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await setColorScheme(page, 'light');
+    await page.goto('./#/settings/gestures');
+    await waitForAppReady(page);
+
+    // WebKit on iPad reports 2 x majorRadius: a fingertip is about 42-63 pt wide, under the 80 pt cutoff.
+    // The pad goes first: a viewport or theme change remounts its canvas.
+    const pad = page.locator('[data-testid="b12-test-pad-host"] canvas').first();
+    await expect(pad).toBeVisible();
+    await fingerDrag(
+      pad,
+      [{ x: 100, y: 120 }],
+      { x: 0, y: -80 },
+      {
+        width: IPAD_FINGERTIP_PT,
+        height: IPAD_FINGERTIP_PT,
+      },
+    );
+    await expect(page.getByTestId('test-pad-chip-scroll1')).toHaveAttribute('data-active', 'true');
+    // The Palm Ignored chip shows only once a palm has been seen.
+    await expect(page.getByTestId('test-pad-chip-palm')).toHaveCount(0);
+    await page.getByTestId('test-pad-chip-scroll1').scrollIntoViewIfNeeded();
+    await shot(page, testInfo, 'hf1-testpad-fingertip-scroll1');
+
+    const details = page.getByTestId('b12-palm-details');
+    await details.locator('summary').click();
+    await expect(details).toHaveAttribute('open', '');
+    const contact = page.getByTestId('b12-row-palm.contactSizePt');
+    await contact.scrollIntoViewIfNeeded();
+    await expect(contact.getByRole('slider')).toHaveValue('80');
+    await expect(contact).toContainText('80 pt');
+    await shot(page, testInfo, 'hf1-palm-contact-80-light-landscape');
+
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await setColorScheme(page, 'dark');
+    await contact.scrollIntoViewIfNeeded();
+    await expect(contact.getByRole('slider')).toHaveValue('80');
+    await shot(page, testInfo, 'hf1-palm-contact-80-dark-portrait');
   });
 
   test('[SET-2] About renders branding, version, lazy licences viewer, and passes axe light & dark', async ({
