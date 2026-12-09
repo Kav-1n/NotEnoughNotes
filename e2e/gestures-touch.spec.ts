@@ -690,7 +690,9 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     expect((await lastGesture(page))?.kind).toBe('redo3');
   }
 
-  // 5. Palm landing at 93.8 pt is rejected with no camera movement.
+  // 5. Inside the pen window, a palm landing at 93.8 pt is rejected with no camera movement.
+  await penLine(page, 260);
+  await settlePen(page);
   const topBeforePalm = (await view(page)).topPt;
   await fingerSequence(
     vp,
@@ -792,7 +794,9 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   await expect.poll(async () => (await view(page)).topPt).toBeGreaterThan(topBeforeLateFinger + 40);
   expect((await lastGesture(page))?.kind).not.toBe('palm');
 
-  // 8. Real-time slow palm: lands at 62.5 pt, releases past grazing, scrolls, then grows to 114.6 pt after 150 ms -> rejected & rolled back.
+  // 8. Real-time slow palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls, then grows to 114.6 pt after 150 ms -> rejected & rolled back.
+  await penLine(page, 290);
+  await settlePen(page);
   const topBeforeSlowPalm = (await view(page)).topPt;
   await runRealTimeTouch(730, [
     { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },

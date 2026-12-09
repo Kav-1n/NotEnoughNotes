@@ -27,7 +27,14 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '../registries';
-import type { EngineDeps, GestureEvent, PalmThresholds, Point, ToolFactory } from '../types';
+import type {
+  EngineDeps,
+  EngineExtensionContext,
+  GestureEvent,
+  PalmThresholds,
+  Point,
+  ToolFactory,
+} from '../types';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -94,6 +101,12 @@ async function rig(options: RigOptions = {}) {
   tools.register(FIXTURE_PEN_ID, pen);
   const announce = vi.fn<(message: string) => void>();
   const deviceChanged = createEmitter();
+  const extensions = createEngineExtensionRegistry();
+  let extCtx: EngineExtensionContext | null = null;
+  extensions.register('hf4d-test-hook', (ctx) => {
+    extCtx = ctx;
+    return { destroy: () => undefined };
+  });
   const deps: EngineDeps = {
     ...kit,
     docs,
@@ -105,7 +118,7 @@ async function rig(options: RigOptions = {}) {
     tools,
     backgrounds: createBackgroundRegistry(),
     items: createItemKindRegistry(),
-    extensions: createEngineExtensionRegistry(),
+    extensions,
     strokeFilters: createStrokeFilterRegistry(),
     actions: createActionRegistry(),
     announce,
@@ -237,6 +250,12 @@ async function rig(options: RigOptions = {}) {
   return {
     engine,
     router,
+    actions: deps.actions,
+    tools,
+    selectTool: (toolId: string) => extCtx?.tools.select(toolId) ?? false,
+    selectStrokes: (strokeIds: readonly string[]) =>
+      extCtx?.selection.set({ empty: false, pageId: page.id, strokeIds, itemIds: [] }),
+    page: () => runtime.pages.page(page.id),
     announce,
     downs,
     events,
@@ -479,6 +498,8 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
 
   it.each([93.8, 104.2])('rejects a palm landing at %s pt with no scroll', async (size) => {
     const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.pen('down', -410);
+    r.pen('up', -400);
     const top0 = r.camera().topPt;
     r.touch('down', 1, 0, size, { x: 300, y: 550 });
     r.at(60);
@@ -493,6 +514,8 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
 
   it('rejects a palm landing at 52.1 pt and growing to 104.2 pt within 100 ms, rolling back scroll', async () => {
     const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.pen('down', -410);
+    r.pen('up', -400);
     const top0 = r.camera().topPt;
     r.touch('down', 1, 0, 52.1, { x: 300, y: 550 });
     r.at(60);
@@ -562,6 +585,8 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
 
   it('rejects and rolls back reviewer probe a1 by 200 ms through the real engine', async () => {
     const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.pen('down', -410);
+    r.pen('up', -400);
     const top0 = r.camera().topPt;
     r.touch('down', 1, 0, 62.5, { x: 300, y: 580 });
     r.at(50);
@@ -605,6 +630,8 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
 
   it('ends a scroll without a camera jump when a palm passes 109 pt after > 750 ms', async () => {
     const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.pen('down', -410);
+    r.pen('up', -400);
     const top0 = r.camera().topPt;
     r.touch('down', 1, 0, 62.5, { x: 300, y: 580 });
     r.at(60);
@@ -618,6 +645,258 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
     r.at(1000);
     expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
     expect(r.camera().topPt).toBeCloseTo(scrolled, 1);
+    await r.destroy();
+  });
+});
+
+describe('[GEST-1] HF4d: pen-window palm policy and relaxed-touch limits (real engine)', () => {
+  it('allows 1-finger scroll and 2-finger pinch with 104.2 pt contacts outside the pen window', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 104.2, { x: 300, y: 550 });
+    r.at(60);
+    r.touch('move', 1, 60, 104.2, { x: 300, y: 500 });
+    r.at(90);
+    r.touch('move', 1, 90, 104.2, { x: 300, y: 350 });
+    r.at(120);
+    r.touch('up', 1, 120, 104.2, { x: 300, y: 350 });
+    r.at(200);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 80);
+    expect(r.palms()).toEqual([]);
+
+    const zoom0 = r.camera().zoom;
+    r.touch('down', 2, 220, 72.9, { x: 240, y: 400 });
+    r.touch('down', 3, 221, 72.9, { x: 360, y: 400 });
+    r.at(280);
+    r.touch('move', 2, 280, 104.2, { x: 200, y: 400 });
+    r.touch('move', 3, 281, 104.2, { x: 400, y: 400 });
+    r.at(310);
+    r.touch('move', 2, 310, 104.2, { x: 160, y: 400 });
+    r.touch('move', 3, 311, 104.2, { x: 440, y: 400 });
+    r.at(340);
+    r.touch('up', 2, 340, 104.2, { x: 160, y: 400 });
+    r.touch('up', 3, 341, 104.2, { x: 440, y: 400 });
+    r.at(420);
+    expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
+    expect(r.palms()).toEqual([]);
+    await r.destroy();
+  });
+
+  it('rolls back a 104.2 pt scroll accepted outside the window when the pen lands 400 ms later', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 104.2, { x: 300, y: 550 });
+    r.at(60);
+    r.touch('move', 1, 60, 104.2, { x: 300, y: 500 });
+    r.at(90);
+    r.touch('move', 1, 90, 104.2, { x: 300, y: 380 });
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 50);
+    r.at(400);
+    r.pen('down', 400, { x: 200, y: 240 });
+    expect(r.palms()).toEqual([{ reason: 'pen', pointerId: 1 }]);
+    expect(r.camera().topPt).toBeCloseTo(top0, 1);
+    await r.destroy();
+  });
+
+  it('keeps Draw mode strict outside the pen window (104.2 pt rejected, no stroke)', async () => {
+    const r = await rig({ oneFingerMode: 'draw', pageCount: 3 });
+    r.touch('down', 1, 0, 104.2, { x: 300, y: 400 });
+    r.at(60);
+    r.touch('move', 1, 60, 104.2, { x: 340, y: 420 });
+    r.at(100);
+    r.touch('up', 1, 100, 104.2, { x: 340, y: 420 });
+    r.at(200);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(r.strokes()).toBe(0);
+    await r.destroy();
+  });
+
+  it('blocks text.insertAt for a relaxed 1-finger tap when the Text tool is active', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 2 });
+    const insertText = vi.fn();
+    r.actions.register({
+      id: 'text.insertAt',
+      title: 'Insert text',
+      group: 'text',
+      enabled: () => true,
+      run: insertText,
+    });
+    r.tools.register('text', () => ({
+      activate: () => undefined,
+      deactivate: () => undefined,
+      onPointerDown: () => undefined,
+      onPointerMove: () => undefined,
+      onPointerUp: () => undefined,
+      onPointerCancel: () => undefined,
+      cursor: () => ({ css: 'text' }),
+    }));
+    expect(r.selectTool('text')).toBe(true);
+    // Relaxed 104.2 pt tap: does nothing.
+    r.touch('down', 1, 0, 104.2, { x: 300, y: 400 });
+    r.at(60);
+    r.touch('up', 1, 60, 104.2, { x: 300, y: 400 });
+    r.at(250);
+    expect(insertText).not.toHaveBeenCalled();
+    // Normal 72.9 pt tap still inserts text.
+    r.touch('down', 2, 300, 72.9, { x: 300, y: 400 });
+    r.at(360);
+    r.touch('up', 2, 360, 72.9, { x: 300, y: 400 });
+    r.at(550);
+    expect(insertText).toHaveBeenCalledTimes(1);
+    await r.destroy();
+  });
+
+  it('blocks selection.selectAt (tapText / task checkbox), long-press menu.context, and double-tap zoom for relaxed touches', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 2 });
+    const selectAt = vi.fn();
+    const contextMenu = vi.fn();
+    r.actions.register({
+      id: 'selection.selectAt',
+      title: 'Select',
+      group: 'edit',
+      enabled: () => true,
+      run: selectAt,
+    });
+    r.actions.register({
+      id: 'menu.context',
+      title: 'Menu',
+      group: 'edit',
+      enabled: () => true,
+      run: contextMenu,
+    });
+    const zoom0 = r.camera().zoom;
+    // Relaxed single tap (would hit task checkbox / text box via selection.selectAt): does nothing.
+    r.touch('down', 1, 0, 104.2, { x: 300, y: 400 });
+    r.at(60);
+    r.touch('up', 1, 60, 104.2, { x: 300, y: 400 });
+    // Second relaxed tap within doubleTapWindowMs: does not toggle zoom either.
+    r.at(120);
+    r.touch('down', 2, 120, 104.2, { x: 300, y: 400 });
+    r.at(170);
+    r.touch('up', 2, 170, 104.2, { x: 300, y: 400 });
+    r.at(350);
+    expect(selectAt).not.toHaveBeenCalled();
+    expect(r.camera().zoom).toBe(zoom0);
+    // Relaxed long press (500 ms): does not open context menu.
+    r.touch('down', 3, 400, 104.2, { x: 300, y: 400 });
+    r.at(950);
+    r.touch('up', 3, 950, 104.2, { x: 300, y: 400 });
+    r.at(1050);
+    expect(contextMenu).not.toHaveBeenCalled();
+    await r.destroy();
+  });
+
+  it('blocks 2-finger tap undo, 2-finger hold undo, 3-finger tap redo, and growing-into-relaxed hold', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 2 });
+    // Draw a real stroke with the pen, then wait past the 1500 ms pen window so undo is enabled.
+    r.pen('down', 0, { x: 200, y: 240 });
+    r.at(10);
+    r.pen('move', 10, { x: 260, y: 260 });
+    r.at(20);
+    r.pen('up', 20, { x: 260, y: 260 });
+    r.at(2000);
+    expect(r.strokes()).toBe(1);
+    const invoked = vi.spyOn(r.actions, 'invoke');
+
+    // Relaxed 2-finger tap (104.2 pt): no undo.
+    r.touch('down', 1, 2000, 104.2, { x: 260, y: 400 });
+    r.touch('down', 2, 2005, 104.2, { x: 340, y: 400 });
+    r.at(2070);
+    r.touch('up', 1, 2070, 104.2, { x: 260, y: 400 });
+    r.touch('up', 2, 2072, 104.2, { x: 340, y: 400 });
+    r.at(2200);
+    expect(r.strokes()).toBe(1);
+    expect(r.events.filter((e) => e.kind === 'undo2')).toEqual([]);
+
+    // Relaxed 2-finger hold (104.2 pt for 800 ms): no undo repeats.
+    r.touch('down', 3, 2250, 104.2, { x: 260, y: 400 });
+    r.touch('down', 4, 2255, 104.2, { x: 340, y: 400 });
+    r.at(3050);
+    r.touch('up', 3, 3050, 104.2, { x: 260, y: 400 });
+    r.touch('up', 4, 3052, 104.2, { x: 340, y: 400 });
+    r.at(3150);
+    expect(r.strokes()).toBe(1);
+
+    // Relaxed 3-finger tap (104.2 pt): no redo.
+    r.touch('down', 5, 3200, 104.2, { x: 220, y: 400 });
+    r.touch('down', 6, 3205, 104.2, { x: 300, y: 400 });
+    r.touch('down', 7, 3208, 104.2, { x: 380, y: 400 });
+    r.at(3280);
+    r.touch('up', 5, 3280, 104.2, { x: 220, y: 400 });
+    r.touch('up', 6, 3282, 104.2, { x: 300, y: 400 });
+    r.touch('up', 7, 3285, 104.2, { x: 380, y: 400 });
+    r.at(3400);
+    expect(r.events.filter((e) => e.kind === 'redo3')).toEqual([]);
+
+    // Mixed 2-finger tap (72.9 + 104.2): no undo.
+    r.touch('down', 8, 3450, 72.9, { x: 260, y: 400 });
+    r.touch('down', 9, 3455, 104.2, { x: 340, y: 400 });
+    r.at(3520);
+    r.touch('up', 8, 3520, 72.9, { x: 260, y: 400 });
+    r.touch('up', 9, 3522, 104.2, { x: 340, y: 400 });
+    r.at(3650);
+    expect(r.strokes()).toBe(1);
+
+    // Strict fingers (72.9 pt) that grow past strict limit (104.2 pt) during a 2-finger hold: no undo.
+    r.touch('down', 10, 3700, 72.9, { x: 260, y: 400 });
+    r.touch('down', 11, 3705, 72.9, { x: 340, y: 400 });
+    r.at(3780);
+    r.touch('move', 10, 3780, 104.2, { x: 261, y: 400 });
+    r.at(4500);
+    r.touch('up', 10, 4500, 104.2, { x: 261, y: 400 });
+    r.touch('up', 11, 4502, 72.9, { x: 340, y: 400 });
+    r.at(4600);
+    expect(r.strokes()).toBe(1);
+    expect(invoked).not.toHaveBeenCalledWith('history.undo', expect.anything());
+    expect(invoked).not.toHaveBeenCalledWith('history.redo', expect.anything());
+    await r.destroy();
+  });
+
+  it('rejects a relaxed touch on the real selection interceptor as a size palm without scrolling, and reclassifies strict claims that grow', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    // Draw a real stroke with the pen, then wait past the 1500 ms pen window and select it.
+    r.pen('down', 0, { x: 260, y: 360 });
+    r.at(10);
+    r.pen('move', 10, { x: 340, y: 420 });
+    r.at(20);
+    r.pen('up', 20, { x: 340, y: 420 });
+    r.at(2000);
+    expect(r.strokes()).toBe(1);
+    const strokeIds = r.page()?.strokeIds() ?? [];
+    expect(strokeIds).toHaveLength(1);
+    r.selectStrokes(strokeIds);
+    const selBefore = r.engine.getSnapshot('selection');
+    expect(selBefore.empty).toBe(false);
+    expect(selBefore.bounds).not.toBeNull();
+
+    const top0 = r.camera().topPt;
+    // Relaxed 104.2 pt touch landing inside the selection box: rejected as size palm, no move, no scroll.
+    r.touch('down', 1, 2000, 104.2, { x: 300, y: 390 });
+    r.at(2060);
+    r.touch('move', 1, 2060, 104.2, { x: 380, y: 300 });
+    r.at(2090);
+    r.touch('move', 1, 2090, 104.2, { x: 420, y: 240 });
+    r.at(2120);
+    r.touch('up', 1, 2120, 104.2, { x: 420, y: 240 });
+    r.at(2200);
+    expect(r.camera().topPt).toBe(top0);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(r.engine.getSnapshot('selection').bounds).toEqual(selBefore.bounds);
+
+    // Strict 72.9 pt touch dragging the selection that grows to 104.2 pt within 150 ms: reclassified as size palm and reverted.
+    r.touch('down', 2, 2250, 72.9, { x: 300, y: 390 });
+    r.at(2310);
+    r.touch('move', 2, 2310, 72.9, { x: 360, y: 350 });
+    r.at(2330);
+    r.touch('move', 2, 2330, 104.2, { x: 400, y: 320 });
+    r.at(2360);
+    r.touch('up', 2, 2360, 104.2, { x: 400, y: 320 });
+    r.at(2450);
+    expect(r.palms()).toEqual([
+      { reason: 'size', pointerId: 1 },
+      { reason: 'size', pointerId: 2 },
+    ]);
+    expect(r.engine.getSnapshot('selection').bounds).toEqual(selBefore.bounds);
     await r.destroy();
   });
 });
