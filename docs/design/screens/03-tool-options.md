@@ -8,7 +8,7 @@
 
 ## 1. Purpose & Trigger Contract
 
-Tapping an **unselected** tool selects it immediately (zero popover, instant writing). Tapping an **already-selected** tool opens its tuning popover (`Popover`, `width: 312–340 pt`, `max-height: 60vh` scrollable inside, `padding: 16 pt`, `radius.lg`, Lavender Glass — no pin button) anchored `8 pt` from its trigger and flipped toward the **non-writing side** when there is room. At `compact` (`320–506 pt`), every tool popover presents as a bottom `Sheet` (`radius.xl` top corners, centered grabber, `Done` `44×44` button) so sliders and swatches never squeeze or clip.
+Tapping an **unselected** tool selects it immediately (zero popover, instant writing). Tapping an **already-selected** tool opens its tuning popover (`Popover`, `width: 312–340 pt`, `max-height: 60vh` scrollable inside, `padding: 16 pt`, `radius.lg: 10px`, opaque chrome panel material with `1px` hairline border — no pin button; option tiles use `radius.md: 8px`) anchored `8 pt` from its trigger and flipped toward the **non-writing side** when there is room. At `compact` (`320–506 pt`), every tool popover presents as an opaque bottom `Sheet` (`radius.xl: 10px` top corners, centered grabber, `Done` `44×44` button) so sliders and swatches never squeeze or clip.
 
 **Zero-blocking ink rule:** Touching the paper canvas with Apple Pencil dismisses any open tool popover immediately and starts the stroke on the very same `pointerdown` frame (`components.md §2.1`).
 
@@ -63,7 +63,7 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ## 3. Radial Quick Palette & Long-Press Resolution (`TOOL-3`, PRD §6.1 & §6.2)
 
 ### 3.1 Anatomy (`RadialQuickMenu`)
-- Circular Lavender Glass halo (`216×216 pt`, `radius.full`, `shadow.lg`) centered at pointer/hover coordinates and clamped `≥ 20 pt` from all four window edges and outside top-left `72×44 pt`.
+- Circular opaque chrome halo (`216×216 pt`, `radius.full`, `shadow.lg`, `var(--glass-border)`) centered at pointer/hover coordinates and clamped `≥ 20 pt` from all four window edges and outside top-left `72×44 pt`.
 - **6 evenly spaced `48×48 pt` circular slot buttons** arranged on a `72 pt` orbit radius (`0°`, `60°`, `120°`, `180°`, `240°`, `300°`):
   1. Top (`0°`): **Active / Last Pen** (`cg-fountain-pen`)
   2. Top-Right (`60°`): **Highlighter** (`highlighter`)

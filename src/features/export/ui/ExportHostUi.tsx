@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
-import { ToastPill } from '@/ui/overlays';
+import { NotificationsPortal, ToastPill } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import '@/ui/strings/registerEditor';
 import {
@@ -32,9 +32,11 @@ export function ExportHostUi(): JSX.Element {
         <ExportSession key={request.id} request={request} deps={deps} />
       ) : null}
       {backup !== null ? (
-        <div className={styles.pills} data-testid="export-host-pills">
-          <BackupPill key={backup.id} state={backup} />
-        </div>
+        <NotificationsPortal>
+          <div className={styles.pills} data-testid="export-host-pills">
+            <BackupPill key={backup.id} state={backup} />
+          </div>
+        </NotificationsPortal>
       ) : null}
     </>
   );

@@ -83,8 +83,8 @@ No new top-level routes are invented beyond ADR-0002 §4. Ephemeral UI (open pop
 - **Hidden in the Editor:** Once a notebook is open, zero pixels are spent on branding so paper dominates (`PRD §8`).
 
 ### 1.3 Sidebar Behavior per Width Class
-- **`expanded` (`1024–1365 pt`) & `wide` (`1366+ pt`):** Pinned floating inset Lavender Glass sidebar (`268 pt` expanded / `288 pt` wide, `radius.xl`, `left: 20 pt`, `top: 52 pt`, `bottom: 24 pt` clearing top-left `72×44 pt` window controls and all `20 pt` edge bands). Collapsible via `⌘\` or toggle button. At **≥ 150% text size**, the sidebar automatically switches to an overlay drawer so cards and lockup never clip.
-- **`regular` (`744–1023 pt`) & `medium` (`507–743 pt`):** Collapsed by default; `panel-left` (`44×44 pt`) button opens it as a floating inset overlay drawer (`width: 304 pt`) over `bg.scrim`.
+- **`expanded` (`1024–1365 pt`) & `wide` (`1366+ pt`):** Flush full-height pinned opaque chrome sidebar (`268 pt` expanded / `288 pt` wide, `100dvh`, `1px` `--border-subtle` inline-end hairline divider, `2px` in high contrast; nav keeps top clearance for top-left `72×44 pt` window controls). Collapsible via `⌘\` or toggle button. At **≥ 150% text size**, the sidebar automatically switches to an overlay drawer so cards and lockup never clip.
+- **`regular` (`744–1023 pt`) & `medium` (`507–743 pt`):** Collapsed by default; `panel-left` (`44×44 pt`) button opens it as an opaque overlay drawer (`width: 304 pt`) over `bg.scrim`.
 - **`compact` (`320–506 pt`):** Collapsed by default. Compact header row: `[sidebar toggle]` `[title ("All notebooks" or folder name), truncating]` `[sync icon button when signed in]` `[… (Sort, View, Select, Gestures & shortcuts)]` `[New]`.
 
 ---
@@ -169,7 +169,7 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 | **S9** | **Per-notebook badges** (`R2c`, ADR-0003 §8, ADR-0004 §4/§7) | Newer-schema notebook, newer sync format, or quarantined file tied to one notebook | Badge (`icon + text`, full opacity) on Library card/row + Editor banner + Sync popover row | Read-only newer schema: **`"Update NotEnoughNotes to edit this notebook"`** (badge: `Update to edit`). Newer sync format: **`"Update NotEnoughNotes to sync this notebook"`** (badge: `Update to sync`). Quarantined file: **`"Part of \"{title}\" couldn't sync cleanly"`** · **`"Nothing on this iPad was lost. NotEnoughNotes will retry automatically."`** (badge: `Sync issue`, action: **`Retry now`**). | Never raises a global sync error for a single notebook; never relies on color alone. |
 | **S10** | **Moved to Trash on another device** (`R2d`, ARCH §8) | Remote pull moves a recently edited item to Trash | One-time `ToastPill` (`≥ 8 s`, pauses on hover/focus; polite live region) | **`"{title} was moved to Trash on another device"`** · Action: **`Restore`** (permanent path: Library → Trash). | Never vanishes without notice. |
 | **S11** | **Updated in another tab** (`R2e`, ARCH §8) | Another browser tab upgraded local storage | Persistent `SafetyBanner` (`status.info`) until reload | **`"NotEnoughNotes was updated in another tab"`** · *"Reload this tab so your notes stay up to date."* · Action: **`Reload`**. | Never continues writing to a closed connection. |
-| **S12** | **Update available (idle-gated)** (`APP-1`) | New app version waiting — shown **only when idle** | Quiet Lavender Glass `SafetyBanner` | *"Update ready"* · *"Reload whenever you're ready. All changes are saved on this iPad."* · Actions: **`Reload`**, **`Later`**. | Never appears or reloads mid-stroke or while recording. |
+| **S12** | **Update available (idle-gated)** (`APP-1`) | New app version waiting — shown **only when idle** | Quiet opaque chrome `SafetyBanner` | *"Update ready"* · *"Reload whenever you're ready. All changes are saved on this iPad."* · Actions: **`Reload`**, **`Later`**. | Never appears or reloads mid-stroke or while recording. |
 | **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording (persisted on this device only across reloads until acted on) | Non-modal `SafetyBanner` (`status.warning`) | **`"Recording paused when you left the app"`** · **`"Everything up to that point is saved."`** · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
 | **S13b** | **Reloaded mid-recording** (B8 uifix R1) | Boot recovery seals an interrupted recording into an existing notebook (trashed included); persisted on this device only until acted on | Non-modal `SafetyBanner` (`status.warning`, `mic-off`) in `editor.banner` | **`"Recording stopped when NotEnoughNotes reloaded"`** · **`"Everything recorded before that is saved."`** · Actions: **`Resume recording`** (or **`Play`** if last saved chunk is > 30 min old at boot), **`Dismiss`**. | Never syncs the notice; drops it if the notebook is deleted. |
 | **S14** | **Recovered content** (`R2h`, D3 16, ARCH §8) | Remote purge with unuploaded local edits, orphan notebook, or interrupted audio chunks | Library items named **`"Recovered {title}"`**, **`"Recovered notebook"`**, or **`"Recovered recording – {date}"`** + one-time `Recovered` badge/banner | Banner: *"Recovered from this iPad — your recent edits were kept safe."* · Actions: **`Move to folder…`** + **`Keep`** (single consistent label everywhere). | Never discards local work on remote purge. |
@@ -203,7 +203,7 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
    - All font sizes use `rem`; zero fixed heights on text rows (`min-height: 44px`). At `≥ 150%` text size, the Library sidebar becomes an overlay, the brand lockup wraps to two lines, and folder chevrons use `margin-inline-start`.
    - Chrome layout uses CSS logical properties (`margin-inline`, `padding-inline`, `inset-inline`, `text-align: start`); directional icons (Back chevron) flip via `:dir(rtl)`. Page content stays `direction: ltr` (fixed coordinate space, uniformly scaled).
 6. **Reduced Transparency & Increased Contrast (R7):**
-   - `@media (prefers-reduced-transparency: reduce)` **and** root `[data-reduce-transparency]` switch every translucent surface to opaque `--glass-rt-bg` with `backdrop-filter: none`.
+   - `@media (prefers-reduced-transparency: reduce)` **and** root `[data-reduce-transparency]` keep panels on opaque `--glass-rt-bg` with `backdrop-filter: none` and replace the translucent modal scrim with solid `--glass-rt-scrim`.
    - `@media (prefers-contrast: more)` **and** root `[data-contrast="more"]` enforce `2 px` ink borders, text on solid surfaces, and a `3 px` high-contrast focus ring.
 
 ---
@@ -264,6 +264,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `brand.subtitle` | `Made by Kav1n` |
 | `a11y.skipToNotebooks` | `Skip to notebooks` |
 | `a11y.skipToPage` | `Skip to page` |
+| `a11y.notifications` | `Notifications` |
 | `nav.allNotebooks` | `All notebooks` |
 | `nav.starred` | `Starred` |
 | `nav.recent` | `Recent` |

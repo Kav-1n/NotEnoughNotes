@@ -41,8 +41,8 @@ describe('scripts/tokens.ts', () => {
   });
 
   it('resolves nested DTCG token aliases including paper-bound UI tokens', () => {
-    expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.light.bg.app')).toBe('#F8F7FC');
-    expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.dark.bg.app')).toBe('#191820');
+    expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.light.bg.app')).toBe('#F9FAFB');
+    expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.dark.bg.app')).toBe('#101011');
     expect(resolveTokenValue(TOKENS_JSON, 'color.semantic.light.text.accent')).toBe('#7151B8');
 
     for (const paperKey of ['white', 'ivory', 'lavenderMist'] as const) {
@@ -104,7 +104,7 @@ describe('scripts/tokens.ts', () => {
         String(resolveTokenValue(TOKENS_JSON, 'color.primitive.status.warningLight')),
       );
       expect(upperHex(lightScope?.get('--status-danger'))).toBe(
-        String(resolveTokenValue(TOKENS_JSON, 'color.primitive.status.dangerLight')),
+        String(resolveTokenValue(TOKENS_JSON, 'color.semantic.light.status.danger')),
       );
       expect(upperHex(lightScope?.get('--paper-badge-bg'))).toBe('#F0EEF7');
       expect(upperHex(lightScope?.get('--paper-badge-text'))).toBe('#3D4DB7');
@@ -309,5 +309,82 @@ describe('scripts/tokens.ts', () => {
     expect(ratios.lavenderMist).toBeCloseTo(3.72, 1);
     expect(ratios.dark).toBeCloseTo(3.87, 1);
     expect(ratios.oled).toBeCloseTo(5.1, 1);
+  });
+
+  it('[SET-1] chrome material is opaque with no backdrop in light and dark', () => {
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    const scopes = parseCssVariablesByScope(committedCss);
+    const lightScope = scopes.get(':root, [data-theme="light"]');
+    expect(upperHex(lightScope?.get('--glass-bg'))).toBe('#FCFCFC');
+    expect(lightScope?.get('--glass-backdrop')).toBe('none');
+    expect(upperHex(lightScope?.get('--glass-border'))).toBe('1px solid #DFE3E8');
+
+    for (const darkScopeKey of [
+      '[data-theme="dark"]',
+      '@media (prefers-color-scheme: dark) :: :root:not([data-theme="light"])',
+    ]) {
+      const darkScope = scopes.get(darkScopeKey);
+      expect(upperHex(darkScope?.get('--glass-bg'))).toBe('#202025');
+      expect(darkScope?.get('--glass-backdrop')).toBe('none');
+      expect(upperHex(darkScope?.get('--glass-border'))).toBe('1px solid #32323C');
+    }
+
+    expect(resolveTokenValue(TOKENS_JSON, 'material.glass.light.alpha')).toBe(1);
+    expect(resolveTokenValue(TOKENS_JSON, 'material.glass.dark.alpha')).toBe(1);
+  });
+
+  it('[SET-1] radius scale is 6/8/10/10/10 px with xs and full unchanged', () => {
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    const scopes = parseCssVariablesByScope(committedCss);
+    const lightScope = scopes.get(':root, [data-theme="light"]');
+    expect(lightScope?.get('--radius-xs')).toBe('6px');
+    expect(lightScope?.get('--radius-sm')).toBe('6px');
+    expect(lightScope?.get('--radius-md')).toBe('8px');
+    expect(lightScope?.get('--radius-lg')).toBe('10px');
+    expect(lightScope?.get('--radius-xl')).toBe('10px');
+    expect(lightScope?.get('--radius-2xl')).toBe('10px');
+    expect(lightScope?.get('--radius-full')).toBe('9999px');
+  });
+
+  it('[SET-1] --font-ui starts with Inter Variable and keeps the system fallback', () => {
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    const scopes = parseCssVariablesByScope(committedCss);
+    const lightScope = scopes.get(':root, [data-theme="light"]');
+    expect(lightScope?.get('--font-ui')).toBe(
+      "'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    );
+  });
+
+  it('[SET-1] brand mark keys hold the pre-D4 values', () => {
+    const committedCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'design', 'tokens.css'),
+      'utf-8',
+    );
+    const scopes = parseCssVariablesByScope(committedCss);
+    const lightScope = scopes.get(':root, [data-theme="light"]');
+    expect(upperHex(lightScope?.get('--bg-brand-mark-sheet'))).toBe('#FFFFFF');
+    expect(upperHex(lightScope?.get('--bg-brand-mark-fold'))).toBe('#F0EEF7');
+    expect(upperHex(lightScope?.get('--border-brand-mark'))).toBe('#D6D2E3');
+    expect(lightScope?.get('--border-brand-mark-container')).toBe('rgba(147, 115, 209, 0.22)');
+
+    for (const darkScopeKey of [
+      '[data-theme="dark"]',
+      '@media (prefers-color-scheme: dark) :: :root:not([data-theme="light"])',
+    ]) {
+      const darkScope = scopes.get(darkScopeKey);
+      expect(upperHex(darkScope?.get('--bg-brand-mark-sheet'))).toBe('#222129');
+      expect(upperHex(darkScope?.get('--bg-brand-mark-fold'))).toBe('#1D1C24');
+      expect(upperHex(darkScope?.get('--border-brand-mark'))).toBe('#322F3F');
+      expect(darkScope?.get('--border-brand-mark-container')).toBe('rgba(188, 165, 242, 0.18)');
+    }
   });
 });

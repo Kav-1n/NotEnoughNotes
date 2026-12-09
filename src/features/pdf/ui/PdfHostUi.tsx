@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore, type JSX } from 'react';
-import { Dialog, ToastPill } from '@/ui/overlays';
+import { Dialog, NotificationsPortal, ToastPill } from '@/ui/overlays';
 import { TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import '@/ui/strings/registerEditor';
@@ -32,10 +32,12 @@ export function PdfHostUi(): JSX.Element {
         <PasswordDialog key={state.password.id} ask={state.password} />
       ) : null}
       {state.progress !== null || state.error !== null ? (
-        <div className={styles.pills} data-testid="pdf-host-pills">
-          {state.progress !== null ? <ProgressPill progress={state.progress} /> : null}
-          {state.error !== null ? <ErrorPill key={state.error.id} notice={state.error} /> : null}
-        </div>
+        <NotificationsPortal>
+          <div className={styles.pills} data-testid="pdf-host-pills">
+            {state.progress !== null ? <ProgressPill progress={state.progress} /> : null}
+            {state.error !== null ? <ErrorPill key={state.error.id} notice={state.error} /> : null}
+          </div>
+        </NotificationsPortal>
       ) : null}
     </>
   );

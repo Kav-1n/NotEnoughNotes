@@ -71,7 +71,7 @@ icons and brand art; `playwright.config.ts` (Q1, V1 R6); `e2e/support/**` (T1); 
      260 px; the approved shot measures about 267 pt, so the tokens stay).
    - `.sidebarNav` takes the drawer's padding for both states (top `calc(var(--size-window-controls-h) +
      var(--space-2))`, bottom `var(--size-bottom-safe-min)`, inline `var(--size-edge-band)`) so the lockup and the
-     first row clear the 72×44 window controls and the edge bands (R10). The lockup therefore sits about 52 pt lower
+     first row clear the 72×44 window controls and the edge bands (R10). The lockup therefore sits about 35 pt lower
      than in the approved shot; record it as a deliberate deviation.
    - High contrast: in `@media (prefers-contrast: more)` and `:root[data-contrast='more']` (the pattern of
      `Overlays.module.css`) the divider is `2px solid var(--glass-hc-border)`. The divider is decorative in the base

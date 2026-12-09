@@ -1,4 +1,5 @@
 import type { ActionContext, ActionRegistry } from '@/engine';
+import { getLiveRegionSnapshot, subscribeLiveRegion } from '@/ui/a11y';
 import type { IconName } from '@/ui/icons';
 import type { StringKeyWithoutParams } from '@/ui/strings';
 import type { FingerDrawTip } from '../editor/hud/fingerDrawTip';
@@ -17,10 +18,25 @@ import type { ToastActionInput } from '../status/toasts';
  * - Never shows in Focus mode (`actions.get('view.focusToggle')?.checked?.(ctx) === true`).
  * - At most one tip per session start and one at a time (FIFO via U1 `showToast`).
  * - Defers via `idle.whenIdle()` when triggered while not idle, re-checking every guard when idle.
+ * - Shows only once the app's single polite live region has been quiet for `TIP_QUIET_MS` while idle (T11c): the
+ *   wait starts when a queued tip could show, every announcement restarts it, a busy gate seen when it ends or when
+ *   another tip is queued drops it (a fresh wait follows the next idle), and every guard is checked again when it
+ *   ends. Other messages are never delayed.
+ * - Opening the `Gestures & shortcuts` overlay, by any route, counts as having learned `tipShortcuts` (T11c): it is
+ *   added to `tips.shown` and dropped from the queue without a toast, and the session's one tip stays unused.
  */
 
 export type TipId =
   'tipUndo' | 'tipShortcuts' | 'tipFingerDraw' | 'tipRadial' | 'tipFocus' | 'tipPreviousTool';
+
+/**
+ * How long the live region must stay quiet before a tip shows (T11c). A tip's toast announces through the same
+ * single polite region as the action that triggered it, and the region keeps only the last message, so without the
+ * wait the first ⌘Z's "Undid stroke" could be replaced by the shortcuts tip before VoiceOver speaks it. 1.5 s covers
+ * VoiceOver picking up a change and speaking a short action message ("Undid stroke", "Redid text box") with room
+ * to spare, yet keeps the tip close enough to the action that it still reads as being about it.
+ */
+export const TIP_QUIET_MS = 1_500;
 
 export const TIP_STRING_KEYS: Readonly<Record<TipId, StringKeyWithoutParams>> = {
   tipUndo: 'onboarding.tipUndo',
@@ -64,6 +80,12 @@ export interface TipScheduler {
   recordHardwareKeypress(): void;
   recordToolSwitch(toolId: string): void;
   recordNotebookOpened(notebookId: string): void;
+  /**
+   * The `Gestures & shortcuts` overlay opened (`⌘/`, the editor's More menu or the Library's shortcut-sheet
+   * button): records `tipShortcuts` as learned, even with tips off, and drops it if queued, without a toast and
+   * without using the session's one tip.
+   */
+  recordShortcutOverlayOpened(): void;
   dispose(): void;
 }
 
@@ -73,6 +95,9 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
   let disposed = false;
   let shownInSession = false;
   let waitingController: AbortController | null = null;
+  // The quiet-window wait (T11c): its timer, and the live-region subscription that restarts it.
+  let quietTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopWatchingLiveRegion: (() => void) | null = null;
   const pendingQueue: TipRequest[] = [];
   const pendingIds = new Set<TipId>();
 
@@ -103,8 +128,53 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
     return true;
   }
 
-  function drainQueue(): void {
+  function stopQuietWait(): void {
+    if (quietTimer !== null) {
+      clearTimeout(quietTimer);
+      quietTimer = null;
+    }
+    stopWatchingLiveRegion?.();
+    stopWatchingLiveRegion = null;
+  }
+
+  function armQuietTimer(): void {
+    if (quietTimer !== null) clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => {
+      stopQuietWait();
+      drainQueue(true);
+    }, TIP_QUIET_MS);
+  }
+
+  /** Starts the quiet-window wait unless one is running; each new announcement restarts it. */
+  function startQuietWait(): void {
+    if (quietTimer !== null) return;
+    let seq = getLiveRegionSnapshot().seq;
+    const unsubscribe = subscribeLiveRegion(() => {
+      // The bus calls a copy of its listeners, so a wait stopped earlier in the same emit can still get this call.
+      if (stopWatchingLiveRegion !== unsubscribe) return;
+      const next = getLiveRegionSnapshot().seq;
+      if (next === seq) return;
+      seq = next;
+      armQuietTimer();
+    });
+    stopWatchingLiveRegion = unsubscribe;
+    armQuietTimer();
+  }
+
+  /** Drops both waits: the idle gate's and the quiet window's. */
+  function stopWaiting(): void {
+    waitingController?.abort();
+    waitingController = null;
+    stopQuietWait();
+  }
+
+  /**
+   * Shows the head tip once it may show. `quietWindowDone` is true only when the quiet-window timer calls this;
+   * otherwise an eligible tip on an idle gate starts (or keeps) the quiet-window wait.
+   */
+  function drainQueue(quietWindowDone = false): void {
     if (disposed || shownInSession) {
+      stopWaiting();
       pendingQueue.length = 0;
       pendingIds.clear();
       return;
@@ -121,6 +191,7 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
       }
 
       if (!deps.idle.isIdle()) {
+        stopQuietWait();
         if (waitingController === null) {
           waitingController = new AbortController();
           const ctrl = waitingController;
@@ -148,6 +219,11 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
         continue;
       }
 
+      if (!quietWindowDone) {
+        startQuietWait();
+        return;
+      }
+
       pendingQueue.shift();
       pendingIds.delete(next.id);
       shownInSession = true;
@@ -170,6 +246,9 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
       pendingIds.clear();
       return;
     }
+
+    // Nothing left to show: no wait stays armed for an empty queue.
+    stopWaiting();
   }
 
   function show(request: TipRequest): void {
@@ -237,11 +316,28 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
     }
   }
 
+  /** Records a tip as learned without showing it; `shownInSession` stays as it is. */
+  function markLearned(id: TipId): void {
+    if (disposed) return;
+    const currentShown = deps.device.get('tips.shown');
+    if (!currentShown.includes(id)) {
+      void deps.device.set('tips.shown', [...currentShown, id]);
+    }
+    if (!pendingIds.delete(id)) return;
+    const index = pendingQueue.findIndex((request) => request.id === id);
+    if (index !== -1) pendingQueue.splice(index, 1);
+    // Drain again: an emptied queue drops its waits, and a tip queued behind keeps the running quiet window.
+    drainQueue();
+  }
+
+  function recordShortcutOverlayOpened(): void {
+    markLearned('tipShortcuts');
+  }
+
   function dispose(): void {
     if (disposed) return;
     disposed = true;
-    waitingController?.abort();
-    waitingController = null;
+    stopWaiting();
     pendingQueue.length = 0;
     pendingIds.clear();
     openedNotebooks = new Set();
@@ -254,6 +350,7 @@ export function createTipScheduler(deps: TipSchedulerDeps): TipScheduler {
     recordHardwareKeypress,
     recordToolSwitch,
     recordNotebookOpened,
+    recordShortcutOverlayOpened,
     dispose,
   };
 }

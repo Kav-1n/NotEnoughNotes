@@ -437,4 +437,118 @@ describe('src/app/editor/audio/fills — AudioOverlayFill & ResumeBannerFill (Rt
       await h.dispose();
     }
   });
+
+  it('finds the bottom-docked toolbar by data-nen-toolbar="writing", ignores other toolbars, and re-finds it on remount (Ru1)', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Toolbar Remount Notes' });
+      const harness = createTestAudioHarness({
+        ...h.services,
+        library: h.services.library.accessor,
+        autoRecover: false,
+      });
+      const { engine, dispose } = await createMinimalEngine(nb.id, h, harness.audio);
+      const appServices = {
+        ...h.services,
+        audio: harness.audio,
+      } as unknown as AppServices;
+      h.services.prefs.accessor.set('toolbar', { dock: 'bottom' });
+
+      const stubRect = (el: HTMLElement, topFromBottom: number): void => {
+        Object.defineProperty(el, 'getBoundingClientRect', {
+          configurable: true,
+          value: () => ({
+            top: window.innerHeight - topFromBottom,
+            bottom: window.innerHeight - 24,
+            left: 100,
+            right: 500,
+            width: 400,
+            height: topFromBottom - 24,
+          }),
+        });
+      };
+
+      const { rerender, unmount } = render(
+        <div data-base-outlet="true">
+          <div role="toolbar" aria-label="Selection" data-testid="other-toolbar" />
+          <ServicesProvider services={appServices}>
+            <OverlayHost>
+              <AudioOverlayFill
+                engine={engine}
+                notebookId={nb.id}
+                widthClass="regular"
+                hand="right"
+              />
+            </OverlayHost>
+          </ServicesProvider>
+        </div>,
+      );
+
+      // Unrelated [role="toolbar"] is ignored -> uses 76 pt fallback (76 + 8 - 76 = 8px)
+      stubRect(screen.getByTestId('other-toolbar'), 140);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      await waitFor(() => {
+        expect(
+          document.documentElement.style.getPropertyValue('--nen-editor-bottom-clearance'),
+        ).toBe('8px');
+      });
+
+      // Mount Writing tools toolbar with live height 90 pt -> clearance becomes 90 + 8 - 76 = 22px
+      const bar1 = document.createElement('div');
+      bar1.setAttribute('role', 'toolbar');
+      bar1.setAttribute('data-nen-toolbar', 'writing');
+      stubRect(bar1, 90);
+      const baseOutlet = document.querySelector<HTMLElement>('[data-base-outlet="true"]');
+      if (!baseOutlet) throw new Error('missing base outlet');
+      act(() => {
+        baseOutlet.appendChild(bar1);
+      });
+      await waitFor(() => {
+        expect(
+          document.documentElement.style.getPropertyValue('--nen-editor-bottom-clearance'),
+        ).toBe('22px');
+      });
+
+      // Remount a brand-new Writing tools toolbar node (e.g. dock/focus remount) with height 104 pt -> 36px
+      const bar2 = document.createElement('div');
+      bar2.setAttribute('role', 'toolbar');
+      bar2.setAttribute('data-nen-toolbar', 'writing');
+      stubRect(bar2, 104);
+      act(() => {
+        bar1.remove();
+        baseOutlet.appendChild(bar2);
+      });
+      await waitFor(() => {
+        expect(
+          document.documentElement.style.getPropertyValue('--nen-editor-bottom-clearance'),
+        ).toBe('36px');
+      });
+
+      // Re-rendering without changes preserves measured clearance until unmount
+      rerender(
+        <div data-base-outlet="true">
+          <ServicesProvider services={appServices}>
+            <OverlayHost>
+              <AudioOverlayFill
+                engine={engine}
+                notebookId={nb.id}
+                widthClass="regular"
+                hand="right"
+              />
+            </OverlayHost>
+          </ServicesProvider>
+        </div>,
+      );
+      unmount();
+      expect(document.documentElement.style.getPropertyValue('--nen-editor-bottom-clearance')).toBe(
+        '',
+      );
+      dispose();
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
 });

@@ -200,6 +200,8 @@ test.describe('[SYNC-3] @layout sync status in the Library', () => {
     );
     await expectOnScreen(page, indicator, { control: true });
     await checkLightAndDark(page, testInfo, 'library-offline');
+    // T9a: a chunk that failed to load while offline is not a new version, so no another-tab banner.
+    await expect(page.locator('[data-safety-banner="anotherTab"]')).toHaveCount(0);
     await context.setOffline(false);
     await expectSyncState(page, 'synced');
 

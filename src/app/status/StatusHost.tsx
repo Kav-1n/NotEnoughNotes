@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ToastPill } from '@/ui/overlays';
+import { NotificationsRegion, ToastPill } from '@/ui/overlays';
 import { SafetyBanner, type SafetyBannerVariant } from '@/ui/status/SafetyBanner';
 import { StorageFullSheet } from '@/ui/status/StorageFullSheet';
 import styles from './StatusHost.module.css';
@@ -68,11 +68,29 @@ export function StatusHost(): JSX.Element {
 
   return (
     <>
-      {variant ? (
-        <div className={styles.host} data-testid="nen-status-host">
-          <SafetyBanner variant={variant} />
-        </div>
-      ) : null}
+      <NotificationsRegion active={variant !== null || activeToast !== null}>
+        {variant ? (
+          <div className={styles.host} data-testid="nen-status-host">
+            <SafetyBanner variant={variant} />
+          </div>
+        ) : null}
+        {activeToast ? (
+          <ToastPill
+            key={activeToast.id}
+            open
+            message={activeToast.message}
+            tone={activeToast.tone}
+            {...(activeToast.icon !== undefined ? { icon: activeToast.icon } : {})}
+            {...(activeToast.durationMs !== undefined
+              ? { durationMs: activeToast.durationMs }
+              : {})}
+            {...(activeToast.action !== undefined ? { action: activeToast.action } : {})}
+            onDismiss={() => {
+              dismissToast(activeToast.id);
+            }}
+          />
+        ) : null}
+      </NotificationsRegion>
       <StorageFullSheet
         open={storageFull}
         onClose={() => {
@@ -82,20 +100,6 @@ export function StatusHost(): JSX.Element {
         {...(handlers.onRemoveModel ? { onRemoveModel: handlers.onRemoveModel } : {})}
         {...(handlers.onExportNotebook ? { onExportNotebook: handlers.onExportNotebook } : {})}
       />
-      {activeToast ? (
-        <ToastPill
-          key={activeToast.id}
-          open
-          message={activeToast.message}
-          tone={activeToast.tone}
-          {...(activeToast.icon !== undefined ? { icon: activeToast.icon } : {})}
-          {...(activeToast.durationMs !== undefined ? { durationMs: activeToast.durationMs } : {})}
-          {...(activeToast.action !== undefined ? { action: activeToast.action } : {})}
-          onDismiss={() => {
-            dismissToast(activeToast.id);
-          }}
-        />
-      ) : null}
     </>
   );
 }

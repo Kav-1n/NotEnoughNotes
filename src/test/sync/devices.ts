@@ -25,6 +25,7 @@ import {
   createIsolatedIdb,
   createManualFrames,
   type FakeClock,
+  type FaultyIdbController,
   type IsolatedIdb,
 } from '../data';
 import { createTestServices } from '../services';
@@ -58,6 +59,11 @@ export interface SimDeviceFactoryOptions {
    * `docStore.recovered()`), for the boot of device `index` with the given `generation`.
    */
   readonly wrapServices?: (services: SimServices, input: SimDeviceFactoryInput) => SimServices;
+  /**
+   * Called on every boot of device `index` with the fault-injecting IndexedDB wrapper its services run on (a new
+   * controller per boot), so a test can fail chosen transactions of that device (Q3 S4, S10).
+   */
+  readonly onFaultyIdb?: (index: number, controller: FaultyIdbController) => void;
 }
 
 /** A `SimDeviceFactory` over `createTestServices`; one IndexedDB per device index. */
@@ -83,6 +89,7 @@ export function createSimDeviceFactory(
       ...(options.appVersion !== undefined ? { appVersion: options.appVersion } : {}),
     });
     const { services } = handle;
+    options.onFaultyIdb?.(index, handle.faultyIdb);
     const sim: SimServices = {
       store: services.store,
       docStore: services.docStore,
@@ -114,14 +121,20 @@ export interface SimHarness {
   readonly sim: Simulator;
   readonly clock: FakeClock;
   readonly factory: SimDeviceFactory;
+  /** The fault-injecting IndexedDB wrapper of device `index`'s current boot. */
+  readonly faultyIdb: (index: number) => FaultyIdbController;
 }
 
 /** Builds a simulator with `devices` fresh devices on a shared fake clock and FakeDrive. */
 export async function createSimHarness(options: SimHarnessOptions): Promise<SimHarness> {
   const clock = options.clock ?? createFakeClock();
+  const controllers = new Map<number, FaultyIdbController>();
   const factory = createSimDeviceFactory(clock, {
     ...(options.prefix !== undefined ? { prefix: options.prefix } : {}),
     ...(options.wrapServices !== undefined ? { wrapServices: options.wrapServices } : {}),
+    onFaultyIdb: (index, controller) => {
+      controllers.set(index, controller);
+    },
   });
   const {
     clock: _ignoredClock,
@@ -130,7 +143,14 @@ export async function createSimHarness(options: SimHarnessOptions): Promise<SimH
     ...rest
   } = options;
   const sim = await createSimulator({ yieldTurn, ...rest, factory, clock });
-  return { sim, clock, factory };
+  const faultyIdb = (index: number): FaultyIdbController => {
+    const controller = controllers.get(index);
+    if (controller === undefined) {
+      throw new Error(`Device ${String(index)} has not booted.`);
+    }
+    return controller;
+  };
+  return { sim, clock, factory, faultyIdb };
 }
 
 // --- Model helpers (each one flushes to IndexedDB before it resolves) ---

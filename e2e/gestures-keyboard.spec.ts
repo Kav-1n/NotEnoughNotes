@@ -35,6 +35,12 @@ interface KeyRecord {
   readonly prevented: boolean;
 }
 
+/** One message the live region spoke, with its `performance.now()` time. */
+interface LiveEntry {
+  readonly text: string;
+  readonly t: number;
+}
+
 interface PencilEventInit {
   readonly preferredAction: string;
   readonly hoverPose?: {
@@ -57,6 +63,7 @@ interface NenHooks {
         readonly accessor: { set: (key: string, value: unknown) => void };
       };
       readonly device: {
+        get: (key: string) => unknown;
         set: (key: string, value: unknown) => Promise<void>;
       };
       readonly keymap: {
@@ -80,6 +87,8 @@ interface SpyWindow {
   __b12Invoked?: Invocation[];
   __b12Keys?: KeyRecord[];
   __b12Edges?: string[];
+  __t11cLive?: LiveEntry[];
+  __t11cLastInput?: number;
   addEventListener: (
     type: 'keydown',
     listener: (event: { readonly key: string; readonly defaultPrevented: boolean }) => void,
@@ -103,6 +112,22 @@ const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
 
 /** The Pencil's hover pose angles; only `x` and `y` (client px) reach the action context. */
 const HOVER = { altitude: 0.9, azimuth: 0.4, roll: 0, zOffset: 0.6 } as const;
+
+/** B13's shortcuts tip (`onboarding.tipShortcuts`), queued by the session's first hardware keypress. */
+const SHORTCUTS_TIP = 'Tip: Press ⌘/ anytime for keyboard shortcuts';
+
+/**
+ * Mirrors `TIP_QUIET_MS` in `src/app/onboarding/tips.ts` (T11c): a tip shows only once the live region has been quiet
+ * this long. Specs cannot import `tips.ts`: its `@/ui/a11y` import pulls in CSS.
+ */
+const TIP_QUIET_MS = 1_500;
+
+/**
+ * How much less than `TIP_QUIET_MS` the logged gap before the tip may be. The wait starts when `announce()` runs, but
+ * the log stamps a message when React commits it to the region, a render later; without the wait the tip lands tens
+ * of milliseconds after the action's message.
+ */
+const TIP_GAP_TOLERANCE_MS = 250;
 
 function canvas(page: Page): Locator {
   return page.locator('.viewport');
@@ -205,6 +230,86 @@ async function penLine(page: Page, y: number, x0 = 200, x1 = 420): Promise<void>
   await drawPenStroke(page, canvas(page), points);
 }
 
+/**
+ * From here on, logs every message the app's live region speaks with its time (the text changes even when a message
+ * repeats; B10's `recordAnnouncements` pattern), and the time of the last key or pointer input.
+ */
+async function recordLive(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    interface TextNode {
+      readonly textContent: string | null;
+    }
+    interface Dom {
+      readonly document: { querySelector(selector: string): TextNode | null };
+      readonly MutationObserver: new (callback: () => void) => {
+        observe(target: TextNode, options: object): void;
+      };
+      readonly performance: { now(): number };
+      addEventListener(type: string, listener: () => void, options: object): void;
+    }
+    const g = globalThis as unknown as Dom & SpyWindow;
+    const region = g.document.querySelector('[data-testid="nen-live-region"]');
+    if (!region) throw new Error('No live region');
+    const log: LiveEntry[] = [];
+    g.__t11cLive = log;
+    g.__t11cLastInput = g.performance.now();
+    let last = region.textContent ?? '';
+    new g.MutationObserver(() => {
+      const raw = region.textContent ?? '';
+      if (raw === last) return;
+      last = raw;
+      const text = raw.replace(/\u200B/g, '').trim();
+      if (text.length > 0) log.push({ text, t: g.performance.now() });
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+    const onInput = (): void => {
+      g.__t11cLastInput = g.performance.now();
+    };
+    for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup']) {
+      g.addEventListener(type, onInput, { capture: true, passive: true });
+    }
+  });
+}
+
+async function liveLog(page: Page): Promise<LiveEntry[]> {
+  return page.evaluate(() => [...((globalThis as unknown as SpyWindow).__t11cLive ?? [])]);
+}
+
+async function liveTexts(page: Page): Promise<string[]> {
+  return (await liveLog(page)).map((entry) => entry.text);
+}
+
+async function tipsShown(page: Page): Promise<unknown> {
+  return page.evaluate(() =>
+    (globalThis as unknown as SpyWindow).__nen.services.services.device.get('tips.shown'),
+  );
+}
+
+/**
+ * Waits until the live region and the input have both been quiet for `TIP_QUIET_MS` plus a second (room for the idle
+ * gate and a save), then checks that the shortcuts tip never spoke and is not on screen (T11c: opening the overlay
+ * counts as learning it).
+ */
+async function expectNoShortcutsTip(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const g = globalThis as unknown as SpyWindow & {
+            readonly performance: { now(): number };
+          };
+          const lastMessage = g.__t11cLive?.at(-1)?.t ?? 0;
+          return g.performance.now() - Math.max(lastMessage, g.__t11cLastInput ?? 0);
+        }),
+      { intervals: [250] },
+    )
+    .toBeGreaterThan(TIP_QUIET_MS + 1_000);
+  expect(await liveTexts(page)).not.toContain(SHORTCUTS_TIP);
+  expect(await page.getByTestId('nen-toast-pill').filter({ hasText: SHORTCUTS_TIP }).count()).toBe(
+    0,
+  );
+  expect(await tipsShown(page)).toContain('tipShortcuts');
+}
+
 test('[GEST-4][HIST-1] ⌘Z undoes and ⇧⌘Z redoes on the canvas; a native text field keeps its own undo', async ({
   page,
 }) => {
@@ -214,21 +319,42 @@ test('[GEST-4][HIST-1] ⌘Z undoes and ⇧⌘Z redoes on the canvas; a native te
   await spyActions(page);
   await penLine(page, 300);
   await expect.poll(() => strokeCount(page)).toBe(1);
+  // Tips stay on (T11c). This ⌘Z is the first hardware keypress, so it queues B13's shortcuts tip, whose toast speaks
+  // through the same single live region as Undo. The log records every message, so a later one cannot hide an earlier.
+  await recordLive(page);
 
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(() => strokeCount(page)).toBe(0);
-  await expect(page.getByText('Undid stroke', { exact: true }).first()).toBeAttached();
+  await expect.poll(() => liveTexts(page)).toContain('Undid stroke');
   expect(await lastKey(page)).toEqual({ key: 'z', prevented: true });
 
   await page.keyboard.press(`${mod}+Shift+z`);
   await expect.poll(() => strokeCount(page)).toBe(1);
-  await expect(page.getByText('Redid stroke', { exact: true }).first()).toBeAttached();
+  await expect.poll(() => liveTexts(page)).toContain('Redid stroke');
   expect((await lastKey(page))?.prevented).toBe(true);
   const history = (await invocations(page)).filter((c) => c.id.startsWith('history.'));
   expect(history.map((c) => [c.id, c.source])).toEqual([
     ['history.undo', 'keyboard'],
     ['history.redo', 'keyboard'],
   ]);
+
+  // The tip waits for the region to be quiet for TIP_QUIET_MS: Undo speaks first, and the tip never lands right on
+  // top of the message before it.
+  await expect.poll(() => liveTexts(page)).toContain(SHORTCUTS_TIP);
+  const live = await liveLog(page);
+  const texts = live.map((entry) => entry.text);
+  expect(texts[0]).toBe('Undid stroke');
+  expect(texts.filter((text) => text === SHORTCUTS_TIP)).toHaveLength(1);
+  const tipIndex = texts.indexOf(SHORTCUTS_TIP);
+  const tip = live[tipIndex];
+  const before = live[tipIndex - 1];
+  if (!tip || !before) throw new Error(`No message before the tip: ${JSON.stringify(texts)}`);
+  const gap = tip.t - before.t;
+  test.info().annotations.push({
+    type: 'T11c tip gap',
+    description: `${String(Math.round(gap))} ms after "${before.text}" (${JSON.stringify(texts)})`,
+  });
+  expect(gap).toBeGreaterThanOrEqual(TIP_QUIET_MS - TIP_GAP_TOLERANCE_MS);
 
   // A native text field keeps ⌘Z: the keymap neither runs canvas Undo nor cancels the key (rule 4).
   await page.evaluate(() => {
@@ -502,10 +628,10 @@ test('[GEST-4] the shortcut overlay passes axe on both tabs in light and dark', 
   page,
 }, testInfo) => {
   await openEditor(page);
-  // The first hardware keypress (this ⌘/) queues B13's shortcuts tip, whose toast sits outside any landmark (axe
-  // `region`, a known issue). This test is about the overlay, so tips stay off.
-  await setDevice(page, 'tips.enabled', false);
+  // Tips stay on (T11c): this ⌘/ is the first hardware keypress, and opening the overlay counts as learning the
+  // shortcuts tip, so its toast (outside any landmark, axe `region`) never shows over the overlay it advertises.
   const mod = await keymapMod(page);
+  await recordLive(page);
   for (const scheme of ['light', 'dark'] as const) {
     await setColorScheme(page, scheme);
     await settleTransitions(page);
@@ -528,6 +654,7 @@ test('[GEST-4] the shortcut overlay passes axe on both tabs in light and dark', 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   }
+  await expectNoShortcutsTip(page);
 });
 
 // The layout projects (@layout) run only tagged specs: same checks, once per layout project.
@@ -536,9 +663,9 @@ test('[GEST-4] @layout the shortcut overlay fits the layout matrix and passes R1
 }, testInfo) => {
   test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
   await openEditor(page);
-  // As in the untagged test: ⌘/ queues B13's shortcuts tip, whose toast sits outside any landmark (axe `region`).
-  await setDevice(page, 'tips.enabled', false);
+  // As in the untagged test, tips stay on: opening the overlay with ⌘/ counts as learning the shortcuts tip (T11c).
   const mod = await keymapMod(page);
+  await recordLive(page);
   await page.keyboard.press(`${mod}+Slash`);
   const dialog = overlay(page);
   await expect(dialog).toBeVisible();
@@ -581,4 +708,5 @@ test('[GEST-4] @layout the shortcut overlay fits the layout matrix and passes R1
       .poll(() => panel.evaluate((el: unknown): number => (el as ScrollBox).scrollTop))
       .toBeGreaterThan(0);
   }
+  await expectNoShortcutsTip(page);
 });

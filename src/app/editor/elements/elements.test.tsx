@@ -946,4 +946,496 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('dismisses pending B3e save toasts and scrolls the rename field into view when opened (RC4-1)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const sId = services.ids.newId();
+    env.page.setStroke(sId, makeStroke());
+    env.setSelection({
+      empty: false,
+      pageId: 'p1',
+      strokeIds: [sId],
+      itemIds: [],
+      bounds: { x: 10, y: 10, w: 30, h: 30 },
+      hasInk: true,
+    });
+    await services.actions.invoke('selection.saveAsElement', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+    await services.actions.invoke('selection.saveAsElement', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+    expect(getActiveToast()?.action?.label).toBe('Rename');
+
+    const scrollSpy = vi.fn();
+    const origDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollSpy,
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="compact" hand="right" />
+        </ServicesProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Element 1' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+
+      // Pending save toasts for Element 1 & Element 2 are dismissed immediately
+      expect(getActiveToast()).toBeNull();
+
+      // Wait for rAF focus + scrollIntoView
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      const input = screen.getByRole('textbox', { name: 'Rename Element' });
+      expect(document.activeElement).toBe(input);
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      if (origDesc !== undefined) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', origDesc);
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+      ext.destroy();
+    }
+  });
+
+  it('closes the card options menu on window resize and when switching between Popover and Sheet (RC4-2)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Resize Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { rerender, unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Window resize closes the open card menu
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Resize Card' }));
+      expect(screen.getByRole('menu', { name: 'Options for Resize Card' })).toBeTruthy();
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(screen.queryByRole('menu', { name: 'Options for Resize Card' })).toBeNull();
+
+      // 2. Switching widthClass from Popover (regular) to Sheet (compact) closes the card menu
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Resize Card' }));
+      expect(screen.getByRole('menu', { name: 'Options for Resize Card' })).toBeTruthy();
+      rerender(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="compact" hand="right" />
+        </ServicesProvider>,
+      );
+      expect(screen.queryByRole('menu', { name: 'Options for Resize Card' })).toBeNull();
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('registers an Escape owner while renaming so Escape cancels only the rename, and returns focus to the options trigger on Escape and Enter (RC4-3)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Original Name',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    const escapeOwners: (() => boolean)[] = [];
+    const regSpy = vi.spyOn(services.keymap, 'registerEscapeOwner').mockImplementation((owns) => {
+      escapeOwners.push(owns);
+      return () => {
+        const idx = escapeOwners.indexOf(owns);
+        if (idx !== -1) escapeOwners.splice(idx, 1);
+      };
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Open rename -> Escape owner is active; Escape cancels only the rename, keeps popover open, focuses "…"
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Original Name' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+      expect(regSpy).toHaveBeenCalledTimes(1);
+      expect(escapeOwners.some((fn) => fn())).toBe(true);
+
+      const input1 = screen.getByRole('textbox', { name: 'Rename Element' });
+      fireEvent.change(input1, { target: { value: 'Discarded Draft' } });
+      fireEvent.keyDown(input1, { key: 'Escape' });
+
+      expect(screen.queryByRole('textbox', { name: 'Rename Element' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(services.library.accessor.elements.list()[0]?.name).toBe('Original Name');
+      expect(escapeOwners).toHaveLength(0);
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Options for Original Name' }),
+      );
+
+      // 2. Open rename -> Enter commits new name and returns focus to "…" (not document.body)
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Original Name' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+      const input2 = screen.getByRole('textbox', { name: 'Rename Element' });
+      fireEvent.change(input2, { target: { value: 'Saved Name' } });
+      fireEvent.keyDown(input2, { key: 'Enter' });
+
+      expect(screen.queryByRole('textbox', { name: 'Rename Element' })).toBeNull();
+      expect(services.library.accessor.elements.list()[0]?.name).toBe('Saved Name');
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Options for Saved Name' }),
+      );
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      regSpy.mockRestore();
+      ext.destroy();
+    }
+  });
+
+  it('closes the card options menu on pointerdown outside it in the popover and returns focus to the options trigger (RC4-4)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Tap Outside Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      const optBtn = screen.getByRole('button', { name: 'Options for Tap Outside Card' });
+      optBtn.focus();
+      fireEvent.click(optBtn);
+      expect(screen.getByRole('menu', { name: 'Options for Tap Outside Card' })).toBeTruthy();
+
+      // Tap on the popover header title outside the menu -> defaultPrevented (T11a Issue 4)
+      const title = screen.getByRole('heading', { name: 'Elements' });
+      const pdEv = new Event('pointerdown', { bubbles: true, cancelable: true });
+      act(() => {
+        title.dispatchEvent(pdEv);
+      });
+      expect(pdEv.defaultPrevented).toBe(true);
+
+      expect(screen.queryByRole('menu', { name: 'Options for Tap Outside Card' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(document.activeElement).toBe(optBtn);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('swallows the click following an outside pointerdown inside the dialog once, and clears on keydown (T11a Issue 1)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Tap Card Two while Card One's menu is open -> closes menu only, does NOT stamp Card Two
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      expect(screen.getByRole('menu', { name: 'Options for Card One' })).toBeTruthy();
+      const cardTwoBtn = screen.getByRole('button', { name: 'Card Two' });
+      fireEvent.pointerDown(cardTwoBtn);
+      fireEvent.click(cardTwoBtn);
+      expect(screen.queryByRole('menu', { name: 'Options for Card One' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(env.editCalls).toEqual([]);
+
+      // 2. Re-open menu, outside pointerdown + keydown clears suppressor so subsequent click DOES work
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      fireEvent.pointerDown(screen.getByRole('heading', { name: 'Elements' }));
+      fireEvent.keyDown(document, { key: 'Tab' });
+      fireEvent.click(cardTwoBtn);
+      expect(env.editCalls).toEqual(['elements.stamp']);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('clears the click suppressor on pointercancel (T11a fix1 issue 1, X1)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      const heading = screen.getByRole('heading', { name: 'Elements' });
+      fireEvent.pointerDown(heading);
+      fireEvent.pointerCancel(heading);
+      fireEvent.click(screen.getByRole('button', { name: 'Card Two' }));
+      expect(env.editCalls).toEqual(['elements.stamp']);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('clears the click suppressor on the next pointerdown (T11a fix1 issue 1, X2)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      fireEvent.pointerDown(screen.getByRole('heading', { name: 'Elements' }));
+      const cardTwoBtn = screen.getByRole('button', { name: 'Card Two' });
+      fireEvent.pointerDown(cardTwoBtn);
+      fireEvent.click(cardTwoBtn);
+      expect(env.editCalls).toEqual(['elements.stamp']);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('clears the click suppressor on unmount (T11a fix1 issue 1, X3)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      fireEvent.pointerDown(screen.getByRole('heading', { name: 'Elements' }));
+      unmount();
+
+      const clickEv = new MouseEvent('click', { bubbles: true, cancelable: true });
+      document.body.dispatchEvent(clickEv);
+      expect(clickEv.defaultPrevented).toBe(false);
+
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('clears an unclaimed click suppressor after the arming pointerup timeout, while still swallowing a click inside the window (T11a fix1 issue 4)', () => {
+    vi.useFakeTimers();
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Inside the timeout window after pointerdown + pointerup: click is still swallowed once
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      const cardTwoBtn = screen.getByRole('button', { name: 'Card Two' });
+      fireEvent.pointerDown(cardTwoBtn, { pointerId: 7 });
+      fireEvent.pointerUp(cardTwoBtn, { pointerId: 7 });
+      vi.advanceTimersByTime(200);
+      act(() => {
+        cardTwoBtn.click();
+      });
+      expect(env.editCalls).toEqual([]);
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+
+      // 2. Past the timeout after pointerdown + pointerup with no click: element.click() acts
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      const heading = screen.getByRole('heading', { name: 'Elements' });
+      fireEvent.pointerDown(heading, { pointerId: 9 });
+      fireEvent.pointerUp(heading, { pointerId: 9 });
+      vi.advanceTimersByTime(1_050);
+      act(() => {
+        cardTwoBtn.click();
+      });
+      expect(env.editCalls).toEqual(['elements.stamp']);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      vi.useRealTimers();
+      ext.destroy();
+    }
+  });
+
+  it('starts the click suppressor timeout only on the arming pointerId pointerup, not at arming or on another pointerId (T11a fix2 N1)', () => {
+    vi.useFakeTimers();
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. With Card One's menu open, pointerDown on Card Two with pointerId 7, advance 1500 ms (slow press)
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      const cardTwoBtn = screen.getByRole('button', { name: 'Card Two' });
+      fireEvent.pointerDown(cardTwoBtn, { pointerId: 7 });
+      vi.advanceTimersByTime(1_500);
+
+      // 2. Unrelated pointerId 8 lifts (e.g. a finger that was already down), advance 1050 ms
+      fireEvent.pointerUp(cardTwoBtn, { pointerId: 8 });
+      vi.advanceTimersByTime(1_050);
+
+      // 3. Arming pointerId 7 lifts, advance 200 ms, click Card Two: still swallowed once
+      fireEvent.pointerUp(cardTwoBtn, { pointerId: 7 });
+      vi.advanceTimersByTime(200);
+      act(() => {
+        cardTwoBtn.click();
+      });
+      expect(env.editCalls).toEqual([]);
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      vi.useRealTimers();
+      ext.destroy();
+    }
+  });
+
+  it('positions ElementsPopover with width={340} so a 507 pt viewport keeps the 20 pt right edge band (T11a Issue 5)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 507 });
+
+    try {
+      openElementsPopover({ anchorPoint: { x: 490, y: 40 } });
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="medium" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 507 - 20 (edgeBand) - 340 = 147px (default 320 would give 167px, leaving 0 pt right band)
+      const dialog = screen.getByRole('dialog', { name: 'Elements' });
+      expect(dialog.style.insetInlineStart).toBe('147px');
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origW });
+      ext.destroy();
+    }
+  });
 });

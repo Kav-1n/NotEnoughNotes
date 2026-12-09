@@ -138,7 +138,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
       .evaluateAll((els): (string | null)[] =>
         els.map((el) => (el as { getAttribute(n: string): string | null }).getAttribute('content')),
       );
-    expect(darkMetas.every((c) => c === '#191820')).toBe(true);
+    expect(darkMetas.every((c) => c === '#101011')).toBe(true);
 
     // Enable Reduce transparency
     await page.locator('[data-testid="settings-row-reduce-transparency"] [role="switch"]').click();
@@ -171,7 +171,7 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     const firstFrame = await readFirstFrame();
     expect(firstFrame).not.toBeNull();
     expect(firstFrame?.theme).toBe('dark');
-    expect(firstFrame?.bg).toBe('rgb(25, 24, 32)');
+    expect(firstFrame?.bg).toBe('rgb(16, 16, 17)');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');
   });

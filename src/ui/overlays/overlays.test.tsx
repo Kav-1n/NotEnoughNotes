@@ -8,9 +8,12 @@ import {
   ContextMenu,
   Dialog,
   EmptyState,
+  NotificationsPortal,
+  NotificationsRegion,
   OverlayHost,
   Popover,
   ProgressIndicator,
+  resetNotificationsRegion,
   resetOverlayStack,
   Sheet,
   ToastPill,
@@ -19,6 +22,7 @@ import {
 afterEach(() => {
   cleanup();
   resetOverlayStack();
+  resetNotificationsRegion();
   resetLiveRegion();
   vi.useRealTimers();
 });
@@ -816,6 +820,61 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
     );
   });
 
+  it('clamps the right edge with the 20 pt edge band at both 320 pt and 340 pt widths (RC3-3)', () => {
+    const rightAnchor = {
+      left: 480,
+      top: 12,
+      right: 524,
+      bottom: 56,
+      width: 44,
+      height: 44,
+    };
+    // At 507 pt viewport: 320 pt popover clamps to 507 - 20 - 320 = 167; 340 pt clamps to 507 - 20 - 340 = 147.
+    expect(computePopoverPosition(rightAnchor, 'right', 507, 820, 320)).toMatchObject({
+      insetInlineStart: '167px',
+    });
+    expect(computePopoverPosition(rightAnchor, 'right', 507, 820, 340)).toMatchObject({
+      insetInlineStart: '147px',
+    });
+
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 507 });
+    try {
+      const view = render(
+        <Popover
+          open
+          onClose={vi.fn()}
+          title="Default 320"
+          anchorRect={rightAnchor}
+          compact={false}
+        >
+          <button type="button">Item</button>
+        </Popover>,
+      );
+      expect(screen.getByRole('dialog', { name: 'Default 320' }).style.insetInlineStart).toBe(
+        '167px',
+      );
+
+      view.rerender(
+        <Popover
+          open
+          onClose={vi.fn()}
+          title="Elements 340"
+          anchorRect={rightAnchor}
+          compact={false}
+          width={340}
+        >
+          <button type="button">Item</button>
+        </Popover>,
+      );
+      expect(screen.getByRole('dialog', { name: 'Elements 340' }).style.insetInlineStart).toBe(
+        '147px',
+      );
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origW });
+    }
+  });
+
   it('ContextMenu supports additive ariaLabel, detail, swatch, and inline fillWidth without affecting plain rows', () => {
     const onSelect = vi.fn();
     render(
@@ -887,5 +946,86 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
     const denseBody = screen.getByTestId('sheet-child').parentElement;
     expect(denseBody?.className ?? '').toContain('sheetBody');
     expect(denseBody?.className ?? '').toContain('sheetBodyDense');
+  });
+});
+
+describe('NotificationsRegion & NotificationsPortal (T10a)', () => {
+  it('omits the Notifications landmark when nothing is active and mounts one shared region for host and portals', () => {
+    function Harness({
+      hostActive,
+      portalA,
+      portalB,
+    }: {
+      readonly hostActive: boolean;
+      readonly portalA: boolean;
+      readonly portalB: boolean;
+    }) {
+      return (
+        <>
+          <NotificationsRegion active={hostActive}>
+            {hostActive ? <div data-testid="host-item">Host banner</div> : null}
+          </NotificationsRegion>
+          {portalA ? (
+            <NotificationsPortal>
+              <div data-testid="portal-a">
+                <button type="button">Cancel A</button>
+              </div>
+            </NotificationsPortal>
+          ) : null}
+          {portalB ? (
+            <NotificationsPortal>
+              <div data-testid="portal-b">Portal B</div>
+            </NotificationsPortal>
+          ) : null}
+        </>
+      );
+    }
+
+    const { rerender } = render(<Harness hostActive={false} portalA={false} portalB={false} />);
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+
+    // Portal A mounts first while host is idle: single Notifications landmark appears
+    rerender(<Harness hostActive={false} portalA portalB={false} />);
+    expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
+    const region = screen.getByRole('region', { name: 'Notifications' });
+    const cancelBtn = screen.getByRole('button', { name: 'Cancel A' });
+    expect(region.contains(cancelBtn)).toBe(true);
+
+    // Focus Cancel A, then add host item and Portal B: focus stays on Cancel A (no remount),
+    // still exactly one Notifications region, and host item precedes portaled items in DOM order.
+    cancelBtn.focus();
+    expect(document.activeElement).toBe(cancelBtn);
+
+    rerender(<Harness hostActive portalA portalB />);
+    expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
+    expect(document.activeElement).toBe(cancelBtn);
+    const hostItem = screen.getByTestId('host-item');
+    const portalAEl = screen.getByTestId('portal-a');
+    const portalBEl = screen.getByTestId('portal-b');
+    expect(
+      hostItem.compareDocumentPosition(portalAEl) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      hostItem.compareDocumentPosition(portalBEl) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Removing host item and Portal B keeps focus on Cancel A without remounting Portal A
+    rerender(<Harness hostActive={false} portalA portalB={false} />);
+    expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
+    expect(document.activeElement).toBe(cancelBtn);
+
+    // Removing the last notification unmounts the landmark completely
+    rerender(<Harness hostActive={false} portalA={false} portalB={false} />);
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  });
+
+  it('NotificationsPortal falls back to its own Notifications section only when no region host is mounted', () => {
+    render(
+      <NotificationsPortal>
+        <div data-testid="isolated-pill">Isolated pill</div>
+      </NotificationsPortal>,
+    );
+    const region = screen.getByRole('region', { name: 'Notifications' });
+    expect(region.contains(screen.getByTestId('isolated-pill'))).toBe(true);
   });
 });

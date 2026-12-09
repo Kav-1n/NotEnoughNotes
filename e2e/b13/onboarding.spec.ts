@@ -395,10 +395,13 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
   });
 });
 
+// Mirrors TIP_QUIET_MS in src/app/onboarding/tips.ts (T11c; tips.test.ts pins its value): a tip shows only once the
+// live region has been quiet this long, so each check that no tip shows waits that long plus a second, then looks
+// once. toBeHidden() would retry until the tip's toast closes itself after 3.5 s, so it could never fail.
+const TIP_QUIET_MS = 1_500;
+
 test.describe('[ONB-2] Contextual one-time tips', () => {
-  test('[ONB-2] shows once on trigger, never on second trigger, never while pen contact is held, and never with tips off (Ruling 8)', async ({
-    page,
-  }) => {
+  test('[ONB-2] shows once on trigger and never on second trigger (Ruling 8)', async ({ page }) => {
     // 1. Trigger once -> shows; second trigger -> shows nothing
     await page.goto('./#/');
     await waitForAppReady(page);
@@ -410,13 +413,11 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
     await page.reload();
     await waitForAppReady(page);
     await page.keyboard.press('k');
-    await page.waitForTimeout(300);
-    await expect(toast).toBeHidden();
+    await page.waitForTimeout(TIP_QUIET_MS + 1_000);
+    expect(await toast.isVisible()).toBe(false);
   });
 
-  test('[ONB-2] never shows while a pen contact is held nor when tips switch is off', async ({
-    page,
-  }) => {
+  test('[ONB-2] never shows while a pen contact is held', async ({ page }) => {
     await page.goto('./#/');
     await waitForAppReady(page);
 
@@ -444,10 +445,10 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
       );
     });
     await page.keyboard.press('k');
-    await page.waitForTimeout(300);
-    await expect(page.getByTestId('nen-toast-pill')).toBeHidden();
+    await page.waitForTimeout(TIP_QUIET_MS + 1_000);
+    expect(await page.getByTestId('nen-toast-pill').isVisible()).toBe(false);
 
-    // Release pen contact -> tip now shows after 150 ms quiet window
+    // Release pen contact -> tip now shows after the 150 ms idle gate and 1.5 s quiet window
     await page.evaluate(() => {
       const PointerEventCtor = (
         globalThis as unknown as {
@@ -473,7 +474,10 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
     await expect(page.getByTestId('nen-toast-pill')).toContainText(
       'Tip: Press ⌘/ anytime for keyboard shortcuts',
     );
+  });
 
+  test('[ONB-2] never shows when the tips switch is off', async ({ page }) => {
+    // Its own test (T11c): tips.shown starts empty, so only the tips-off guard can stop the tip.
     // Turn tips off in Settings -> General, reload, trigger -> nothing shows
     await page.goto('./#/settings/general');
     await waitForAppReady(page);
@@ -486,7 +490,7 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
     await page.reload();
     await waitForAppReady(page);
     await page.keyboard.press('k');
-    await page.waitForTimeout(300);
-    await expect(page.getByTestId('nen-toast-pill')).toBeHidden();
+    await page.waitForTimeout(TIP_QUIET_MS + 1_000);
+    expect(await page.getByTestId('nen-toast-pill').isVisible()).toBe(false);
   });
 });

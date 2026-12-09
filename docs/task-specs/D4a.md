@@ -289,7 +289,7 @@ Rulings of 2026-12-08 on the drafter's points marked "coordinator: confirm". The
 12. Each part fixes only the E2E assertions its own restyle breaks. Its note lists each one (file:line, old → new,
     reason). An exact value may become the new exact value; no assertion is loosened, skipped or deleted.
 13. The pinned sidebar's nav takes the drawer's padding so the lockup clears the window controls (R10). The lockup
-    sitting about 52 pt lower than in the approved shot is a deliberate deviation: D4b's note and D4d's hand-off
+    sitting about 35 pt lower than in the approved shot is a deliberate deviation: D4b's note and D4d's hand-off
     name it.
 14. The sidebar widths stay 268 and 288 (`size.sidebarRegular`, `size.sidebarWide`).
 15. The high-contrast sidebar divider is 2px.

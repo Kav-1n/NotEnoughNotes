@@ -6,6 +6,13 @@ export {
 } from './ContextMenu';
 export { Dialog, type DialogProps } from './Dialog';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
+export {
+  NotificationsPortal,
+  NotificationsRegion,
+  resetNotificationsRegion,
+  type NotificationsPortalProps,
+  type NotificationsRegionProps,
+} from './NotificationsRegion';
 export { OverlayHost, useOverlayBehavior, type OverlayHostProps } from './OverlayHost';
 export {
   closeTopOverlay,

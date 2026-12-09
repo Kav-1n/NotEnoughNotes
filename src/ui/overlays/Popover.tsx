@@ -41,6 +41,8 @@ export interface PopoverProps {
   readonly compact?: boolean;
   /** The preferred side of `anchorRect` (default `auto`). */
   readonly side?: PopoverSide;
+  /** Expected width in pt when a caller overrides `.popover`'s default 320 pt width (T10b RC3-3). */
+  readonly width?: number;
   readonly showHeader?: boolean;
   readonly children: ReactNode;
   readonly className?: string;
@@ -146,6 +148,7 @@ export function Popover({
   hand = 'right',
   compact,
   side = 'auto',
+  width = 320,
   showHeader = true,
   children,
   className,
@@ -193,7 +196,7 @@ export function Popover({
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1180;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 820;
-  const posStyle = computePopoverPosition(anchorRect, hand, vw, vh, 320, side, naturalHeight);
+  const posStyle = computePopoverPosition(anchorRect, hand, vw, vh, width, side, naturalHeight);
 
   return (
     <>
