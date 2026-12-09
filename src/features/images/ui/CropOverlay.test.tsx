@@ -139,14 +139,6 @@ describe('CropOverlay', () => {
     expect(calls.commit).toHaveBeenCalledOnce();
   });
 
-  it('exits crop mode when the selection becomes non-empty', () => {
-    const { calls, emitSelection } = setup();
-    act(() => {
-      emitSelection(false);
-    });
-    expect(calls.cancel).toHaveBeenCalledOnce();
-  });
-
   it('Escape cancels and Enter commits; both are ignored when an overlay is open or the key was handled', () => {
     const { calls } = setup();
     fireEvent.keyDown(document.body, { key: 'Enter' });
@@ -325,5 +317,13 @@ describe('CropOverlay', () => {
     state.set({ cropping: SESSION });
     const view = render(<CropOverlay engine={engine} />);
     expect(view.container.querySelector('[role="toolbar"]')).toBeNull();
+  });
+
+  it('exits crop mode when the selection becomes non-empty', () => {
+    const { calls, emitSelection } = setup();
+    act(() => {
+      emitSelection(false);
+    });
+    expect(calls.cancel).toHaveBeenCalledOnce();
   });
 });
