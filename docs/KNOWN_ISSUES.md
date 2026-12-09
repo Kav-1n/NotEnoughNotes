@@ -46,6 +46,8 @@ the coordinator moves them to **Resolved**.
 - (B5) A finger tap on a checkbox in an unfocused text box does nothing yet: B5's `ItemKind.onTap` toggles it (one undo
   step) and B3s routes `selection.selectAt` there (merge train 1), but B12's one-finger tap is still owed; the
   unfocused-checkbox and link-chip E2Es follow.
+- (B2, Q3) Orphan `pg:` docs of a purged notebook whose `nb:` doc never reached this device stay stored until Repair
+  runs `reconcilePurges({ scanOrphanPages: true })`; Repair has no UI entry yet (`problems.ts:13`).
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
   iPadOS Safari and the installed PWA (H1).
 - (U1) WebKit support for the `prefers-reduced-transparency: reduce` media query is unverified on iPadOS; the in-app
@@ -498,6 +500,17 @@ the coordinator moves them to **Resolved**.
   custom extension) and its need for the tap's user gesture; the backup download in Safari after the async export
   (`saveFile` clicks an `<a download>` and revokes the object URL at `setTimeout` 0); memory with a library near the
   512 MiB cap.
+- (Q3, B11v) Q3-F5: `copyNotebookFromScratch` (`src/storage/purge.ts`) writes the copy's page docs first, then its
+  `nb:` doc, a flush and the `lib` entry last, so a failure that is not retried between those steps (a hard read error
+  when it opens a later page doc or the `nb:` doc) leaves the page docs already written stored under fresh ids that no
+  notebook lists. Both callers do this: `importNenBackup` (notebook k+1 of an import) and version restore. The user's
+  data stays intact and a retry works, but Repair never collects the leftovers (its orphan scan needs a purge
+  tombstone), and by code reading sync uploads them: their ops are local (`src/model/origins.ts:53-56`),
+  `listDirtyDocs` finds them in its store-wide scan with no library check (`src/sync/engine/push.ts:448-467`), and
+  `pushDocs` gates only `nb:` docs (`push.ts:541-545`, 573-582). Tests: the two `it.fails` "Q3-F5" cases in
+  `src/test/faults/audio-and-archives.test.ts` (import `e0b1aab`, version restore `10d4c78`). Fix direction: a new
+  non-purge delete reason in `src/storage/deleteHelpers.ts` that drops the written docs on failure, plus closing them
+  in `src/storage/docStore.ts`; it needs its own spec and review (after train 10).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -505,11 +518,6 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
-- (B2, Q3) Orphan `pg:` docs of a purged notebook whose `nb:` doc never reached this device (`B2-fix` ruling 3):
-  `reconcilePurges({ scanOrphanPages: true })` (invoked only by `resolve('repair')` via `ctx.forceRetry && options.orphans`
-  in `src/sync/engine/purge.ts`) scans orphan `pg:` docs once, applies the full `D8` safety check (recovering unuploaded
-  or post-delete local changes into a new notebook before purging), and purges safe orphan `pg:` docs while keeping
-  normal startup and post-pull sweeps O(1) per tombstone.
 - (CI, LIB-4) WebKit's [LIB-4] 30-day Trash expiry case (`e2e/library-core.spec.ts`) failed in tickets 136 and 162:
   a purge that met `DocInUseError` while the cover render held the notebook's first page stayed pending until the
   next launch ("Delete now" and "Empty Trash" had the same race). `bf5bba5` (train 8) retries it when the last holder
