@@ -568,6 +568,7 @@ test.describe('B3e — Elements (stickers)', () => {
       const dialog = page.getByRole('dialog', { name: 'Elements' });
       for (const scheme of ['light', 'dark'] as const) {
         await setColorScheme(page, scheme);
+        await settleTransitions(page);
         await page.evaluate(() => {
           const g = globalThis as unknown as {
             readonly document: {
