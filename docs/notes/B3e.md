@@ -322,3 +322,54 @@ All 8 screenshots were visually inspected:
   - `e2e/b3e-elements.spec.ts` (`chromium-landscape`, `SHOTS=1 NEN_TASK=b3e-fix3`): **PASS** (5/5, 1.3m).
   - `e2e/b3e-elements.spec.ts` (`webkit-landscape`, `nice -n 10`): **PASS** (5/5, 3.0m).
   - `e2e/b11v-versions-backup.spec.ts` (`chromium-landscape`): **PASS** (2 passed, 1 skipped `@layout`, 21.9s).
+
+
+## Fix round 4 (from `docs/notes/B3e-review.md` "Re-check 3", base `b3f8fa4`)
+
+### Summary of fixes & quoted failures on `b3f8fa4`
+
+1. **RC3-1 (major) — Card options menu below 507 pt opened behind Sheet scrim (`ElementsPopover.tsx`, `elements.test.tsx`, `e2e/b3e-elements.spec.ts`):**
+   - Below 507 pt (when `trigger.closest('[role="dialog"]')` has `aria-modal="true"`, i.e., U1 `Sheet`), portalled `.menuFloat` into the Sheet's `[role="dialog"]` element so it sits inside the Sheet's stacking context (above `.scrim` at `--z-sheet` 60) and inside the `aria-modal` dialog for VoiceOver and focus trapping, while escaping `.sheet`'s `overflow: hidden` via `position: fixed`. From 507 pt up (`aria-modal="false"`, U1 `Popover`), kept the `document.body` portal.
+   - Replaced the hardcoded `220` and `16` clamps with `computeCardMenuPosition()` + `useLayoutEffect` measurement using `SIZE_PX.edgeBand` (`20 pt`, `src/design/tokens.ts:453`), clamping horizontally and flipping upward above the trigger when there is no room below. Escape closes only the menu and returns focus to the `…` trigger.
+   - Unit test: `src/app/editor/elements/elements.test.tsx` — `portals the card options menu inside the Sheet dialog below 507 pt, clamps with the 20 pt edge band, flips upward, and returns focus on Escape (RC3-1)`.
+   - Quoted failure on `b3f8fa4`: `AssertionError: expected false to be true // Object.is equality` (at `elements.test.tsx:922`, `dialog.contains(menu)` was `false`).
+   - E2E test: `e2e/b3e-elements.spec.ts` — `[INK-10] card options menu works inside Sheet at 320, 375, 506 pt and Popover at 507, 1024 pt (RC3-1)` (verifies 20 pt edge band, `elementFromPoint` at the centre of all 5 menu items, Escape focus return at 320/375/506/507/1024 pt, and real clicks with no `force` on `Rename…` and `Delete` + `Undo` at 320 pt; **PASS on both `chromium-landscape` and `webkit-landscape`**).
+2. **Nits fixed (RC3-2 dark RT assertion, RC3-4, RC3-5):**
+   - **RC3-2 (dark Reduce Transparency assertion):** Updated `e2e/b3e-elements.spec.ts` Test 4 (`[INK-10] @layout geometry sweep, readable names, 44 pt targets, screenshots, and axe across states & widths`) to keep the Chromium system-emulated `prefers-reduced-transparency: reduce` check for **light only** (with a comment pointing to the D4 `tokens.css:614` quirk), and added an in-app Reduce transparency (`data-reduce-transparency="true"`) check asserting `bgAlpha === 1`, `backdrop === 'none'`, and 0 axe violations in **both light and dark** (Chromium & WebKit).
+   - **RC3-4:** Corrected `docs/notes/B3e.md:278` and `:310` so they accurately state that dark system-emulated Reduce Transparency keeps the 90%/87% dark glass gradient with 22 px blur due to the D4 `tokens.css:614` specificity quirk.
+   - **RC3-5 (44 pt rename field & nbsp in import toast):**
+     - Changed `.renameInput` `min-block-size` from `2rem` to `var(--size-touch-min)` (`44 px`) in `src/app/editor/elements/ElementsPopover.module.css`; asserted `renameBox.height >= 43.5` in `e2e/b3e-elements.spec.ts` Test 6.
+     - Replaced the space inside `({skipped} skipped)` with a no-break space (`({skipped}\u00A0skipped)`) across all 4 skipped keys in `src/app/sync/versions/strings.ts` (inside `// B3e (E6)` markers) and updated `e2e/b3e-elements.spec.ts` Test 5 + `src/app/sync/versions/backupJobs.test.ts`.
+     - Unit test: `src/app/sync/versions/backupJobs.test.ts` — `formats singular and plural element counts as whole sentences without spliced punctuation (B3e R3, RC2-2)`.
+     - Quoted failure on `b3f8fa4`: `AssertionError: expected 'Imported 2 notebooks and 1 element (1 skipped).' to be 'Imported 2 notebooks and 1 element (1\u00A0skipped).' // Object.is equality` (at `backupJobs.test.ts:351`).
+
+### Files changed in Fix round 4 (since `b3f8fa4`)
+
+- `src/app/editor/elements/ElementsPopover.tsx`
+- `src/app/editor/elements/ElementsPopover.module.css`
+- `src/app/editor/elements/elements.test.tsx`
+- `src/app/sync/versions/strings.ts`
+- `src/app/sync/versions/backupJobs.test.ts`
+- `e2e/b3e-elements.spec.ts`
+- `docs/notes/B3e.md`
+
+### Inspected screenshots (`.shots/b3e-fix4/`, compared against `.shots/b3e-recheck3/`)
+
+- `chromium-landscape-rc3-menu-{320,375,506}-{light,dark}.png`: compared against `.shots/b3e-recheck3/probe-chromium-M-{320,375,506}-menu-open.png`. Where `b3f8fa4` hid the menu behind the Sheet scrim with only a dimmed sliver peeking out, the menu now renders cleanly above the Sheet, flipped upward above the `…` trigger with the 20 pt edge band on both sides and all 5 items visible and tappable in light and dark.
+- `chromium-landscape-rc3-menu-1024-{light,dark}.png`: opens cleanly below the trigger over the Popover in both light and dark.
+- `chromium-landscape-rc3-rename-320-light.png`: focused 44 pt inline rename input opens cleanly inside the 320 pt Sheet after a real click on `Rename…`.
+- `chromium-landscape-rc3-import-toast-320-light.png`: at 320 pt, `(1 skipped).` stays together on one line with no wrap inside the parenthesis.
+- `chromium-landscape-1024-inapp-rt-dark.png`: solid opaque dark surface (`#2a2736`, no blur) with crisp white text under the in-app Reduce transparency setting.
+
+### Fix round 4 check results
+
+- **`npm run typecheck`:** **PASS** (all 4 TypeScript projects passed; 0 TS2590 regressions).
+- **`npm run lint`:** **PASS** (`eslint . --max-warnings 0`, 0 errors, 0 warnings).
+- **Targeted Vitest (`--maxWorkers=2`, `src/app/editor/elements`, `src/engine/elements`, `src/app/sync/versions`, `src/ui/strings`):** **PASS** (14 files, 91/91 tests).
+- **`npm run build` / `npm run check:bundle` / `npm run check:dist`:**
+  - `check:dist`: **PASS** (324 files checked; CSP verified in `index.html`).
+  - `check:bundle`: **PASS** — Initial JS (library entry, gzip): **`190.5 KB`** (`+0.0 KB` vs `dbecb6e` `190.5 KB`, `<= 200.0 KB`); Editor chunk JS (gzip): **`187.0 KB`** (`+0.0 KB` vs `dbecb6e` `187.0 KB`, `<= 250.0 KB`); Precache raw total (320 files): **`6.16 MB`** (`<= 12.00 MB`); Lazy `ElementsPopover`: `10.94 KB` raw / `4.22 KB` gz.
+- **Playwright E2E (`npm run build:e2e`, `E2E_PORT=5901 E2E_WORKERS=2`):**
+  - `e2e/b3e-elements.spec.ts` (`chromium-landscape`, `SHOTS=1 NEN_TASK=b3e-fix4`): **PASS** (6/6, 1.2m).
+  - `e2e/b3e-elements.spec.ts` (`webkit-landscape`, `nice -n 10`): **PASS** (6/6: Tests 1, 2, 3, 5, 6 in 3.5m + Test 4 after WebKit media settle in 2.2m).
+  - `e2e/b11v-versions-backup.spec.ts` (`chromium-landscape`): **PASS** (2 passed, 1 skipped `@layout`, 25.0s).
