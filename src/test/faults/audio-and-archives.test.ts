@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type * as Y from 'yjs';
-import { createAudioService } from '@/features/audio';
+import { createAudioService, type LockManagerLike } from '@/features/audio';
 import {
   type BackupImportError,
   type BackupProgress,
@@ -11,6 +11,7 @@ import {
 } from '@/features/export';
 import { AUDIO_ORIGIN, type DocId, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import { createFakeBridge } from '@/platform/testing';
+import { createFakeLockManager } from '@/test/audio';
 import { sha256Hex } from '@/lib/sha256';
 import type { DocStore, LocalStore, StorageProblem } from '@/storage';
 import { listKeptPageIds, packLocalVersionDocs, putLocalVersion } from '@/storage/versions';
@@ -70,8 +71,33 @@ async function countRecChunks(store: LocalStore): Promise<number> {
   return store.tx(['recChunks'], 'readonly', async (tx) => tx.objectStore('recChunks').count());
 }
 
+/**
+ * The recording Web Lock's name prefix (`WEB_LOCK_PREFIX`, `src/features/audio/constants.ts:29`), which
+ * `@/features/audio` does not export (ADR-0002 §2 import boundaries). Should production rename it, the held-lock test
+ * fails instead of passing vacuously: boot recovery would then ask for a lock this test never holds.
+ */
+const RECORDING_LOCK_PREFIX = 'nen-audio-rec:';
+
+/** `locks`, also recording the name of each `ifAvailable` request (boot recovery's try for a recording's lock). */
+function countingLocks(locks: LockManagerLike, tries: string[]): LockManagerLike {
+  return {
+    request<T>(
+      name: string,
+      optionsOrCallback:
+        | { readonly ifAvailable?: boolean; readonly mode?: 'exclusive' | 'shared' }
+        | ((lock: object | null) => Promise<T>),
+      callback?: (lock: object | null) => Promise<T>,
+    ): Promise<T> {
+      if (typeof optionsOrCallback !== 'function' && optionsOrCallback.ifAvailable === true) {
+        tries.push(name);
+      }
+      return locks.request(name, optionsOrCallback, callback);
+    },
+  };
+}
+
 describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => {
-  it('reassembles K 1-second recChunks into blobs on boot after crash, leaving <= 1 s un-flushed tail', async () => {
+  it("leaves a live tab's recChunks alone while it holds the recording's Web Lock, then, once the lock is dropped, reassembles the K 1-second chunks into one segment in order, losing <= 1 s", async () => {
     const idb = createIsolatedIdb('q3-b8-recover');
     const clock = createFakeClock(10_000_000, 0);
     const frames = createManualFrames();
@@ -114,7 +140,58 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
     expect(await countRecChunks(s1.store)).toBe(K);
     await handle1.dispose();
 
-    // Session 2: boot AudioService on the same IDB and let boot recovery reassemble chunks.
+    // Session 2: another tab still records and holds `nen-audio-rec:<id>`. Boot recovery tries the lock, is refused,
+    // and must leave every chunk and the recording as they are.
+    const lockName = `${RECORDING_LOCK_PREFIX}${recId}`;
+    const lockManager = createFakeLockManager();
+    const lockTries: string[] = [];
+    const releaseLock = lockManager.holdManually(lockName);
+    await tick();
+    expect(lockManager.isHeld(lockName)).toBe(true);
+    const framesHeld = createManualFrames();
+    const handleHeld = await createTestServices({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      frames: framesHeld,
+    });
+    const { services: sHeld } = handleHeld;
+    const heldAudio = createAudioService({
+      store: sHeld.store,
+      docStore: sHeld.docStore,
+      blobStore: sHeld.blobStore,
+      library: sHeld.library.accessor,
+      model: sHeld.model,
+      scheduler: sHeld.scheduler,
+      clock,
+      ids: sHeld.ids,
+      bridge: createFakeBridge(),
+      idle: { registerBlocker: () => () => undefined },
+      locks: countingLocks(lockManager.locks, lockTries),
+    });
+    for (let step = 0; step < 200 && !lockTries.includes(lockName); step++) {
+      clock.advance(250);
+      framesHeld.flushAll();
+      await tick();
+    }
+    // The same steps a healthy boot needs to seal the chunks (MB8a in the Q3 note turns this red).
+    for (let step = 0; step < 40; step++) {
+      clock.advance(250);
+      framesHeld.flushAll();
+      await tick();
+    }
+    expect(lockTries).toEqual([lockName]);
+    expect(await countRecChunks(sHeld.store)).toBe(K);
+    const nbDocHeld = await sHeld.docStore.open(notebookDocId(nb.id));
+    expect(notebookOf(nbDocHeld, sHeld.model).recordings.get(recId)?.segments).toEqual([]);
+    sHeld.docStore.release(notebookDocId(nb.id));
+    await heldAudio.dispose();
+    await handleHeld.dispose();
+
+    // The recording tab is gone: its lock is dropped, and the next boot recovers.
+    releaseLock();
+    await tick();
+    expect(lockManager.isHeld(lockName)).toBe(false);
     const frames2 = createManualFrames();
     const handle2 = await createTestServices({
       indexedDB: idb.indexedDB,
@@ -135,6 +212,7 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
       ids: s2.ids,
       bridge: createFakeBridge(),
       idle: { registerBlocker: () => () => undefined },
+      locks: countingLocks(lockManager.locks, lockTries),
     });
     cleanups.push(() => audio2.dispose());
 
@@ -144,6 +222,8 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
       await tick();
     }
     expect(await countRecChunks(s2.store)).toBe(0);
+    expect(lockTries).toEqual([lockName, lockName]);
+    expect(lockManager.isHeld(lockName)).toBe(false);
 
     const nbDoc2 = await s2.docStore.open(notebookDocId(nb.id));
     const recoveredRec = notebookOf(nbDoc2, s2.model).recordings.get(recId);
@@ -154,6 +234,7 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
       throw new Error('B8: no recovered segment');
     }
     // PRD §7.2: a crash loses at most the last second; here every chunk reached `recChunks`, so nothing may go.
+    // (Q3 §3's `complete: false` has no field to check: `RecordingSegment`, src/model/notebook.ts, has none.)
     const audioLossMs = K * 1_000 - seg.durationMs;
     recordFaultSummary({ block: 'B8', file: FILE, runs: 1, audioLossMs, audioBoundMs: 1_000 });
     expect(seg.startMs).toBe(0);
@@ -192,13 +273,15 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
     nbAcc.recordings.create({ id: recId, title: 'Rec' }, AUDIO_ORIGIN);
     await services.docStore.flush();
 
+    const lockManager = createFakeLockManager();
+    const chunkBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]);
     await seedRecChunk(services.store, [recId, 0, 0], {
       notebookId: nb.id,
       mime: 'audio/webm',
       startMs: 0,
       durationMs: 1_000,
       createdAtMs: clock.now(),
-      data: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]),
+      data: chunkBytes,
     });
     expect(await countRecChunks(services.store)).toBe(1);
 
@@ -223,6 +306,7 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
       idle: {
         registerBlocker: () => () => undefined,
       },
+      locks: lockManager.locks,
     });
     for (let step = 0; step < 30; step++) {
       clock.advance(250);
@@ -247,6 +331,7 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
       ids: services.ids,
       bridge: createFakeBridge(),
       idle: { registerBlocker: () => () => undefined },
+      locks: lockManager.locks,
     });
     cleanups.push(() => healthyAudio.dispose());
     for (let step = 0; step < 200 && (await countRecChunks(services.store)) > 0; step++) {
@@ -260,6 +345,12 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
       services.model,
     ).recordings.get(recId);
     expect(recovered?.segments).toHaveLength(1);
+    const segment = recovered?.segments[0];
+    expect(segment?.durationMs).toBe(1_000);
+    const blob = segment === undefined ? null : await services.blobStore.get(segment.blob);
+    const bytes = new Uint8Array((await blob?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect([...bytes]).toEqual([...chunkBytes]);
+    expect(await sha256Hex(bytes)).toBe(segment?.blob);
     services.docStore.release(notebookDocId(nb.id));
   }, 30_000);
 });
