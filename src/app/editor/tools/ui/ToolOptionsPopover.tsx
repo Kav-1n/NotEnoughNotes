@@ -164,7 +164,7 @@ export function ToolOptionsPopover({
                 value={penType}
                 onChange={onPenTypeChange}
                 options={penTypeOptions}
-                {...(compact ? { className: styles.penTypeCompact } : {})}
+                className={styles.penTypeControl ?? ''}
               />
               {snapshot.usbcPressureSeen && (
                 <p className={styles.caption}>{t('toolOptions.usbcPressure')}</p>

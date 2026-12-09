@@ -155,3 +155,56 @@ test('[LIB-1] [SET-1] V1 D3: Library geometry/truncation sweep and rendered-text
   const moreText = await readVisibleRenderedText(page);
   expect(RENDERED_PLACEHOLDER_RE.exec(moreText)).toBeNull();
 });
+
+test('[TOOL-1] [INK-7] V1 D3 item 11: Pen and Study Tape options popovers have zero truncated controls at 1180x820 and 320x800', async ({
+  page,
+}) => {
+  await openEditor(page);
+
+  for (const vp of [
+    { width: 1180, height: 820 },
+    { width: 320, height: 800 },
+  ] as const) {
+    await page.setViewportSize(vp);
+    await settleTransitions(page);
+
+    // Open Pen options popover (tap Pen once if already active, twice if another tool was active)
+    const penBtn = page.getByRole('button', { name: /^Pen\b/i }).first();
+    await penBtn.click();
+    await settleTransitions(page);
+    const penDialog = page.getByRole('dialog', { name: 'Pen options' });
+    if (!(await penDialog.isVisible().catch(() => false))) {
+      await penBtn.click();
+    }
+    await expect(penDialog).toBeVisible();
+    await settleTransitions(page);
+    const penTrunc = await findTruncatedControls(page);
+    expect(
+      penTrunc,
+      `Pen options @ ${String(vp.width)}x${String(vp.height)} truncated: ${JSON.stringify(penTrunc)}`,
+    ).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(penDialog).toBeHidden();
+
+    // Open Study Tape options popover (More -> Study Tape to select, then More -> Study Tape again for options)
+    const openMoreTape = async (): Promise<void> => {
+      await page.getByRole('button', { name: 'More options', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Study Tape' }).click();
+      await settleTransitions(page);
+    };
+    await openMoreTape();
+    const tapeDialog = page.getByRole('dialog', { name: 'Study Tape' });
+    if (!(await tapeDialog.isVisible().catch(() => false))) {
+      await openMoreTape();
+    }
+    await expect(tapeDialog).toBeVisible();
+    await settleTransitions(page);
+    const tapeTrunc = await findTruncatedControls(page);
+    expect(
+      tapeTrunc,
+      `Study Tape options @ ${String(vp.width)}x${String(vp.height)} truncated: ${JSON.stringify(tapeTrunc)}`,
+    ).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(tapeDialog).toBeHidden();
+  }
+});

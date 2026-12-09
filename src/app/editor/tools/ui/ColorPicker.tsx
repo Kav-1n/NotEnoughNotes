@@ -294,6 +294,7 @@ export function ColorPicker({
         onChange={setTab}
         label={t('editor.colorPalette')}
         roleMode="tablist"
+        className={styles.colorTabStrip ?? ''}
       />
 
       {tab === 'curated' && mode === 'pen' && (
