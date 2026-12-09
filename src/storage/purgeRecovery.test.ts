@@ -775,3 +775,32 @@ describe('the second pairing loop pairs only true orphans, and only for Repair (
     expect(again.purged).toEqual([]);
   });
 });
+
+describe('data-loss findings of Q3 fix round 1 (R5)', () => {
+  /**
+   * Q3-F4. The purged notebook's `nb:` doc is stored, and a true orphan `pg:` doc (its header names the
+   * notebook, the notebook does not list it, as after a crash between a new page's `pg:` commit and its `nb:`
+   * commit) holds unuploaded strokes. A normal sweep collects the orphan through the orphan index, makes a copy
+   * because of the orphan's work, leaves the orphan out of the copy (true orphans are paired only in Repair),
+   * then purges the orphan with the notebook. Base 5e0bc0d loses it the same way.
+   */
+  it.fails(
+    "Q3-F4: a normal sweep keeps a true orphan page's unuploaded strokes when the notebook's nb: doc is stored",
+    async () => {
+      const rig = createRig();
+      const inst = await rig.bootInstance('ipad-q3-f4');
+      await createNotebook(inst, 'nb-y', 'Notebook Y', [{ id: 'pg-b', stroke: ['s-b', 31] }]);
+      await markUploaded(inst.store, [notebookDocId('nb-y'), pageDocId('pg-b')]);
+      await seedOrphanPage(inst, 'pg-o', 'nb-y', 33);
+      rig.clock.advance(50);
+      await purgeNotebookInLib(inst, 'nb-y');
+
+      const res = await sweep(rig, inst);
+
+      expect(res.purged).toEqual(['nb-y']);
+      expect(res.recovered).toHaveLength(1);
+      const copyId = res.recovered[0] ?? 'missing';
+      expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[31]], [[33]]]);
+    },
+  );
+});
