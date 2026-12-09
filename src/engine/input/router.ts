@@ -197,6 +197,8 @@ interface Contact {
 }
 
 const LINE_PX = 16;
+/** Matches `shield.ts`: a pen silent this long lost its `pointerup` and stops locking touches out (HF4c). */
+const PEN_STALE_MS = 2000;
 const WINDOW_POINTER_TYPES = ['pointermove', 'pointerup', 'pointercancel'] as const;
 const EMPTY: readonly PointerReading[] = Object.freeze([]);
 const EMPTY_RAW: readonly RawReading[] = Object.freeze([]);
@@ -294,6 +296,7 @@ export function createRouter(options: RouterOptions): Router {
   let gestureState: unknown = recognizer.initial();
   let penDownCount = 0;
   let penBusyUntil = -Infinity;
+  let lastPenT = Number.NEGATIVE_INFINITY;
   let penSeen = false;
   let penActiveTimer: TimerCancel | null = null;
   let spacePan = false;
@@ -411,6 +414,7 @@ export function createRouter(options: RouterOptions): Router {
   function noteEnd(c: Contact, t: number): void {
     if (c.type === 'pen') {
       penDownCount = Math.max(0, penDownCount - 1);
+      lastPenT = Math.max(lastPenT, t);
       const lockout = host.config().penLockoutMs;
       penBusyUntil = Math.max(penBusyUntil, t + lockout);
       if (penDownCount === 0 && !destroyed) {
@@ -421,6 +425,28 @@ export function createRouter(options: RouterOptions): Router {
         });
       }
     }
+  }
+
+  /**
+   * Commits and clears pen contacts silent for `PEN_STALE_MS` (lost `pointerup`, matching `shield.ts`),
+   * preserving every point drawn before the stall so touch gestures never permanently wedge (HF4c).
+   */
+  function expireStalePens(t: number): void {
+    if (penDownCount === 0 || t - lastPenT < PEN_STALE_MS) return;
+    for (const c of [...contacts.values()]) {
+      if (c.type !== 'pen') continue;
+      const tgt = target(c);
+      const p = endPointer(c, c.lastT);
+      release(c);
+      noteEnd(c, c.lastT);
+      if (c.route === 'pan') host.camera.release(0, 0);
+      else if (tgt !== null)
+        safely('pointer up', () => {
+          tgt.onPointerUp(p);
+        });
+    }
+    penDownCount = 0;
+    setPenActive(false);
   }
 
   /** Adds a live contact; the window fallback listeners stay attached while any contact is down. */
@@ -611,6 +637,7 @@ export function createRouter(options: RouterOptions): Router {
     track(c);
 
     if (e.pointerType === 'pen') {
+      expireStalePens(e.t);
       if (!penSeen) {
         penSeen = true;
         safely('markPenSeen', () => {
@@ -618,12 +645,14 @@ export function createRouter(options: RouterOptions): Router {
         });
       }
       penDownCount += 1;
+      lastPenT = Math.max(lastPenT, e.t);
       setPenActive(true);
       // Pen-down ends touch gestures (ADR-0006 §1).
       stepGesture({ kind: 'penDown', t: e.t });
     }
 
     if (e.pointerType === 'touch') {
+      expireStalePens(e.t);
       if (penDownCount > 0 || e.t < penBusyUntil) return c; // pen lockout
       // region B12 (draw-mode handover, ADR-0006 §2 rule 8)
       if (palm !== null && handover(c, e)) return c;
@@ -675,7 +704,10 @@ export function createRouter(options: RouterOptions): Router {
     c.lastX = e.x;
     c.lastY = e.y;
     c.lastT = e.t;
-    if (c.type === 'pen') penBusyUntil = Math.max(penBusyUntil, e.t + host.config().penLockoutMs);
+    if (c.type === 'pen') {
+      lastPenT = Math.max(lastPenT, e.t);
+      penBusyUntil = Math.max(penBusyUntil, e.t + host.config().penLockoutMs);
+    }
     switch (c.route) {
       case 'tool':
       case 'claim': {
@@ -757,6 +789,7 @@ export function createRouter(options: RouterOptions): Router {
 
   function onHover(e: RawPointerEvent): void {
     if (e.pointerType !== 'pen') return;
+    lastPenT = Math.max(lastPenT, e.t);
     penBusyUntil = Math.max(penBusyUntil, e.t + host.config().penLockoutMs);
     if (!penSeen) {
       penSeen = true;
@@ -812,6 +845,7 @@ export function createRouter(options: RouterOptions): Router {
   /** Routes one event. `fromHold`: a replay of an event the palm shield held (already seen by it). */
   function handle(e: RawPointerEvent, fromHold: boolean): Contact | null {
     if (destroyed) return null;
+    if (e.kind === 'down') expireStalePens(e.t);
     const existing = contacts.get(e.pointerId);
     if (palm !== null && !fromHold) {
       let verdict: 'pass' | 'hold' | 'reject' = 'pass';
