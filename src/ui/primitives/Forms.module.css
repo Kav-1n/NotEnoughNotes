@@ -258,7 +258,9 @@
   font-family: var(--font-ui);
   font-size: var(--text-callout-size);
   line-height: var(--text-callout-lh);
-  /* A hint or value too long for the field ends with an ellipsis, never mid-word (T12b). */
+  /* An unfocused field ends a value or hint too long for it with an ellipsis, never mid-word (T12b). The
+     placeholder takes this from the input in Chromium and WebKit, and both engines clip a focused field's hint
+     whatever the CSS, so a hint must fit its narrowest field (docs/notes/T12b.md). */
   text-overflow: ellipsis;
   user-select: text;
   -webkit-user-select: text;
@@ -273,7 +275,6 @@
 
 .fieldInput::placeholder {
   color: var(--text-tertiary);
-  text-overflow: ellipsis;
 }
 
 .fieldError {
