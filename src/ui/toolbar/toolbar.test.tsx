@@ -1080,7 +1080,8 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     const writingBars = container.querySelectorAll('[data-nen-toolbar="writing"]');
     expect(writingBars).toHaveLength(1);
     expect(writingBars[0]?.getAttribute('role')).toBe('toolbar');
-    const allToolbars = container.querySelectorAll('[role="toolbar"]');
-    expect(allToolbars.length).toBeGreaterThan(1);
+    expect(writingBars[0]?.getAttribute('aria-label')).toBe('Writing tools');
+    const utilityBar = screen.getByRole('toolbar', { name: 'Document actions' });
+    expect(utilityBar.hasAttribute('data-nen-toolbar')).toBe(false);
   });
 });
