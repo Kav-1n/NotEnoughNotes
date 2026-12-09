@@ -24,6 +24,8 @@
   inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   inset-inline: var(--space-5);
   inline-size: auto;
+  max-block-size: calc(100dvh - 2 * var(--size-edge-band));
+  overflow-y: auto;
 }
 
 .head {

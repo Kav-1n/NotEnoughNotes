@@ -53,8 +53,13 @@
 }
 
 @media (max-width: 400px) {
+  .segmented {
+    flex-wrap: wrap;
+  }
+
   .segBtn {
     white-space: normal;
+    overflow-wrap: break-word;
     text-align: center;
     padding-block: var(--space-1-5);
     padding-inline: var(--space-2);

@@ -105,5 +105,51 @@ describe('[TOOL-1] Q2 toolbarItems aria-expanded regression (KNOWN_ISSUES:197)',
     expect(pHl?.lowContrastDark).toBeUndefined();
     expect(pBad?.lowContrastLight).toBeUndefined();
     expect(pBad?.lowContrastDark).toBeUndefined();
+
+    // B9: pin the 3:1 boundary (~2.9:1 vs ~3.1:1) against both surfaces
+    const boundary = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        activeTool: 'ballpoint',
+        pen: { kind: 'ballpoint', color: '#191820', width: 2 },
+        highlighter: { color: '#FCE87A', width: 16, drawBehind: true },
+        eraser: { mode: 'stroke', size: 16 },
+        shape: { kind: 'rectangle', color: '#191820', width: 2, filled: false },
+        presets: [
+          { id: 'b-l-lo', name: 'Light 2.96', tool: 'pen', color: '#949494', width: 2 },
+          { id: 'b-l-hi', name: 'Light 3.15', tool: 'pen', color: '#8F8F8F', width: 2 },
+          { id: 'b-d-lo', name: 'Dark 2.87', tool: 'pen', color: '#676767', width: 2 },
+          { id: 'b-d-hi', name: 'Dark 3.04', tool: 'pen', color: '#6B6B6B', width: 2 },
+        ],
+      } as never,
+    });
+    expect(boundary.items.find((i) => i.slot === 'preset1')?.lowContrastLight).toBe(true);
+    expect(boundary.items.find((i) => i.slot === 'preset1')?.lowContrastDark).toBeUndefined();
+    expect(boundary.items.find((i) => i.slot === 'preset2')?.lowContrastLight).toBeUndefined();
+    expect(boundary.items.find((i) => i.slot === 'preset2')?.lowContrastDark).toBeUndefined();
+    expect(boundary.items.find((i) => i.slot === 'preset3')?.lowContrastLight).toBeUndefined();
+    expect(boundary.items.find((i) => i.slot === 'preset3')?.lowContrastDark).toBe(true);
+    expect(boundary.items.find((i) => i.slot === 'preset4')?.lowContrastLight).toBeUndefined();
+    expect(boundary.items.find((i) => i.slot === 'preset4')?.lowContrastDark).toBeUndefined();
+
+    // B9: pin #RRGGBBFF 8-digit preset hex slicing
+    const rgba8 = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        activeTool: 'ballpoint',
+        pen: { kind: 'ballpoint', color: '#191820', width: 2 },
+        highlighter: { color: '#FCE87A', width: 16, drawBehind: true },
+        eraser: { mode: 'stroke', size: 16 },
+        shape: { kind: 'rectangle', color: '#191820', width: 2, filled: false },
+        presets: [
+          { id: 'r8-white', name: 'White8', tool: 'pen', color: '#FFFFFFFF', width: 2 },
+          { id: 'r8-obs', name: 'Obsidian8', tool: 'pen', color: '#191820FF', width: 2 },
+        ],
+      } as never,
+    });
+    expect(rgba8.items.find((i) => i.slot === 'preset1')?.lowContrastLight).toBe(true);
+    expect(rgba8.items.find((i) => i.slot === 'preset1')?.lowContrastDark).toBeUndefined();
+    expect(rgba8.items.find((i) => i.slot === 'preset2')?.lowContrastLight).toBeUndefined();
+    expect(rgba8.items.find((i) => i.slot === 'preset2')?.lowContrastDark).toBe(true);
   });
 });
