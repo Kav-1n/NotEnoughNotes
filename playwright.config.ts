@@ -31,14 +31,17 @@ const baseURL = `http://localhost:${String(port)}${base}`;
  */
 export default defineConfig({
   testDir: './e2e',
-  timeout: 120_000,
+  // 120 s per test until train 9: at a load average near 55 the selection anatomy test ran 1.9 min in landscape and
+  // timed out at 120 s in portrait (ticket 223, 2026-12-09).
+  timeout: 240_000,
   // Web-first assertions wait 15 s, not the 5 s default: on the shared server (load 40 to 55 on 8 vCPUs) opening a
   // notebook in WebKit alone took over 5 s (merge train 2, 2026-12-08). Speed budgets keep their own timed checks.
   expect: { timeout: 15_000 },
   // Raised from 600_000 to avoid spurious timeouts on a heavily loaded shared machine (F8), then from 1_800_000:
   // the merged suite runs 538+ tests at 2 workers, about 3.2 s each under load (merge train 2, 2026-12-08). Then
-  // from 3_600_000: train 6 reached 746 of 807 tests in 60 minutes at a load average near 45 (ticket 157).
-  globalTimeout: 5_400_000,
+  // from 3_600_000: train 6 reached 746 of 807 tests in 60 minutes at a load average near 45 (ticket 157). Then
+  // from 5_400_000: train 9's 970 tests ran about 3.4 a minute at a load average near 55 (ticket 223, 2026-12-09).
+  globalTimeout: 10_800_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
