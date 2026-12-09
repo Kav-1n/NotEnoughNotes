@@ -606,3 +606,15 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   nits), and the claude-opus-5-5 check of the B8 audio UI is running; train 8 merged without waiting for it, so B8
   fixes, if any, ride train 9 as a follow-up. Then wave 4 (D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1) and
   the R7 picks (C2, C8, C4, C3 and C6 specs drafted; C6a, the codec flag bits C6 needs, builds early).
+
+## Pause — 2026-12-09 ≈ 03:50 UTC (VM shutdown; not a checkpoint)
+
+- Kavin is shutting the server VM down (relayed by Elilarasi at 03:45 UTC). Every live task committed its work in
+  progress, pushed its branch to `origin` as a backup (plain push) and paused; no worker or test run starts until Kavin
+  says so.
+- Train 9 is staged at `50038de` (`Kav1n/train-9-stage`) with the CP-19 candidate `3e87139`
+  (`Kav1n/cp19-candidate`); its final full CI (queue ticket 239, from 03:19 UTC) was cut off in `test:coverage`, so it
+  reruns first after the restart.
+- Paused: Q1, S1 and B7f (claude-opus-5-5, all three on `3e87139`), the D4a follow-up (gemini-4-neon, `fd15041`) and
+  the Q3 fix round 1 (claude-opus-5-5, `795916e`). The resume list, with each task's branch, step and first action,
+  is in `docs/STATUS.md` ("Paused for the VM shutdown").
