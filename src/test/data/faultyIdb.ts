@@ -23,6 +23,8 @@ export interface FaultyIdbController {
   readonly indexedDB: IDBFactory;
   /** Fails the next `count` transactions (default 1) with `errorName`. */
   failNextTx(errorName: InjectedIdbErrorName, count?: number): void;
+  /** Transaction faults armed by `failNextTx` that have not fired yet (0 once every one has). */
+  pendingTxFaultCount(): number;
   /** Fails `factory.open()` for the next `count` open attempts with `errorName`. */
   failNextOpen(errorName: InjectedIdbErrorName, count?: number): void;
   /** Injects a fault (`error`, `hang`, or `forceClose`) on the exact 1-based request number `n`. */
@@ -644,6 +646,10 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
 
     failNextTx(errorName: InjectedIdbErrorName, count = 1): void {
       pendingTxFault = count > 0 ? { errorName, remaining: count } : null;
+    },
+
+    pendingTxFaultCount(): number {
+      return pendingTxFault?.remaining ?? 0;
     },
 
     failNextOpen(errorName: InjectedIdbErrorName, count = 1): void {

@@ -1,22 +1,27 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type * as Y from 'yjs';
 import { createAudioService } from '@/features/audio';
 import {
   type BackupImportError,
+  type BackupProgress,
+  type ImportNenBackupResult,
   importNenBackup,
   isBackupImportError,
   writeNenBackup,
 } from '@/features/export';
-import { AUDIO_ORIGIN, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
+import { AUDIO_ORIGIN, type DocId, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import { createFakeBridge } from '@/platform/testing';
 import { sha256Hex } from '@/lib/sha256';
-import type { LocalStore } from '@/storage';
+import type { DocStore, LocalStore, StorageProblem } from '@/storage';
 import {
   createFakeClock,
   createIsolatedIdb,
   createManualFrames,
+  type FakeClock,
   installUnhandledRejectionGuard,
+  type ManualFrames,
 } from '@/test/data';
-import { createTestServices } from '@/test/services';
+import { createTestServices, type TestServices, type TestServicesHandle } from '@/test/services';
 import { recordFaultSummary } from './fcConfig';
 
 const FILE = 'src/test/faults/audio-and-archives.test.ts';
@@ -256,113 +261,401 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
   }, 30_000);
 });
 
-describe('Q3 .nenbackup & version restore interruption faults (B11v)', () => {
-  it('leaves imported notebooks 1..k intact and no half-written state for k+1 on QuotaExceededError', async () => {
-    const srcIdb = createIsolatedIdb('q3-b11v-src');
-    const srcClock = createFakeClock(30_000_000, 0);
-    const srcFrames = createManualFrames();
-    const srcBridge = createFakeBridge();
-    const srcHandle = await createTestServices({
-      indexedDB: srcIdb.indexedDB,
-      dbName: srcIdb.name,
-      clock: srcClock,
-      frames: srcFrames,
-      bridge: srcBridge,
-    });
-    cleanups.push(() => srcHandle.dispose());
+describe('Q3 .nenbackup interruption faults (B11v)', () => {
+  /** Three notebooks of two pages each; stroke `s{j}` on page `p` of notebook `n` holds the bytes `[n, p, j]`. */
+  const SOURCE_TITLES = ['Backup One', 'Backup Two', 'Backup Three'];
+  const PAGES_PER_NOTEBOOK = 2;
+  const STROKES_PER_PAGE = 2;
+  /** Notebooks complete before the fault; the fault lands while notebook `K + 1` is written. */
+  const K = 1;
 
-    const srcLib = srcHandle.services.library.accessor;
-    for (const title of ['Backup One', 'Backup Two']) {
-      const nb = srcLib.notebooks.create({ title });
-      const nbDoc = await srcHandle.services.docStore.open(notebookDocId(nb.id));
-      const nbAcc = notebookOf(nbDoc, srcHandle.services.model);
-      nbAcc.ensureMeta({ notebookId: nb.id });
-      const pg = nbAcc.pages.create();
-      const pgDoc = await srcHandle.services.docStore.open(pageDocId(pg.id));
-      pageOf(pgDoc, srcHandle.services.model).ensureMeta({ notebookId: nb.id, pageId: pg.id });
-      pageOf(pgDoc, srcHandle.services.model).setStroke(`s-${title}`, new Uint8Array([1, 2, 3]));
-      srcHandle.services.docStore.release(pageDocId(pg.id));
-      srcHandle.services.docStore.release(notebookDocId(nb.id));
-    }
-    await srcHandle.services.docStore.flush();
+  /** A notebook as the library shows it: its title, then each page in order as sorted `[strokeId, bytes]` pairs. */
+  interface NotebookContent {
+    readonly title: string;
+    readonly pages: readonly (readonly (readonly [string, readonly number[]])[])[];
+  }
 
-    const expState = { done: false };
-    const exportPromise = writeNenBackup({
-      docStore: srcHandle.services.docStore,
-      blobStore: srcHandle.services.blobStore,
-      model: srcHandle.services.model,
-      bridge: srcBridge,
-      scheduler: srcHandle.services.scheduler,
-      appVersion: '0.1.0-q3',
-      now: () => srcClock.now(),
-    });
-    void exportPromise.finally(() => {
-      expState.done = true;
-    });
-    while (!expState.done) {
-      srcClock.advance(50);
-      srcFrames.step();
-      await tick();
-    }
-    await exportPromise;
-    expect(srcBridge.savedFiles).toHaveLength(1);
-    const saved = srcBridge.savedFiles[0];
-    expect(saved).toBeDefined();
-    if (!saved) return;
+  interface ImportRun {
+    readonly result: ImportNenBackupResult | null;
+    readonly error: unknown;
+  }
 
-    const dstIdb = createIsolatedIdb('q3-b11v-dst');
-    const dstClock = createFakeClock(40_000_000, 0);
-    const dstFrames = createManualFrames();
-    const dstHandle = await createTestServices({
-      indexedDB: dstIdb.indexedDB,
-      dbName: dstIdb.name,
-      clock: dstClock,
-      frames: dstFrames,
-    });
-    cleanups.push(() => dstHandle.dispose());
-    const faulty = dstHandle.faultyIdb;
+  function sourceContent(title: string): NotebookContent {
+    const n = SOURCE_TITLES.indexOf(title) + 1;
+    return {
+      title,
+      pages: Array.from({ length: PAGES_PER_NOTEBOOK }, (_, p) =>
+        Array.from(
+          { length: STROKES_PER_PAGE },
+          (_, j) =>
+            [`n${String(n)}-p${String(p + 1)}-s${String(j + 1)}`, [n, p + 1, j + 1]] as const,
+        ),
+      ),
+    };
+  }
 
-    let armedFault = false;
-    const impState = { done: false };
-    const importPromise = importNenBackup(
-      {
-        store: dstHandle.services.store,
-        docStore: dstHandle.services.docStore,
-        blobStore: dstHandle.services.blobStore,
-        model: dstHandle.services.model,
-        scheduler: dstHandle.services.scheduler,
+  function byTitle(a: NotebookContent, b: NotebookContent): number {
+    return a.title.localeCompare(b.title);
+  }
+
+  /** Settles `promise` while the fake clock and frames advance, as the app's timers and frames would. */
+  async function settleWith(
+    clock: FakeClock,
+    frames: ManualFrames,
+    promise: Promise<unknown>,
+    stepMs: number,
+  ): Promise<void> {
+    const state = { done: false };
+    void promise.then(
+      () => {
+        state.done = true;
       },
-      saved.blob,
-      {
-        onProgress: (p) => {
-          if (p.phase === 'write' && p.done === 1 && !armedFault) {
-            armedFault = true;
-            faulty.failNextTx('ConstraintError', 5);
-          }
-        },
+      () => {
+        state.done = true;
       },
     );
-    let impErr: unknown = null;
-    void importPromise
-      .catch((e: unknown) => {
-        impErr = e;
-      })
-      .finally(() => {
-        impState.done = true;
-      });
-    while (!impState.done) {
-      dstClock.advance(5_000);
-      dstFrames.step();
+    while (!state.done) {
+      clock.advance(stepMs);
+      frames.step();
       await tick();
     }
+  }
 
-    expect(isBackupImportError(impErr)).toBe(true);
-    expect((impErr as BackupImportError).code).toBe('writeFailed');
-
-    const importedNotebooks = dstHandle.services.library.accessor.notebooks.list({
-      includeTrashed: true,
+  /** Writes the source notebooks on a fresh device and returns its `.nenbackup` file. */
+  async function exportSourceBackup(): Promise<Blob> {
+    const idb = createIsolatedIdb('q3-b11v-src');
+    const clock = createFakeClock(30_000_000, 0);
+    const frames = createManualFrames();
+    const bridge = createFakeBridge();
+    const handle = await createTestServices({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock,
+      frames,
+      bridge,
     });
-    expect(importedNotebooks.length).toBeLessThanOrEqual(1);
-    faulty.clearFaults();
-  });
+    cleanups.push(() => handle.dispose());
+    const { services } = handle;
+    for (const title of SOURCE_TITLES) {
+      const nb = services.library.accessor.notebooks.create({ title });
+      const nbDoc = await services.docStore.open(notebookDocId(nb.id));
+      const nbAcc = notebookOf(nbDoc, services.model);
+      nbAcc.ensureMeta({ notebookId: nb.id });
+      for (const strokes of sourceContent(title).pages) {
+        const pg = nbAcc.pages.create();
+        const pgDoc = await services.docStore.open(pageDocId(pg.id));
+        const page = pageOf(pgDoc, services.model);
+        page.ensureMeta({ notebookId: nb.id, pageId: pg.id });
+        for (const [strokeId, bytes] of strokes) {
+          page.setStroke(strokeId, new Uint8Array(bytes));
+        }
+        services.docStore.release(pageDocId(pg.id));
+      }
+      services.docStore.release(notebookDocId(nb.id));
+    }
+    await services.docStore.flush();
+    await settleWith(
+      clock,
+      frames,
+      writeNenBackup({
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        bridge,
+        scheduler: services.scheduler,
+        appVersion: '0.1.0-q3',
+        now: () => clock.now(),
+      }),
+      50,
+    );
+    expect(bridge.savedFiles).toHaveLength(1);
+    const saved = bridge.savedFiles[0];
+    if (saved === undefined) {
+      throw new Error('The source backup was not saved.');
+    }
+    return saved.blob;
+  }
+
+  async function createDestination(
+    label: string,
+    problems: StorageProblem[] = [],
+  ): Promise<TestServicesHandle> {
+    const idb = createIsolatedIdb(`q3-b11v-${label}`);
+    const handle = await createTestServices({
+      indexedDB: idb.indexedDB,
+      dbName: idb.name,
+      clock: createFakeClock(40_000_000, 0),
+      frames: createManualFrames(),
+      onProblem: (problem) => {
+        problems.push(problem);
+      },
+    });
+    cleanups.push(() => handle.dispose());
+    return handle;
+  }
+
+  async function runImport(
+    dst: TestServicesHandle,
+    file: Blob,
+    docStore: DocStore,
+    onProgress: (progress: BackupProgress) => void,
+  ): Promise<ImportRun> {
+    let run: ImportRun = { result: null, error: null };
+    const { services } = dst;
+    const promise = importNenBackup(
+      {
+        store: services.store,
+        docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        scheduler: services.scheduler,
+      },
+      file,
+      { onProgress },
+    ).then(
+      (result) => {
+        run = { result, error: null };
+      },
+      (error: unknown) => {
+        run = { result: null, error };
+      },
+    );
+    await settleWith(dst.clock, dst.frames, promise, 5_000);
+    return run;
+  }
+
+  /** Every notebook in the library (Trash included) with its pages' strokes, sorted by title. */
+  async function libraryContents(services: TestServices): Promise<NotebookContent[]> {
+    const contents: NotebookContent[] = [];
+    for (const entry of services.library.accessor.notebooks.list({ includeTrashed: true })) {
+      const nbDoc = await services.docStore.open(notebookDocId(entry.id));
+      try {
+        const pages: (readonly (readonly [string, readonly number[]])[])[] = [];
+        for (const pageEntry of notebookOf(nbDoc, services.model).pages.list({
+          includeTrashed: true,
+        })) {
+          const pgDoc = await services.docStore.open(pageDocId(pageEntry.id));
+          try {
+            const page = pageOf(pgDoc, services.model);
+            pages.push(
+              page
+                .strokeIds()
+                .sort()
+                .map((strokeId) => [strokeId, [...(page.stroke(strokeId) ?? [])]] as const),
+            );
+          } finally {
+            services.docStore.release(pageDocId(pageEntry.id));
+          }
+        }
+        contents.push({ title: entry.title, pages });
+      } finally {
+        services.docStore.release(notebookDocId(entry.id));
+      }
+    }
+    return contents.sort(byTitle);
+  }
+
+  /** The `nb:` and `pg:` doc ids of every notebook the library lists (Trash included). */
+  async function libraryDocIds(services: TestServices): Promise<Set<string>> {
+    const ids = new Set<string>();
+    for (const entry of services.library.accessor.notebooks.list({ includeTrashed: true })) {
+      const nbDocId = notebookDocId(entry.id);
+      ids.add(nbDocId);
+      const nbDoc = await services.docStore.open(nbDocId);
+      try {
+        for (const page of notebookOf(nbDoc, services.model).pages.list({
+          includeTrashed: true,
+        })) {
+          ids.add(pageDocId(page.id));
+        }
+      } finally {
+        services.docStore.release(nbDocId);
+      }
+    }
+    return ids;
+  }
+
+  /** Every doc id with a stored snapshot or a stored op. */
+  async function storedDocIds(store: LocalStore): Promise<Set<string>> {
+    return store.tx(['docs', 'ops'], 'readonly', async (tx) => {
+      const ids = new Set<string>();
+      for (const key of await tx.objectStore('docs').getAllKeys()) {
+        ids.add(key);
+      }
+      for (const op of await tx.objectStore('ops').getAll()) {
+        ids.add(op.docId);
+      }
+      return ids;
+    });
+  }
+
+  it('B11v control: the backup imports every notebook once, intact, with no fault', async () => {
+    const file = await exportSourceBackup();
+    const dst = await createDestination('control');
+    const run = await runImport(dst, file, dst.services.docStore, () => undefined);
+    expect(run.error).toBeNull();
+    expect(run.result).toMatchObject({
+      imported: SOURCE_TITLES.length,
+      total: SOURCE_TITLES.length,
+      cancelled: false,
+    });
+    expect(await libraryContents(dst.services)).toEqual(
+      SOURCE_TITLES.map(sourceContent).sort(byTitle),
+    );
+  }, 30_000);
+
+  it.each(['AbortError', 'QuotaExceededError'])(
+    'B11v: a transient %s while notebook k+1 is written is retried, and the import ends with every notebook once, intact',
+    async (errorName) => {
+      const file = await exportSourceBackup();
+      const problems: StorageProblem[] = [];
+      const dst = await createDestination(`transient-${errorName}`, problems);
+      const faulty = dst.faultyIdb;
+      let pendingWhenNextDone: number | null = null;
+      const run = await runImport(dst, file, dst.services.docStore, (progress) => {
+        if (progress.phase !== 'write') {
+          return;
+        }
+        if (progress.done === K) {
+          faulty.failNextTx(errorName, 3);
+        } else if (progress.done === K + 1) {
+          pendingWhenNextDone = faulty.pendingTxFaultCount();
+        }
+      });
+      expect(run.error).toBeNull();
+      expect(run.result).toMatchObject({
+        imported: SOURCE_TITLES.length,
+        total: SOURCE_TITLES.length,
+        cancelled: false,
+      });
+      // Every injected failure fired while notebook k+1 was written, and LocalStore retried it.
+      expect(pendingWhenNextDone).toBe(0);
+      if (errorName === 'QuotaExceededError') {
+        expect(problems.map((problem) => problem.code)).toContain('storage.full');
+      }
+      expect(await libraryContents(dst.services)).toEqual(
+        SOURCE_TITLES.map(sourceContent).sort(byTitle),
+      );
+    },
+    30_000,
+  );
+
+  /** What an import stopped by a ConstraintError left behind. */
+  interface HardFaultRun {
+    readonly run: ImportRun;
+    readonly faultFired: boolean;
+    readonly services: TestServices;
+    /** Doc ids stored afterwards that neither existed before the import nor belong to a listed notebook. */
+    readonly residue: () => Promise<string[]>;
+  }
+
+  /**
+   * Imports the source backup and fails, with a non-transient ConstraintError, the read of the `failAtOpen`-th
+   * `docStore.open` call made after notebook k is complete (LocalStore retries AbortError and QuotaExceededError,
+   * and DocStore retries every failed commit, so only a failed read stops an import part-way).
+   */
+  async function importWithHardFault(failAtOpen: number): Promise<HardFaultRun> {
+    const file = await exportSourceBackup();
+    const dst = await createDestination(`hard-${String(failAtOpen)}`);
+    const faulty = dst.faultyIdb;
+    const before = await storedDocIds(dst.services.store);
+    const opens = { counting: false, count: 0, pendingAfterFault: -1 };
+    const docStore = new Proxy(dst.services.docStore, {
+      get(target, prop, receiver): unknown {
+        if (prop !== 'open') {
+          return Reflect.get(target, prop, receiver) as unknown;
+        }
+        return async (id: DocId): Promise<Y.Doc> => {
+          if (!opens.counting) {
+            return target.open(id);
+          }
+          opens.count += 1;
+          if (opens.count !== failAtOpen) {
+            return target.open(id);
+          }
+          faulty.failNextTx('ConstraintError', 1);
+          try {
+            return await target.open(id);
+          } finally {
+            opens.pendingAfterFault = faulty.pendingTxFaultCount();
+          }
+        };
+      },
+    });
+    const run = await runImport(dst, file, docStore, (progress) => {
+      if (progress.phase === 'write' && progress.done === K) {
+        opens.counting = true;
+      }
+    });
+    return {
+      run,
+      faultFired: opens.pendingAfterFault === 0,
+      services: dst.services,
+      residue: async () => {
+        // Let every queued commit land first: DocStore never drops an op it was given.
+        faulty.clearFaults();
+        await settleWith(dst.clock, dst.frames, dst.services.docStore.flush(), 5_000);
+        const kept = await libraryDocIds(dst.services);
+        return [...(await storedDocIds(dst.services.store))].filter(
+          (id) => id !== 'lib' && !before.has(id) && !kept.has(id),
+        );
+      },
+    };
+  }
+
+  /** `importNenBackup` makes this many `docStore.open` calls for notebook k+1 before its `nb:` doc's. */
+  const NB_DOC_OPEN = PAGES_PER_NOTEBOOK + 1;
+
+  it.each([
+    { where: 'the first page doc of notebook k+1', failAtOpen: 1 },
+    {
+      where: 'the nb: doc of notebook k+1, after both its page docs were written',
+      failAtOpen: NB_DOC_OPEN,
+    },
+  ])(
+    'B11v: a ConstraintError on reading $where stops the import with writeFailed, and the library lists notebooks 1..k intact and nothing else',
+    async ({ failAtOpen }) => {
+      const { run, faultFired, services } = await importWithHardFault(failAtOpen);
+      expect(faultFired).toBe(true);
+      expect(isBackupImportError(run.error)).toBe(true);
+      const error = run.error as BackupImportError;
+      expect(error.code).toBe('writeFailed');
+      expect(error.detail).toBe('Injected ConstraintError');
+      expect(error.imported).toBe(K);
+      const contents = await libraryContents(services);
+      expect(contents).toHaveLength(K);
+      for (const notebook of contents) {
+        expect(SOURCE_TITLES).toContain(notebook.title);
+        expect(notebook).toEqual(sourceContent(notebook.title));
+      }
+    },
+    30_000,
+  );
+
+  it('B11v: a ConstraintError on reading the first page doc of notebook k+1 leaves no doc of notebook k+1 stored', async () => {
+    const { run, faultFired, residue } = await importWithHardFault(1);
+    expect(faultFired).toBe(true);
+    expect(isBackupImportError(run.error)).toBe(true);
+    expect(await residue()).toEqual([]);
+  }, 30_000);
+
+  /**
+   * Finding Q3-F5 (not a loss; Q3 §3 requires that notebook k+1 leave no half-written state). `copyNotebookFromScratch`
+   * writes each page doc before it opens the `nb:` doc and writes the `lib` entry last, so a failure in between
+   * leaves the page docs already written stored under fresh ids that no `nb:` doc or `lib` entry lists: invisible,
+   * never collected (Repair's orphan scan only takes pages of a notebook with a purge tombstone), and, unverified,
+   * uploaded by the next sync. Flip to `it` once an interrupted copy removes what it wrote.
+   */
+  it.fails(
+    'Q3-F5: a ConstraintError on reading the nb: doc of notebook k+1 leaves its two written page docs stored',
+    async () => {
+      const { run, faultFired, residue } = await importWithHardFault(NB_DOC_OPEN);
+      if (!faultFired || !isBackupImportError(run.error)) {
+        // A broken setup must not pass as the finding: `it.fails` fails when the body does not throw.
+        return;
+      }
+      expect(await residue()).toEqual([]);
+    },
+    30_000,
+  );
 });
