@@ -113,7 +113,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
     expect(DEVICE_KEY_SPECS.penSeen.defaultValue).toBe(false);
 
     expect(PALM_KEY_RANGES).toEqual({
-      'palm.contactSizePt': { defaultValue: 40, min: 32, max: 56 },
+      'palm.contactSizePt': { defaultValue: 80, min: 64, max: 112 },
       'palm.penLockoutMs': { defaultValue: 300, min: 100, max: 600 },
       'palm.grazingMs': { defaultValue: 50, min: 0, max: 120 },
       'palm.penArrivalMs': { defaultValue: 750, min: 300, max: 1500 },
@@ -170,7 +170,7 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
         'readwrite',
         async (tx) => {
           const prefs = tx.objectStore('prefs');
-          await prefs.put(10, 'palm.contactSizePt'); // below 32 -> clamps to 32
+          await prefs.put(10, 'palm.contactSizePt'); // below 64 -> clamps to 64
           await prefs.put(999, 'palm.penLockoutMs'); // above 600 -> clamps to 600
           await prefs.put(Number.NaN, 'palm.grazingMs'); // non-finite -> default 50
           await prefs.put('bogus', 'oneFingerMode'); // invalid enum -> default 'scroll'
@@ -182,7 +182,7 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
       );
 
       const opened = await openDeviceSettings({ store });
-      expect(opened.device.get('palm.contactSizePt')).toBe(32);
+      expect(opened.device.get('palm.contactSizePt')).toBe(64);
       expect(opened.device.get('palm.penLockoutMs')).toBe(600);
       expect(opened.device.get('palm.grazingMs')).toBe(50);
       expect(opened.device.get('oneFingerMode')).toBe('scroll');

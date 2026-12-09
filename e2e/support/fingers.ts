@@ -7,9 +7,18 @@ export interface TouchPoint {
 
 export interface FingerContactOptions {
   readonly basePointerId?: number;
+  /** Contact size in CSS px (default 22 × 22, smaller than a real iPad fingertip: see `IPAD_FINGERTIP_PT`). */
   readonly width?: number;
   readonly height?: number;
 }
+
+/**
+ * The contact width and height of a light fingertip on a real iPad, in CSS px (1:1 with pt on iPadOS), for the
+ * `width`/`height` options (HF1). WebKit on iOS sets `PointerEvent.width/height` to 2 × `UITouch.majorRadius`
+ * (WebCore `PointerEventIOS.cpp`), which UIKit reports in steps of about 5.21 pt, so fingertips arrive about 41.7 to
+ * 62.5 wide and palms from about 83.4 (step values from developer reports, unverified on a device).
+ */
+export const IPAD_FINGERTIP_PT = 41.7;
 
 interface SerializedContact {
   readonly pointerId: number;
@@ -345,6 +354,9 @@ export interface FingerPinchOptions {
   readonly endDistance: number;
   readonly steps?: number;
   readonly basePointerId?: number;
+  /** Contact size of each finger in CSS px (default 22 × 22). */
+  readonly width?: number;
+  readonly height?: number;
 }
 
 /**
@@ -372,6 +384,8 @@ export async function fingerPinch(target: Locator, options: FingerPinchOptions):
         steps: number;
         idA: number;
         idB: number;
+        width: number;
+        height: number;
       },
     ) => {
       const PointerEventCtor = (
@@ -399,8 +413,8 @@ export async function fingerPinch(target: Locator, options: FingerPinchOptions):
             isPrimary,
             clientX: x,
             clientY: y,
-            width: 22,
-            height: 22,
+            width: p.width,
+            height: p.height,
             pressure: buttons > 0 ? 0.5 : 0,
             button: type === 'pointermove' ? -1 : 0,
             buttons,
@@ -428,6 +442,8 @@ export async function fingerPinch(target: Locator, options: FingerPinchOptions):
       steps,
       idA,
       idB,
+      width: options.width ?? 22,
+      height: options.height ?? 22,
     },
   );
 }
@@ -635,5 +651,9 @@ export async function fingerPinchTimed(
     { type: 'up', finger: 1, x: cx + endHalf, y: cy, t: liftAt },
     { type: 'up', finger: 0, x: cx - endHalf, y: cy, t: liftAt + 0.5 },
   );
-  await fingerSequence(target, seq, { basePointerId: options.basePointerId ?? 201 });
+  await fingerSequence(target, seq, {
+    basePointerId: options.basePointerId ?? 201,
+    ...(options.width === undefined ? {} : { width: options.width }),
+    ...(options.height === undefined ? {} : { height: options.height }),
+  });
 }
