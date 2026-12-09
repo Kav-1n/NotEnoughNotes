@@ -970,8 +970,12 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
     expect(getActiveToast()?.action?.label).toBe('Rename');
 
     const scrollSpy = vi.fn();
-    const origScrollIntoView = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollSpy;
+    const origDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollSpy,
+    });
 
     try {
       openElementsPopover();
@@ -998,7 +1002,11 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       unmount();
       closeElementsPopover();
     } finally {
-      Element.prototype.scrollIntoView = origScrollIntoView;
+      if (origDesc !== undefined) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', origDesc);
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
       ext.destroy();
     }
   });

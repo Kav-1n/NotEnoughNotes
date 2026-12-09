@@ -308,13 +308,13 @@ export function ElementsPopover({
       // Let the trigger button's own onClick toggle the menu closed without re-opening it.
       if (menuState.triggerEl?.contains(target)) return;
       const dialogEl = menuState.triggerEl?.closest('[role="dialog"]') ?? null;
-      const insideDialog = dialogEl !== null && dialogEl.contains(target);
+      const insideDialog = dialogEl?.contains(target) ?? false;
       if (insideDialog) {
         ev.preventDefault();
       }
       const trigger = menuState.triggerEl;
       setMenuState(null);
-      if (insideDialog && trigger !== null && trigger.isConnected) {
+      if (insideDialog && trigger?.isConnected) {
         trigger.focus();
       }
     };
