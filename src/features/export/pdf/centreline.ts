@@ -14,7 +14,7 @@
  * tool keep their outlines too. Dashed and dotted strokes draw solid in the engine today (types.ts), so they export
  * solid, without a dash pattern. Worker code.
  */
-import { TOOL, outlineStroke, penProfile, strokeSpine, type StrokeData } from '@/ink';
+import { TOOL, outlineStroke, penProfile, strokeSpine, type Outline, type StrokeData } from '@/ink';
 import { num } from './content';
 import { OUTLINE_EPSILON_PT, simplifyPolyline, writePolylinePath } from './paths';
 import {
@@ -26,8 +26,8 @@ import {
 } from './parity';
 
 /**
- * The farthest (pt) an exported centreline's ink may lie from the engine's filled outline: one coordinate step and a
- * half beyond the simplification tolerance (0.3 pt + 2 × 0.1 pt), the same order as the filled outline's own
+ * The farthest (pt) an exported centreline's ink may lie from the engine's filled outline: the simplification
+ * tolerance plus two coordinate steps (0.3 pt + 2 × 0.1 pt), the same order as the filled outline's own
  * simplification error, and about a quarter of the thinnest default ink line.
  */
 export const CENTRELINE_PARITY_PT = 0.5;
@@ -141,12 +141,19 @@ export function centrelineCandidate(stroke: StrokeData): Centreline | null {
 /**
  * How far (pt) the stroked centreline's ink lies from the engine's filled outline at most, measured on boundary
  * samples `spacing` pt apart (the true distance is at most this plus `spacing / 2`); Infinity when the outline is
- * empty or cannot be built.
+ * empty or cannot be built. `outline`: the stroke's outline when the caller has it. Stops once the distance exceeds
+ * `limit`, returning a value above it.
  */
-export function centrelineDistance(stroke: StrokeData, line: Centreline, spacing: number): number {
+export function centrelineDistance(
+  stroke: StrokeData,
+  line: Centreline,
+  spacing: number,
+  outline?: Outline,
+  limit = Infinity,
+): number {
   let engine: PolygonRegion;
   try {
-    engine = new PolygonRegion(outlinePolygons(outlineStroke(stroke)));
+    engine = new PolygonRegion(outlinePolygons(outline ?? outlineStroke(stroke)));
   } catch {
     return Infinity;
   }
@@ -155,16 +162,18 @@ export function centrelineDistance(stroke: StrokeData, line: Centreline, spacing
     line.lineWidth / 2,
     line.cap === 1 ? 'round' : 'butt',
   );
-  return regionDistance(engine, region, spacing);
+  return regionDistance(engine, region, spacing, limit);
 }
 
 /**
  * The stroke as a stroked centreline, or null when it keeps its filled outline (another tool, a dot, a short
- * highlighter stroke, or a centreline that would lie more than `CENTRELINE_PARITY_PT` from the outline).
+ * highlighter stroke, or a centreline that would lie more than `CENTRELINE_PARITY_PT` from the outline). `outline`:
+ * the stroke's outline when the caller has it.
  */
-export function strokeCentreline(stroke: StrokeData): Centreline | null {
+export function strokeCentreline(stroke: StrokeData, outline?: Outline): Centreline | null {
   const line = centrelineCandidate(stroke);
   if (line === null) return null;
-  const apart = centrelineDistance(stroke, line, CENTRELINE_CHECK_SPACING_PT);
-  return apart + CENTRELINE_CHECK_SPACING_PT / 2 <= CENTRELINE_PARITY_PT ? line : null;
+  const limit = CENTRELINE_PARITY_PT - CENTRELINE_CHECK_SPACING_PT / 2;
+  const apart = centrelineDistance(stroke, line, CENTRELINE_CHECK_SPACING_PT, outline, limit);
+  return apart <= limit ? line : null;
 }

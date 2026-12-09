@@ -2,10 +2,13 @@
  * How far two ink regions lie apart (B7f): the check that a stroked centreline looks like the engine's filled outline.
  * A region is either closed polygons filled with the nonzero rule (`PolygonRegion`: the engine's outline, its traced
  * path flattened by `outlinePolygons`) or an open polyline stroked with a half-width, round joins and round or butt
- * caps (`StrokeRegion`: what a PDF `S` paints with `1 j` and `1 J` or `0 J`). `regionDistance` is their Hausdorff
- * distance, the farthest any point of one lies from the other, measured on boundary samples: each one-sided maximum
- * lies on that region's boundary, and the distance to a region changes by at most the step between two samples, so
- * the true distance is at most the measured one plus half the sample spacing. Worker code.
+ * caps (`StrokeRegion`: what a PDF `S` paints with `1 j` and `1 J` or `0 J`). `regionDistance` measures their
+ * Hausdorff distance, the farthest any point of one lies from the other, on samples of both boundaries: the distance to
+ * a region changes by at most the step between two samples, so along the boundaries the true distance is at most the
+ * measured one plus half the spacing. The farthest point of one region from the other lies on its boundary unless the
+ * other has a pocket inside it, such as a hole the engine's outline leaves (winding number 0) inside a loop tighter than
+ * the half-width, which a stroke covers: that is not measured here, and the tests check the corpus on a grid as well.
+ * Worker code.
  */
 import { traceOutline, type Outline, type PathSink } from '@/ink';
 
@@ -13,8 +16,11 @@ import { traceOutline, type Outline, type PathSink } from '@/ink';
 export interface InkRegion {
   /** How far (pt) the point lies from the region: 0 inside or on it. */
   distance(x: number, y: number): number;
-  /** Visits points of the region that cover its whole boundary, no two neighbours along it more than `spacing` apart. */
-  boundary(spacing: number, visit: (x: number, y: number) => void): void;
+  /**
+   * Visits points of the region that cover its whole boundary, no two neighbours along it more than `spacing` apart,
+   * and stops when `visit` returns false.
+   */
+  boundary(spacing: number, visit: (x: number, y: number) => boolean): void;
 }
 
 function distToSegment(
@@ -93,8 +99,15 @@ export function outlinePolygons(outline: Outline, tolerance = 0.01): Float64Arra
   return sink.polygons;
 }
 
-/** Edges per bounding box: queries skip the boxes that cannot matter. */
+/** Edges or segments per bounding box: queries skip the boxes that cannot matter. */
 const CHUNK = 16;
+
+/** How far (pt) the point lies from a box, 0 inside it. */
+function boxDistance(boxes: Float64Array, c: number, x: number, y: number): number {
+  const dx = Math.max(0, (boxes[c * 4] ?? 0) - x, x - (boxes[c * 4 + 2] ?? 0));
+  const dy = Math.max(0, (boxes[c * 4 + 1] ?? 0) - y, y - (boxes[c * 4 + 3] ?? 0));
+  return Math.hypot(dx, dy);
+}
 
 /** Closed polygons (x, y pairs each) filled with the nonzero rule, as the engine fills an outline. */
 export class PolygonRegion implements InkRegion {
@@ -103,6 +116,8 @@ export class PolygonRegion implements InkRegion {
   /** Per chunk of `CHUNK` edges: minX, minY, maxX, maxY. */
   private readonly boxes: Float64Array;
   private readonly count: number;
+  /** The chunk nearest the last point asked about: boundary samples arrive in order along a path. */
+  private hint = 0;
 
   constructor(polygons: readonly Float64Array[]) {
     let count = 0;
@@ -169,30 +184,42 @@ export class PolygonRegion implements InkRegion {
     return wn;
   }
 
-  distance(x: number, y: number): number {
-    if (this.winding(x, y) !== 0) return 0;
+  private chunkDistance(c: number, x: number, y: number): number {
+    const { edges, count } = this;
     let best = Infinity;
-    const { edges, boxes, count } = this;
-    for (let c = 0; c * CHUNK < count; c++) {
-      const dx = Math.max(0, (boxes[c * 4] ?? 0) - x, x - (boxes[c * 4 + 2] ?? 0));
-      const dy = Math.max(0, (boxes[c * 4 + 1] ?? 0) - y, y - (boxes[c * 4 + 3] ?? 0));
-      if (dx * dx + dy * dy >= best * best) continue;
-      for (let i = c * CHUNK; i < Math.min(count, (c + 1) * CHUNK); i++) {
-        const d = distToSegment(
-          x,
-          y,
-          edges[4 * i] ?? 0,
-          edges[4 * i + 1] ?? 0,
-          edges[4 * i + 2] ?? 0,
-          edges[4 * i + 3] ?? 0,
-        );
-        if (d < best) best = d;
-      }
+    for (let i = c * CHUNK; i < Math.min(count, (c + 1) * CHUNK); i++) {
+      const d = distToSegment(
+        x,
+        y,
+        edges[4 * i] ?? 0,
+        edges[4 * i + 1] ?? 0,
+        edges[4 * i + 2] ?? 0,
+        edges[4 * i + 3] ?? 0,
+      );
+      if (d < best) best = d;
     }
     return best;
   }
 
-  boundary(spacing: number, visit: (x: number, y: number) => void): void {
+  distance(x: number, y: number): number {
+    if (this.winding(x, y) !== 0) return 0;
+    const chunks = this.boxes.length / 4;
+    if (chunks === 0) return Infinity;
+    let best = this.chunkDistance(this.hint, x, y);
+    let at = this.hint;
+    for (let c = 0; c < chunks; c++) {
+      if (c === this.hint || boxDistance(this.boxes, c, x, y) >= best) continue;
+      const d = this.chunkDistance(c, x, y);
+      if (d < best) {
+        best = d;
+        at = c;
+      }
+    }
+    this.hint = at;
+    return best;
+  }
+
+  boundary(spacing: number, visit: (x: number, y: number) => boolean): void {
     const { edges, count } = this;
     for (let i = 0; i < count; i++) {
       const ax = edges[4 * i] ?? 0;
@@ -200,135 +227,251 @@ export class PolygonRegion implements InkRegion {
       const bx = edges[4 * i + 2] ?? 0;
       const by = edges[4 * i + 3] ?? 0;
       const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / spacing));
-      for (let k = 0; k < n; k++) visit(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n);
+      for (let k = 0; k < n; k++) {
+        if (!visit(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n)) return;
+      }
     }
   }
 }
 
-/** How a stroked polyline ends: a half-disk beyond each end (`1 J`) or flat at the end points (`0 J`). */
+/** How a stroked line ends: a half-disk beyond each end (`1 J`) or flat across the end points (`0 J`). */
 export type LineCap = 'round' | 'butt';
 
+/** A round join's pie slice: the sector of the disk on a turn's outer side, between the two segments' outer edges. */
+interface Join {
+  readonly x: number;
+  readonly y: number;
+  /** Unit vector halving the slice. */
+  readonly bx: number;
+  readonly by: number;
+  /** Cosine of half the slice's angle (half the turn). */
+  readonly cosHalf: number;
+  /** The angle (radians, as `Math.atan2` gives it) the arc starts at, and how far it turns. */
+  readonly from: number;
+  readonly sweep: number;
+}
+
+/** Fields per segment: ax, ay, bx, by, ux, uy (unit direction), length. */
+const SEG = 7;
+
 /**
- * An open polyline stroked `halfWidth` to each side with round joins (`1 j`): the union of one capsule per segment for
- * round caps; for butt caps, one rectangle per segment and a disk at every interior point.
+ * An open polyline stroked `halfWidth` to each side with round joins (`1 j`), as a PDF `S` paints it: one rectangle per
+ * segment, a pie slice on the outer side of every turn (the round join) and, with round caps, a half-disk beyond each
+ * end. With round caps that is every point within `halfWidth` of the polyline (one capsule per segment); with butt
+ * caps the slices stop at the segments' ends, so a short end segment never grows a bump past the flat cap.
  */
 export class StrokeRegion implements InkRegion {
-  private readonly points: Float64Array;
   private readonly half: number;
   private readonly cap: LineCap;
+  /** The segments with a length, `SEG` fields each. */
+  private readonly segs: Float64Array;
+  private readonly count: number;
+  /** The slice of the turn at each segment's start (from the segment before), or null. */
+  private readonly joins: (Join | null)[] = [];
+  /** Per chunk of `CHUNK` segments: their bounding box grown by the half-width (it holds their slices too). */
+  private readonly boxes: Float64Array;
+  /** The chunk nearest the last point asked about. */
+  private hint = 0;
 
   /** `points`: the polyline's x, y pairs, at least two different points. */
   constructor(points: Float64Array, halfWidth: number, cap: LineCap) {
-    this.points = points;
     this.half = halfWidth;
     this.cap = cap;
-  }
-
-  distance(x: number, y: number): number {
-    const { points, half } = this;
-    const n = points.length / 2;
-    let best = Infinity;
-    for (let i = 0; i + 1 < n; i++) {
+    const segs: number[] = [];
+    for (let i = 0; i + 1 < points.length / 2; i++) {
       const ax = points[2 * i] ?? 0;
       const ay = points[2 * i + 1] ?? 0;
       const bx = points[2 * i + 2] ?? 0;
       const by = points[2 * i + 3] ?? 0;
       const len = Math.hypot(bx - ax, by - ay);
-      if (len === 0) continue;
+      if (len > 0) segs.push(ax, ay, bx, by, (bx - ax) / len, (by - ay) / len, len);
+    }
+    this.segs = Float64Array.from(segs);
+    this.count = segs.length / SEG;
+    for (let s = 0; s < this.count; s++) this.joins.push(s === 0 ? null : this.join(s));
+    const chunks = Math.ceil(this.count / CHUNK);
+    this.boxes = new Float64Array(chunks * 4);
+    for (let c = 0; c < chunks; c++) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let s = c * CHUNK; s < Math.min(this.count, (c + 1) * CHUNK); s++) {
+        for (const k of [0, 2]) {
+          const x = this.segs[s * SEG + k] ?? 0;
+          const y = this.segs[s * SEG + k + 1] ?? 0;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+      this.boxes.set(
+        [minX - halfWidth, minY - halfWidth, maxX + halfWidth, maxY + halfWidth],
+        c * 4,
+      );
+    }
+  }
+
+  /** The slice of the turn from segment `s - 1` to segment `s`, or null when they run straight on. */
+  private join(s: number): Join | null {
+    const { segs } = this;
+    const px = segs[(s - 1) * SEG + 4] ?? 0;
+    const py = segs[(s - 1) * SEG + 5] ?? 0;
+    const ux = segs[s * SEG + 4] ?? 0;
+    const uy = segs[s * SEG + 5] ?? 0;
+    // The outer side of the turn lies along the previous direction minus the next one.
+    const ox = px - ux;
+    const oy = py - uy;
+    const olen = Math.hypot(ox, oy);
+    if (olen <= 1e-12) return null;
+    const bx = ox / olen;
+    const by = oy / olen;
+    // The previous segment's outer edge: its normal on the side `b` points to.
+    const side = -py * bx + px * by >= 0 ? 1 : -1;
+    const nx = -py * side;
+    const ny = px * side;
+    return {
+      x: segs[s * SEG] ?? 0,
+      y: segs[s * SEG + 1] ?? 0,
+      bx,
+      by,
+      cosHalf: Math.sqrt(Math.max(0, (1 + px * ux + py * uy) / 2)),
+      from: Math.atan2(ny, nx),
+      sweep: 2 * Math.atan2(nx * by - ny * bx, nx * bx + ny * by),
+    };
+  }
+
+  private chunkDistance(c: number, x: number, y: number): number {
+    const { segs, half } = this;
+    let best = Infinity;
+    for (let s = c * CHUNK; s < Math.min(this.count, (c + 1) * CHUNK); s++) {
+      const o = s * SEG;
+      const ax = segs[o] ?? 0;
+      const ay = segs[o + 1] ?? 0;
       let d: number;
       if (this.cap === 'round') {
-        d = Math.max(0, distToSegment(x, y, ax, ay, bx, by) - half);
+        d = Math.max(0, distToSegment(x, y, ax, ay, segs[o + 2] ?? 0, segs[o + 3] ?? 0) - half);
       } else {
-        const ux = (bx - ax) / len;
-        const uy = (by - ay) / len;
+        const ux = segs[o + 4] ?? 0;
+        const uy = segs[o + 5] ?? 0;
         const along = (x - ax) * ux + (y - ay) * uy;
         const across = Math.abs(-(x - ax) * uy + (y - ay) * ux);
-        d = Math.hypot(Math.max(0, -along, along - len), Math.max(0, across - half));
+        d = Math.hypot(Math.max(0, -along, along - (segs[o + 6] ?? 0)), Math.max(0, across - half));
+        // Outside its angle a slice lies no nearer than the two rectangles' ends it joins.
+        const j = this.joins[s];
+        if (j) {
+          const dx = x - j.x;
+          const dy = y - j.y;
+          const r = Math.hypot(dx, dy);
+          if (dx * j.bx + dy * j.by >= r * j.cosHalf - 1e-12)
+            d = Math.min(d, Math.max(0, r - half));
+        }
       }
       if (d < best) best = d;
-      if (best === 0) return 0;
-    }
-    if (this.cap === 'butt') {
-      for (let i = 1; i + 1 < n; i++) {
-        const d = Math.max(
-          0,
-          Math.hypot(x - (points[2 * i] ?? 0), y - (points[2 * i + 1] ?? 0)) - half,
-        );
-        if (d < best) best = d;
-      }
     }
     return best;
   }
 
-  boundary(spacing: number, visit: (x: number, y: number) => void): void {
-    const { points, half } = this;
-    const n = points.length / 2;
-    let first = -1;
-    let last = -1;
-    for (let i = 0; i + 1 < n; i++) {
-      const ax = points[2 * i] ?? 0;
-      const ay = points[2 * i + 1] ?? 0;
-      const bx = points[2 * i + 2] ?? 0;
-      const by = points[2 * i + 3] ?? 0;
-      const len = Math.hypot(bx - ax, by - ay);
-      if (len === 0) continue;
-      if (first < 0) first = i;
-      last = i;
-      const nx = (-(by - ay) / len) * half;
-      const ny = ((bx - ax) / len) * half;
-      const steps = Math.max(1, Math.ceil(len / spacing));
-      for (let k = 0; k <= steps; k++) {
-        const x = ax + ((bx - ax) * k) / steps;
-        const y = ay + ((by - ay) * k) / steps;
-        visit(x + nx, y + ny);
-        visit(x - nx, y - ny);
+  distance(x: number, y: number): number {
+    const chunks = this.boxes.length / 4;
+    if (chunks === 0) return Infinity;
+    let best = this.chunkDistance(this.hint, x, y);
+    let at = this.hint;
+    for (let c = 0; c < chunks && best > 0; c++) {
+      if (c === this.hint || boxDistance(this.boxes, c, x, y) >= best) continue;
+      const d = this.chunkDistance(c, x, y);
+      if (d < best) {
+        best = d;
+        at = c;
       }
     }
-    if (first < 0) return;
-    const circle = (cx: number, cy: number): void => {
-      const steps = Math.max(8, Math.ceil((2 * Math.PI * half) / spacing));
-      for (let k = 0; k < steps; k++) {
-        const a = (2 * Math.PI * k) / steps;
-        visit(cx + half * Math.cos(a), cy + half * Math.sin(a));
+    this.hint = at;
+    return best;
+  }
+
+  /**
+   * The offset lines of every segment, the arcs of the joins and the ends: the two half-disks (whole circles) with
+   * round caps; with butt caps the flat ends of every segment, the stroke's caps and the inner corners a short
+   * segment can uncover. A point of the boundary lies `halfWidth` from the polyline, beside a segment or around a
+   * point, and around an inner point only on the outer side of its turn.
+   */
+  boundary(spacing: number, visit: (x: number, y: number) => boolean): void {
+    const { segs, half, count } = this;
+    if (count === 0) return;
+    const steps = (length: number): number => Math.max(1, Math.ceil(length / spacing));
+    for (const side of [1, -1]) {
+      for (let s = 0; s < count; s++) {
+        const o = s * SEG;
+        const ax = segs[o] ?? 0;
+        const ay = segs[o + 1] ?? 0;
+        const nx = -(segs[o + 5] ?? 0) * half * side;
+        const ny = (segs[o + 4] ?? 0) * half * side;
+        const dx = (segs[o + 2] ?? 0) - ax;
+        const dy = (segs[o + 3] ?? 0) - ay;
+        const along = steps(segs[o + 6] ?? 0);
+        for (let k = 0; k <= along; k++) {
+          if (!visit(ax + (dx * k) / along + nx, ay + (dy * k) / along + ny)) return;
+        }
       }
-    };
-    for (let i = 1; i + 1 < n; i++) circle(points[2 * i] ?? 0, points[2 * i + 1] ?? 0);
+    }
+    for (const j of this.joins) {
+      if (!j) continue;
+      const arc = steps(Math.abs(j.sweep) * half);
+      for (let k = 0; k <= arc; k++) {
+        const a = j.from + (j.sweep * k) / arc;
+        if (!visit(j.x + half * Math.cos(a), j.y + half * Math.sin(a))) return;
+      }
+    }
     if (this.cap === 'round') {
-      circle(points[0] ?? 0, points[1] ?? 0);
-      circle(points[2 * n - 2] ?? 0, points[2 * n - 1] ?? 0);
+      const around = Math.max(8, steps(2 * Math.PI * half));
+      for (const [cx, cy] of [
+        [segs[0] ?? 0, segs[1] ?? 0],
+        [segs[(count - 1) * SEG + 2] ?? 0, segs[(count - 1) * SEG + 3] ?? 0],
+      ] as const) {
+        for (let k = 0; k < around; k++) {
+          const a = (2 * Math.PI * k) / around;
+          if (!visit(cx + half * Math.cos(a), cy + half * Math.sin(a))) return;
+        }
+      }
       return;
     }
-    // Butt caps: the two flat ends, across the first and the last segment.
-    const capLine = (cx: number, cy: number, i: number): void => {
-      const dx = (points[2 * i + 2] ?? 0) - (points[2 * i] ?? 0);
-      const dy = (points[2 * i + 3] ?? 0) - (points[2 * i + 1] ?? 0);
-      const len = Math.hypot(dx, dy);
-      const nx = -dy / len;
-      const ny = dx / len;
-      const steps = Math.max(1, Math.ceil((2 * half) / spacing));
-      for (let k = 0; k <= steps; k++) {
-        const s = -half + (2 * half * k) / steps;
-        visit(cx + nx * s, cy + ny * s);
+    const across = steps(2 * half);
+    for (let s = 0; s < count; s++) {
+      const o = s * SEG;
+      const nx = -(segs[o + 5] ?? 0);
+      const ny = segs[o + 4] ?? 0;
+      for (const e of [0, 2]) {
+        const cx = segs[o + e] ?? 0;
+        const cy = segs[o + e + 1] ?? 0;
+        for (let k = 0; k <= across; k++) {
+          const t = -half + (2 * half * k) / across;
+          if (!visit(cx + nx * t, cy + ny * t)) return;
+        }
       }
-    };
-    capLine(points[2 * first] ?? 0, points[2 * first + 1] ?? 0, first);
-    capLine(points[2 * last + 2] ?? 0, points[2 * last + 3] ?? 0, last);
+    }
   }
 }
 
 /**
  * The Hausdorff distance of two regions measured on boundary samples `spacing` pt apart: the true distance is at most
- * this plus `spacing / 2`.
+ * this plus `spacing / 2` (but see the header on pockets). Stops once it exceeds `limit`, returning a value above it.
  */
-export function regionDistance(a: InkRegion, b: InkRegion, spacing: number): number {
+export function regionDistance(
+  a: InkRegion,
+  b: InkRegion,
+  spacing: number,
+  limit = Infinity,
+): number {
   let worst = 0;
-  a.boundary(spacing, (x, y) => {
-    const d = b.distance(x, y);
-    if (d > worst) worst = d;
-  });
-  b.boundary(spacing, (x, y) => {
-    const d = a.distance(x, y);
-    if (d > worst) worst = d;
-  });
+  const towards =
+    (other: InkRegion) =>
+    (x: number, y: number): boolean => {
+      const d = other.distance(x, y);
+      if (d > worst) worst = d;
+      return worst <= limit;
+    };
+  a.boundary(spacing, towards(b));
+  if (worst <= limit) b.boundary(spacing, towards(a));
   return worst;
 }

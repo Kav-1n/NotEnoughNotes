@@ -67,10 +67,156 @@ function rdp(
 }
 
 /**
- * Simplifies each contour's control polygon within `eps`. Contours of four points or fewer (grain holes, dots) are
- * kept as they are, so no contour disappears and `bodyContours` keeps its meaning.
+ * Appends to `out` the piece of the canonical path that `traceOutline` draws around control point `b` between its
+ * neighbours `a` and `c` (a quadratic from the middle of `ab` to the middle of `bc`) as `PdfPathSink` writes it: its
+ * chord when it strays no more than `lineEps` from it, else the curve in steps that stray at most 0.02 pt from it. The
+ * piece's first point is left out (it is the previous piece's last); x, y pairs.
  */
-export function simplifyOutline(outline: Outline, eps = OUTLINE_EPSILON_PT): Outline {
+function pushPiece(
+  out: number[],
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  lineEps: number,
+): void {
+  const m1x = (ax + bx) / 2;
+  const m1y = (ay + by) / 2;
+  const m2x = (bx + cx) / 2;
+  const m2y = (by + cy) / 2;
+  // A quadratic strays from its chord by half its control point's distance from the chord's midpoint, and n equal
+  // steps stray at most that over n² from the curve.
+  const dev = Math.hypot(bx - (m1x + m2x) / 2, by - (m1y + m2y) / 2) / 2;
+  if (dev <= lineEps) {
+    out.push(m2x, m2y);
+    return;
+  }
+  const steps = Math.ceil(Math.sqrt(dev / 0.02));
+  for (let k = 1; k <= steps; k++) {
+    const t = k / steps;
+    const u = 1 - t;
+    out.push(
+      u * u * m1x + 2 * u * t * bx + t * t * m2x,
+      u * u * m1y + 2 * u * t * by + t * t * m2y,
+    );
+  }
+}
+
+/**
+ * Keeps more of a closed contour's points (`keep`, indices from `start`, `n` of them) until the path `traceOutline`
+ * draws through the kept points passes within `eps` of the engine's own path, the one through all the points, where
+ * every piece of it starts and turns: the middle of each edge and the middle of each piece, three quarters of its
+ * control point and an eighth of each neighbour (B7f). RDP keeps the control points within `eps`, but the canonical
+ * path rounds each kept point off by an eighth of the sum of its two kept edges, so a corner whose kept neighbours lie
+ * far along straight sides was cut by several points (the inner corner of a thin 90° turn by 5 pt, a flat cap's corner
+ * by 0.9 pt), and a stroke thinner than `2 eps` could lose its round caps. Each pass keeps the worst point of every run
+ * of points that stray, or its two neighbours when it is kept already: a point kept with both neighbours draws the
+ * engine's own piece and cannot stray, so every pass keeps more points and this ends, at the latest with all kept.
+ */
+function keepTrace(
+  pts: Float64Array,
+  start: number,
+  n: number,
+  keep: Uint8Array,
+  eps: number,
+  lineEps: number,
+): void {
+  const x = (k: number): number => pts[2 * (start + ((k + n) % n))] ?? 0;
+  const y = (k: number): number => pts[2 * (start + ((k + n) % n)) + 1] ?? 0;
+  const limit = eps + 1e-9;
+  for (;;) {
+    const kept: number[] = [];
+    for (let k = 0; k < n; k++) if (keep[k] === 1) kept.push(k);
+    const m = kept.length;
+    // The written path, piece by piece: piece j (around kept[j]) is path[from[j]..from[j + 1]).
+    const path: number[] = [];
+    const from = new Int32Array(m + 1);
+    for (let j = 0; j < m; j++) {
+      const a = kept[(j + m - 1) % m] ?? 0;
+      const b = kept[j] ?? 0;
+      const c = kept[(j + 1) % m] ?? 0;
+      from[j] = path.length / 2;
+      path.push((x(a) + x(b)) / 2, (y(a) + y(b)) / 2);
+      pushPiece(path, x(a), y(a), x(b), y(b), x(c), y(c), lineEps);
+    }
+    from[m] = path.length / 2;
+    const pieceDistance = (j: number, px: number, py: number): number => {
+      const jj = (j + m) % m;
+      let best = Infinity;
+      for (let i = (from[jj] ?? 0) + 1; i < (from[jj + 1] ?? 0); i++) {
+        best = Math.min(
+          best,
+          distToSegment(
+            px,
+            py,
+            path[2 * i - 2] ?? 0,
+            path[2 * i - 1] ?? 0,
+            path[2 * i] ?? 0,
+            path[2 * i + 1] ?? 0,
+          ),
+        );
+      }
+      return best;
+    };
+    // How far the sample strays from the written path near piece j (0 when within eps).
+    const stray = (j: number, px: number, py: number): number => {
+      const d = pieceDistance(j, px, py);
+      if (d <= limit) return 0;
+      const e = Math.min(d, pieceDistance(j - 1, px, py), pieceDistance(j + 1, px, py));
+      return e <= limit ? 0 : e;
+    };
+    const far = new Float64Array(n);
+    // j: the last kept point at or before v (cyclic).
+    let j = m - 1;
+    let calm = -1;
+    for (let v = 0; v < n; v++) {
+      if (j + 1 < m && (kept[j + 1] ?? 0) <= v) j++;
+      else if (j === m - 1 && v >= (kept[0] ?? 0) && v < (kept[m - 1] ?? 0)) j = 0;
+      const sx = (x(v - 1) + x(v)) / 2;
+      const sy = (y(v - 1) + y(v)) / 2;
+      const tx = (x(v - 1) + 6 * x(v) + x(v + 1)) / 8;
+      const ty = (y(v - 1) + 6 * y(v) + y(v + 1)) / 8;
+      far[v] = Math.max(stray(j, sx, sy), stray(j, tx, ty));
+      if (far[v] === 0) calm = v;
+    }
+    // Each run of straying points keeps its worst point, or that point's neighbours.
+    const add: number[] = [];
+    let worst = -1;
+    for (let k = 1; k <= n; k++) {
+      const v = (calm + k + n) % n;
+      if ((far[v] ?? 0) > 0) {
+        if (worst < 0 || (far[v] ?? 0) > (far[worst] ?? 0)) worst = v;
+      }
+      if (((far[v] ?? 0) === 0 || k === n) && worst >= 0) {
+        if (keep[worst] === 1) add.push((worst + n - 1) % n, (worst + 1) % n);
+        else add.push(worst);
+        worst = -1;
+      }
+    }
+    let added = false;
+    for (const k of add) {
+      if (keep[k] !== 1) {
+        keep[k] = 1;
+        added = true;
+      }
+    }
+    if (!added) return;
+  }
+}
+
+/**
+ * Simplifies each contour's control polygon within `eps` and keeps the points the canonical path needs to pass within
+ * `eps` of the engine's (`keepTrace`; `lineEps` is the writer's chord tolerance). Contours of
+ * four points or fewer (grain holes, dots) are kept as they are, so no contour disappears and `bodyContours` keeps its
+ * meaning.
+ */
+export function simplifyOutline(
+  outline: Outline,
+  eps = OUTLINE_EPSILON_PT,
+  lineEps = eps,
+): Outline {
   const { points, contours } = outline;
   const total = points.length / 2;
   const out: number[] = [];
@@ -109,6 +255,7 @@ export function simplifyOutline(outline: Outline, eps = OUTLINE_EPSILON_PT): Out
       for (let i = start; i < end; i++) out.push(points[2 * i] ?? 0, points[2 * i + 1] ?? 0);
       continue;
     }
+    keepTrace(points, start, n, keep, eps, lineEps);
     for (let k = 0; k < n; k++) {
       if (keep[k] !== 1) continue;
       const i = start + k;
@@ -211,9 +358,9 @@ export function simplifyPolyline(
 }
 
 /**
- * Appends an open polyline's path operators to `parts`: `m`, then one `l` per point, coordinates rounded to `digits`
- * decimals (point `i` to `digitsAt(i)` when given), repeated rounded points left out. Returns the written points (the
- * rounded coordinates, x, y pairs), which is what the PDF strokes.
+ * Appends an open polyline's path operators to `parts`: `m`, then one `l` per point, the coordinates of point `i`
+ * rounded to `digitsAt(i)` decimals (default 1, that is 0.1 pt), repeated rounded points left out. Returns the written
+ * points (the rounded coordinates, x, y pairs), which is what the PDF strokes.
  */
 export function writePolylinePath(
   points: Float64Array,

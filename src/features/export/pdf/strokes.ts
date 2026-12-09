@@ -16,6 +16,7 @@ import {
   outlineStroke,
   resolveInkColor,
   splitInkHex,
+  type Outline,
   type PaperMode,
   type StrokeData,
 } from '@/ink';
@@ -93,32 +94,35 @@ export interface InkExportOptions {
   readonly pencilGrain?: boolean;
 }
 
-/** The stroke's outline as path operators; `bodyOnly` leaves out the pencil's grain holes (other tools have none). */
-function strokePath(stroke: StrokeData, bodyOnly = true): string[] {
-  const parts: string[] = [];
-  try {
-    writeOutlinePath(outlineStroke(stroke), parts, { bodyOnly });
-  } catch {
-    return [];
-  }
-  return parts;
-}
-
 /** How a stroke is painted: its centreline stroked, or its outline filled. */
 type StrokePaint =
   | { readonly kind: 'line'; readonly line: Centreline }
   | { readonly kind: 'outline'; readonly parts: readonly string[] };
 
-/** The stroke's paint, or null when it draws nothing. */
+/**
+ * The stroke's paint, or null when it draws nothing. The outline is built once: the centreline's check measures
+ * against it, and it is the fallback; `bodyOnly` leaves out the pencil's grain holes (other tools have none).
+ */
 function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
+  let outline: Outline;
+  try {
+    outline = outlineStroke(stroke);
+  } catch {
+    return null;
+  }
   let line: Centreline | null = null;
   try {
-    line = strokeCentreline(stroke);
+    line = strokeCentreline(stroke, outline);
   } catch {
     // The outline below is the fallback for anything the centreline cannot take.
   }
   if (line !== null) return { kind: 'line', line };
-  const parts = strokePath(stroke, bodyOnly);
+  const parts: string[] = [];
+  try {
+    writeOutlinePath(outline, parts, { bodyOnly });
+  } catch {
+    return null;
+  }
   return parts.length === 0 ? null : { kind: 'outline', parts };
 }
 
