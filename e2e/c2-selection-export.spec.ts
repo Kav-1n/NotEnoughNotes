@@ -1,9 +1,9 @@
 /**
  * C2 Tests: *Share as image* exports the selection as one cropped PNG, SVG or PDF file ([SEL-2], [PDF-2]).
  *
- * Projects: the export, Cancel and axe rows run on chromium-landscape, webkit-landscape and webkit-portrait (the Cancel,
- * too-large and failed rows on chromium-landscape only), and the sheet layout row (`@layout`) runs on webkit-split
- * (507 pt), webkit-1024 and webkit-slim (320 pt).
+ * Projects: the export, Cancel and axe rows run on chromium-landscape, webkit-landscape and webkit-portrait (the PNG
+ * text, Cancel, too-large and failed rows on chromium-landscape only), and the sheet layout row (`@layout`) runs on
+ * webkit-split (507 pt), webkit-1024 and webkit-slim (320 pt). The PNG text row is expected to fail until C2b.
  *
  * The files are read the way B7's spec reads them: Save to Files is a browser download and Share goes through a
  * `navigator.share` stub (the unit rig's FakeBridge `savedFiles` / `sharedPayloads` do not exist in the app). With
@@ -12,7 +12,13 @@
 import { readFileSync } from 'node:fs';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openNotebook, strokeCount } from './support/editor.ts';
-import { expectImageCount, imageItems, makeImage, type TestImage } from './support/images.ts';
+import {
+  expectImageCount,
+  imageItems,
+  makeImage,
+  type ImageItemHook,
+  type TestImage,
+} from './support/images.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
 import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
 import {
@@ -114,7 +120,10 @@ async function penThrough(page: Page, pageId: string, corners: readonly Point[])
   await drawPenStroke(page, page.locator('.viewport'), points, { mode: 'synthetic' });
 }
 
-/** One wavy line of ink from (100, 110) to (250, 130) pt. */
+/** The centreline band `drawInk` zigzags through, in page pt. */
+const INK_BAND: Rect = { x: 100, y: 112, w: 150, h: 16 };
+
+/** One wavy line of ink from (100, 112) to (250, 128) pt. */
 async function drawInk(page: Page, pageId: string): Promise<void> {
   const before = await strokeCount(page);
   const corners: Point[] = [];
@@ -320,12 +329,19 @@ interface PngProbe {
   readonly samples: readonly (readonly number[])[];
   /** Opaque pixels darker than 110 in every channel (ink and text). */
   readonly dark: number;
+  /** The same count inside each probed region. */
+  readonly darkIn: readonly number[];
 }
 
-/** Decodes a PNG in the page and reads the pixels at `points` (PNG px). */
-async function probePng(page: Page, png: Buffer, points: readonly Point[]): Promise<PngProbe> {
+/** Decodes a PNG in the page, reads the pixels at `points` and counts the dark pixels in `regions` (PNG px). */
+async function probePng(
+  page: Page,
+  png: Buffer,
+  points: readonly Point[],
+  regions: readonly Rect[] = [],
+): Promise<PngProbe> {
   return page.evaluate(
-    async ({ b64, at }) => {
+    async ({ b64, at, boxes }) => {
       interface Context2d {
         drawImage(image: unknown, x: number, y: number): void;
         getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
@@ -352,26 +368,103 @@ async function probePng(page: Page, png: Buffer, points: readonly Point[]): Prom
       ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
       const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const isDark = (o: number): boolean =>
+        (data[o + 3] ?? 0) > 200 &&
+        (data[o] ?? 255) < 110 &&
+        (data[o + 1] ?? 255) < 110 &&
+        (data[o + 2] ?? 255) < 110;
       let dark = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (
-          (data[i + 3] ?? 0) > 200 &&
-          (data[i] ?? 255) < 110 &&
-          (data[i + 1] ?? 255) < 110 &&
-          (data[i + 2] ?? 255) < 110
-        )
-          dark += 1;
-      }
+      for (let o = 0; o < data.length; o += 4) if (isDark(o)) dark += 1;
+      const darkIn = boxes.map((r) => {
+        let n = 0;
+        const x1 = Math.min(canvas.width, Math.ceil(r.x + r.w));
+        const y1 = Math.min(canvas.height, Math.ceil(r.y + r.h));
+        for (let y = Math.max(0, Math.floor(r.y)); y < y1; y += 1) {
+          for (let x = Math.max(0, Math.floor(r.x)); x < x1; x += 1) {
+            if (isDark((y * canvas.width + x) * 4)) n += 1;
+          }
+        }
+        return n;
+      });
       const samples = at.map((p) => {
         const x = Math.min(canvas.width - 1, Math.max(0, Math.round(p.x)));
         const y = Math.min(canvas.height - 1, Math.max(0, Math.round(p.y)));
         const o = (y * canvas.width + x) * 4;
         return [data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0, data[o + 3] ?? 0];
       });
-      return { width: canvas.width, height: canvas.height, samples, dark };
+      return { width: canvas.width, height: canvas.height, samples, dark, darkIn };
     },
-    { b64: png.toString('base64'), at: points },
+    { b64: png.toString('base64'), at: points, boxes: regions },
   );
+}
+
+/** A rect in page pt as PNG px: the selection PNG is the crop at 2x. */
+const inPng = (crop: Rect, r: Rect): Rect => ({
+  x: (r.x - crop.x) * 2,
+  y: (r.y - crop.y) * 2,
+  w: r.w * 2,
+  h: r.h * 2,
+});
+
+/** Where the text box holding `text` draws its glyphs on screen (the union of its text nodes' boxes), in page pt. */
+async function textRect(page: Page, pageId: string, text: string): Promise<Rect> {
+  const box = await pageClientBox(page, pageId);
+  if (box === null) throw new Error(`Page ${pageId} is not mounted`);
+  const client = await page.evaluate((wanted) => {
+    interface ClientRect {
+      readonly left: number;
+      readonly top: number;
+      readonly right: number;
+      readonly bottom: number;
+    }
+    interface NodeLike {
+      readonly textContent: string | null;
+    }
+    const doc = (
+      globalThis as unknown as {
+        document: {
+          querySelectorAll(selector: string): ArrayLike<NodeLike>;
+          createTreeWalker(root: NodeLike, whatToShow: number): { nextNode(): NodeLike | null };
+          createRange(): {
+            selectNodeContents(node: NodeLike): void;
+            getBoundingClientRect(): ClientRect;
+          };
+        };
+      }
+    ).document;
+    const hosts = Array.from(doc.querySelectorAll('.text-layer [data-item-id]'));
+    const host = hosts.find((el) => (el.textContent ?? '').includes(wanted));
+    if (host === undefined) return null;
+    let union: ClientRect | null = null;
+    // NodeFilter.SHOW_TEXT
+    const walker = doc.createTreeWalker(host, 4);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if ((node.textContent ?? '').trim() === '') continue;
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (r.right <= r.left || r.bottom <= r.top) continue;
+      union =
+        union === null
+          ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+          : {
+              left: Math.min(union.left, r.left),
+              top: Math.min(union.top, r.top),
+              right: Math.max(union.right, r.right),
+              bottom: Math.max(union.bottom, r.bottom),
+            };
+    }
+    return union;
+  }, text);
+  if (client === null) throw new Error(`No text box on screen holds "${text}"`);
+  const sx = A4.w / box.width;
+  const sy = A4.h / box.height;
+  return {
+    x: (client.left - box.left) * sx,
+    y: (client.top - box.top) * sy,
+    w: (client.right - client.left) * sx,
+    h: (client.bottom - client.top) * sy,
+  };
 }
 
 interface SvgSummary {
@@ -500,6 +593,54 @@ async function compareShot(
   }
 }
 
+interface Lassoed {
+  readonly pageId: string;
+  readonly image: ImageItemHook;
+  /** The crop the export should use: the selection bounds plus the 12 pt margin. */
+  readonly crop: Rect;
+}
+
+/** Ink, a text box ('Selected words') and an image on page 1, all taken by one lasso. */
+async function lassoInkTextAndImage(page: Page): Promise<Lassoed> {
+  const { pageIds } = await openNotebook(page, 1);
+  const pageId = pageIds[0];
+  if (pageId === undefined) throw new Error('The notebook has no page');
+  await drawInk(page, pageId);
+  await typeTextBox(page, pageId, { x: 100, y: 172 }, 'Selected words');
+  await insertImageAt(page, pageId, await makeImage(page, { width: 160, height: 120 }), {
+    x: 380,
+    y: 190,
+  });
+  await expectImageCount(page, 1);
+  const [image] = await imageItems(page);
+  if (image === undefined) throw new Error('The image was not inserted');
+
+  expect(await invokeAction(page, 'tool.select:lasso')).toBe(true);
+  await penThrough(page, pageId, [
+    { x: 70, y: 85 },
+    { x: 490, y: 85 },
+    { x: 490, y: 285 },
+    { x: 70, y: 285 },
+    { x: 70, y: 88 },
+  ]);
+  await expect
+    .poll(async () => {
+      const snap = await selectionSnapshot(page);
+      return [snap.strokeIds.length, snap.itemIds.length];
+    })
+    .toEqual([1, 2]);
+  const bounds = (await selectionSnapshot(page)).bounds;
+  if (bounds === null) throw new Error('The selection has no bounds');
+  const crop = expectedCrop(bounds);
+  // The selection sits well inside the page, so the crop is the bounds plus the 12 pt margin on every side.
+  expect(crop.x).toBeCloseTo(bounds.x - MARGIN, 0);
+  expect(crop.w).toBeCloseTo(bounds.w + 2 * MARGIN, 0);
+  process.stdout.write(
+    `[C2] selection bounds ${JSON.stringify(bounds)}, crop ${JSON.stringify(crop)}\n`,
+  );
+  return { pageId, image, crop };
+}
+
 /** One stroke on page 1, selected with Select all. */
 async function inkAndSelectAll(page: Page): Promise<string> {
   const { pageIds } = await openNotebook(page, 1);
@@ -518,42 +659,7 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
   }, testInfo) => {
     onlyOn(testInfo, EXPORT_ROWS);
     await stubWebShare(page);
-    const { pageIds } = await openNotebook(page, 1);
-    const pageId = pageIds[0];
-    if (pageId === undefined) throw new Error('The notebook has no page');
-    await drawInk(page, pageId);
-    await typeTextBox(page, pageId, { x: 100, y: 172 }, 'Selected words');
-    await insertImageAt(page, pageId, await makeImage(page, { width: 160, height: 120 }), {
-      x: 380,
-      y: 190,
-    });
-    await expectImageCount(page, 1);
-    const [image] = await imageItems(page);
-    if (image === undefined) throw new Error('The image was not inserted');
-
-    expect(await invokeAction(page, 'tool.select:lasso')).toBe(true);
-    await penThrough(page, pageId, [
-      { x: 70, y: 85 },
-      { x: 490, y: 85 },
-      { x: 490, y: 285 },
-      { x: 70, y: 285 },
-      { x: 70, y: 88 },
-    ]);
-    await expect
-      .poll(async () => {
-        const snap = await selectionSnapshot(page);
-        return [snap.strokeIds.length, snap.itemIds.length];
-      })
-      .toEqual([1, 2]);
-    const bounds = (await selectionSnapshot(page)).bounds;
-    if (bounds === null) throw new Error('The selection has no bounds');
-    const crop = expectedCrop(bounds);
-    // The selection sits well inside the page, so the crop is the bounds plus the 12 pt margin on every side.
-    expect(crop.x).toBeCloseTo(bounds.x - MARGIN, 0);
-    expect(crop.w).toBeCloseTo(bounds.w + 2 * MARGIN, 0);
-    process.stdout.write(
-      `[C2] selection bounds ${JSON.stringify(bounds)}, crop ${JSON.stringify(crop)}\n`,
-    );
+    const { pageId, image, crop } = await lassoInkTextAndImage(page);
 
     await openSelectionSheet(page);
     const dialog = exportDialog(page);
@@ -578,10 +684,8 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     expect([...png.bytes.subarray(0, 8)]).toEqual(PNG_SIGNATURE);
     const pngSize = { w: png.bytes.readUInt32BE(16), h: png.bytes.readUInt32BE(20) };
     expect(pngSize).toEqual({ w: Math.round(crop.w * 2), h: Math.round(crop.h * 2) });
-    const imageCentre = {
-      x: (image.frame.x + image.frame.w / 2 - crop.x) * 2,
-      y: (image.frame.y + image.frame.h / 2 - crop.y) * 2,
-    };
+    const imageFrame = inPng(crop, image.frame);
+    const imageCentre = { x: imageFrame.x + imageFrame.w / 2, y: imageFrame.y + imageFrame.h / 2 };
     const probe = await probePng(page, png.bytes, [imageCentre, { x: 3, y: 3 }]);
     expect([probe.width, probe.height]).toEqual([pngSize.w, pngSize.h]);
     const [atImage, atCorner] = probe.samples;
@@ -697,6 +801,42 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     }
   });
 
+  test('[SEL-2] the selection PNG carries its typed text (expected to fail until C2b)', async ({
+    page,
+  }, testInfo) => {
+    onlyOn(testInfo, CHROMIUM);
+    const { pageId, image, crop } = await lassoInkTextAndImage(page);
+    const text = await textRect(page, pageId, 'Selected words');
+    // The typed line sits below the ink and left of the image, so only the text itself can darken its box.
+    expect(text.y, `text ${JSON.stringify(text)}`).toBeGreaterThan(INK_BAND.y + INK_BAND.h + 4);
+    expect(text.x + text.w, `text ${JSON.stringify(text)}`).toBeLessThan(image.frame.x);
+
+    await openSelectionSheet(page);
+    await expect(formatRadio(page, 'PNG')).toBeChecked();
+    await prepareExport(page);
+    const png = await saveExport(page);
+    const textBox = inPng(crop, text);
+    const probe = await probePng(page, png.bytes, [], [inPng(crop, INK_BAND), textBox]);
+    expect(
+      textBox.x >= 0 &&
+        textBox.y >= 0 &&
+        textBox.x + textBox.w <= probe.width &&
+        textBox.y + textBox.h <= probe.height,
+      `text ${JSON.stringify(textBox)} inside the ${String(probe.width)}×${String(probe.height)} PNG`,
+    ).toBe(true);
+    // The control: the same count finds the ink, so the PNG is drawn and the probe works.
+    expect(probe.darkIn[0] ?? 0, 'dark pixels on the ink').toBeGreaterThan(20);
+
+    // `renderSelection` (src/engine/core/engine.ts) draws only canvas-layer items and the text kind is DOM-layer, so
+    // the PNG has no typed text yet (docs/notes/C2.md). C2b draws the text on the canvas: this then passes, Playwright
+    // reports "expected to fail, but passed", and C2b removes this `test.fail`.
+    test.fail(true, 'C2b: the selection PNG leaves out typed text');
+    expect(
+      probe.darkIn[1] ?? 0,
+      `dark pixels where 'Selected words' sits ${JSON.stringify(textBox)}`,
+    ).toBeGreaterThan(20);
+  });
+
   test('[PDF-2] Cancel stops a selection export and keeps its choices', async ({
     page,
   }, testInfo) => {
@@ -788,6 +928,8 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     page,
   }, testInfo) => {
     onlyOn(testInfo, EXPORT_ROWS);
+    // Safari on iPad has Web Share, so the ready card shows Share… next to Save to Files.
+    await stubWebShare(page);
     await inkAndSelectAll(page);
     await openSelectionSheet(page);
     for (const scheme of ['light', 'dark'] as const) {
@@ -810,6 +952,8 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     page,
   }, testInfo) => {
     onlyOn(testInfo, LAYOUT_ROWS);
+    // Safari on iPad has Web Share, so the ready card shows Share… next to Save to Files.
+    await stubWebShare(page);
     await inkAndSelectAll(page);
     await openSelectionSheet(page);
     const dialog = exportDialog(page);
