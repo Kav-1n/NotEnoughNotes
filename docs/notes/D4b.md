@@ -3,7 +3,7 @@
 - **Branch:** `Kav-1n/d4b-library` (base `9a13438`, head of `Kav-1n/d4a-tokens` post-CP-19)
 - **Date:** 2026-12-09 (UTC)
 - **Builder:** Antigravity (Gemini 4 Neon)
-- **Status:** Fix round 1 complete (ready for re-check by Claude Opus 5.5, `reviews/D4b-review.md`)
+- **Status:** Fix round 2 complete (ready for re-check 2 by Claude Opus 5.5, `reviews/D4b-review.md`)
 
 ## Outcome
 
@@ -279,7 +279,8 @@ before each E2E run:
 7. `e2e/d4b-library.spec.ts --project=webkit-portrait` (on `9f2b16f`) -> **PASS** (`10 passed`, 1.1m)
 8. `e2e/library-layout.spec.ts --project=chromium-landscape` (on `8aef783`) -> **PASS** (`3 passed`, 26.6s)
 9. `e2e/b13/settings.spec.ts --project=chromium-landscape` (on `d8bfb1a`) -> **PASS** (`7 passed`, 45.0s)
-10. `LC_ALL=C.UTF-8 awk 'length>120 && !/^\|/' docs/notes/D4b.md` -> **PASS** (0 lines > 120 chars)
+10. `LC_ALL=C.UTF-8 awk 'length>120 && !/^\|/' docs/notes/D4b.md` -> **PASS** (0 prose lines > 120 chars; only `:169`
+    exceeds 120, verbatim Playwright output inside a `text` fence)
 
 ### Failure-Proof Table (Ran in `/tmp/nen-d4b-fp`, Never in Worktree)
 
@@ -296,7 +297,7 @@ Every previously-green row from `D4b-review.md` plus the three new fix-round row
 | 16 | Banner clears pinned sidebar | Delete pinned sidebar rules in `StatusHost.module.css` | **FAIL** | `:640` `banner host overlaps pinned sidebar at 1180` (expected `>= 268`, received `20`) |
 | O2 | Drawer surface | `.drawerScrim .sidebar` `background` -> `transparent` | **FAIL** | `:331` `drawerStyle.backgroundColor` toBe `'rgb(252, 252, 252)'` (received `'rgba(0, 0, 0, 0)'`) |
 | O3 | Banner dock position | `StatusHost.module.css` `inset-block-end` -> `40vh` | **FAIL** | `:617` bottom gap toBe `24` (received `472`) |
-| Band | Library banner band | Remove `#main-content` `padding-block-end` & `:root` `scroll-padding-block-end` | **FAIL** | `:739` `last row covered on ./#/ at 320` (expected `<= 647.02`, received `759.89`) |
+| Band | Library banner band | Remove `#main-content` `padding-block-end` & `:root` `scroll-padding-block-end` | **FAIL** | `:750` `last row covered on ./#/ at 320` (expected `<= 647.02`, received `759.89`; `:739` prior to commit `bc1967f`) |
 | Toast | Toast stacks above banner | Replace `var(--nen-status-band, 0px)` with `0px` in `Overlays.module.css` `.toast` | **FAIL** | `:893` `toast overlaps banner at 320` (expected `<= 647.02`, received `724`) |
 | Settings | `.detailBody` band | Remove `var(--nen-status-band, 0px)` from `Settings.module.css` `.detailBody` | **FAIL** | `:831` `padBottom > 80` (received `20`) |
 
@@ -333,3 +334,87 @@ All 6 PNGs in `.shots/D4b-fix1/` were opened and visually inspected:
   `@media (prefers-color-scheme: dark)` `:root:not([data-theme='light'])` (`:343-417`, `0,2,0`), and the RT block
   (`:619-629`) shares the same specificity. Raise the HC/RT selectors in `scripts/tokens.ts` / `tokens.css` so HC and RT
   tokens win under system dark.
+
+---
+
+## Fix round 2 (2026-12-09)
+
+Addressed `docs/notes/D4b-review.md` "Re-check 1" (`51ada38`): fixed **Issue 1** (major, R13 large-text band scaling in
+Chromium and WebKit), **Minor 17** (12-case large-text `"Can't save"` band matrix, full `#main-content` Tab traversal,
+and 150 % Settings/toast checks), and **Nit 18** (`:750` Band line citation and `:169` verbatim fence note above).
+
+### Fix Round 2 Commits (Since `51ada38`)
+
+1. **`7a56f89`** — `fix(library): scale docked banner band in rem with em root scroll-padding for R13 large text`
+   - Replaced `src/app/status/StatusHost.module.css:36-57` with the reviewer's proven block (unchanged; `#main-content`
+     rule at `:59-61` kept): px floors `74px` / `130px` / `167px`, rem line terms `6.5` / `8.2` / `12.5` (and `10`
+     with `data-large-text`, `13.5` with `data-large-text` at `compact`), and `:root` `scroll-padding-block-end`
+     computed in `em` because Playwright's WebKit resolves `rem` on `:root` against `16px` rather than `:root`'s own
+     font size while descendants (`#main-content`, `.toast`, `.detailBody`) read `--nen-status-band` in `rem`.
+2. **`2ad0fe0`** — `test(e2e): add 12-case large-text Can't save band matrix, full main Tab traversal, and 150%
+   Settings/toast checks`
+3. **`d5017bc`** — `test(e2e): trigger Can't save banner after Trash Restore flush in toast-overlap check`
+4. **Note commit** — `docs(notes): record D4b fix round 2 and fix Nit 18`
+
+### Case Matrix Covered by `e2e/d4b-library.spec.ts`
+
+- **Grid (`#/`) & Trash (`#/trash`) with `"Can't save"` (`40` notebooks on `#/`, `12` in Trash; full `#main-content`
+  Tab traversal + last row at max scroll; `data-large-text` asserted present from `150 %` and absent below):**
+  - `compact` (`320x800`): `100 %`, `125 %`, `150 %`, `200 %`
+  - `medium` (`600x900`): `150 %`, `160 %`, `200 %`
+  - `regular` (`820x1180`): `145 %`, `150 %`, `200 %`
+  - `expanded` (`1180x820`): `150 %`, `200 %`
+- **Settings `.detailBody` band (`#/settings/sync` with `"Can't save"`):** `820x1180` at `100 %` and `150 %`,
+  `1180x820` at `100 %`.
+- **Toast stacking over banner (`#/trash` restore toast):** `320x800` (`100 %`), `820x1180` (`100 %` and `150 %` with
+  `"Can't save"`), `1180x820` (`100 %`).
+
+### Fix Round 2 Verification Results (Head `d5017bc`, Foreground Under `nice -n 10`)
+
+1. `check-changed.sh -b 51ada38 -V` -> **PASS** (Prettier, ESLint `--cache`, 4/4 incremental `tsc`)
+2. `npx vitest run src/design --maxWorkers=2` -> **PASS** (`2 passed (2)`: `cssVars.test.ts`, `frozenPalette.test.ts`)
+3. `npm run build && npm run check:bundle` -> **PASS** (`192.8 KB` library / `223.4 KB` editor / `9.89 MB` precache,
+   `+0.0 KB` vs D4a)
+4. `npm run build:e2e` -> **PASS** (`precache 408 entries`)
+5. `e2e/d4b-library.spec.ts --project=chromium-landscape` -> **PASS** (`10 passed`, 37.4s)
+6. `e2e/d4b-library.spec.ts --project=webkit-landscape` -> **PASS** (`10 passed`, 53.5s)
+7. `e2e/d4b-library.spec.ts --project=webkit-portrait` -> **PASS** (`10 passed`, 1.0m)
+8. `e2e/library-layout.spec.ts --project=chromium-landscape` -> **PASS** (`3 passed`, 13.1s)
+9. `e2e/b13/settings.spec.ts --project=chromium-landscape` -> **PASS** (`7 passed`, 28.3s)
+
+### Failure-Proof Table (Fix Round 2; `/tmp/nen-d4b-fp2`, `--retries=0`)
+
+| Row | Mutation | Engine | Result | Failing Assertion |
+|---|---|---|---|---|
+| (a) | Shipped px block from `51ada38` | Chromium | **FAIL** | `:794` `last row covered on ./#/ 320x800 @ 125%` (`<= 535.94`, received `592.56`) |
+| (a) | Shipped px block from `51ada38` | WebKit | **FAIL** | `:794` `last row covered on ./#/ 320x800 @ 125%` (`<= 534.94`, received `592.56`) |
+| (b) | Reviewer's R2 (`167px -> 130px` on `51ada38` px block) | Chromium | **FAIL** | `:794` `last row covered on ./#/ 320x800 @ 100%` (proves 100 % `Can't save` catches R2; on `d5017bc` `12.5rem = 200px` already exceeds `167px` at 100 %) |
+| (c) | `:root` `scroll-padding-block-end: var(--nen-status-band)` (`rem`) | WebKit | **FAIL** | `:853` `focused control intersects banner on ./#/ 320x800 @ 125% (step 6)` |
+| (d) | Base line term `6.5 -> 4.7` | Chromium | **FAIL** | `:794` `last row covered on ./#/ 820x1180 @ 145%` (`<= 1005.91`, received `1031.27`) |
+
+### Train 12 Seam (Merged with `Kav-1n/train-11` at `0818570`)
+
+- `git merge-tree --write-tree Kav-1n/d4b-library Kav-1n/train-11` -> **`b3c341e1620ab1eee814b1c373d2c5f2b65e0c31`**
+  (exit 0, zero conflicts).
+- Archived into `/tmp/nen-d4b-t11` with hard-linked `node_modules`, built `dist-e2e/`, and ran on `chromium-landscape`
+  (`E2E_PORT=5911`, `E2E_WORKERS=2`):
+  - `e2e/d4b-library.spec.ts` -> **PASS** (`10 passed`, 50.2s)
+  - `e2e/t10a-notifications.spec.ts` -> **PASS** (`3 passed`, 23.1s)
+  - `e2e/d4c-editor.spec.ts` -> **PASS** (`12 passed`, 54.6s)
+- Deleted `/tmp/nen-d4b-t11` cleanly.
+
+### Fix Round 2 Screenshots Inspected (`.shots/D4b-fix2/`)
+
+All 4 PNGs opened and inspected with `"Changes aren't saving to this iPad"` (`Export notebook` + `Retry`) shown and
+the grid scrolled to maximum:
+- `cant-save-clear-light-320x800-200pct.png`, `cant-save-clear-dark-320x800-200pct.png`: last card sits cleanly above
+  the tall 200 % banner with clear vertical separation.
+- `cant-save-clear-light-1180x820-150pct.png`, `cant-save-clear-dark-1180x820-150pct.png`: last card sits completely
+  clear above the 150 % banner in both light and dark.
+
+### Follow-Ups (Updated)
+
+- **Dynamic measured banner height (`D4d`):** Publish the actual rendered banner height from a `ResizeObserver` in
+  `StatusHost.tsx` as `--nen-status-band` (matching `--nen-editor-bottom-clearance`), because any non-English
+  translation or different iPad system font will shift line-wrap heights beyond static English `rem` terms.
+- **High-contrast / reduced-transparency specificity under system dark (`D4d` or token round):** unchanged from round 1.
