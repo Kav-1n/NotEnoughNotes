@@ -464,6 +464,48 @@ function licensesJsonPackages(licensesJson: unknown): LicenceNoticePackage[] | n
   return out;
 }
 
+/**
+ * The two `THIRD_PARTY_LICENSES.md` §4 vendored notices that `scripts/gen-licenses.ts` (`VENDORED_RECORDS`) adds to
+ * `licenses.json`; neither comes from the lockfile, so only this list notices when one goes missing (S1 nit 4).
+ */
+const VENDORED_NOTICE_NAMES: readonly string[] = [
+  'perfect-freehand (vendored)',
+  'fdlibm k_sin / k_cos (vendored)',
+];
+
+/**
+ * S1 nit 4: every `licenses.json` package names, through its `textKey`, an own non-empty entry of `texts` (the text
+ * Settings → Licences shows), and both §4 vendored notices are listed. Call only on a well-formed package list.
+ */
+function auditLicenceTexts(
+  licensesJson: unknown,
+  inApp: readonly LicenceNoticePackage[],
+): string[] {
+  const errors: string[] = [];
+  const json = asRecord(licensesJson);
+  const texts = asRecord(json?.texts);
+  const packages: readonly unknown[] = Array.isArray(json?.packages) ? json.packages : [];
+  for (const entry of packages) {
+    const rec = asRecord(entry);
+    const key = asString(rec?.textKey);
+    const text = key !== null && texts !== null && Object.hasOwn(texts, key) ? texts[key] : null;
+    if (typeof text !== 'string' || text.trim().length === 0) {
+      errors.push(
+        `src/app/settings/licenses.json: "${String(rec?.name)}@${String(rec?.version)}" has textKey "${String(rec?.textKey)}", which names no licence text; run \`npm run gen:licenses\` (S1).`,
+      );
+    }
+  }
+  const names = new Set(inApp.map((p) => p.name));
+  for (const name of VENDORED_NOTICE_NAMES) {
+    if (!names.has(name)) {
+      errors.push(
+        `src/app/settings/licenses.json lacks the THIRD_PARTY_LICENSES.md §4 vendored notice "${name}"; run \`npm run gen:licenses\` (S1).`,
+      );
+    }
+  }
+  return errors;
+}
+
 /** Checks the `THIRD_PARTY_LICENSES.md` §5 notice for the opt-in model and ONNX Runtime files. */
 function auditModelNotice(markdown: string, modelsLock: unknown): string[] {
   const lock = asRecord(modelsLock);
@@ -514,7 +556,8 @@ function auditModelNotice(markdown: string, modelsLock: unknown): string[] {
  * S1 (PRD §10, ADR-0007 §8): the licence notices match what ships. Every direct production dependency has exactly one
  * npm row in `THIRD_PARTY_LICENSES.md` with its installed version and licence; every npm row names a direct
  * production dependency (no stale rows); every row's package, version and licence appear in B13's
- * `src/app/settings/licenses.json` (the in-app list, which `npm run gen:licenses` regenerates from the lockfile); and
+ * `src/app/settings/licenses.json` (the in-app list, which `npm run gen:licenses` regenerates from the lockfile), whose
+ * every package resolves to a non-empty licence text and which keeps both §4 vendored notices; and
  * the §5 opt-in model notice names the repo, revision, files and ONNX Runtime version pinned in
  * `scripts/models.lock.json`, all under allowlisted licences.
  */
@@ -571,6 +614,7 @@ export function auditLicenceNotices(inputs: LicenceNoticeInputs): string[] {
         );
       }
     }
+    errors.push(...auditLicenceTexts(inputs.licensesJson, inApp));
   }
 
   errors.push(...auditModelNotice(inputs.noticesMarkdown, inputs.modelsLock));

@@ -280,8 +280,15 @@ describe('scripts/check-deps.ts — licence-notice parity (S1, PRD §10)', () =>
       packages: [
         ...DIRECT.map((p) => ({ ...p, textKey: 't1' })),
         { name: 'pako', version: '2.1.0', license: '(MIT AND Zlib)', textKey: 't2' },
+        { name: 'perfect-freehand (vendored)', version: '1.2.3', license: 'MIT', textKey: 't1' },
+        {
+          name: 'fdlibm k_sin / k_cos (vendored)',
+          version: 'FreeBSD 0dd5a56',
+          license: 'SunPro',
+          textKey: 't3',
+        },
       ],
-      texts: { t1: 'MIT', t2: 'pako' },
+      texts: { t1: 'MIT', t2: 'pako', t3: 'fdlibm' },
     },
     modelsLock: LOCK,
   });
@@ -365,6 +372,52 @@ describe('scripts/check-deps.ts — licence-notice parity (S1, PRD §10)', () =>
         expect.stringContaining('src/app/settings/licenses.json: not a { packages'),
       ]);
     }
+  });
+
+  it('fails when a licenses.json textKey names no non-empty licence text (S1 nit 4)', () => {
+    const base = clean();
+    const json = base.licensesJson as {
+      packages: { name: string; textKey?: unknown }[];
+      texts: Record<string, string>;
+    };
+    const withTexts = (texts: unknown): string[] =>
+      auditLicenceNotices({ ...base, licensesJson: { ...json, texts } });
+    expect(withTexts({})).toHaveLength(json.packages.length);
+    expect(withTexts(null)).toHaveLength(json.packages.length);
+    expect(withTexts({ ...json.texts, t2: '  \n' })).toEqual([
+      'src/app/settings/licenses.json: "pako@2.1.0" has textKey "t2", which names no licence text; run `npm run gen:licenses` (S1).',
+    ]);
+    expect(withTexts({ ...json.texts, t3: 42 })).toEqual([
+      expect.stringContaining('"fdlibm k_sin / k_cos (vendored)@FreeBSD 0dd5a56" has textKey "t3"'),
+    ]);
+    for (const textKey of [undefined, '', 't9', '__proto__', 'toString', 7]) {
+      const errors = auditLicenceNotices({
+        ...base,
+        licensesJson: {
+          ...json,
+          packages: json.packages.map((p) => (p.name === 'react' ? { ...p, textKey } : p)),
+        },
+      });
+      expect(errors).toEqual([
+        `src/app/settings/licenses.json: "react@19.3.1" has textKey "${String(textKey)}", which names no licence text; run \`npm run gen:licenses\` (S1).`,
+      ]);
+    }
+  });
+
+  it('fails when either §4 vendored notice is missing from licenses.json (S1 nit 4)', () => {
+    const base = clean();
+    const json = base.licensesJson as { packages: { name: string }[] };
+    const without = (name: string): string[] =>
+      auditLicenceNotices({
+        ...base,
+        licensesJson: { ...json, packages: json.packages.filter((p) => p.name !== name) },
+      });
+    expect(without('perfect-freehand (vendored)')).toEqual([
+      'src/app/settings/licenses.json lacks the THIRD_PARTY_LICENSES.md §4 vendored notice "perfect-freehand (vendored)"; run `npm run gen:licenses` (S1).',
+    ]);
+    expect(without('fdlibm k_sin / k_cos (vendored)')).toEqual([
+      'src/app/settings/licenses.json lacks the THIRD_PARTY_LICENSES.md §4 vendored notice "fdlibm k_sin / k_cos (vendored)"; run `npm run gen:licenses` (S1).',
+    ]);
   });
 
   it('fails when the model notice drifts from models.lock.json or a model licence is not allowlisted', () => {
