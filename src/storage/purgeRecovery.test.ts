@@ -339,6 +339,129 @@ async function storedDocIds(store: LocalStore): Promise<string[]> {
   return [...ids].filter((id) => id.startsWith('nb:') || id.startsWith('pg:')).sort();
 }
 
+type Rig = ReturnType<typeof createRig>;
+
+/** One sweep; `repair` sets `scanOrphanPages`, as the engine does only for a Repair (Q3 R2). */
+function sweep(rig: Rig, inst: Instance, repair = false): ReturnType<typeof reconcilePurges> {
+  return rig.drive(
+    reconcilePurges(depsOf(inst, rig.scheduler), {
+      recoveredTitle: RECOVERED,
+      ...(repair ? { scanOrphanPages: true } : {}),
+    }),
+  );
+}
+
+async function libEntry(inst: Instance, notebookId: string) {
+  const libDoc = await inst.docStore.open('lib');
+  const entry = libraryOf(libDoc, inst.model).notebooks.get(notebookId);
+  inst.docStore.release('lib');
+  return entry;
+}
+
+/** `recoveredFrom` of every recovery copy in `lib`, sorted. */
+async function recoveredFromKeys(inst: Instance): Promise<string[]> {
+  const libDoc = await inst.docStore.open('lib');
+  const keys = libraryOf(libDoc, inst.model)
+    .notebooks.list({ includeTrashed: true, includePurged: true })
+    .flatMap((entry) => (entry.recoveredFrom === undefined ? [] : [entry.recoveredFrom]));
+  inst.docStore.release('lib');
+  return keys.sort();
+}
+
+/** Every page entry of a notebook (trashed and purged included) and the ids of its visible pages. */
+async function notebookPages(
+  inst: Instance,
+  notebookId: string,
+): Promise<{ readonly all: string[]; readonly visible: string[] }> {
+  const nbDoc = await inst.docStore.open(notebookDocId(notebookId));
+  const nb = notebookOf(nbDoc, inst.model);
+  const all = nb.pages.list({ includeTrashed: true, includePurged: true }).map((p) => p.id);
+  const visible = nb.pages.list().map((p) => p.id);
+  inst.docStore.release(notebookDocId(notebookId));
+  return { all, visible };
+}
+
+/** Each copied page's stroke bytes as sorted arrays, pages sorted, so page and stroke order do not matter. */
+function strokeSets(content: { readonly strokes: Uint8Array[][] }): number[][][] {
+  return content.strokes
+    .map((page) => page.map((bytes) => Array.from(bytes)).sort())
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+async function purgePageInNotebook(
+  inst: Instance,
+  notebookId: string,
+  pageId: string,
+): Promise<void> {
+  const nbDoc = await inst.docStore.open(notebookDocId(notebookId));
+  const nb = notebookOf(nbDoc, inst.model);
+  nb.pages.trash(pageId);
+  nb.pages.markPurged(pageId);
+  inst.docStore.release(notebookDocId(notebookId));
+  await inst.docStore.flush();
+}
+
+async function addStroke(
+  inst: Instance,
+  pageId: string,
+  strokeId: string,
+  byte: number,
+): Promise<void> {
+  const pgDoc = await inst.docStore.open(pageDocId(pageId));
+  pageOf(pgDoc, inst.model).setStroke(strokeId, new Uint8Array([byte]));
+  inst.docStore.release(pageDocId(pageId));
+  await inst.docStore.flush();
+}
+
+/** A `pg:` doc its notebook does not list (a true orphan): its header names `notebookId`. */
+async function seedOrphanPage(
+  inst: Instance,
+  pageId: string,
+  notebookId: string,
+  byte: number,
+): Promise<void> {
+  const pgDoc = await inst.docStore.open(pageDocId(pageId));
+  const pg = pageOf(pgDoc, inst.model);
+  pg.ensureMeta({ notebookId, pageId });
+  pg.setStroke(`s-${pageId}`, new Uint8Array([byte]));
+  inst.docStore.release(pageDocId(pageId));
+  await inst.docStore.flush();
+}
+
+/** A `lib` entry for a notebook whose `nb:` doc never reaches this device, then its purge. */
+async function purgedNotebookWithoutDoc(
+  rig: Rig,
+  inst: Instance,
+  notebookId: string,
+): Promise<void> {
+  const libDoc = await inst.docStore.open('lib');
+  libraryOf(libDoc, inst.model).notebooks.create({ id: notebookId, title: 'Missing Nb' });
+  inst.docStore.release('lib');
+  await inst.docStore.flush();
+  rig.clock.advance(10);
+  await purgeNotebookInLib(inst, notebookId);
+  rig.clock.advance(10);
+}
+
+/**
+ * Notebook X: live pg-a [11] and pg-p [22], all uploaded; pg-p then purged (its marker uploaded too);
+ * an unuploaded stroke [12] on pg-a; X purged. Only pg-a's work needs keeping.
+ */
+async function purgedNotebookWithUploadedPurgedPage(rig: Rig, inst: Instance): Promise<void> {
+  await createNotebook(inst, 'nb-x', 'Notebook X', [
+    { id: 'pg-a', stroke: ['s-a', 11] },
+    { id: 'pg-p', stroke: ['s-p', 22] },
+  ]);
+  await markUploaded(inst.store, [notebookDocId('nb-x'), pageDocId('pg-a'), pageDocId('pg-p')]);
+  rig.clock.advance(50);
+  await purgePageInNotebook(inst, 'nb-x', 'pg-p');
+  await markUploaded(inst.store, [notebookDocId('nb-x')]);
+  rig.clock.advance(50);
+  await addStroke(inst, 'pg-a', 's-a2', 12);
+  rig.clock.advance(50);
+  await purgeNotebookInLib(inst, 'nb-x');
+}
+
 describe("a copy another device made never stops this device's copy (B11-fix ruling 2)", () => {
   it("copies a notebook whose purge another device already recovered, with this device's strokes", async () => {
     const rig = createRig();
@@ -581,5 +704,74 @@ describe('orphan page repair sweep (Q3 ruling R2)', () => {
     const content = await copyContent(inst, copyId);
     expect(content.strokes).toEqual([[new Uint8Array([42, 43])]]);
     expect(await storedDocIds(inst.store)).not.toContain(pageDocId('pg-local'));
+  });
+});
+
+describe('the second pairing loop pairs only true orphans, and only for Repair (Q3 fix round 1, ruling 2)', () => {
+  it("gives a normal sweep's notebook copy only the source's pages that are not purged", async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-q3-r2a');
+    await purgedNotebookWithUploadedPurgedPage(rig, inst);
+
+    const res = await sweep(rig, inst);
+
+    expect(res.purged).toEqual(['nb-x']);
+    expect(res.recovered).toHaveLength(1);
+    const copyId = res.recovered[0] ?? 'missing';
+    expect((await libEntry(inst, copyId))?.pageCount).toBe(1);
+    const pages = await notebookPages(inst, copyId);
+    expect(pages.all).toHaveLength(1);
+    expect(pages.visible).toEqual(pages.all);
+    expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[11], [12]]]);
+    // pg-p's purged, uploaded content is copied nowhere: only the copy's docs are left.
+    expect(await storedDocIds(inst.store)).toEqual(
+      [notebookDocId(copyId), ...pages.all.map((id) => pageDocId(id))].sort(),
+    );
+  });
+
+  it('recovers nothing in a second normal sweep after that copy', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-q3-r2b');
+    await purgedNotebookWithUploadedPurgedPage(rig, inst);
+    const first = await sweep(rig, inst);
+    expect(first.recovered).toHaveLength(1);
+    const storedAfterFirst = await storedDocIds(inst.store);
+
+    const second = await sweep(rig, inst);
+
+    expect(second.recovered).toEqual([]);
+    expect(second.purged).toEqual([]);
+    expect(await recoveredFromKeys(inst)).toEqual(['nb-x']);
+    expect(await storedDocIds(inst.store)).toEqual(storedAfterFirst);
+  });
+
+  it('still copies true orphan pages in a Repair sweep, as visible pages of the copy', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-q3-r2c');
+    await purgedNotebookWithoutDoc(rig, inst, 'nb-miss');
+    await seedOrphanPage(inst, 'pg-o1', 'nb-miss', 71);
+    await seedOrphanPage(inst, 'pg-o2', 'nb-miss', 72);
+
+    const normal = await sweep(rig, inst);
+    expect(normal.recovered).toEqual([]);
+    expect(normal.purged).toEqual([]);
+    expect(await storedDocIds(inst.store)).toEqual([pageDocId('pg-o1'), pageDocId('pg-o2')]);
+
+    const repair = await sweep(rig, inst, true);
+    expect(repair.purged).toEqual(['nb-miss']);
+    expect(repair.recovered).toHaveLength(1);
+    const copyId = repair.recovered[0] ?? 'missing';
+    expect((await libEntry(inst, copyId))?.pageCount).toBe(2);
+    const pages = await notebookPages(inst, copyId);
+    expect(pages.visible).toHaveLength(2);
+    expect(pages.all).toEqual(pages.visible);
+    expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[71]], [[72]]]);
+    expect(await storedDocIds(inst.store)).toEqual(
+      [notebookDocId(copyId), ...pages.all.map((id) => pageDocId(id))].sort(),
+    );
+
+    const again = await sweep(rig, inst, true);
+    expect(again.recovered).toEqual([]);
+    expect(again.purged).toEqual([]);
   });
 });

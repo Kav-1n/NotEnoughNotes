@@ -61,6 +61,11 @@ export type ReconciledVoidMarker =
 
 export interface ReconcilePurgesOptions {
   readonly recoveredTitle: (originalTitle: string) => string;
+  /**
+   * Repair only (Q3 ruling R2): also sweep purged notebooks whose `nb:` doc is not stored but whose orphan
+   * `pg:` docs are, and copy pages the source notebook does not list (true orphans) into the recovery copy.
+   * A normal sweep leaves both alone.
+   */
   readonly scanOrphanPages?: boolean;
 }
 
@@ -270,6 +275,12 @@ interface RecoveryCopyResume {
   readonly reuse?: PurgeRecoveryIntent | undefined;
   /** Stored in the new intent; see {@link PurgeRecoveryIntent.forDeletedAt}. */
   readonly forDeletedAt?: HlcTimestamp;
+  /**
+   * Repair only (Q3 ruling R2, fix round 1 ruling 2): also pair the `pg:` ids in the watermark set that the
+   * source notebook does not list at all (true orphans). Pages the source lists, live, trashed or purged, are
+   * never paired this way.
+   */
+  readonly pairOrphanPages?: boolean;
 }
 
 function isPurgeRecoveryIntent(raw: unknown): raw is PurgeRecoveryIntent {
@@ -962,18 +973,24 @@ async function copyNotebookWithNewIdsInternal(
       }
     }
 
-    if (explicitFilter === null && targetWatermarkDocIds !== undefined) {
+    if (
+      explicitFilter === null &&
+      targetWatermarkDocIds !== undefined &&
+      resume.pairOrphanPages === true
+    ) {
       const seenPageIds = new Set(pageIdPairs.map((p) => p.oldPageId));
       for (const docId of targetWatermarkDocIds) {
-        if (docId.startsWith('pg:')) {
-          const oldPageId = docId.slice(3);
-          if (oldPageId.length > 0 && !seenPageIds.has(oldPageId)) {
-            seenPageIds.add(oldPageId);
-            pageIdPairs.push({
-              oldPageId,
-              newPageId: reusedPageId(oldPageId) ?? model.ids.newId(),
-            });
-          }
+        if (!docId.startsWith('pg:')) {
+          continue;
+        }
+        const oldPageId = docId.slice(3);
+        // True orphans only: a page the source lists is the loop above's to keep or leave out.
+        if (oldPageId.length > 0 && !seenPageIds.has(oldPageId) && !sourcePagesMap.has(oldPageId)) {
+          seenPageIds.add(oldPageId);
+          pageIdPairs.push({
+            oldPageId,
+            newPageId: reusedPageId(oldPageId) ?? model.ids.newId(),
+          });
         }
       }
     }
@@ -1511,7 +1528,11 @@ export async function reconcilePurges(
             origin: SYSTEM_ORIGIN,
           },
           docIds,
-          { reuse: pendingIntent, forDeletedAt: deletedAt },
+          {
+            reuse: pendingIntent,
+            forDeletedAt: deletedAt,
+            pairOrphanPages: options.scanOrphanPages === true,
+          },
         );
         cachedRecoveryMap = null;
         recovered.push(copied.result.notebookId);
