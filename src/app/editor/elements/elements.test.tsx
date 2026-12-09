@@ -946,4 +946,60 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('dismisses pending B3e save toasts and scrolls the rename field into view when opened (RC4-1)', async () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    const sId = services.ids.newId();
+    env.page.setStroke(sId, makeStroke());
+    env.setSelection({
+      empty: false,
+      pageId: 'p1',
+      strokeIds: [sId],
+      itemIds: [],
+      bounds: { x: 10, y: 10, w: 30, h: 30 },
+      hasInk: true,
+    });
+    await services.actions.invoke('selection.saveAsElement', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+    await services.actions.invoke('selection.saveAsElement', {
+      screen: 'editor',
+      source: 'toolbar',
+    });
+    expect(getActiveToast()?.action?.label).toBe('Rename');
+
+    const scrollSpy = vi.fn();
+    const origScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="compact" hand="right" />
+        </ServicesProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Element 1' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+
+      // Pending save toasts for Element 1 & Element 2 are dismissed immediately
+      expect(getActiveToast()).toBeNull();
+
+      // Wait for rAF focus + scrollIntoView
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      const input = screen.getByRole('textbox', { name: 'Rename Element' });
+      expect(document.activeElement).toBe(input);
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView;
+      ext.destroy();
+    }
+  });
 });

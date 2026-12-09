@@ -225,18 +225,28 @@ export function ElementsPopover({
   }, [services.library.accessor]);
 
   // Focus inline rename input when renamingId activates (e.g. from E3 toast Rename action or card menu).
+  // RC4-1: dismiss pending B3e save toasts so they don't cover the field at 320 pt, and scroll the field into view.
   useEffect(() => {
     if (!ui.open || ui.renamingId === null) {
       return;
     }
+    for (const el of services.library.accessor.elements.list()) {
+      dismissSaveToast(el.id);
+    }
+    dismissSaveToast(ui.renamingId);
     const raf = requestAnimationFrame(() => {
-      renameInputRef.current?.focus();
-      renameInputRef.current?.select();
+      const input = renameInputRef.current;
+      if (input === null) return;
+      input.focus();
+      input.select();
+      if (typeof input.scrollIntoView === 'function') {
+        input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     });
     return () => {
       cancelAnimationFrame(raf);
     };
-  }, [ui.open, ui.renamingId]);
+  }, [ui.open, ui.renamingId, services.library.accessor]);
 
   const dragBackdropRef = useRef<HTMLElement | null>(null);
 
