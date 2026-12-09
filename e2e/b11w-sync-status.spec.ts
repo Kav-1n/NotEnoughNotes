@@ -202,7 +202,22 @@ test.describe('offline and back', () => {
   });
 });
 
+/**
+ * WebKit logs a load that a navigation cancels as a JavaScript error, which Playwright reports as a `pageerror`:
+ * "Cannot load <url> due to access control checks." Both tests below leave the page (a reload, then the trip to Google
+ * and back). As the page hides, the scheduler runs its pending waits at once, so the search client can start its
+ * lazy runtime chunk just before the navigation cancels it, and a token request can still be in flight. The old page
+ * is gone by then and each test checks what the new page does, so only these two cancelled loads are allowed
+ * (train 10 CI; docs/KNOWN_ISSUES.md).
+ */
+const NAVIGATION_CANCELLED_LOAD =
+  /^(?:Cannot load http: \/+localhost:\d+\/(?:\S+\/)?assets\/[\w.-]+\.js|Fetch API cannot load https: \/+oauth2\.googleapis\.com\/token) due to access control checks\.$/;
+
 test.describe('the hour runs out', () => {
+  test.beforeEach(({ errorGuard }) => {
+    errorGuard.allowPageError(NAVIGATION_CANCELLED_LOAD);
+  });
+
   test('renews silently at the next start and comes back to the same page and zoom', async ({
     page,
     context,
