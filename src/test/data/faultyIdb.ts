@@ -19,10 +19,44 @@ export interface RecordedTransaction {
   readonly durability: IDBTransactionDurability;
 }
 
+/** Per-transaction state shared by the wrapped transaction, its stores and its requests. */
+interface TxState {
+  hung: boolean;
+  releaseCallbacks: ((mode: 'complete' | 'abort') => void)[];
+  /** Set by `forceCloseOnNextTxOn`: the transaction's first request aborts it and force-closes the connection. */
+  forceCloseOnRequest: boolean;
+}
+
 export interface FaultyIdbController {
   readonly indexedDB: IDBFactory;
   /** Fails the next `count` transactions (default 1) with `errorName`. */
   failNextTx(errorName: InjectedIdbErrorName, count?: number): void;
+  /**
+   * Fails the next `count` transactions (default 1) that open exactly `storeNames` (in any order) in `mode`, and no
+   * other transaction, with `errorName`.
+   */
+  failNextTxOn(
+    storeNames: readonly string[],
+    mode: IDBTransactionMode,
+    errorName: InjectedIdbErrorName,
+    count?: number,
+  ): void;
+  /**
+   * Drops the connection as a browser does when it closes a database by force: at the first request of the next
+   * transaction that opens exactly `storeNames` (in any order) in `mode`, that transaction aborts and the connection
+   * closes (`forceCloseDatabase`, which fires `close` once the aborted transaction has finished).
+   */
+  forceCloseOnNextTxOn(storeNames: readonly string[], mode: IDBTransactionMode): void;
+  /**
+   * Transaction faults armed by `failNextTx`, `failNextTxOn` or `forceCloseOnNextTxOn`, and `get` faults armed by
+   * `failNextGet`, that have not fired yet (0 once every one has).
+   */
+  pendingTxFaultCount(): number;
+  /**
+   * Fails the next `get(key)` on object store `storeName`, and aborts its transaction, with `errorName`; every other
+   * request and transaction runs normally (one read of one record fails, whatever else runs at the same time).
+   */
+  failNextGet(storeName: string, key: string, errorName: InjectedIdbErrorName): void;
   /** Fails `factory.open()` for the next `count` open attempts with `errorName`. */
   failNextOpen(errorName: InjectedIdbErrorName, count?: number): void;
   /** Injects a fault (`error`, `hang`, or `forceClose`) on the exact 1-based request number `n`. */
@@ -74,6 +108,30 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
   const recordedTransactions: RecordedTransaction[] = [];
 
   let pendingTxFault: { errorName: InjectedIdbErrorName; remaining: number } | null = null;
+  let pendingScopedTxFault: {
+    readonly scope: string;
+    readonly mode: IDBTransactionMode;
+    readonly errorName: InjectedIdbErrorName;
+    remaining: number;
+  } | null = null;
+  const scopeOf = (names: readonly string[]): string => [...names].sort().join('+');
+  let pendingScopedForceClose: {
+    readonly scope: string;
+    readonly mode: IDBTransactionMode;
+  } | null = null;
+  const pendingGetFaults: {
+    readonly storeName: string;
+    readonly key: string;
+    readonly errorName: InjectedIdbErrorName;
+  }[] = [];
+
+  function takeGetFault(storeName: string, key: unknown): DOMException | null {
+    const index = pendingGetFaults.findIndex(
+      (fault) => fault.storeName === storeName && fault.key === key,
+    );
+    const fault = index === -1 ? undefined : pendingGetFaults.splice(index, 1)[0];
+    return fault === undefined ? null : makeDomException(fault.errorName);
+  }
   let pendingOpenFault: { errorName: InjectedIdbErrorName; remaining: number } | null = null;
   const nthRequestFaults = new Map<number, RequestFaultAction>();
   let totalRequests = 0;
@@ -146,10 +204,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
     return proxyReq;
   }
 
-  function createHungRequest(
-    rawReq: IDBRequest,
-    txState: { hung: boolean; releaseCallbacks: ((mode: 'complete' | 'abort') => void)[] },
-  ): IDBRequest {
+  function createHungRequest(rawReq: IDBRequest, txState: TxState): IDBRequest {
     txState.hung = true;
     let releasedMode: 'complete' | 'abort' | null = null;
     let rawFinished: 'success' | 'error' | null = null;
@@ -241,7 +296,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
     rawDb: IDBDatabase,
     rawTx: IDBTransaction,
     txFaultError: DOMException | null,
-    txState: { hung: boolean; releaseCallbacks: ((mode: 'complete' | 'abort') => void)[] },
+    txState: TxState,
   ): IDBIndex {
     return new Proxy(rawIndex, {
       get(target, prop) {
@@ -273,7 +328,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
     rawDb: IDBDatabase,
     rawTx: IDBTransaction,
     txFaultError: DOMException | null,
-    txState: { hung: boolean; releaseCallbacks: ((mode: 'complete' | 'abort') => void)[] },
+    txState: TxState,
   ): IDBRequest {
     totalRequests += 1;
     const reqNum = totalRequests;
@@ -293,6 +348,15 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
       return createHungRequest(rawReq, txState);
     }
 
+    if (txState.forceCloseOnRequest) {
+      txState.forceCloseOnRequest = false;
+      const rawReq = invokeRaw();
+      // A browser's forced close aborts the connection's transactions; fake-indexeddb's waits for them instead.
+      rawTx.abort();
+      forceCloseDatabase(rawDb as unknown as typeof FakeIDBDatabase);
+      return rawReq;
+    }
+
     if (txFaultError !== null) {
       const rawReq = invokeRaw();
       return createFailingRequest(rawReq, txFaultError, rawTx);
@@ -306,7 +370,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
     rawDb: IDBDatabase,
     rawTx: IDBTransaction,
     txFaultError: DOMException | null,
-    txState: { hung: boolean; releaseCallbacks: ((mode: 'complete' | 'abort') => void)[] },
+    txState: TxState,
   ): IDBObjectStore {
     return new Proxy(rawStore, {
       get(target, prop) {
@@ -323,6 +387,12 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
           typeof val === 'function'
         ) {
           return (...args: unknown[]): unknown => {
+            const getFault = prop === 'get' ? takeGetFault(target.name, args[0]) : null;
+            if (getFault !== null) {
+              totalRequests += 1;
+              const rawReq = (val as (...a: unknown[]) => IDBRequest).apply(target, args);
+              return createFailingRequest(rawReq, getFault, rawTx);
+            }
             return interceptStoreOrIndexRequest(
               () => (val as (...a: unknown[]) => IDBRequest).apply(target, args),
               rawDb,
@@ -343,10 +413,12 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
     rawTx: IDBTransaction,
     rawDb: IDBDatabase,
     txFaultError: DOMException | null,
+    forceCloseOnRequest = false,
   ): IDBTransaction {
-    const txState: { hung: boolean; releaseCallbacks: ((mode: 'complete' | 'abort') => void)[] } = {
+    const txState: TxState = {
       hung: false,
       releaseCallbacks: [],
+      forceCloseOnRequest,
     };
     const storeCache = new Map<string, IDBObjectStore>();
 
@@ -507,8 +579,28 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
             const durability: IDBTransactionDurability = options?.durability ?? 'default';
             recordedTransactions.push({ storeNames: names, mode, durability });
 
+            let forceCloseOnRequest = false;
+            if (
+              pendingScopedForceClose !== null &&
+              pendingScopedForceClose.mode === mode &&
+              pendingScopedForceClose.scope === scopeOf(names)
+            ) {
+              pendingScopedForceClose = null;
+              forceCloseOnRequest = true;
+            }
+
             let txFaultError: DOMException | null = null;
-            if (pendingTxFault !== null && pendingTxFault.remaining > 0) {
+            if (
+              pendingScopedTxFault !== null &&
+              pendingScopedTxFault.mode === mode &&
+              pendingScopedTxFault.scope === scopeOf(names)
+            ) {
+              pendingScopedTxFault.remaining -= 1;
+              txFaultError = makeDomException(pendingScopedTxFault.errorName);
+              if (pendingScopedTxFault.remaining <= 0) {
+                pendingScopedTxFault = null;
+              }
+            } else if (pendingTxFault !== null && pendingTxFault.remaining > 0) {
               const errName = pendingTxFault.errorName;
               pendingTxFault.remaining -= 1;
               if (pendingTxFault.remaining <= 0) {
@@ -524,7 +616,7 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
             }
 
             const rawTx = target.transaction(names, mode, options);
-            return wrapTransaction(rawTx, target, txFaultError);
+            return wrapTransaction(rawTx, target, txFaultError, forceCloseOnRequest);
           };
         }
         const val = Reflect.get(target, prop, target) as unknown;
@@ -646,6 +738,33 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
       pendingTxFault = count > 0 ? { errorName, remaining: count } : null;
     },
 
+    failNextTxOn(
+      storeNames: readonly string[],
+      mode: IDBTransactionMode,
+      errorName: InjectedIdbErrorName,
+      count = 1,
+    ): void {
+      pendingScopedTxFault =
+        count > 0 ? { scope: scopeOf(storeNames), mode, errorName, remaining: count } : null;
+    },
+
+    forceCloseOnNextTxOn(storeNames: readonly string[], mode: IDBTransactionMode): void {
+      pendingScopedForceClose = { scope: scopeOf(storeNames), mode };
+    },
+
+    pendingTxFaultCount(): number {
+      return (
+        (pendingTxFault?.remaining ?? 0) +
+        (pendingScopedTxFault?.remaining ?? 0) +
+        (pendingScopedForceClose !== null ? 1 : 0) +
+        pendingGetFaults.length
+      );
+    },
+
+    failNextGet(storeName: string, key: string, errorName: InjectedIdbErrorName): void {
+      pendingGetFaults.push({ storeName, key, errorName });
+    },
+
     failNextOpen(errorName: InjectedIdbErrorName, count = 1): void {
       pendingOpenFault = count > 0 ? { errorName, remaining: count } : null;
     },
@@ -666,6 +785,9 @@ export function createFaultyIdb(baseFactory?: IDBFactory): FaultyIdbController {
 
     clearFaults(): void {
       pendingTxFault = null;
+      pendingScopedTxFault = null;
+      pendingScopedForceClose = null;
+      pendingGetFaults.length = 0;
       pendingOpenFault = null;
       nthRequestFaults.clear();
     },

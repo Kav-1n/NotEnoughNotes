@@ -26,7 +26,8 @@ import {
   localDocIds,
   reconstructionProblems,
 } from '@/test/sync/oracle';
-import { ORPHAN_RELINK_AFTER_MS } from '../config';
+import { ORPHAN_RELINK_AFTER_MS, RECONCILE_INTERVAL_MS } from '../config';
+import { metaGet } from './records';
 
 installUnhandledRejectionGuard();
 
@@ -96,6 +97,16 @@ function expireDriveTrash(
     sim.drive.adminDelete(sim.account.sub, file.id);
   }
   return expired.length;
+}
+
+/** When the device last finished a full reconciliation (its own clock). */
+async function lastReconcileAt(sim: Simulator, device: SimDevice): Promise<unknown> {
+  return sim.drain(
+    device
+      .services()
+      .store.tx(['meta'], 'readonly', async (t) => metaGet(t, 'sync.lastReconcileAt')),
+    'last reconcile',
+  );
 }
 
 /** Syncs the devices in turn (`converge` would also bring back the devices kept offline). */
@@ -936,6 +947,178 @@ describe('purge reconciliation (ADR-0004 §10)', () => {
         expect(entry !== undefined && isPurgeValid(entry)).toBe(true);
         expect(b.events).toEqual([]);
         expect(await localDocIds(sim, b)).not.toContain(notebookDocId(notebookId));
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it("clears an orphan page of a purged notebook whose nb: doc never reached this device on resolve('repair') (Q3 R2)", async () => {
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9154,
+        prefix: 'q3-r2-orphan-repair',
+      });
+      try {
+        await sim.settle();
+        const [a, b] = [sim.device(0), sim.device(1)];
+        const { notebookId, pageId } = await createNotebook(a, 'Orphan Target');
+        await addStroke(a, pageId, 's1');
+        await sim.converge();
+
+        // Purge on a, then simulate b receiving `lib` tombstone + `pg:` without `nb:` (e.g. local orphan `pg:` left behind).
+        await trashNotebook(a, notebookId);
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        await sim.sync(1);
+        expect(await localDocIds(sim, b)).not.toContain(pageDocId(pageId));
+
+        // Seed an orphan `pg:` doc on b whose `nb:` doc is absent (simulating partial delivery before purge).
+        const orphanPageId = b.services().ids.newId();
+        await b.edit(pageDocId(orphanPageId), (doc, services) => {
+          const pg = pageOf(doc, services.model);
+          pg.ensureMeta({ notebookId, pageId: orphanPageId });
+          pg.setStroke('orphan-stroke', new Uint8Array([9, 8, 7]));
+        });
+        await b.services().docStore.flush();
+        expect(await localDocIds(sim, b)).toContain(pageDocId(orphanPageId));
+
+        // Normal sync does not scan orphan pages; `resolve('repair')` does, recovering unuploaded strokes first.
+        await sim.drain(b.engine().handle.resolve('repair'), 'repair');
+        await sim.settle();
+        expect(await localDocIds(sim, b)).not.toContain(pageDocId(orphanPageId));
+
+        // The unuploaded orphan stroke was recovered into a new notebook before purging the orphan `pg:` doc.
+        const recovered = b
+          .services()
+          .library()
+          .notebooks.list()
+          .filter((n) => n.recoveredFrom === notebookId);
+        expect(recovered).toHaveLength(1);
+        // The copy holds the orphan's stroke, byte for byte (Q3 fix round 1, ruling 4).
+        expect((await allStrokes(b)).get('orphan-stroke')).toEqual([new Uint8Array([9, 8, 7])]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+
+    it('a normal full reconciliation leaves that orphan page and its stroke alone and makes no copy (Q3 fix round 1, ruling 4)', async () => {
+      const { sim } = await createSimHarness({
+        devices: 2,
+        seed: 9157,
+        prefix: 'q3-r2-orphan-normal',
+      });
+      try {
+        await sim.settle();
+        const [a, b] = [sim.device(0), sim.device(1)];
+        const { notebookId, pageId } = await createNotebook(a, 'Orphan Target');
+        await addStroke(a, pageId, 's1');
+        await sim.converge();
+        await trashNotebook(a, notebookId);
+        await purgeNotebook(sim, a, notebookId);
+        await sim.sync(0);
+        await sim.sync(1);
+        expect(await localDocIds(sim, b)).not.toContain(notebookDocId(notebookId));
+
+        const orphanPageId = b.services().ids.newId();
+        await b.edit(pageDocId(orphanPageId), (doc, services) => {
+          const pg = pageOf(doc, services.model);
+          pg.ensureMeta({ notebookId, pageId: orphanPageId });
+          pg.setStroke('orphan-stroke', new Uint8Array([9, 8, 7]));
+        });
+        await b.services().docStore.flush();
+
+        // A full reconciliation falls due: it sweeps, but only Repair scans for orphan pages.
+        const before = await lastReconcileAt(sim, b);
+        await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
+        await sim.sync(1);
+        expect(await lastReconcileAt(sim, b)).not.toEqual(before);
+
+        expect(await localDocIds(sim, b)).toContain(pageDocId(orphanPageId));
+        expect((await readStrokes(b, orphanPageId)).get('orphan-stroke')).toEqual(
+          new Uint8Array([9, 8, 7]),
+        );
+        const copies = await editLibrary(b, (library) =>
+          library.notebooks
+            .list({ includeTrashed: true })
+            .filter((entry) => entry.recoveredFrom === notebookId),
+        );
+        expect(copies).toEqual([]);
+      } finally {
+        await sim.dispose();
+      }
+    }, 60_000);
+  });
+
+  describe("a purged page's own work survives its notebook's purge (Q3 fix round 1, ruling 3; D8)", () => {
+    it('keeps strokes written on a page that is on screen here while another device deletes the page, then its notebook, forever', async () => {
+      const { sim } = await createSimHarness({ devices: 2, seed: 9156, prefix: 'q3-f3-remote' });
+      try {
+        await sim.settle();
+        const [a, b] = [sim.device(0), sim.device(1)];
+        const { notebookId, pageId } = await createNotebook(a, 'Seminar');
+        const keptPageId = await addPage(a, notebookId);
+        await addStroke(a, pageId, 'p-shared');
+        await addStroke(a, keptPageId, 'k-shared');
+        await sim.converge();
+
+        // The page is on screen on b: every sweep on b skips it while it is open.
+        const services = b.services();
+        await sim.drain(services.docStore.open(pageDocId(pageId)), 'hold the page open');
+        try {
+          await trashPage(a, notebookId, pageId);
+          await purgePage(sim, a, notebookId, pageId);
+          await sim.sync(0);
+          await sim.sync(1);
+          // b holds the page's purge marker, and the page's doc, which is still open.
+          const marker = await pageEntryOf(b, notebookId, pageId);
+          expect(marker !== undefined && isPurgeValid(marker)).toBe(true);
+          expect(await localDocIds(sim, b)).toContain(pageDocId(pageId));
+
+          // b keeps writing on the open page, then a deletes the notebook forever.
+          await sim.advance(MINUTE);
+          await addStroke(b, pageId, 'p-late');
+          await sim.sync(1);
+          await sim.advance(MINUTE);
+          await trashNotebook(a, notebookId);
+          await purgeNotebook(sim, a, notebookId);
+          await sim.sync(0);
+          await sim.sync(1);
+          expect(await localDocIds(sim, b)).toContain(pageDocId(pageId));
+        } finally {
+          services.docStore.release(pageDocId(pageId));
+        }
+
+        // The page is closed; the next sweep (the daily reconciliation here) handles the notebook.
+        await sim.advance(RECONCILE_INTERVAL_MS + MINUTE);
+        await sim.sync(1);
+        await sim.converge();
+
+        for (const device of [a, b]) {
+          const label = `device ${String(device.index)}`;
+          const copies = await editLibrary(device, (library) =>
+            library.notebooks
+              .list({ includeTrashed: true })
+              .filter((entry) => entry.recoveredFrom === notebookId),
+          );
+          expect(
+            copies.map((entry) => entry.title),
+            label,
+          ).toEqual(['Recovered Seminar']);
+          const [copy] = copies;
+          expect(copy, label).toBeDefined();
+          if (copy !== undefined) {
+            // The purged page comes back as a visible page of the copy, next to the live one.
+            expect(await readPages(device, copy.id), label).toHaveLength(2);
+          }
+          const strokes = await allStrokes(device);
+          expect(strokes.get('p-late'), label).toEqual([strokeBytes('p-late')]);
+          expect(strokes.get('k-shared'), label).toEqual([strokeBytes('k-shared')]);
+          const local = await localDocIds(sim, device);
+          expect(local, label).not.toContain(notebookDocId(notebookId));
+          expect(local, label).not.toContain(pageDocId(pageId));
+          expect(await reconstructionProblems(sim, device), label).toEqual([]);
+        }
+        expect(await convergenceProblems(sim)).toEqual([]);
       } finally {
         await sim.dispose();
       }
