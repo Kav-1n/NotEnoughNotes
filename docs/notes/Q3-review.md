@@ -558,3 +558,127 @@ Probe outputs are in `/tmp/nen-q3r/*.out`. Storage probes ran against the real m
   - One at a time, each restored with `git checkout -- <file>` right after its one test file.
   - The last M5 pass (23:52–23:53 UTC, load 31–33) ran without a `timeout` wrapper; both files finished in under 25 s.
 - Before the commit, `git status --short` showed only this file.
+
+
+## Re-check 1
+
+VERDICT: PASS
+
+- **Reviewer:** Gemini 4 Neon (Orca task `task_b4b330a80082`). **Fixer:** claude-opus-5-5 (fix round 1).
+- **When:** 2026-12-09 05:58 UTC to 06:16 UTC.
+- **Re-checked:** branch `Kav-1n/q3-faults` at `a0fb8bf`, worktree `q3-faults`, port 5897.
+- **Range:** `664271c..a0fb8bf` (22 commits, no merge commits, 13 files changed, +5090/−865). Against `5e0bc0d`, 16
+  files changed (+6966/−30); the only production files touched are `src/storage/purge.ts` and `src/sync/engine/purge.ts`
+  (R2, rulings 2, 3 and Q3-F4).
+- **Issues:** 0 new issues (0 blocker, 0 major, 0 minor, 0 nits); 0 of 15 original issues unfixed (15/15 fixed).
+
+### 1. Light checks and gate verification
+
+Each light check ran directly in the foreground, one at a time, under `nice -n 10` and `timeout`, after `. scripts/env.sh`.
+
+| Check | Load avg (1 min, before → after) | Elapsed | Result |
+|---|---|---|---|
+| `npm run typecheck` | 35.82 → 58.41 | 137 s | **PASS** (4/4 TypeScript projects) |
+| `npm run lint` | 57.98 → 34.60 | 251 s | **PASS** (0 warnings) |
+| `npx vitest run src/storage/purgeRecovery.test.ts --maxWorkers=2` | 34.79 → 33.05 | 2 s (Vitest 1.82 s) | **PASS** (24/24) |
+| `npx vitest run src/sync/engine/purge.test.ts --maxWorkers=2` | 31.02 → 30.61 | 8 s (Vitest 7.78 s) | **PASS** (19/19) |
+| `NEN_FC_RUNS=25 npx vitest run src/test/faults/invariants-d.test.ts --maxWorkers=2` | 28.22 → 29.65 | 3 s (Vitest 2.28 s) | **PASS** (21/21; slowest D6 286 ms) |
+| `NEN_FC_RUNS=25 npx vitest run src/test/faults/invariants-s.test.ts --maxWorkers=2` | 29.28 → 35.28 | 18 s (Vitest 16.58 s) | **PASS** (12/12; slowest S5 gzip 5,995 ms, S10 5,816 ms) |
+| `NEN_FC_RUNS=25 npx vitest run src/test/faults/audio-and-archives.test.ts --maxWorkers=2` | 34.05 → 34.05 | 3 s (Vitest 2.08 s) | **PASS** (12 passed + 2 expected fail Q3-F5 = 14) |
+| `npx playwright test --list` | 31.77 | — | **PASS**: 988 tests in 43 files (all 41 `e2e/*.spec.ts` present, 0 missing; 18 entries for `q3-faults.spec.ts`) |
+| `npm run build:e2e` (`dist-e2e` was older than `a0fb8bf`) | 30.90 → 30.74 | 5 s | **PASS** |
+| `E2E_PORT=5897 E2E_WORKERS=2 npx playwright test e2e/q3-faults.spec.ts --project chromium-landscape --workers=2` | 30.28 → 30.90 | 33 s (PW 31.9 s) | **PASS** (6/6) |
+| same for `--project webkit-landscape` | 29.23 → 30.57 | 38 s (PW 36.5 s) | **PASS** (6/6) |
+| same for `--project webkit-portrait` | 28.36 → 21.68 | 36 s (PW 34.9 s) | **PASS** (6/6) |
+
+**Gate verification (`npm run test:faults`):**
+- `git diff --stat 5430a70 a0fb8bf -- src scripts package.json vitest.config.ts` is **empty**: the gate ran on the exact
+  `src/`, `scripts/`, `package.json`, and `vitest.config.ts` tree of `a0fb8bf` (`scripts/fault-audit.ts:36-40` runs only
+  Vitest on the three fault files; later commits changed only `e2e/q3-faults.spec.ts` and docs, verified above). No
+  re-queue of `test:faults` was needed.
+- Verified `~/.local/state/NotEnoughNotes/ci-logs/q3-faults-20261209-043016.log`: head `5430a70`, clean tree, exit 0 in
+  221.0 s (load 43.70), base seed `1614026813`, 3 files, 45 passed | 2 expected fail (47). Every figure in
+  `docs/notes/Q3.md:15-38` matches the log verbatim: D6 1,000 runs (0/5,283 strokes lost), S10 1,000 runs (0/4,325 strokes
+  lost, 0 convergence failures, 1,451 IDB faults), S5 100 runs, E1 25 runs, S1 p95 11.5 ms (budget 50.0 ms, baseline
+  6.6 ms), B8 audio lost 0.0 ms (bound 1,000.0 ms).
+
+### 2. Original 15 issues status
+
+| # | Original issue | Status | Evidence |
+|---|---|---|---|
+| 1 | BLOCKER: E2E file loads no tests | **Fixed** | `e2e/q3-faults.spec.ts:257-262` (`q3ProjectsOnly(testInfo)` called inside each test). `npx playwright test --list` lists 988 tests in 43 files (all 41 `e2e/*.spec.ts` + 2 subdir specs; 18 in `q3-faults.spec.ts`). 6/6 pass on `chromium-landscape`, `webkit-landscape`, and `webkit-portrait`. |
+| 2 | MAJOR: pairing loop resurrects deleted pages | **Fixed** | `src/storage/purge.ts:993-1010` pairs only true orphans (`!seenPageIds.has(oldPageId) && !sourcePagesMap.has(oldPageId)`) in every sweep that makes a recovery copy (Q3-F4 ruling); Repair keeps its extra reach (`purge.ts:1529-1538`). `src/storage/purgeRecovery.test.ts:1186-1214` tests three normal sweeps in a row (1 copy, no "Recovered Recovered", every page once, validly purged page never paired). Confirmed by `M-Issue2` and `M-Q3F4` mutations. |
+| 3 | MAJOR: base D8 loss (Q3-F3) | **Fixed** | `src/storage/purge.ts:1299-1326` (`purgedPagesWithLocalWork`), `:1554-1564` (`keepPurgedPageIds` + crash-resume intent preservation), `:831-837` & `:1052` (`clearTrashOf`). Tests at `src/storage/purgeRecovery.test.ts:965-1098` (unuploaded, clean-out, `lastLocalAt`, and 2 crash-resume cases) and `src/sync/engine/purge.test.ts:1052-1126` (remote 2-device trigger). Confirmed by `M-Q3F3-lastLocalAt` and `M-Q3F3-keep` mutations. |
+| 4 | MAJOR: R2 sweep tests miss broken sweeps | **Fixed** | `src/storage/purgeRecovery.test.ts:793-895` (0 key scans / 0 `pg:` decodes in normal sweep; K1 uploaded orphan after purge; K2 before purge) and `src/sync/engine/purge.test.ts:998`, `:1004-1049` (recovered stroke bytes; normal full reconciliation leaves orphan untouched). Coverage recorded at `9bed692` (both purge files unchanged since): `src/storage/purge.ts` 95.7% lines / 88.86% branches, `src/sync/engine/purge.ts` 88.97% lines / 82.94% branches. Confirmed by `M-R2-gate` and `M-Q3F3-lastLocalAt`. |
+| 5 | MAJOR: D2 never faults compaction Step 3 | **Fixed** | `src/test/faults/invariants-d.test.ts:337-495` holds compaction between Step 1 and Step 3 (`bootD2`), tests sibling compaction conflict (`:424-450`) and Step-3 `AbortError`, `QuotaExceededError`, `forceClose`, and `ConstraintError` (`:452-495`). Confirmed by `docStore.ts:1238` mutation. |
+| 6 | MAJOR: S4 crashes after token commit | **Fixed** | `src/test/faults/invariants-s.test.ts:479-569` crashes right after a pulled file applies (`pull:applied`) and fails the next apply tx, asserting `sync.pageToken` stays unchanged until the clean retry applies each file once. Confirmed by `pull.ts:670` mutation. |
+| 7 | MAJOR: B11v passes when every import throws | **Fixed** | `src/test/faults/audio-and-archives.test.ts:586-1018` adds a no-fault control block, retried `AbortError`/`QuotaExceededError` and hard `ConstraintError` on notebook `k+1` (verifying notebooks `1..k` intact and library clean), version restore fault cases, and the two ruled Q3-F5 `it.fails` cases (`:791`, `:997`). Confirmed by `purge.ts:1212` mutation (9 failed). |
+| 8 | MAJOR: browser E2E asserts happy path | **Fixed** | `e2e/q3-faults.spec.ts:264-662`: 6 tests with exact stroke counts — D11 unload stash under IDB write refusal on reload (`:265`, with E2 held pen) and `closeTab` (`:301`), B14 abort + control (`:333`), E4 two-iPad FakeDrive deferral (`:457`), leader tab handoff under Drive 503 (`:539`), and offline + IDB Quota + Drive 503 + second iPad convergence (`:601`). Confirmed by E4 and offline mutations. |
+| 9 | MAJOR: S-suite gaps and vacuous S8 | **Fixed** | `src/test/faults/invariants-s.test.ts`: S1 (`:342-426`, 503/429/401+renewal+hang), S5 (`:571-770`, 3 blocks: retry/quarantine/Repair property, forged `sha` at rest, >64 MiB gzip bomb), S6 (`:772-829`, 3-day clock skew), S7 (`:831-935`, Drive full, 403 scope, revoked token, sign-out, account switch, each with IDB faults), S8 (`:937-1021`, `sync/v2` halts pushes + v2 container unsupported), S10 (`:1054-1129`, composed IDB tx faults). Confirmed by `factory.ts:438` and `compactor.ts:337` mutations. |
+| 10 | MAJOR: hard-coded gate metrics and stale run | **Fixed** | `scripts/fault-audit.ts:178-293` reads `test-results/q3-fault-summary.jsonl`, enforces runs, checked/lost strokes, convergence, `idbFaults`, S1 p95 budget, and B8 audio loss bound, with no constant success strings. Gate log `q3-faults-20261209-043016.log` ran on `5430a70` (code-identical to `a0fb8bf`). |
+| 11 | MAJOR: weak B8 audio attacks | **Fixed** | `src/test/faults/audio-and-archives.test.ts:100-355`: holds `nen-audio-rec:<id>` Web Lock (verified untouched), drops lock, verifies `audioLossMs <= 1_000` (0 ms), ordered chunk bytes, and `sha256Hex` `blobHash`; fault test asserts `failedFlushes > 0`, intact chunks, and full recovery on a healthy second boot. Confirmed by `recovery.ts:54` mutation. |
+| 12 | MAJOR: D-suite attacks inject no fault | **Fixed** | `src/test/faults/invariants-d.test.ts`: D6 (`:653-767`, real tab kills via `crash()` + stashes), D8 (`:851-915`, void markers), D9 (`:917-1051`, persisted flags under retried faults + stashed text burst), D10 (`:1053-1162`, crash + older recovered op), D11 (`:1164-1320`, quota, overlapping stashes, compare-and-remove race), plus E1 (`:1322-1403`) and E3 (`:1405-1482`). Confirmed by `docStore.ts:2313` mutation (8 failed). |
+| 13 | MINOR: KNOWN_ISSUES Resolved entry inaccurate | **Fixed** | `docs/KNOWN_ISSUES.md:49-50` keeps B2/Q3 Open ("Repair has no UI entry yet (`src/app/sync/ui/problems.ts:13`)"); `:503-513` adds the ruled Q3-F5 Open line covering all 6 required points with verified `file:line` citations (`origins.ts:53-56`, `push.ts:448-467`, `541-545`). `deleteHelpers.ts` and `docStore.ts` remain untouched. |
+| 14 | MINOR: repro line drops seed and path | **Fixed** | `src/test/faults/fcConfig.ts:82-150` switches to `fc.check`, formats `reproLine` with `NEN_FC_SEED` and `NEN_FC_PATH` from `RunDetails`, and replays `regressionSeeds` even when `NEN_FC_SEED` is set. |
+| 15 | MINOR: R4 hygiene | **Fixed** | `REGRESSION_SEEDS_D` (`invariants-d.test.ts:72`) and `REGRESSION_SEEDS_S` (`invariants-s.test.ts:72`) are wired and replayed; S1 uses `max(50 ms, 3 × baseline)`; every `it`/`it.each`/`it.fails` in all three fault files has an explicit timeout; `fault-audit.ts` uses `--maxWorkers=1`. |
+
+### 3. New issues (numbered from 16)
+
+None.
+
+### 4. Mutation table (independent `/tmp` mirror, never mutating the worktree)
+
+Every mutation ran in `/tmp/nen-q3rc1-mut` (`git archive HEAD` + `cp -al node_modules`), restored after each run, and
+`/tmp/nen-q3rc1-mut` was deleted when finished. Every mutation turned its target tests **RED**.
+
+| Scope | Mutation (`file:line`) | Suite run | Result |
+|---|---|---|---|
+| Item 1 / Q3-F4 | `src/storage/purge.ts:993`, `:1590` — put back Repair-only condition on true-orphan pairing | `src/storage/purgeRecovery.test.ts` | **RED** (5/24 failed: Q3-F4, both crash-resume tests, 3-sweeps test, idle-orphan test) |
+| Item 1 / Q3-F3 + K1 | `src/storage/purge.ts:1285` — disable `lastLocalAt` check (`false &&`) | `src/storage/purgeRecovery.test.ts` | **RED** (2/24 failed: K1 and Q3-F3 `lastLocalAt` test) |
+| Item 1 / Q3-F3 | `src/storage/purge.ts:1320` — `hasUnuploadedOrLaterLocalChanges(...)` → `false` | `src/storage/purgeRecovery.test.ts` | **RED** (4/24 failed: Q3-F3, `lastLocalAt` test, both crash-resume tests) |
+| Item 1 / Issue 2 | `src/storage/purge.ts:1002` — drop `!sourcePagesMap.has(oldPageId)` | `src/storage/purgeRecovery.test.ts` | **RED** (3/24 failed: normal-sweep non-purged count, 2nd sweep quiet, 3 sweeps in a row) |
+| Item 1 / R2 gate | `src/sync/engine/purge.ts:620` — drop `ctx.forceRetry &&` | `src/sync/engine/purge.test.ts` | **RED** (1/19 failed: normal full reconciliation leaves orphan alone) |
+| Issue 5 / D2 | `src/storage/docStore.ts:1238` — Step-3 concurrency guard → `false && (...)` | `src/test/faults/invariants-d.test.ts -t "D2:"` | **RED** (1 failed: sibling compaction conflict) |
+| Issue 6 / S4 | `src/sync/engine/pull.ts:670` — move `processChanges` below `sync.pageToken` commit | `src/test/faults/invariants-s.test.ts -t "S4:"` | **RED** (1 failed: S4) |
+| Issue 7 / B11v | `src/storage/purge.ts:1212` — drop `model` arg in `writeCopiedNotebookDoc` | `src/test/faults/audio-and-archives.test.ts -t "B11v"` | **RED** (9 failed: control, abort/quota/ConstraintError, Q3-F5, version restore) |
+| Issue 9 / S8 | `src/sync/engine/factory.ts:438` — drop `!ctx.updateRequired &&` | `src/test/faults/invariants-s.test.ts -t "S8:"` | **RED** (1 failed: S8) |
+| Issue 9 / S6 | `src/sync/engine/compactor.ts:337` — `ctx.deps.clock.now()` instead of Drive `date` | `src/test/faults/invariants-s.test.ts -t "S6:"` | **RED** (1 failed: S6) |
+| Issue 11 / B8 | `src/features/audio/recovery.ts:54` — `if (false && lock === null)` | `src/test/faults/audio-and-archives.test.ts -t "leaves a live tab"` | **RED** (1 failed: B8 held-lock test) |
+| Issue 12 / D6+D11 | `src/storage/docStore.ts:2313` — `if (true \|\| stashStorage === null)` in `stashUncommitted` | `src/test/faults/invariants-d.test.ts` | **RED** (8/21 failed: D1, D6, D9, D10, D11 ×2, E1, E3) |
+| Issue 8 / E2E E4 | `src/engine/core/engine.ts:1019` — `beginContact: () => () => {}` (+ rebuild `dist-e2e`) | `e2e/q3-faults.spec.ts -g "E4:" --project chromium-landscape` | **RED** (`e2e/q3-faults.spec.ts:494`: `["changes", "getMedia", "getMedia"]` vs `[]`) |
+| Issue 8 / E2E offline | `src/sync/engine/factory.ts:564` — `offline: offline` (+ rebuild `dist-e2e`) | `e2e/q3-faults.spec.ts -g "offline and back" --project chromium-landscape` | **RED** (`e2e/q3-faults.spec.ts:620`: expected `"offline"`, received `"synced"`) |
+
+### 5. Composition (`git merge-tree --write-tree --name-only HEAD <ref>`)
+
+| Target branch | Target SHA | Exit | Conflicts |
+|---|---|---|---|
+| `Kav1n/feat-notenoughnotes-ipad-app` | `da18bd8` | 0 | None (tree `ff7b6b24ed03…`) |
+| `Kav1n/cp19-candidate` | `968a877` | 0 | None (tree `8b4872827bf2…`) |
+| `Kav-1n/d4a-tokens` | `7de2698` | 0 | None (tree `7265a8d1a24c…`) |
+| `Kav-1n/b7f-pdf-size` | `26188dc` | 0 | None (tree `237849c87467…`) |
+
+### 6. Checked and fine
+
+- **D8 data safety in `src/storage/purge.ts` and `src/sync/engine/purge.ts`:** recover-before-purge holds; live notebooks
+  and pages without valid tombstones are untouched; crashes between recovery and purge preserve `keepPurgedPageIds` via
+  `pendingIntent.pageIds` (`purge.ts:1559-1564`); normal sweeps remain O(1) when `nb:` is absent (`purge.ts:1529-1532`).
+- **Allowed paths & R6:** only `src/storage/purge.ts` and `src/sync/engine/purge.ts` changed in production code; no
+  timing constants changed; `src/storage/deleteHelpers.ts` and `src/storage/docStore.ts` are untouched; `package.json`
+  gained only `"test:faults"`.
+- **Note accuracy (`docs/notes/Q3.md`):** Outcome line, stale `339ed7d` reference, and "no data-loss findings" are
+  corrected; gate numbers match `q3-faults-20261209-043016.log`; failure-proof table matches the code and our 14
+  independent mutations. (Minor observation, not a finding: `Q3.md:205` says `reproLine` prints "seed, path and runs",
+  whereas `fcConfig.ts:90` prints seed and path without runs, matching Q3 §5's required format.)
+- **R4 timing under load:** all three fault Vitest files passed well under 25 s per file and 20 s per test at load
+  28–35.
+
+### 7. Unverified
+
+- **Real iPad (unverified by design):** standalone Home Screen swipe-kill (`D11` `pagehide` stash), offline multi-device
+  edit on iPad + desktop (`SYNC-2`/`SYNC-3`), and `E4` deferral with a real Apple Pencil (and whether a mouse hold sets
+  `canvasActive`).
+- **Documented gaps in `docs/notes/Q3.md` ("Unverified"):** `k='ver'` version pin under clock skew / remote GC, B8 audio
+  blob sync under Drive faults, browser-level text bursts and audio chunks in flight under faults, E4's Drive client gate
+  (`factory.ts:320`) and apply quiet (`pull.ts:379`) in the browser (FakeDrive lacks a delay fault), and `npm run build`
+  (covered by train 10's CI).
+- **Full `npm run ci`:** train 10's merge gate, not run here.
