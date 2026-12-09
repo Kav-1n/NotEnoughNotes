@@ -8,7 +8,15 @@
  * markers, decorations and safe links only; and `needs` for what only the main thread can draw.
  */
 import { describe, expect, it } from 'vitest';
-import { TAPE_REVEALED_ALPHA, TOOL, encodeStroke, type StrokeData, type ToolCode } from '@/ink';
+import {
+  SHAPE_KIND,
+  TAPE_REVEALED_ALPHA,
+  TOOL,
+  encodeStroke,
+  shapeSamples,
+  type StrokeData,
+  type ToolCode,
+} from '@/ink';
 import { pencilShadingFixture } from '@/test/ink/fixtures';
 import { createFontFiles } from '../fontFiles';
 import { num } from '../pdf/content';
@@ -364,10 +372,10 @@ describe('buildSvg', () => {
       '<clipPath id="nen-i0"><rect x="100" y="50" width="120" height="60"/></clipPath>' +
         `<g clip-path="url(#nen-i0)"><image href="${PNG_URI}" x="40" y="-70" width="240" height="240" preserveAspectRatio="none"/></g>`,
     );
-    // An invalid crop is the whole image; a quarter turn about the frame centre (150, 125).
+    // An invalid crop is the whole image; a quarter turn about the frame centre (150, 125), as the PDF's matrix.
     expect(body).toContain(
       '<clipPath id="nen-i1"><rect x="100" y="100" width="100" height="50"/></clipPath>' +
-        '<g transform="rotate(90 150 125)" clip-path="url(#nen-i1)"><image href="data:image/jpeg;base64,/9j/" x="100" y="100" width="100" height="50" preserveAspectRatio="none"/></g>',
+        '<g transform="matrix(0 1 -1 0 275 -25)" clip-path="url(#nen-i1)"><image href="data:image/jpeg;base64,/9j/" x="100" y="100" width="100" height="50" preserveAspectRatio="none"/></g>',
     );
     expect(body).not.toContain('nen-i2');
     // The plan's own skipped item plus the image whose bytes never arrived.
@@ -439,6 +447,33 @@ describe('buildSvg', () => {
       if (paint?.kind !== 'outline') continue;
       expect(body).toContain(`<path d="${svgPathData(paint.parts)}" fill="${rgb}"/>`);
     }
+  });
+
+  it('writes recognised shapes (SHP-2) as the PDF paints their strokes (rule 3)', async () => {
+    const rectangle = shapeSamples(
+      { kind: SHAPE_KIND.rectangle, params: [150, 80, 60, 20, 0] },
+      strokeData(TOOL.fineliner, '#2E86C1FF', LINE, 40, 2),
+    );
+    const ellipse = shapeSamples(
+      { kind: SHAPE_KIND.ellipse, params: [150, 80, 40, 15, 0] },
+      strokeData(TOOL.ballpoint, '#C0392BFF', LINE, 50, 3),
+    );
+    if (rectangle === null || ellipse === null) throw new Error('no shape samples');
+    const body = bodyOf(
+      await svgOf(plan([page({ strokes: packStrokes([rectangle, ellipse].map(encodeStroke)) })])),
+    );
+    for (const [stroke, rgb] of [
+      [rectangle, '#2E86C1'],
+      [ellipse, '#C0392B'],
+    ] as const) {
+      const paint = strokePaint(stroke, true);
+      if (paint === null) throw new Error('no paint');
+      const d = svgPathData(paint.kind === 'line' ? paint.line.parts : paint.parts);
+      expect(body).toContain(
+        `<path d="${d}" ${paint.kind === 'line' ? 'stroke' : 'fill'}="${rgb}"`,
+      );
+    }
+    expect(count(body, /<path /g)).toBe(2);
   });
 
   it('writes the pencil as its body contours without grain holes, one filled path per stroke (R9)', async () => {

@@ -190,15 +190,14 @@ export function ExportSheet({
   const isPdf = choices.format === 'pdf';
   const single = info !== null && info.pageIds !== null;
   // A selection's SVG and PDF are vector (Appearance, selectable text); its PNG is the print look only.
-  const vector = choices.format === 'pdf' || choices.format === 'svg';
-  const showAppearance = selectionMode ? vector : isPdf;
+  const showAppearance = isPdf || (selectionMode && choices.format === 'svg');
   const showOptions = selectionMode || isPdf;
   const showEncrypted = isPdf && encryptedSource && (!selectionMode || choices.includeLines);
   const canPrepare =
     info !== null &&
     info.notebooks.length > 0 &&
     (selectionMode
-      ? info.notebooks.length === 1 && (choices.format !== 'png' || request.renderSelection != null)
+      ? info.notebooks.length === 1 && request.renderSelection != null
       : !isPdf || !single || (selection !== null && selection.length > 0));
   const preparing = phase.kind === 'preparing';
 
@@ -233,8 +232,8 @@ export function ExportSheet({
       if (selectionTarget !== null) {
         const [notebook] = notebooks;
         const format = choices.format;
-        if (notebook === undefined || format === 'nen') return;
         const render = request.renderSelection ?? null;
+        if (notebook === undefined || format === 'nen' || render === null) return;
         dispatch({ type: 'start', total: 1 });
         await installsReady();
         // A cancel during the wait reaches `exportSelection` through `signal` (it rejects with an AbortError).
@@ -245,9 +244,7 @@ export function ExportSheet({
             selection: selectionTarget,
             format,
             options: { style: choices.style, includeLines: choices.includeLines },
-            // Only the PNG draws through the editor (`canPrepare` needs it there).
-            renderSelection:
-              render ?? (() => Promise.reject(new Error('The editor cannot draw this selection'))),
+            renderSelection: render,
             signal,
             onProgress: (done, total) => {
               dispatch({ type: 'progress', done, total });
@@ -539,12 +536,10 @@ export function ExportSheet({
             <span>{t('export.encryptedNote')}</span>
           </p>
         ) : null}
-        {(selectionMode ? vector : isPdf) ? (
-          <p className={styles.caption}>{t('export.noWatermarkNote')}</p>
-        ) : null}
+        {showAppearance ? <p className={styles.caption}>{t('export.noWatermarkNote')}</p> : null}
         {phase.kind === 'preparing' ? (
           <div className={styles.progress} role="status">
-            {isPdf || selectionMode ? (
+            {showOptions ? (
               <ProgressIndicator
                 showLabel
                 label={t('export.progress', {

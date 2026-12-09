@@ -4,7 +4,7 @@
  * zero-length round-capped lines, which every viewer paints as discs at a fraction of four Bézier curves' size.
  * Worker code.
  */
-import { TEMPLATE_OP, TEMPLATE_OP_SIZE, type ExportTemplateOps } from '../protocol';
+import { TEMPLATE_OP, forEachTemplateOp, type ExportTemplateOps } from '../protocol';
 import { num, type ContentWriter } from './content';
 
 export interface TemplateNames {
@@ -17,16 +17,8 @@ export function writeTemplate(
   template: ExportTemplateOps,
   names: TemplateNames,
 ): void {
-  const { ops, colors } = template;
-  let i = 0;
   w.save();
-  while (i < ops.length) {
-    const code = ops[i] ?? 0;
-    const size = TEMPLATE_OP_SIZE[code] ?? 0;
-    if (size === 0 || i + size > ops.length) break;
-    const color = colors[ops[i + 1] ?? 0] ?? '#000000';
-    const alpha = ops[i + 2] ?? 1;
-    const a = (k: number): number => ops[i + 3 + k] ?? 0;
+  forEachTemplateOp(template, (code, color, alpha, a) => {
     w.gs(names.alpha(alpha));
     switch (code) {
       case TEMPLATE_OP.rect:
@@ -63,7 +55,6 @@ export function writeTemplate(
       default:
         break;
     }
-    i += size;
-  }
+  });
   w.restore();
 }

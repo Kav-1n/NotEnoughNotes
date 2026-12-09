@@ -49,22 +49,10 @@ export async function handleExportRequest(
   const onProgress = (done: number, total: number): void => {
     post({ type: 'progress', done, total }, []);
   };
-  if (type === EXPORT_BUILD_SVG_REQUEST) {
-    const svg = await buildSvg(plan, onProgress);
-    if (svg.type === 'done') {
-      post({ type: 'done', svg: svg.svg, skipped: svg.skipped }, [svg.svg.buffer]);
-      return;
-    }
-    post({ type: 'needs', sources: svg.sources, runs: svg.runs, plan }, planTransferables(plan));
-    return;
-  }
-  const result = await buildPdf(plan, onProgress);
+  const result = await (type === EXPORT_BUILD_SVG_REQUEST ? buildSvg : buildPdf)(plan, onProgress);
   if (result.type === 'needs') {
-    post(
-      { type: 'needs', sources: result.sources, runs: result.runs, plan },
-      planTransferables(plan),
-    );
+    post({ ...result, plan }, planTransferables(plan));
     return;
   }
-  post({ type: 'done', pdf: result.pdf, skipped: result.skipped }, [result.pdf.buffer]);
+  post(result, ['svg' in result ? result.svg.buffer : result.pdf.buffer]);
 }

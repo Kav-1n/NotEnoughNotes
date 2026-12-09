@@ -6,16 +6,19 @@
 import { renderPdfPagesForExport } from '@/features/pdf';
 import type { Clock } from '@/lib/clock';
 import { t } from '@/ui/strings';
-import { isAbortError, runPdfExport, runSvgExport, type ExportWorkerPort } from './client';
+import { canvasBlob, isAbortError, runExport, runPdfExport, type ExportWorkerPort } from './client';
 import { exportFileName } from './filename';
 import { createFontFiles, type FontFiles } from './fontFiles';
-import { buildExportPlan, type ExportPlanServices, type RequestBlob } from './plan';
+import { buildExportPlan, throwIfAborted, type ExportPlanServices, type RequestBlob } from './plan';
 import {
+  EXPORT_BUILD_SVG_REQUEST,
   SELECTION_EXPORT_TIMEOUT_MS,
   TEMPLATE_OP,
-  TEMPLATE_OP_SIZE,
+  forEachTemplateOp,
   type ExportOptions,
+  type ExportPagePlan,
   type ExportPlan,
+  type ExportRect,
   type ExportSelection,
   type ExportTemplateOps,
 } from './protocol';
@@ -121,7 +124,7 @@ export type RenderSelection = (ids: readonly string[], scale: number) => Promise
 
 export interface SelectionExportDeps extends NotebookPdfDeps {
   /** Test seams. */
-  readonly runSvg?: typeof runSvgExport | undefined;
+  readonly runSvg?: typeof runExport | undefined;
   readonly rasterSources?: typeof renderPdfPagesForExport | undefined;
 }
 
@@ -145,22 +148,10 @@ export interface SelectionExport {
   readonly skipped: number;
 }
 
-function loadBitmap(blob: Blob): Promise<ImageBitmap> {
-  return createImageBitmap(blob);
-}
-
 /** Replays recorded template lines on a canvas in note pt (the PNG's paper lines; the SVG and PDF write them). */
 function drawTemplate(ctx: CanvasRenderingContext2D, template: ExportTemplateOps): void {
-  const { ops, colors } = template;
-  for (let i = 0; i < ops.length;) {
-    const at = i;
-    const code = ops[at] ?? 0;
-    const size = TEMPLATE_OP_SIZE[code] ?? 0;
-    if (size === 0 || at + size > ops.length) break;
-    i += size;
-    const a = (k: number): number => ops[at + 3 + k] ?? 0;
-    const color = colors[ops[at + 1] ?? 0] ?? '#000000';
-    ctx.globalAlpha = ops[at + 2] ?? 1;
+  forEachTemplateOp(template, (code, color, alpha, a) => {
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.lineWidth = a(4);
@@ -177,7 +168,7 @@ function drawTemplate(ctx: CanvasRenderingContext2D, template: ExportTemplateOps
       ctx.lineTo(a(2), a(3));
       ctx.stroke();
     }
-  }
+  });
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
 }
@@ -189,16 +180,15 @@ function drawTemplate(ctx: CanvasRenderingContext2D, template: ExportTemplateOps
  */
 async function selectionPng(
   plan: ExportPlan,
+  page: ExportPagePlan,
   request: SelectionExportRequest,
   signal: AbortSignal,
   rasterSources: typeof renderPdfPagesForExport,
 ): Promise<Blob> {
-  const page = plan.pages[0];
-  if (page === undefined) throw new Error('The selection has no page');
   const box = page.crop ?? { x: 0, y: 0, w: page.width, h: page.height };
   const scale = Math.max(page.width, page.height) * 2 > MAX_CANVAS_SIDE_PX ? 1 : 2;
   const { selection } = request;
-  const art = await loadBitmap(
+  const art = await createImageBitmap(
     await request.renderSelection([...selection.strokeIds, ...selection.itemIds], scale),
   );
   const canvas = document.createElement('canvas');
@@ -206,35 +196,33 @@ async function selectionPng(
     canvas.width = Math.max(1, Math.round(box.w * scale));
     canvas.height = Math.max(1, Math.round(box.h * scale));
     const ctx = canvas.getContext('2d');
-    if (ctx === null) throw new Error('The PNG export needs a 2D canvas');
+    if (ctx === null) throw new Error('2d canvas unavailable');
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, -box.x * scale, -box.y * scale);
-    const drawBlob = async (blob: Blob, r: { x: number; y: number; w: number; h: number }) => {
-      const bitmap = await loadBitmap(blob);
+    const drawBytes = async (bytes: BlobPart, type: string, r: ExportRect) => {
+      const bitmap = await createImageBitmap(new Blob([bytes], { type }));
       ctx.drawImage(bitmap, r.x, r.y, r.w, r.h);
       bitmap.close();
     };
     const pdf = page.pdf;
     const source = pdf === null ? undefined : plan.sources.find((s) => s.hash === pdf.hash);
     if (pdf !== null && source !== undefined) {
-      ctx.fillRect(pdf.x, pdf.y, pdf.w, pdf.h);
+      // The paper is already white, as the PDF prints source pages.
       try {
         const [raster] = await rasterSources(
           source.bytes,
           [{ pageIndex: pdf.pageIndex, rotation: pdf.rotation }],
           { password: source.password, signal, dpi: 72 * scale },
         );
-        if (raster !== undefined)
-          await drawBlob(new Blob([raster.png], { type: PNG_MIME_TYPE }), pdf);
+        if (raster !== undefined) await drawBytes(raster.png, PNG_MIME_TYPE, pdf);
       } catch (error) {
         // A source page that cannot be drawn leaves white paper, as the PDF's raster fallback does.
         if (isAbortError(error)) throw error;
       }
     } else if (page.customImage !== null) {
       const image = plan.images.find((i) => i.sha256 === page.customImage?.sha256);
-      if (image !== undefined)
-        await drawBlob(new Blob([image.bytes], { type: image.mime }), page.customImage);
+      if (image !== undefined) await drawBytes(image.bytes, image.mime, page.customImage);
     } else if (page.template !== null) {
       drawTemplate(ctx, page.template);
     }
@@ -253,12 +241,7 @@ async function selectionPng(
       canvas.width,
       canvas.height,
     );
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (blob === null) reject(new Error('PNG encode failed'));
-        else resolve(blob);
-      }, PNG_MIME_TYPE);
-    });
+    return await canvasBlob(canvas);
   } finally {
     art.close();
     canvas.width = 0;
@@ -278,9 +261,7 @@ export async function exportSelection(
   const createdAtMs = deps.services.clock.now();
   const { format } = request;
   const options: ExportOptions =
-    format === 'png'
-      ? { style: 'print', includeLines: request.options.includeLines }
-      : request.options;
+    format === 'png' ? { ...request.options, style: 'print' } : request.options;
   const controller = new AbortController();
   const stop = (): void => {
     controller.abort();
@@ -312,13 +293,14 @@ export async function exportSelection(
       },
     );
     const page = plan.pages[0];
-    if (page === undefined) throw new Error('The selection’s page is not in the notebook');
+    if (page === undefined) throw new Error('The selection’s page is gone');
     request.onProgress?.(0, 1);
     let blob: Blob;
     let skipped = page.skippedItems;
     if (format === 'png') {
       blob = await selectionPng(
         plan,
+        page,
         request,
         signal,
         deps.rasterSources ?? renderPdfPagesForExport,
@@ -327,13 +309,13 @@ export async function exportSelection(
       const run = { createWorker: deps.createWorker, plan, signal };
       const result =
         format === 'svg'
-          ? await (deps.runSvg ?? runSvgExport)(run)
+          ? await (deps.runSvg ?? runExport)(run, EXPORT_BUILD_SVG_REQUEST)
           : await (deps.run ?? runPdfExport)(run);
       const bytes = 'svg' in result ? result.svg : result.pdf;
       blob = new Blob([bytes], { type: format === 'svg' ? SVG_MIME_TYPE : PDF_MIME_TYPE });
       skipped = result.skipped.strokes + result.skipped.items;
     }
-    if (signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
+    throwIfAborted(signal);
     request.onProgress?.(1, 1);
     const title = plan.meta.title;
     return {

@@ -8,7 +8,6 @@ import { renderPdfPagesForExport } from '@/features/pdf';
 import { cssFontOf } from './fontFiles';
 import {
   EXPORT_BUILD_REQUEST,
-  EXPORT_BUILD_SVG_REQUEST,
   planTransferables,
   runRasterKey,
   sourceRasterKey,
@@ -67,14 +66,9 @@ export interface PdfExportResult {
   readonly skipped: ExportSkipped;
 }
 
-/** C2: a selection's SVG document (UTF-8). */
-export interface SvgExportResult {
-  readonly svg: Uint8Array<ArrayBuffer>;
-  readonly skipped: ExportSkipped;
-}
-
 type Answer = Exclude<ExportWorkerResult, { readonly type: 'progress' }>;
-type Done = Extract<Answer, { readonly type: 'done' }>;
+/** The worker's last answer: the PDF, or C2's SVG for `EXPORT_BUILD_SVG_REQUEST`. */
+export type ExportDone = Extract<Answer, { readonly type: 'done' }>;
 
 function abortError(): DOMException {
   return new DOMException('Export cancelled', 'AbortError');
@@ -163,18 +157,18 @@ export const canvasMeasureRun: MeasureRun = (run, text) => {
   return ctx.measureText(text).width;
 };
 
-function canvasPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
+/** The canvas as a PNG file (also the plan's image re-encode and C2's selection PNG). */
+export function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob === null) {
-        reject(new Error('PNG encode failed'));
-        return;
-      }
-      blob.arrayBuffer().then((buffer) => {
-        resolve(new Uint8Array(buffer));
-      }, reject);
+      if (blob === null) reject(new Error('PNG encode failed'));
+      else resolve(blob);
     }, 'image/png');
   });
+}
+
+async function canvasPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await (await canvasBlob(canvas)).arrayBuffer());
 }
 
 /** A 300 dpi canvas render of one box: the run's text in its colour on a transparent ground, baseline as in B5. */
@@ -339,8 +333,11 @@ async function answerNeeds(
   return { ...plan, pages, rasters: [...plan.rasters, ...rasters] };
 }
 
-/** One export in a fresh worker: builds, answers `needs` and resolves with the worker's `done` answer. */
-async function runExport(options: RunPdfExportOptions, type: string): Promise<Done> {
+/**
+ * One export of `type` (`EXPORT_BUILD_REQUEST`, or C2's `EXPORT_BUILD_SVG_REQUEST` for a one-page selection plan) in
+ * a fresh worker: builds, answers `needs` and resolves with the worker's `done` answer. Rejects like `runPdfExport`.
+ */
+export async function runExport(options: RunPdfExportOptions, type: string): Promise<ExportDone> {
   const { signal } = options;
   if (signal?.aborted === true) throw abortError();
   const deps: NeedsDeps = {
@@ -378,11 +375,4 @@ export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExp
   const answer = await runExport(options, EXPORT_BUILD_REQUEST);
   if (!('pdf' in answer)) throw new Error('The export worker did not answer with a PDF');
   return { pdf: answer.pdf, skipped: answer.skipped };
-}
-
-/** C2: builds the SVG of a one-page selection `plan` in a fresh worker, like `runPdfExport`. */
-export async function runSvgExport(options: RunPdfExportOptions): Promise<SvgExportResult> {
-  const answer = await runExport(options, EXPORT_BUILD_SVG_REQUEST);
-  if (!('svg' in answer)) throw new Error('The export worker did not answer with an SVG');
-  return { svg: answer.svg, skipped: answer.skipped };
 }

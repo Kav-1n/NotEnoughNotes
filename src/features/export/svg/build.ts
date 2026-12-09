@@ -15,24 +15,21 @@ import { TOOL } from '@/ink';
 import {
   EXPORT_PLAN_VERSION,
   TEMPLATE_OP,
-  TEMPLATE_OP_SIZE,
-  runRasterKey,
+  forEachTemplateOp,
   sourceRasterKey,
   type ExportColor,
-  type ExportFrame,
   type ExportPlan,
   type ExportRaster,
   type ExportRect,
   type ExportRunRef,
   type ExportSkipped,
   type ExportTemplateOps,
-  type ExportTextRun,
 } from '../protocol';
 import { uncoveredRuns, validCrop } from '../pdf/build';
-import { frameMat, num, type Mat } from '../pdf/content';
-import { ExportFonts, drawableText, subsetSafeFontkit } from '../pdf/fonts';
+import { IDENTITY_MAT, frameMat, num, type Mat } from '../pdf/content';
+import { ExportFonts, subsetSafeFontkit } from '../pdf/fonts';
 import { decodePageStrokes, exportInk, highlighterBlend, strokePaint } from '../pdf/strokes';
-import { SAFE_LINK, placeRun } from '../pdf/text';
+import { SAFE_LINK, drawRun, textItemMat } from '../pdf/text';
 import { dataUri, escapeXml } from './escape';
 import { svgPathData } from './paths';
 
@@ -71,26 +68,15 @@ function image(href: string, r: ExportRect): string {
   return `<image href="${href}" ${rectAttrs(r)} preserveAspectRatio="none"/>`;
 }
 
+/** The 2 × 2 part to 5 decimals, the translation to 2. */
 function matrix(m: Mat): string {
-  return `matrix(${m
-    .slice(0, 4)
-    .map((v) => num(v, 5))
-    .join(' ')} ${num(m[4], 2)} ${num(m[5], 2)})`;
+  return `matrix(${m.map((v, i) => num(v, i < 4 ? 5 : 2)).join(' ')})`;
 }
 
 /** The recorded template lines inside `box` (records outside it are left out of the file). */
 function templateSvg(template: ExportTemplateOps, box: ExportRect): string {
-  const { ops, colors } = template;
   let out = '';
-  for (let i = 0; i < ops.length;) {
-    const at = i;
-    const code = ops[at] ?? 0;
-    const size = TEMPLATE_OP_SIZE[code] ?? 0;
-    if (size === 0 || at + size > ops.length) break;
-    i += size;
-    const a = (k: number): number => ops[at + 3 + k] ?? 0;
-    const color = colors[ops[at + 1] ?? 0];
-    const alpha = ops[at + 2] ?? 1;
+  forEachTemplateOp(template, (code, color, alpha, a) => {
     const round = code === TEMPLATE_OP.circle;
     const line = code === TEMPLATE_OP.line || code === TEMPLATE_OP.dashLine;
     // Leave out records wholly outside the box (half the line width or the radius around their geometry).
@@ -103,7 +89,7 @@ function templateSvg(template: ExportTemplateOps, box: ExportRect): string {
       Math.max(a(1), y2) + pad < box.y ||
       Math.min(a(1), y2) - pad > box.y + box.h
     ) {
-      continue;
+      return;
     }
     const r = { x: a(0), y: a(1), w: a(2), h: a(3) };
     if (code === TEMPLATE_OP.rect) out += `<rect ${rectAttrs(r)}${paint('fill', color, alpha)}/>`;
@@ -116,42 +102,8 @@ function templateSvg(template: ExportTemplateOps, box: ExportRect): string {
         code === TEMPLATE_OP.dashLine ? ` stroke-dasharray="${num(a(5), 2)} ${num(a(6), 2)}"` : '';
       out += `<line x1="${num(a(0))}" y1="${num(a(1))}" x2="${num(a(2))}" y2="${num(a(3))}"${paint('stroke', color, alpha)} stroke-width="${num(a(4), 2)}"${dash}/>`;
     }
-  }
+  });
   return out;
-}
-
-/** The font's MIME type and CSS format by its signature (the note fonts are WOFF). */
-function fontType(bytes: Uint8Array): readonly [string, string] {
-  const tag = String.fromCharCode(...bytes.subarray(0, 4));
-  if (tag === 'wOFF') return ['font/woff', 'woff'];
-  if (tag === 'wOF2') return ['font/woff2', 'woff2'];
-  return tag === 'OTTO' ? ['font/otf', 'opentype'] : ['font/ttf', 'truetype'];
-}
-
-function textMat(frame: ExportFrame): Mat {
-  const r = frameMat(frame);
-  return [
-    r[0],
-    r[1],
-    r[2],
-    r[3],
-    r[0] * frame.x + r[2] * frame.y + r[4],
-    r[1] * frame.x + r[3] * frame.y + r[5],
-  ];
-}
-
-/** Underline (and link underline) and strike-through of one box, as in `pdf/text.ts`. */
-function decorations(run: ExportTextRun, box: ExportRect, baseline: number): string {
-  const thick = Math.max(0.5, run.sizePt * 0.06);
-  const ys: number[] = [];
-  if (run.underline || run.link !== null) ys.push(baseline + run.sizePt * 0.12);
-  if (run.strike) ys.push(baseline - run.sizePt * 0.3);
-  return ys
-    .map(
-      (y) =>
-        `<line x1="${num(box.x)}" y1="${num(y, 2)}" x2="${num(box.x + box.w)}" y2="${num(y, 2)}"${paint('stroke', run.color.rgb, run.color.alpha)} stroke-width="${num(thick, 2)}"/>`,
-    )
-    .join('');
 }
 
 /**
@@ -219,13 +171,11 @@ export async function buildSvg(
     const crop = validCrop(item.crop);
     const fullW = frame.w / crop.w;
     const fullH = frame.h / crop.h;
-    const rotate =
-      frame.rot !== 0 && Number.isFinite(frame.rot)
-        ? ` transform="rotate(${num((frame.rot * 180) / Math.PI, 3)} ${num(frame.x + frame.w / 2, 2)} ${num(frame.y + frame.h / 2, 2)})"`
-        : '';
+    // Turned about the frame centre, as in the PDF.
+    const m = frameMat(frame);
     body +=
       `<clipPath id="nen-i${String(n)}"><rect ${rectAttrs(frame)}/></clipPath>` +
-      `<g${rotate} clip-path="url(#nen-i${String(n)})">` +
+      `<g${m === IDENTITY_MAT ? '' : ` transform="${matrix(m)}"`} clip-path="url(#nen-i${String(n)})">` +
       image(href, {
         x: frame.x - crop.x * fullW,
         y: frame.y - crop.y * fullH,
@@ -267,65 +217,50 @@ export async function buildSvg(
     }
     return name;
   };
-  for (let t = 0; t < page.texts.length; t++) {
-    const item = page.texts[t];
-    if (item === undefined) continue;
+  for (const [t, item] of page.texts.entries()) {
     let out = '';
-    for (let r = 0; r < item.runs.length; r++) {
-      const run = item.runs[r];
-      if (run === undefined || run.boxes.length === 0) continue;
+    for (const [r, run] of item.runs.entries()) {
+      if (run.boxes.length === 0) continue;
+      // The PDF's text layout (`drawRun`) written as SVG: every run is covered here (`needs` came first).
       let svg = '';
-      for (const b of run.boxes) {
-        if (run.highlight !== null)
-          svg += `<rect ${rectAttrs(b)}${paint('fill', run.highlight.rgb, run.highlight.alpha)}/>`;
-      }
-      const placed = await placeRun(run, { fonts });
-      if (placed === null) {
-        const ref: ExportRunRef = { page: 0, text: t, run: r };
-        run.boxes.forEach((b, n) => {
-          const raster = rasters.get(runRasterKey(ref, n));
-          if (raster !== undefined)
-            svg += image(png(raster), b) + decorations(run, b, b.y + b.h * 0.8);
-        });
-      } else {
-        const { font } = placed;
-        const ascent = font.heightAtSize(run.sizePt, { descender: false });
-        const contentH = font.heightAtSize(run.sizePt);
-        const text = (x: number, baseline: number, value: string): string =>
-          `<text x="${num(x, 2)}" y="${num(baseline, 2)}" font-family="${family(placed.key)}" font-size="${num(run.sizePt, 2)}"${paint('fill', run.color.rgb, run.color.alpha)} xml:space="preserve">${escapeXml(value)}</text>`;
-        run.boxes.forEach((b, n) => {
-          const part = placed.parts[n] ?? '';
-          const baseline = b.y + (b.h - contentH) / 2 + ascent;
-          if (part.trim().length > 0) svg += text(b.x, baseline, part);
-          svg += decorations(run, b, baseline);
-        });
-        const first = run.boxes[0];
-        const marker = drawableText(run.markerText ?? '');
-        if (first !== undefined && marker.trim().length > 0) {
-          const width = font.widthOfTextAtSize(marker, run.sizePt) + run.sizePt * 0.4;
-          svg += text(first.x - width, first.y + (first.h - contentH) / 2 + ascent, marker);
-        }
-      }
+      await drawRun(
+        run,
+        { page: 0, text: t, run: r },
+        { fonts, rasters },
+        {
+          fill(b, c) {
+            svg += `<rect ${rectAttrs(b)}${paint('fill', c.rgb, c.alpha)}/>`;
+          },
+          line(b, y, thick, c) {
+            svg += `<line x1="${num(b.x)}" y1="${num(y, 2)}" x2="${num(b.x + b.w)}" y2="${num(y, 2)}"${paint('stroke', c.rgb, c.alpha)} stroke-width="${num(thick, 2)}"/>`;
+          },
+          raster(b, raster) {
+            svg += image(png(raster), b);
+          },
+          text(x, baseline, value, placed) {
+            svg += `<text x="${num(x, 2)}" y="${num(baseline, 2)}" font-family="${family(placed.key)}" font-size="${num(run.sizePt, 2)}"${paint('fill', run.color.rgb, run.color.alpha)} xml:space="preserve">${escapeXml(value)}</text>`;
+          },
+        },
+      );
       out +=
         run.link !== null && SAFE_LINK.test(run.link)
           ? `<a href="${escapeXml(run.link)}">${svg}</a>`
           : svg;
     }
-    if (out !== '') body += `<g transform="${matrix(textMat(item.frame))}">${out}</g>`;
+    if (out !== '') body += `<g transform="${matrix(textItemMat(item.frame))}">${out}</g>`;
   }
 
+  // The note fonts are WOFF (1.0) files (`fontFiles.ts`): one face per family, embedded whole.
   let css = 'text{white-space:pre;font-kerning:none}';
   for (const [key, name] of families) {
     const bytes = fontBytes.get(key);
-    if (bytes === undefined) continue;
-    const [type, format] = fontType(bytes);
-    css += `@font-face{font-family:"${name}";src:url("${dataUri(type, bytes)}") format("${format}")}`;
+    if (bytes !== undefined)
+      css += `@font-face{font-family:"${name}";src:url("${dataUri('font/woff', bytes)}") format("woff")}`;
   }
-  const b = `x="${num(box.x)}" y="${num(box.y)}" width="${num(box.w)}" height="${num(box.h)}"`;
   const svg =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<svg xmlns="http://www.w3.org/2000/svg" width="${num(box.w)}pt" height="${num(box.h)}pt" viewBox="${num(box.x)} ${num(box.y)} ${num(box.w)} ${num(box.h)}" fill="none">` +
-    `<defs><style>${css}</style><clipPath id="nen-crop"><rect ${b}/></clipPath></defs>` +
+    `<defs><style>${css}</style><clipPath id="nen-crop"><rect ${rectAttrs(box)}/></clipPath></defs>` +
     `<g clip-path="url(#nen-crop)">${body}</g></svg>\n`;
   onProgress?.(1, 1);
   return {

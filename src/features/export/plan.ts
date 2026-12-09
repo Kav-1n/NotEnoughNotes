@@ -36,6 +36,7 @@ import {
 import { fontFileKey, isSafeLinkHref, type NoteFace } from '@/features/text';
 import type { BlobStore, DocStore } from '@/storage';
 import { t } from '@/ui/strings';
+import { canvasBlob } from './client';
 import type { FontFiles } from './fontFiles';
 import {
   EXPORT_PLAN_VERSION,
@@ -151,7 +152,8 @@ const NOTE_FACES: ReadonlySet<string> = new Set([
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
 const JPEG_MAGIC = [0xff, 0xd8, 0xff];
 
-function throwIfAborted(signal: AbortSignal | undefined): void {
+/** Throws an `AbortError` once `signal` has aborted. */
+export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) throw new DOMException('Export cancelled', 'AbortError');
 }
 
@@ -225,12 +227,7 @@ async function canvasToPng(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
     const ctx = canvas.getContext('2d');
     if (ctx === null) throw new Error('2d canvas unavailable');
     ctx.drawImage(bitmap, 0, 0);
-    const png = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => {
-        if (b === null) reject(new Error('PNG encode failed'));
-        else resolve(b);
-      }, 'image/png');
-    });
+    const png = await canvasBlob(canvas);
     canvas.width = 0;
     canvas.height = 0;
     return new Uint8Array(await png.arrayBuffer());

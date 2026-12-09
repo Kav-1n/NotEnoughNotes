@@ -76,6 +76,30 @@ export const TEMPLATE_OP = Object.freeze({
 /** Numbers per record, by op code (index 0 unused). */
 export const TEMPLATE_OP_SIZE: readonly number[] = Object.freeze([0, 7, 8, 8, 6, 10]);
 
+/**
+ * Calls `draw` with each record's code, colour (black when not indexed), alpha and arguments (`a(0)` is the first
+ * number after the alpha). An unknown or truncated record ends the walk. Shared by the PDF, the SVG and the PNG.
+ */
+export function forEachTemplateOp(
+  template: ExportTemplateOps,
+  draw: (code: number, color: string, alpha: number, a: (k: number) => number) => void,
+): void {
+  const { ops, colors } = template;
+  for (let i = 0; i < ops.length;) {
+    const at = i;
+    const code = ops[at] ?? 0;
+    const size = TEMPLATE_OP_SIZE[code] ?? 0;
+    if (size === 0 || at + size > ops.length) return;
+    i += size;
+    draw(
+      code,
+      colors[ops[at + 1] ?? 0] ?? '#000000',
+      ops[at + 2] ?? 1,
+      (k) => ops[at + 3 + k] ?? 0,
+    );
+  }
+}
+
 /** A stored custom template image, stretched over the page's base region. */
 export interface ExportImagePlacement {
   readonly sha256: string;

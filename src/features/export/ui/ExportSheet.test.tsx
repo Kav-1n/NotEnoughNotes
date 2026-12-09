@@ -821,7 +821,7 @@ describe('ExportSheet for a selection (C2)', () => {
     expect(screen.queryByRole('radio', { name: t('export.formatPng') })).toBeNull();
   });
 
-  it('needs the editor renderer for a PNG only', async () => {
+  it('needs the editor renderer for every selection format', async () => {
     const h = harness();
     renderSelectionSheet(h, { renderSelection: null });
     await waitFor(() => {
@@ -832,7 +832,9 @@ describe('ExportSheet for a selection (C2)', () => {
     });
     expect(prepareButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole('radio', { name: t('export.formatSvg') }));
-    expect(prepareButton().disabled).toBe(false);
+    expect(prepareButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: t('export.formatPdf') }));
+    expect(prepareButton().disabled).toBe(true);
   });
 
   it('notes an encrypted source of the selected page only for a PDF with paper lines', async () => {

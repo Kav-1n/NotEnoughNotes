@@ -11,8 +11,8 @@ import {
   canvasMeasureRun,
   canvasRasterRunBox,
   isAbortError,
+  runExport,
   runPdfExport,
-  runSvgExport,
   type ExportWorkerPort,
   type MeasureRun,
   type RasterRunBox,
@@ -512,8 +512,7 @@ interface CanvasStub {
   encodes: boolean;
 }
 
-/** A `document` with fake 2D canvases; every canvas shares one context. */
-describe('runSvgExport (C2)', () => {
+describe('runExport with the SVG build type (C2)', () => {
   const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
   const SVG_DONE: ExportWorkerResult = {
     type: 'done',
@@ -535,15 +534,18 @@ describe('runSvgExport (C2)', () => {
       Promise.resolve(requests.map((r) => rasterPage(r.pageIndex, r.rotation))),
     );
     const onProgress = vi.fn();
-    const result = await runSvgExport({
-      createWorker: () => worker,
-      plan: p,
-      rasterSources,
-      rasterRunBox: noRuns,
-      measureRun: measure,
-      onProgress,
-    });
-    expect(result).toEqual({ svg: SVG, skipped: { strokes: 0, items: 1 } });
+    const result = await runExport(
+      {
+        createWorker: () => worker,
+        plan: p,
+        rasterSources,
+        rasterRunBox: noRuns,
+        measureRun: measure,
+        onProgress,
+      },
+      EXPORT_BUILD_SVG_REQUEST,
+    );
+    expect(result).toEqual(SVG_DONE);
     expect(worker.posted.map((m) => [m.id, m.type])).toEqual([
       ['export-0', EXPORT_BUILD_SVG_REQUEST],
       ['export-1', EXPORT_BUILD_SVG_REQUEST],
@@ -555,17 +557,7 @@ describe('runSvgExport (C2)', () => {
     expect(worker.terminated).toBe(1);
   });
 
-  it('rejects when the worker answers the other format, and terminates the worker', async () => {
-    const pdfAnswer = fakeWorker((w, posted) => {
-      answer(w, posted, DONE);
-    });
-    expect(
-      await rejection(
-        runSvgExport({ createWorker: () => pdfAnswer, plan: plan([page('p1', null)]) }),
-      ),
-    ).toEqual(new Error('The export worker did not answer with an SVG'));
-    expect(pdfAnswer.terminated).toBe(1);
-
+  it('runPdfExport rejects an SVG answer, and terminates the worker', async () => {
     const svgAnswer = fakeWorker((w, posted) => {
       answer(w, posted, SVG_DONE);
     });
@@ -574,17 +566,21 @@ describe('runSvgExport (C2)', () => {
         runPdfExport({ createWorker: () => svgAnswer, plan: plan([page('p1', null)]) }),
       ),
     ).toEqual(new Error('The export worker did not answer with a PDF'));
+    expect(svgAnswer.terminated).toBe(1);
   });
 
   it('rejects with AbortError when cancelled during the build, and terminates the worker', async () => {
     const controller = new AbortController();
     const worker = fakeWorker();
     const pending = rejection(
-      runSvgExport({
-        createWorker: () => worker,
-        plan: plan([page('p1', null)]),
-        signal: controller.signal,
-      }),
+      runExport(
+        {
+          createWorker: () => worker,
+          plan: plan([page('p1', null)]),
+          signal: controller.signal,
+        },
+        EXPORT_BUILD_SVG_REQUEST,
+      ),
     );
     await Promise.resolve();
     controller.abort();
@@ -594,6 +590,7 @@ describe('runSvgExport (C2)', () => {
   });
 });
 
+/** A `document` with fake 2D canvases; every canvas shares one context. */
 function stubCanvasDocument(
   loadFont: () => Promise<unknown> = () => Promise.resolve([]),
 ): CanvasStub {

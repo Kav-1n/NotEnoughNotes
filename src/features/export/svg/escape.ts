@@ -6,7 +6,7 @@
 
 // XML 1.0 forbids these code points anywhere in a document (TAB, LF and CR stay).
 // eslint-disable-next-line no-control-regex -- the pattern exists to strip control characters XML forbids
-const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+const XML_ILLEGAL = /[\x00-\x08\v\f\x0E-\x1F\uFFFE\uFFFF]/g;
 const ENTITIES: Readonly<Record<string, string>> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -20,15 +20,11 @@ export function escapeXml(value: string): string {
   return value.replace(XML_ILLEGAL, '').replace(/[&<>"']/g, (c) => ENTITIES[c] ?? '');
 }
 
-/** The only types an export embeds; anything else, HTML and SVG documents included, is refused. */
-const DATA_TYPES: ReadonlySet<string> = new Set([
-  'image/png',
-  'image/jpeg',
-  'font/woff',
-  'font/woff2',
-  'font/ttf',
-  'font/otf',
-]);
+/**
+ * The only types an export embeds (plan images are PNG or JPEG, the note fonts WOFF); anything else, HTML and SVG
+ * documents included, is refused.
+ */
+const DATA_TYPES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'font/woff']);
 
 export function base64(bytes: Uint8Array): string {
   let binary = '';

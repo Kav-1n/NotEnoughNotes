@@ -7,6 +7,8 @@
 import { PDFName, PDFString, type PDFDocument, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import {
   runRasterKey,
+  type ExportColor,
+  type ExportFrame,
   type ExportRaster,
   type ExportRect,
   type ExportRunRef,
@@ -58,26 +60,77 @@ export async function placeRun(
   return null;
 }
 
-function hasAllRasters(ref: ExportRunRef, run: ExportTextRun, ctx: TextContext): boolean {
-  return run.boxes.every((_, b) => ctx.rasters.has(runRasterKey(ref, b)));
+/** The frame's local (y-down) text space → page: translate to the frame, then rotate about its centre. */
+export function textItemMat(frame: ExportFrame): Mat {
+  const r = frameMat(frame);
+  return [
+    r[0],
+    r[1],
+    r[2],
+    r[3],
+    r[0] * frame.x + r[2] * frame.y + r[4],
+    r[1] * frame.x + r[3] * frame.y + r[5],
+  ];
 }
 
-function boxDecorations(
-  w: ContentWriter,
-  run: ExportTextRun,
-  box: ExportRect,
-  baseline: number,
-  ctx: TextContext,
-): void {
+/** What one run draws, in its frame's local pt; the PDF and C2's SVG each write these calls in their own syntax. */
+export interface TextDrawer {
+  /** A highlight behind one box. */
+  fill(box: ExportRect, color: ExportColor): void;
+  /** An underline or strike-through across `box`, `thick` pt high and centred on `y`. */
+  line(box: ExportRect, y: number, thick: number, color: ExportColor): void;
+  /** The main thread's raster of one box of a run no font covers. */
+  raster(box: ExportRect, raster: ExportRaster): void;
+  /** `value` in the placed font from (`x`, `baseline`). */
+  text(x: number, baseline: number, value: string, placed: RunPlacement, run: ExportTextRun): void;
+}
+
+function decorate(d: TextDrawer, run: ExportTextRun, box: ExportRect, baseline: number): void {
   const thick = Math.max(0.5, run.sizePt * 0.06);
-  const lines: number[] = [];
-  if (run.underline || run.link !== null) lines.push(baseline + run.sizePt * 0.12);
-  if (run.strike) lines.push(baseline - run.sizePt * 0.3);
-  if (lines.length === 0) return;
-  w.gs(ctx.resources.alpha(run.color.alpha));
-  w.fill(run.color.rgb);
-  for (const y of lines)
-    w.op(`${num(box.x)} ${num(y - thick / 2)} ${num(box.w)} ${num(thick, 2)} re f`);
+  if (run.underline || run.link !== null)
+    d.line(box, baseline + run.sizePt * 0.12, thick, run.color);
+  if (run.strike) d.line(box, baseline - run.sizePt * 0.3, thick, run.color);
+}
+
+/**
+ * Draws one run through `d`: its highlights, then per box its text part in the placed font (or its raster) and its
+ * underline and strike-through, then the list marker left of the first box. False, drawing nothing, when no font
+ * covers the run and a raster is missing. Shared by the PDF and C2's SVG, so both place text alike.
+ */
+export async function drawRun(
+  run: ExportTextRun,
+  ref: ExportRunRef,
+  ctx: Pick<TextContext, 'fonts' | 'rasters'>,
+  d: TextDrawer,
+): Promise<boolean> {
+  const placed = await placeRun(run, ctx);
+  if (placed === null && !run.boxes.every((_, b) => ctx.rasters.has(runRasterKey(ref, b))))
+    return false;
+  if (run.highlight !== null) for (const box of run.boxes) d.fill(box, run.highlight);
+  if (placed === null) {
+    run.boxes.forEach((box, b) => {
+      const raster = ctx.rasters.get(runRasterKey(ref, b));
+      if (raster === undefined) return;
+      d.raster(box, raster);
+      decorate(d, run, box, box.y + box.h * 0.8);
+    });
+    return true;
+  }
+  const ascent = placed.font.heightAtSize(run.sizePt, { descender: false });
+  const contentH = placed.font.heightAtSize(run.sizePt);
+  const baseline = (box: ExportRect): number => box.y + (box.h - contentH) / 2 + ascent;
+  run.boxes.forEach((box, b) => {
+    const part = placed.parts[b] ?? '';
+    if (part.trim().length > 0) d.text(box.x, baseline(box), part, placed, run);
+    decorate(d, run, box, baseline(box));
+  });
+  const first = run.boxes[0];
+  const marker = drawableText(run.markerText ?? '');
+  if (first !== undefined && marker.trim().length > 0) {
+    const width = placed.font.widthOfTextAtSize(marker, run.sizePt) + run.sizePt * 0.4;
+    d.text(first.x - width, baseline(first), marker, placed, run);
+  }
+  return true;
 }
 
 function addLink(href: string, box: ExportRect, m: Mat, ctx: TextContext): void {
@@ -118,78 +171,45 @@ export async function writeTextItem(
   textNo: number,
   ctx: TextContext,
 ): Promise<void> {
-  const rot = frameMat(item.frame);
-  const local: Mat = [1, 0, 0, 1, item.frame.x, item.frame.y];
-  // Frame-local point → page: translate to the frame, then rotate about its centre.
-  const toPage: Mat = [
-    rot[0],
-    rot[1],
-    rot[2],
-    rot[3],
-    rot[0] * local[4] + rot[2] * local[5] + rot[4],
-    rot[1] * local[4] + rot[3] * local[5] + rot[5],
-  ];
+  const toPage = textItemMat(item.frame);
+  const paint = (color: ExportColor): void => {
+    w.gs(ctx.resources.alpha(color.alpha));
+    w.fill(color.rgb);
+  };
+  const drawer: TextDrawer = {
+    fill(box, color) {
+      paint(color);
+      w.op(`${num(box.x)} ${num(box.y)} ${num(box.w)} ${num(box.h)} re f`);
+    },
+    line(box, y, thick, color) {
+      paint(color);
+      w.op(`${num(box.x)} ${num(y - thick / 2)} ${num(box.w)} ${num(thick, 2)} re f`);
+    },
+    raster(box, raster) {
+      const name = ctx.resources.raster(raster);
+      w.gs(ctx.resources.alpha(1));
+      w.op(
+        `q ${num(box.w, 2)} 0 0 ${num(-box.h, 2)} ${num(box.x, 2)} ${num(box.y + box.h, 2)} cm ${name} Do Q`,
+      );
+    },
+    text(x, baseline, value, placed, run) {
+      paint(run.color);
+      w.op(
+        `BT ${ctx.resources.font(placed.font)} ${num(run.sizePt, 2)} Tf 1 0 0 -1 ${num(x, 2)} ${num(baseline, 2)} Tm ${placed.font
+          .encodeText(value)
+          .toString()} Tj ET`,
+      );
+    },
+  };
   w.save();
   w.op(matOp(toPage));
   for (let r = 0; r < item.runs.length; r++) {
     const run = item.runs[r];
     if (run === undefined || run.boxes.length === 0) continue;
     const ref: ExportRunRef = { page: pageNo, text: textNo, run: r };
-    for (const box of run.boxes) {
-      if (run.highlight === null) continue;
-      w.gs(ctx.resources.alpha(run.highlight.alpha));
-      w.fill(run.highlight.rgb);
-      w.op(`${num(box.x)} ${num(box.y)} ${num(box.w)} ${num(box.h)} re f`);
-    }
-    const placed = await placeRun(run, ctx);
-    if (placed === null) {
-      if (!hasAllRasters(ref, run, ctx)) {
-        ctx.needs.push(ref);
-        continue;
-      }
-      run.boxes.forEach((box, b) => {
-        const raster = ctx.rasters.get(runRasterKey(ref, b));
-        if (raster === undefined) return;
-        const name = ctx.resources.raster(raster);
-        w.gs(ctx.resources.alpha(1));
-        w.op(
-          `q ${num(box.w, 2)} 0 0 ${num(-box.h, 2)} ${num(box.x, 2)} ${num(box.y + box.h, 2)} cm ${name} Do Q`,
-        );
-        boxDecorations(w, run, box, box.y + box.h * 0.8, ctx);
-      });
-    } else {
-      const fontName = ctx.resources.font(placed.font);
-      const ascent = placed.font.heightAtSize(run.sizePt, { descender: false });
-      const contentH = placed.font.heightAtSize(run.sizePt);
-      run.boxes.forEach((box, b) => {
-        const part = placed.parts[b] ?? '';
-        const baseline = box.y + (box.h - contentH) / 2 + ascent;
-        if (part.trim().length > 0) {
-          w.gs(ctx.resources.alpha(run.color.alpha));
-          w.fill(run.color.rgb);
-          const size = num(run.sizePt, 2);
-          w.op(
-            `BT ${fontName} ${size} Tf 1 0 0 -1 ${num(box.x, 2)} ${num(baseline, 2)} Tm ${placed.font
-              .encodeText(part)
-              .toString()} Tj ET`,
-          );
-        }
-        boxDecorations(w, run, box, baseline, ctx);
-      });
-      if (run.markerText !== null && run.markerText.length > 0) {
-        const first = run.boxes[0];
-        const marker = drawableText(run.markerText);
-        if (first !== undefined && marker.trim().length > 0) {
-          const width = placed.font.widthOfTextAtSize(marker, run.sizePt) + run.sizePt * 0.4;
-          const baseline = first.y + (first.h - contentH) / 2 + ascent;
-          const size = num(run.sizePt, 2);
-          w.op(
-            `BT ${fontName} ${size} Tf 1 0 0 -1 ${num(first.x - width, 2)} ${num(baseline, 2)} Tm ${placed.font
-              .encodeText(marker)
-              .toString()} Tj ET`,
-          );
-        }
-      }
+    if (!(await drawRun(run, ref, ctx, drawer))) {
+      ctx.needs.push(ref);
+      continue;
     }
     if (run.link !== null) for (const box of run.boxes) addLink(run.link, box, toPage, ctx);
   }

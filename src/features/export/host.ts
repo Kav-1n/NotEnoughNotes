@@ -53,15 +53,7 @@ export function openExportRequest(next: ExportRequest): void {
     // A copy: the editor's selection can change while the sheet is open.
     ...(selection === null
       ? {}
-      : {
-          selection: {
-            pageId: selection.pageId,
-            strokeIds: [...selection.strokeIds],
-            itemIds: [...selection.itemIds],
-            bounds: { ...selection.bounds },
-          },
-          renderSelection: next.renderSelection ?? null,
-        }),
+      : { selection: structuredClone(selection), renderSelection: next.renderSelection ?? null }),
   };
   showExportHost();
   notify();

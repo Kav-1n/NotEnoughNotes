@@ -13,8 +13,8 @@ import { TOOL, encodeStroke, type ToolCode } from '@/ink';
 import { notebookDocId, notebookOf, pageDocId, pageOf, type PageEntry } from '@/model';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import {
+  runExport,
   runPdfExport,
-  runSvgExport,
   type ExportWorkerPort,
   type RasterRunBox,
   type RunPdfExportOptions,
@@ -238,7 +238,7 @@ function deps(
         request,
       ),
     run: (options) => runPdfExport(withRasters(options)),
-    runSvg: (options) => runSvgExport(withRasters(options)),
+    runSvg: (options, type) => runExport(withRasters(options), type),
     ...extra,
   };
 }
