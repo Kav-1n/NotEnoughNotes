@@ -22,12 +22,7 @@ import {
 } from '../registries';
 import { createCanvasPool, type PoolCanvasElement } from '../render/pool';
 import type { TileRenderer, TileSource } from '../render/tileRenderer';
-import {
-  createTileManager,
-  pageSnapOffsetPx,
-  type TileLayer,
-  type TilePageHost,
-} from '../render/tiles';
+import { createTileManager, type TileLayer, type TilePageHost } from '../render/tiles';
 import type { EngineDeps, PageRecord, ToolFactory, ToolPointer } from '../types';
 import { DEFAULT_TOOL_ID } from './defaults';
 import { createEngine, engineRuntime } from './engine';
@@ -382,13 +377,47 @@ async function mountEngine(
     frames.flushAll();
   }
 
-  return { engine, container, page, clock, wetRecorder, settleView };
+  return { engine, container, page, clock, wetRecorder, tileRecorder, settleView };
 }
 
-describe('HF2: engine wet placement matches snapped tile scale and origin', () => {
+function parseTranslatePx(transform: string): { readonly x: number; readonly y: number } {
+  const m = /translate\(\s*([^,)]+)px(?:\s*,\s*([^)]+)px)?\s*\)/.exec(transform.trim());
+  if (!m) throw new Error(`Unexpected translate transform: ${transform}`);
+  return {
+    x: Number.parseFloat(m[1] ?? '0'),
+    y: m[2] !== undefined ? Number.parseFloat(m[2]) : 0,
+  };
+}
+
+function parseTilePlacement(canvas: HTMLCanvasElement): {
+  readonly x: number;
+  readonly y: number;
+  readonly sx: number;
+  readonly sy: number;
+} {
+  const t = canvas.style.transform.trim();
+  if (t !== '') {
+    const pos = parseTranslatePx(t);
+    const sm = /scale\(\s*([^,)]+)(?:\s*,\s*([^)]+))?\s*\)/.exec(t);
+    if (!sm) throw new Error(`Unexpected tile scale transform: ${t}`);
+    const sx = Number.parseFloat(sm[1] ?? '1');
+    const sy = sm[2] !== undefined ? Number.parseFloat(sm[2]) : sx;
+    return { x: pos.x, y: pos.y, sx, sy };
+  }
+  const w = Number.parseFloat(canvas.style.width);
+  const h = Number.parseFloat(canvas.style.height);
+  return {
+    x: Number.parseFloat(canvas.style.left),
+    y: Number.parseFloat(canvas.style.top),
+    sx: canvas.width > 0 ? w / canvas.width : 1,
+    sy: canvas.height > 0 ? h / canvas.height : 1,
+  };
+}
+
+describe('HF2: engine settled tiles and wet placement match exact scale and snapped tile origin', () => {
   for (const vp of VIEWPORTS) {
     for (const ps of PAGE_SIZES) {
-      it(`${vp.label} on ${ps.name}: wet scale and origin equal settled tiles' for fit, 1.37 and 2.4142`, async () => {
+      it(`${vp.label} on ${ps.name}: settled tiles render at zoom*dpr and wet placement matches placed tile origin`, async () => {
         const ctx = await mountEngine(vp, ps.size);
         const runtime = engineRuntime(ctx.engine);
         if (!runtime) throw new Error('Missing engine runtime');
@@ -397,6 +426,7 @@ describe('HF2: engine wet placement matches snapped tile scale and origin', () =
 
         try {
           for (const targetZoom of ZOOMS) {
+            const tileCallsBefore = ctx.tileRecorder.calls('setTransform').length;
             if (targetZoom === 'fit') runtime.camera.fitWidth();
             else runtime.camera.setZoom(targetZoom);
             ctx.settleView();
@@ -405,17 +435,44 @@ describe('HF2: engine wet placement matches snapped tile scale and origin', () =
             const expectedScale = zoom * vp.dpr;
             const pageRect = runtime.pages.bounds(ctx.page.id);
             if (!pageRect) throw new Error('Missing page bounds');
-            const unsnappedOrigin = runtime.camera.toClient(ctx.page.id, { x: 0, y: 0 });
-            if (!unsnappedOrigin) throw new Error('Missing page client origin');
 
-            const expectedOriginX = Math.round(
-              unsnappedOrigin.x * vp.dpr + pageSnapOffsetPx(pageRect.x, expectedScale),
-            );
-            const expectedOriginY = Math.round(
-              unsnappedOrigin.y * vp.dpr + pageSnapOffsetPx(pageRect.y, expectedScale),
-            );
+            // F3: assert the real engine's tile renderer used exact zoom * dpr (catches mutant m1).
+            const tileTransforms = ctx.tileRecorder
+              .calls('setTransform')
+              .slice(tileCallsBefore)
+              .map((c) => c.args as number[])
+              .filter((args) => args[0] !== 1 || args[3] !== 1 || args[4] !== 0 || args[5] !== 0);
+            if (tileTransforms.length > 0) {
+              const [ta, , , td] = tileTransforms[tileTransforms.length - 1] ?? [];
+              expect(ta).toBeCloseTo(expectedScale, 9);
+              expect(td).toBeCloseTo(expectedScale, 9);
+            }
 
-            // Check wet layer transform matches exact scale and snapped integer tile origin.
+            // Read the actual placed tiles from the engine's DOM (no formula recomputation).
+            const worldEl = ctx.container.querySelector<HTMLElement>('.world');
+            if (!worldEl) throw new Error('Missing .world');
+            const { x: tx, y: ty } = parseTranslatePx(worldEl.style.transform);
+
+            const tiles = [...ctx.container.querySelectorAll<HTMLCanvasElement>('canvas.tile')];
+            expect(tiles.length).toBeGreaterThan(0);
+
+            let minTileLeftDev = Infinity;
+            let minTileTopDev = Infinity;
+            for (const tile of tiles) {
+              const p = parseTilePlacement(tile);
+              // F3: each tile canvas's CSS scale matches 1 / (zoom * dpr).
+              expect(1 / p.sx).toBeCloseTo(expectedScale, 4);
+              expect(1 / p.sy).toBeCloseTo(expectedScale, 4);
+
+              const devLeft = (tx + (pageRect.x + p.x) * zoom) * vp.dpr;
+              const devTop = (ty + (pageRect.y + p.y) * zoom) * vp.dpr;
+              if (devLeft < minTileLeftDev) minTileLeftDev = devLeft;
+              if (devTop < minTileTopDev) minTileTopDev = devTop;
+            }
+            expect(Math.abs(minTileLeftDev - Math.round(minTileLeftDev))).toBeLessThan(1e-3);
+            expect(Math.abs(minTileTopDev - Math.round(minTileTopDev))).toBeLessThan(1e-3);
+
+            // F4: compare wet layer transform directly against the placed tile (0, 0) origin (catches mutant m3).
             const beforeCalls = ctx.wetRecorder.calls('setTransform').length;
             const client = runtime.camera.toClient(ctx.page.id, { x: 80, y: 80 });
             if (!client) throw new Error('Missing client point');
@@ -466,8 +523,10 @@ describe('HF2: engine wet placement matches snapped tile scale and origin', () =
             const [a, , , d, e, f] = wetTransforms[wetTransforms.length - 1] ?? [];
             expect(a).toBeCloseTo(expectedScale, 9);
             expect(d).toBeCloseTo(expectedScale, 9);
-            expect(Math.abs((e ?? Number.NaN) - expectedOriginX)).toBeLessThan(1e-6);
-            expect(Math.abs((f ?? Number.NaN) - expectedOriginY)).toBeLessThan(1e-6);
+            expect(Math.abs((e ?? Number.NaN) - Math.round(e ?? Number.NaN))).toBeLessThan(1e-6);
+            expect(Math.abs((f ?? Number.NaN) - Math.round(f ?? Number.NaN))).toBeLessThan(1e-6);
+            expect(Math.abs((e ?? Number.NaN) - minTileLeftDev)).toBeLessThan(1e-3);
+            expect(Math.abs((f ?? Number.NaN) - minTileTopDev)).toBeLessThan(1e-3);
           }
         } finally {
           await ctx.engine.destroy();
