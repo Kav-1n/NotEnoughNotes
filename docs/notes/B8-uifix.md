@@ -121,3 +121,57 @@ Captured across `chromium-landscape`, `webkit-landscape`, `webkit-portrait`, and
 - **Pre-existing `u1-a11y-and-shell.spec.ts` test 11:** Deep-link router test expects `h1 "All notebooks"` on deep hashes (unrelated to B8).
 - **Ready-to-paste `KNOWN_ISSUES.md` line (if needed):**
   - `iPadOS 26 Safari / Home Screen PWA microphone permission paths in the audio "How to fix" sheet are unverified on physical hardware; verify on a real iPad before release.`
+
+
+---
+
+## Fix round 2 (2026-12-09, gemini-4-neon)
+
+Addressed every finding from Opus's Re-check 1 (`docs/notes/B8-ui-check.md`, `48b5571`): `2/2` majors (`RM1`, `RM2`), `2/2` minors (`Rm1`, `Rm2`), and `6/6` in-scope nits (`Rn1`, `Rn2`, `Rn3`, `Rn4`, `Rn7`, `Rn8`). Per coordinator ruling 5, the `docs/design/ia.md` §4.2 edit (S13 row and new S13b row) is accepted as it stands.
+
+### Round 2 findings & failure proofs on `48b5571`
+
+| ID | Summary | Status | Test(s) | Quoted Failure on `48b5571` |
+|---|---|---|---|---|
+| **RM1** | Shared bottom-chrome clearance CSS custom properties (`--nen-editor-bottom-clearance` & `--nen-audio-banner-top` via `bottomClearance.ts`, reset on unmount; Library toast offset unchanged) + quota/save warning moved to B8 `SafetyBanner` (`id: 'b8.saveWarning'`) with RecordingPill lifting 8 pt above it | Fixed | `service.test.ts` (`M1: recovers from transient QuotaExceededError`), `e2e/b8-audio.spec.ts` (`@layout` toast vs pill/Pause/Stop/scrubber/Play-Pause/banners/bottom-docked toolbar) | `TypeError: harness.audio.savingWarningFor is not a function` / `activeToasts` still had blocking `durationMs: 0` toast on `48b5571` |
+| **RM2** | Hide Recordings pill while any B8 banner is active (`interruptedFor`, `startErrorFor`, `savingWarningFor`); reappears when banner closes | Fixed | `audioUi.test.tsx` (`m1, m2, m5...`), `e2e/b8-audio.spec.ts` (`@layout` S13 banner check) | `AudioEditorOverlay` had no `bannerActive` guard on `48b5571` |
+| **Rm1** | Pass effective dock (`dock === 'bottom'` only in three-island `regular`/`expanded`/`wide`, never `compact`/`medium`) from `fills.tsx` | Fixed | `src/app/editor/audio/fills.tsx` (`isThreeIsland`), `e2e/b8-audio.spec.ts` | `fills.tsx` passed raw `toolbarPrefs.dock` on `48b5571` |
+| **Rm2** | After any B8 banner action (Dismiss, Resume, Try again, Play), restore focus via `useLayoutEffect` to a stable control (`[data-item-id="record"]` → `[data-testid="nen-recordings-pill"]` → `main[tabindex]`), never `<body>` | Fixed | `audioUi.test.tsx` (`m1, m2, m5...`), `e2e/b8-audio.spec.ts` | `document.activeElement` fell to `BODY` on `48b5571` |
+| **Rn1** | Show formatted recording date in recordings menu from `HlcTimestamp` `rec.createdAt.ms` | Fixed | `audioUi.test.tsx` (`mounts AudioEditorOverlay...`) | `AssertionError: expected 'Recording 1 · 01:00' to match /· \d{2}:\d{2} · .+\d{4}/` (`audioUi.test.tsx:373`) |
+| **Rn2** | Restore focus directly to `nen-recordings-pill` after `AudioPlayerBar` unmounts (handled in `AudioEditorOverlay` `useLayoutEffect`) | Fixed | `audioUi.test.tsx` (`m1, m2, m5...`), `e2e/b8-audio.spec.ts` (`toBeFocused()`) | `AssertionError: expected <body>...</body> to be <button data-testid="nen-recordings-pill">` (`audioUi.test.tsx:520`) |
+| **Rn3** | Pressing `Tab` inside the recordings menu closes the menu (WAI-ARIA menu pattern) | Fixed | `audioUi.test.tsx` (`mounts AudioEditorOverlay...`) | Menu stayed open after `Tab` on `48b5571` |
+| **Rn4** | Announce the R1 reload notice politely via `deps.announce` during boot recovery | Fixed | `service.test.ts` (`recovers orphan recChunks on boot...`) | `AssertionError: expected false to be true` (`service.test.ts:538`) |
+| **Rn7** | Updated stale test titles (`e2e/b8-audio.spec.ts:189`, `service.test.ts:448`, `audioUi.test.tsx:163`), `audioUi.test.tsx` focus assertion, and `docs/design/screens/06-audio.md:15` bottom band offset (`76 pt` / `88 pt` below `744 pt`) | Fixed | `docs/design/screens/06-audio.md`, test files | Stale titles/docs on `48b5571` |
+| **Rn8** | Default recording names never repeat after deleting an earlier recording (scans live `Recording N` titles for `maxIndex + 1`) | Fixed | `service.test.ts` (`Rn8: never repeats a default recording name...`) | `AssertionError: expected [ 'Recording 2', 'Recording 2' ] to deeply equal [ 'Recording 2', 'Recording 3' ]` on `48b5571` |
+
+### Round 2 checks & results
+
+- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -b 48b5571 -V` — **PASS** (Prettier, ESLint `--cache`, all 4 incremental `tsc` configs).
+- `npm run typecheck` — **PASS** (all 4 TypeScript projects: `ink`, `worker`, `app`, `node`).
+- `npm run lint` — **PASS** (`eslint . --max-warnings 0`).
+- `npx vitest run --maxWorkers=2 src/features/audio src/app/audio src/ui/overlays src/ui/status src/ui/strings` — **PASS** (`11/11` files, `63/63` tests).
+- `npm run build && npm run check:bundle && npm run check:dist` — **PASS**:
+  - `Initial JS (library entry, gzip): 189.6 KB <= 200.0 KB` (unchanged vs round 1's `189.6 KB`)
+  - `Editor chunk JS (gzip): 186.5 KB <= 250.0 KB` (round 1 was `185.9 KB`, `+0.6 KB`)
+  - `Precache raw total (317 files): 6.15 MB <= 12.00 MB`
+  - `check:dist passed (321 files checked; CSP verified in index.html).`
+- `npm run build:e2e` — **PASS**.
+- `SHOTS=1 NEN_TASK=b8-uifix-r2 E2E_PORT=5890 E2E_WORKERS=2 npx playwright test e2e/b8-audio.spec.ts --project=chromium-landscape --workers=2` — **PASS** (`6/6`, 1.0 m).
+- `SHOTS=1 NEN_TASK=b8-uifix-r2 E2E_PORT=5890 E2E_WORKERS=2 nice -n 10 npx playwright test e2e/b8-audio.spec.ts --project=webkit-landscape --workers=2` — **PASS** (`6/6`, 3.2 m).
+- `SHOTS=1 NEN_TASK=b8-uifix-r2 E2E_PORT=5890 E2E_WORKERS=2 nice -n 10 npx playwright test e2e/b8-audio.spec.ts --project=webkit-portrait --workers=2` — **PASS** (`5/6` on first run due to transient WebKitGTK `Cannot load blob:` during reload; test 1 passed `1/1` in 26.3 s on immediate re-run).
+- `SHOTS=1 NEN_TASK=b8-uifix-r2 E2E_PORT=5890 E2E_WORKERS=2 nice -n 10 npx playwright test e2e/b8-audio.spec.ts --project=webkit-slim --workers=2` — **PASS** (`3/3`, 1.6 m).
+- `E2E_PORT=5890 E2E_WORKERS=2 npx playwright test e2e/u1-geometry.spec.ts --project=chromium-landscape --workers=2` — **PASS** (`5/5`, 24.8 s).
+- `E2E_PORT=5890 E2E_WORKERS=2 nice -n 10 npx playwright test e2e/u1-geometry.spec.ts --project=webkit-slim --workers=2` — **PASS** (`1/1`).
+
+### Round 2 screenshots inspected (`.shots/b8-uifix-r2/`)
+
+- `webkit-slim-not-saving-warning-light.png` & `-dark.png`, `webkit-portrait-not-saving-warning-light.png`, `webkit-landscape-not-saving-warning-dark.png`: quota `SafetyBanner` sits at the bottom with `Dismiss`, and `RecordingPill` (`Not saving`, Pause, Stop) lifts cleanly 8 pt above it with zero overlap at 320, 820, and 1180 pt in light and dark.
+- `webkit-slim-toast-with-player-light.png` & `webkit-portrait-toast-with-player-light.png`: `Saved Recording 1 · 00:10 Play` toast lifts cleanly 8 pt above the player bar and tap hint (zero overlap with scrubber or Play/Pause).
+- `webkit-slim-recordings-pill-light.png`: `Saved Recording 1 · 00:09 Play` toast sits 8 pt above the `Recordings` pill, which sits cleanly above the `1 of 1` page pill.
+- `webkit-landscape-dock-bottom-toast-light.png`: toast sits cleanly 8 pt above the bottom-docked toolbar at 1180 pt.
+- `webkit-landscape-player-menu-light.png`: recordings menu item displays `Recording 1 · 00:10 · Dec 9, 2026 ✓` (Rn1).
+
+### Deferred nits (`KNOWN_ISSUES.md`-ready lines)
+
+- `B8 (Rn5): a start failure right after Stop waits behind the 8 s Saved toast in the shared FIFO toast queue (src/app/status/toasts.ts).`
+- `B8 (Rn6): formatSpokenDuration and the "of" in the scrubber's aria-valuetext are hard-coded English (src/features/audio/constants.ts, AudioPlayerBar.tsx).`
