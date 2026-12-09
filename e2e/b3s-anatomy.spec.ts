@@ -323,7 +323,8 @@ async function moreState(
   await expect(moreButton(page)).toHaveAttribute('aria-expanded', 'true');
   // The Stroke width Stepper moved to the recolour row (B3s-fix2 ruling 1); Size and the 90° turns stay here.
   await expect(page.getByRole('group', { name: 'Stroke width', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Size', exact: true })).toBeVisible();
+  // Q2b (Q2 review A7) names the menu's control group after its Stepper, so "Size" matches both; check the Stepper.
+  await expect(page.getByRole('group', { name: 'Size', exact: true }).last()).toBeVisible();
   await expect(moreMenu(page).getByRole('menuitem', { name: 'Rotate left 90°' })).toBeVisible();
   const panel = await rectOf(morePanel(page));
   expectInsideWindow(panel, size, 'the More menu');
