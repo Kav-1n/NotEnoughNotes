@@ -1,3 +1,4 @@
+// eslint-disable-next-line nen/import-boundaries -- test-only AST scan of TS/TSX string literals for CSS custom properties (never shipped)
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';

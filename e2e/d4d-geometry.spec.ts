@@ -666,7 +666,7 @@ test('[APP-1] the docked banner band follows the measured banner height at 100, 
             const last = items[items.length - 1] ?? null;
             return {
               inMain: true,
-              inLastRow: last !== null && last.contains(active),
+              inLastRow: last?.contains(active) ?? false,
               label: active.getAttribute('aria-label') ?? active.tagName,
             };
           });
@@ -834,7 +834,7 @@ test('[APP-1] the docked banner band follows the measured banner height at 100, 
         const g = globalThis as unknown as GlobalDomLike;
         const active = g.document.activeElement;
         const scroller = g.document.querySelector('[class*="settingsOverlayStack"]');
-        if (!active || !scroller || !scroller.contains(active)) {
+        if (!active || !scroller?.contains(active)) {
           return { inStack: false, isLast: false, label: '' };
         }
         const controls = [
