@@ -297,8 +297,19 @@ export function ElementsPopover({
     };
   }, [menuState]);
 
-  // RC4-4: close the card menu on any pointerdown outside it (including inside the popover/Sheet
-  // body or header) and return focus to its "…" trigger.
+  const clearClickSuppressRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      clearClickSuppressRef.current?.();
+      clearClickSuppressRef.current = null;
+    };
+  }, []);
+
+  // RC4-4 & T11a Issue 1/4: close the card menu on any pointerdown outside it (including inside the
+  // popover/Sheet body or header). Inside the dialog, preventDefault stops focus moving to the
+  // dialog container (ContextMenu's overlay-stack restore returns focus to "…"), and a one-shot
+  // capture-phase click suppressor swallows the following click so the closing tap does not also
+  // stamp another card or trigger another control.
   useEffect(() => {
     if (menuState === null) return;
     const onPointerDown = (ev: PointerEvent): void => {
@@ -311,12 +322,33 @@ export function ElementsPopover({
       const insideDialog = dialogEl?.contains(target) ?? false;
       if (insideDialog) {
         ev.preventDefault();
+        clearClickSuppressRef.current?.();
+        const armingEvent = ev;
+        const clear = (): void => {
+          document.removeEventListener('click', swallowClick, true);
+          document.removeEventListener('pointercancel', clear, true);
+          document.removeEventListener('pointerdown', onNextPointerDown, true);
+          document.removeEventListener('keydown', clear, true);
+          if (clearClickSuppressRef.current === clear) {
+            clearClickSuppressRef.current = null;
+          }
+        };
+        const swallowClick = (clickEv: MouseEvent): void => {
+          clickEv.preventDefault();
+          clickEv.stopPropagation();
+          clear();
+        };
+        const onNextPointerDown = (nextEv: PointerEvent): void => {
+          if (nextEv === armingEvent) return;
+          clear();
+        };
+        document.addEventListener('click', swallowClick, true);
+        document.addEventListener('pointercancel', clear, true);
+        document.addEventListener('pointerdown', onNextPointerDown, true);
+        document.addEventListener('keydown', clear, true);
+        clearClickSuppressRef.current = clear;
       }
-      const trigger = menuState.triggerEl;
       setMenuState(null);
-      if (insideDialog && trigger?.isConnected) {
-        trigger.focus();
-      }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => {

@@ -1141,13 +1141,63 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       fireEvent.click(optBtn);
       expect(screen.getByRole('menu', { name: 'Options for Tap Outside Card' })).toBeTruthy();
 
-      // Tap on the popover header title outside the menu
+      // Tap on the popover header title outside the menu -> defaultPrevented (T11a Issue 4)
       const title = screen.getByRole('heading', { name: 'Elements' });
-      fireEvent.pointerDown(title);
+      const pdEv = new Event('pointerdown', { bubbles: true, cancelable: true });
+      act(() => {
+        title.dispatchEvent(pdEv);
+      });
+      expect(pdEv.defaultPrevented).toBe(true);
 
       expect(screen.queryByRole('menu', { name: 'Options for Tap Outside Card' })).toBeNull();
       expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
       expect(document.activeElement).toBe(optBtn);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('swallows the click following an outside pointerdown inside the dialog once, and clears on keydown/pointercancel (T11a Issue 1)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Tap Card Two while Card One's menu is open -> closes menu only, does NOT stamp Card Two
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      expect(screen.getByRole('menu', { name: 'Options for Card One' })).toBeTruthy();
+      const cardTwoBtn = screen.getByRole('button', { name: 'Card Two' });
+      fireEvent.pointerDown(cardTwoBtn);
+      fireEvent.click(cardTwoBtn);
+      expect(screen.queryByRole('menu', { name: 'Options for Card One' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(env.editCalls).toEqual([]);
+
+      // 2. Re-open menu, outside pointerdown + keydown clears suppressor so subsequent click DOES work
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      fireEvent.pointerDown(screen.getByRole('heading', { name: 'Elements' }));
+      fireEvent.keyDown(document, { key: 'Tab' });
+      fireEvent.click(cardTwoBtn);
+      expect(env.editCalls).toEqual(['elements.stamp']);
 
       unmount();
       closeElementsPopover();
