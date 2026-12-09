@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { INPUT_CONFIG, PALM_CONFIG_NAMES, clampConfig, resolveInputConfig } from './config';
+import {
+  INPUT_CONFIG,
+  PALM_CONFIG_NAMES,
+  clampConfig,
+  resolveInputConfig,
+  resolveRouterConfig,
+} from './config';
 import type { InputConfigName } from './config';
 
 const names = Object.keys(INPUT_CONFIG) as InputConfigName[];
@@ -133,5 +139,27 @@ describe('[GEST-1] resolveInputConfig', () => {
     expect(resolveInputConfig({ predictionMaxSamples: -1 }).predictionMaxSamples).toBe(0);
     // The time cap stays unranged: an override cannot stretch the horizon past ADR-0002 §6's 16 ms.
     expect(resolveInputConfig({ predictionMaxMs: 40 }).predictionMaxMs).toBe(16);
+  });
+});
+
+describe('[INK-9] resolveRouterConfig (Q1, R7)', () => {
+  const palm = { contactSizePt: 44, penLockoutMs: 601, edgeGuardPt: 16.01 };
+
+  it('equals resolveInputConfig(palm) exactly without an override (the HUD hidden)', () => {
+    expect(resolveRouterConfig(palm, null)).toEqual(resolveInputConfig(palm));
+    expect(resolveRouterConfig({}, null)).toEqual(resolveInputConfig({}));
+    expect(resolveRouterConfig(palm, null).predictionMaxSamples).toBe(2);
+    expect(Object.isFrozen(resolveRouterConfig(palm, null))).toBe(true);
+  });
+
+  it('applies the HUD override to predictionMaxSamples only, clamped to 0..2', () => {
+    const off = resolveRouterConfig(palm, 0);
+    expect(off.predictionMaxSamples).toBe(0);
+    expect({ ...off, predictionMaxSamples: 2 }).toEqual(resolveInputConfig(palm));
+    expect(resolveRouterConfig(palm, 1).predictionMaxSamples).toBe(1);
+    expect(resolveRouterConfig(palm, 2).predictionMaxSamples).toBe(2);
+    expect(resolveRouterConfig(palm, 7).predictionMaxSamples).toBe(2);
+    expect(resolveRouterConfig(palm, 0).predictionMaxMs).toBe(16);
+    expect(Object.isFrozen(off)).toBe(true);
   });
 });

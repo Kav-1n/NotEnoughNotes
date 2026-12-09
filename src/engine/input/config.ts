@@ -133,3 +133,17 @@ export function resolveInputConfig(
   }
   return Object.freeze(out);
 }
+
+/**
+ * The router's config: the device's palm thresholds plus the diagnostics HUD's `predictionMaxSamples` override (Q1,
+ * R7), clamped like every other entry. `null` (no override, which is always the case while the HUD is hidden) gives
+ * exactly `resolveInputConfig(palm)`.
+ */
+export function resolveRouterConfig(
+  palm: Partial<Record<InputConfigName, number>>,
+  predictionOverride: number | null,
+): Readonly<Record<InputConfigName, number>> {
+  return resolveInputConfig(
+    predictionOverride === null ? palm : { ...palm, predictionMaxSamples: predictionOverride },
+  );
+}

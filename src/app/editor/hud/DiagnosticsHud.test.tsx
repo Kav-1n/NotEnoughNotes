@@ -51,6 +51,8 @@ describe('[INK-9] createHudMetrics', () => {
     const pen: PenTelemetry = {
       pointerType: 'pen',
       pressure: 0.5,
+      tiltX: 0,
+      tiltY: 0,
       altitude: 1,
       azimuth: 2,
       twist: 0,

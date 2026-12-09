@@ -139,7 +139,8 @@ export function frameStats(buf: Float64Array, n: number): FrameStats {
     frameMsP95: rank(sorted, 0.95),
     frameMsMax: sorted[n - 1] ?? 0,
     over20MsCount: over,
-    cadence: n < CADENCE_MIN_FRAMES ? null : rank(sorted, 0.1) < CADENCE_120HZ_MS ? '120Hz' : '60Hz',
+    cadence:
+      n < CADENCE_MIN_FRAMES ? null : rank(sorted, 0.1) < CADENCE_120HZ_MS ? '120Hz' : '60Hz',
   };
 }
 
