@@ -171,7 +171,62 @@ Addressed every finding from Opus's Re-check 1 (`docs/notes/B8-ui-check.md`, `48
 - `webkit-landscape-dock-bottom-toast-light.png`: toast sits cleanly 8 pt above the bottom-docked toolbar at 1180 pt.
 - `webkit-landscape-player-menu-light.png`: recordings menu item displays `Recording 1 · 00:10 · Dec 9, 2026 ✓` (Rn1).
 
-### Deferred nits (`KNOWN_ISSUES.md`-ready lines)
+---
 
-- `B8 (Rn5): a start failure right after Stop waits behind the 8 s Saved toast in the shared FIFO toast queue (src/app/status/toasts.ts).`
-- `B8 (Rn6): formatSpokenDuration and the "of" in the scrubber's aria-valuetext are hard-coded English (src/features/audio/constants.ts, AudioPlayerBar.tsx).`
+## Fix round 3 (2026-12-09) — Opus Re-check 2 (`Rt1`–`Rt7`)
+
+**Branch:** `Kav-1n/b8-uifix` (base `cfb97ff`, code & test commit `dd2623e`).
+**Scope:** B8 files only (`src/features/audio/**`, `src/app/editor/audio/**`, `e2e/b8-audio.spec.ts`, `e2e/support/audio.ts`, `docs/notes/B8-uifix.md`). Zero files outside B8's scope modified.
+**Closed:** **4/4 minors (`Rt1`–`Rt4`)** and **3/3 nits (`Rt5`–`Rt7`)**.
+
+### Summary of changes
+
+| ID | Severity | Status | What changed |
+|---|---|---|---|
+| **Rt1** | Minor | **Fixed** | Replaced conditional `if ((await toast.count()) > 0)` checks in `e2e/b8-audio.spec.ts` (`B8f`) with unconditional `expectToastAbove` (`>= 7.5 pt` via `expect.poll`) and added `B8g` `@layout` matrix covering toast clearance above: `RecordingPill`, Pause, Stop (`320, 507, 820, 1024, 1180 pt`); player scrubber & Play/Pause (`320, 507, 820, 1180 pt`); all 5 B8 banners (`micBlocked`, `micInUse`, `quota` with `RecordingPill` lifted `>= 7.5 pt` above it, `S13`, `reloaded` across `320, 507, 820, 1180 pt`); bottom-docked toolbar (`1180 pt`); plus Library unmount reset (`76 ± 1 pt` from viewport bottom). Updated `startToolbarRecording` in `e2e/support/audio.ts` to wait deterministically for `Record audio` (`>= 744 pt`) or `More options` (`< 744 pt`) so it never races `setViewportSize` or `page.reload()`. |
+| **Rt2** | Minor | **Fixed** | Added per-banner RM2 checks in `e2e/b8-audio.spec.ts` (`B8g`) asserting `nen-recordings-pill` has count `0` while each of `micBlocked`, `micInUse`, `S13`, and `reloaded` shows and is visible again after dismiss. Added `AudioOverlayFill` unit test in `src/app/editor/audio/fills.test.tsx` exercising `hasBanner` derivation for all 3 banner sources (`interruptedFor`, `startErrorFor`, `savingWarningFor`). |
+| **Rt3** | Minor | **Fixed** | Added `B8g` E2E check at `320` and `507 pt` with `toolbar.dock = 'bottom'` asserting the toolbar stays on top, `RecordingPill` stays in the bottom corner, and zero overlap occurs. Added `AudioOverlayFill` unit test in `src/app/editor/audio/fills.test.tsx` verifying `effectiveDock` clamping at `compact`/`medium` vs `regular`. |
+| **Rt4** | Minor | **Fixed** | Replaced `not.toBe('BODY')` assertions in `e2e/b8-audio.spec.ts` (`B8e`) and added `B8g` checks asserting `toBeFocused()` on `[data-item-id="record"]` at `>= 744 pt`, `[data-testid="nen-recordings-pill"]` at `320 pt` (when live recordings exist), and `main[tabindex]` at `320 pt` (when no recordings exist). Added `ResumeBannerFill` unit test in `src/app/editor/audio/fills.test.tsx` covering all 3 fallback targets in priority order. |
+| **Rt5** | Nit | **Fixed** | Deleted duplicate `restoreFocusAfterAudioBanner` and its `useLayoutEffect` from `src/features/audio/ui/ResumeRecordingBanner.tsx` (and its standalone test in `src/features/audio/ui/audioUi.test.tsx`); `ResumeBannerFill` in `src/app/editor/audio/fills.tsx` is now the single focus-restoration owner. |
+| **Rt6** | Nit | **Fixed** | `AudioOverlayFill` in `src/app/editor/audio/fills.tsx` now measures live `[role="toolbar"]` height via `measureTopFromViewportBottom` + `ResizeObserver` (with `76 pt` fallback) when `effectiveDock === 'bottom' && !focusMode`, exported from `src/features/audio/index.ts`. |
+| **Rt7** | Nit | **Fixed** | Added `setEditorRouteActive(active)` to `src/features/audio/ui/bottomClearance.ts` (exported via `src/features/audio/index.ts`). `AudioOverlayFill` observes `[data-base-outlet="true"]` for `inert` / `aria-hidden="true"` via `MutationObserver`, dropping `--nen-editor-bottom-clearance` and `--nen-audio-banner-top` while Settings overlays the inert editor and restoring them on close. Covered by both `src/app/editor/audio/fills.test.tsx` and `e2e/b8-audio.spec.ts` (`B8g` step 9: Settings toast sits `76 ± 1 pt` from bottom). |
+
+### Failure proofs (mutations / `cfb97ff` behaviour)
+
+All mutations were applied temporarily, verified to fail (`exit=1`), and reverted cleanly:
+
+1. **Rt1-mutA (remove `setAudioOverlayBottomTop(0)` from `AudioEditorOverlay.tsx` cleanup):** `B8g` failed at Library reset:
+   `Error: Expected toast bottom offset to be 76 ± 1 pt from viewport bottom — Expected: <= 1, Received: 52`
+2. **Rt1-mutB (no-op `applyClearance()` in `bottomClearance.ts`):** `B8g` failed at section 1:
+   `Error: Expected toast pill bottom to clear recording pill @320 top by >= 7.5 pt — Expected: >= 7.5, Received: -60`
+3. **Rt2 (`hasBanner` forced `false` in `fills.tsx`):** `fills.test.tsx` failed:
+   `AssertionError: expected <button type="button" …> to be null`
+4. **Rt3 (`effectiveDock` reverted to `toolbarPrefs.dock` in `fills.tsx`):** `fills.test.tsx` failed:
+   `AssertionError: expected '8px' to be '' // Object.is equality`
+5. **Rt4 (`restoreFocusAfterBanner` made a no-op in `fills.tsx`):** `fills.test.tsx` failed:
+   `AssertionError: expected <body>…</body> to be <button type="button" …></button> // Object.is equality`
+6. **Rt7 (`setEditorRouteActive` forced `true` in `fills.tsx`, matching `cfb97ff`):** `fills.test.tsx` failed:
+   `AssertionError: expected '8px' to be '' // Object.is equality`
+
+### Verification & checks run (round 3)
+
+- `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -b cfb97ff -V` — **PASS** (8 changed files: Prettier, ESLint `--cache`, all 4 incremental `tsc` configs).
+- `npm run typecheck` — **PASS** (all 4 TypeScript configs).
+- `npm run lint` — **PASS** (0 errors, 0 warnings).
+- `npx vitest run --maxWorkers=2 src/features/audio src/app/audio src/app/editor/audio src/ui/overlays src/ui/status src/ui/strings` — **PASS** (`12/12` files, `66/66` tests).
+- `npm run build && npm run check:bundle && npm run check:dist` — **PASS**:
+  - `Initial JS (library entry, gzip): 189.6 KB <= 200.0 KB`
+  - `Editor chunk JS (gzip): 186.8 KB <= 250.0 KB`
+  - `Precache raw total (317 files): 6.15 MB <= 12.00 MB`
+  - `check:dist passed (321 files checked; CSP verified in index.html).`
+- `npm run build:e2e` — **PASS**.
+- `E2E_PORT=5890 npx playwright test e2e/b8-audio.spec.ts --project=chromium-landscape --workers=2` — **PASS** (`7/7`, **57.9 s**; baseline before round 3 was `1.0–1.3 min`, well within the +3 min budget).
+- `nice -n 10 env E2E_PORT=5890 npx playwright test e2e/b8-audio.spec.ts --project=webkit-landscape --project=webkit-portrait --project=webkit-slim --workers=2` — **PASS** (`18/18`, `9.4 m`, 0 flakes).
+- `E2E_PORT=5890 npx playwright test e2e/u1-geometry.spec.ts --project=chromium-landscape --workers=2` — **PASS** (`5/5`, `25.0 s`).
+
+### Open items (`KNOWN_ISSUES.md`-ready lines)
+
+- `B8 (Rn5): a start failure right after Stop waits behind the 8 s Saved toast (src/features/audio/constants.ts:22) in the shared FIFO toast queue (src/app/status/toasts.ts:50-109).`
+- `B8 (Rn6): formatSpokenDuration (src/features/audio/constants.ts:384) and the "of" in the scrubber's aria-valuetext (src/features/audio/ui/AudioPlayerBar.tsx:300, :505) are hard-coded English.`
+- `B8 (n8, deferred): every B8 banner in editor.banner covers the bottom-start page pill while active.`
+- `B8 (unverified): iPadOS 26 Safari and Home Screen PWA microphone-permission paths in the "How to fix" sheet have not been verified on physical iPadOS 26 hardware.`

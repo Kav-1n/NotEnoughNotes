@@ -1,4 +1,4 @@
-import type { Page } from './test.ts';
+import { expect, type Page } from './test.ts';
 
 export interface E2eAudioState {
   readonly kind: 'idle' | 'recording' | 'paused' | 'playing' | 'pausedPlayback';
@@ -396,13 +396,88 @@ export async function installAudioTestMedia(page: Page): Promise<void> {
 }
 
 export async function startToolbarRecording(page: Page): Promise<void> {
+  const vp = page.viewportSize();
   const recBtn = page.getByRole('button', { name: 'Record audio', exact: true }).first();
-  if (await recBtn.isVisible()) {
+  if ((vp?.width ?? 1024) >= 744) {
+    await recBtn.waitFor({ state: 'visible', timeout: 5000 });
     await recBtn.click();
     return;
   }
-  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  const moreBtn = page.getByRole('button', { name: 'More options', exact: true }).first();
+  await moreBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await moreBtn.click();
   await page.getByRole('menuitem', { name: 'Record audio', exact: true }).click();
+}
+
+export async function setToolbarDock(page: Page, dock: 'top' | 'bottom'): Promise<void> {
+  await page.evaluate((nextDock) => {
+    const nen = (
+      globalThis as unknown as {
+        __nen?: {
+          services?: {
+            services?: {
+              prefs?: {
+                accessor?: { get(k: string): unknown; set(k: string, v: unknown): void };
+              };
+            };
+          };
+        };
+      }
+    ).__nen;
+    const cur = (nen?.services?.services?.prefs?.accessor?.get('toolbar') ?? {}) as Record<
+      string,
+      unknown
+    >;
+    nen?.services?.services?.prefs?.accessor?.set('toolbar', { ...cur, dock: nextDock });
+  }, dock);
+}
+
+/**
+ * Unconditionally asserts (via `expect.poll`, safe against WebKit resize lag) that the visible
+ * toast pill sits at least `minGapPt` (default 7.5 pt) above `target` (Rt1).
+ */
+export async function expectToastAbove(
+  page: Page,
+  target: ReturnType<Page['locator']>,
+  label: string,
+  minGapPt = 7.5,
+): Promise<void> {
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect
+    .poll(
+      async () => {
+        const [tBox, targetBox] = await Promise.all([toast.boundingBox(), target.boundingBox()]);
+        if (!tBox || !targetBox) return null;
+        return targetBox.y - (tBox.y + tBox.height);
+      },
+      {
+        timeout: 4000,
+        message: `Expected toast pill bottom to clear ${label} top by >= ${String(minGapPt)} pt`,
+      },
+    )
+    .toBeGreaterThanOrEqual(minGapPt);
+}
+
+/**
+ * Unconditionally asserts that the visible toast pill sits at the default 76 pt (± 1 pt)
+ * from the viewport bottom (used after leaving Editor for Library or opening Settings over Editor).
+ */
+export async function expectToastAtDefaultBottom(page: Page, expectedPt = 76): Promise<void> {
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect
+    .poll(
+      async () => {
+        const tBox = await toast.boundingBox();
+        const vp = page.viewportSize();
+        if (!tBox || !vp) return null;
+        return Math.abs(vp.height - (tBox.y + tBox.height) - expectedPt);
+      },
+      {
+        timeout: 4000,
+        message: `Expected toast bottom offset to be ${String(expectedPt)} ± 1 pt from viewport bottom`,
+      },
+    )
+    .toBeLessThanOrEqual(1);
 }
 
 export async function openRecordingsFromMore(page: Page): Promise<void> {

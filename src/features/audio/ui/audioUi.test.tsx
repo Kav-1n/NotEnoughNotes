@@ -550,29 +550,6 @@ describe('src/features/audio/ui & extensionRuntime — RecordingPill, GlobalReco
       );
       expect(screen.getByTestId('nen-recordings-pill')).toBeTruthy();
 
-      // Rm2: dismissing a B8 banner returns focus to a stable control (never document.body)
-      const dismissHarness = createTestAudioHarness({
-        ...h.services,
-        library: h.services.library.accessor,
-        autoRecover: false,
-        captureOptions: { denyPermission: true },
-      });
-      await dismissHarness.audio.record(nb.id);
-      const rm2View = render(
-        <OverlayHost>
-          <button type="button" data-item-id="record">
-            Record audio
-          </button>
-          <ResumeRecordingBanner audio={dismissHarness.audio} notebookId={nb.id} />
-        </OverlayHost>,
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-      await waitFor(() => {
-        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Record audio' }));
-      });
-      rm2View.unmount();
-      await dismissHarness.audio.dispose();
-
       // Reopen player: tap hint stays hidden (m1)
       fireEvent.click(screen.getByTestId('nen-recordings-pill'));
       await waitFor(() => {

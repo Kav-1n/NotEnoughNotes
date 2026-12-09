@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type JSX,
-} from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { Sheet } from '@/ui/overlays';
 import { SafetyBanner } from '@/ui/status';
 import { t } from '@/ui/strings';
@@ -18,21 +11,12 @@ export interface ResumeRecordingBannerProps {
   readonly notebookId: string;
 }
 
-export function restoreFocusAfterAudioBanner(): void {
-  const target =
-    document.querySelector<HTMLElement>('[data-item-id="record"]') ??
-    document.querySelector<HTMLElement>('[data-testid="nen-recordings-pill"]') ??
-    document.querySelector<HTMLElement>('main[tabindex]');
-  target?.focus();
-}
-
 export function ResumeRecordingBanner({
   audio,
   notebookId,
 }: ResumeRecordingBannerProps): JSX.Element | null {
   const [helpOpen, setHelpOpen] = useState(false);
   const bannerWrapRef = useRef<HTMLDivElement>(null);
-  const hadBannerRef = useRef(false);
 
   const prompt = useSyncExternalStore(
     (cb) => audio.subscribe(cb),
@@ -82,15 +66,6 @@ export function ResumeRecordingBanner({
       setBannerBottomTop(0);
     };
   }, [activeBannerKey]);
-
-  // Rm2: after a B8 banner disappears via Dismiss/Resume/Try again, return focus to a stable control
-  useLayoutEffect(() => {
-    const hasNow = activeBannerKey !== null;
-    if (hadBannerRef.current && !hasNow && !helpOpen) {
-      restoreFocusAfterAudioBanner();
-    }
-    hadBannerRef.current = hasNow;
-  }, [activeBannerKey, helpOpen]);
 
   const helpSheet = (
     <Sheet
