@@ -612,7 +612,7 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
     ).document.documentElement.style.fontSize = '';
   });
 
-  // Ruling 5(a): Dark theme duplicate highlight on an unselected slot gets --border-accent, not #4b4561
+  // Ruling 5(a): Dark theme duplicate highlight on an unselected slot gets --border-accent, not #32323c
   await setReducedMotion(page, 'reduce');
   await setColorScheme(page, 'dark');
   await settleTransitions(page);
@@ -661,8 +661,8 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
       well: g.getComputedStyle(well).borderTopColor,
     };
   });
-  expect(mediaDarkHcBorders.face).toBe('rgb(245, 243, 250)');
-  expect(mediaDarkHcBorders.well).toBe('rgb(245, 243, 250)');
+  expect(mediaDarkHcBorders.face).toBe('rgb(244, 244, 246)');
+  expect(mediaDarkHcBorders.well).toBe('rgb(244, 244, 246)');
   await page.emulateMedia({ colorScheme: 'dark', contrast: 'no-preference' });
   await setColorScheme(page, 'dark');
 
@@ -698,7 +698,7 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
   });
   await expect(page.locator('[data-item-id="preset2"]')).toBeVisible();
 
-  // Ruling 5(b): Dark theme with data-contrast="more" -> unselected ring and add well get #f5f3fa, not #4b4561
+  // Ruling 5(b): Dark theme with data-contrast="more" -> unselected ring and add well get #f4f4f6, not #32323c
   await page.evaluate(() => {
     (
       globalThis as unknown as {
@@ -719,10 +719,10 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
       well: g.getComputedStyle(well).borderTopColor,
     };
   });
-  expect(darkHcBorders.face).toBe('rgb(245, 243, 250)');
-  expect(darkHcBorders.well).toBe('rgb(245, 243, 250)');
+  expect(darkHcBorders.face).toBe('rgb(244, 244, 246)');
+  expect(darkHcBorders.well).toBe('rgb(244, 244, 246)');
 
-  // Ruling 5(c): Light theme with data-contrast="more" -> selected ring (3px accent) differs from unselected (2px #191820)
+  // Ruling 5(c): Light theme with data-contrast="more" -> selected ring (3px accent) differs from unselected (2px #111114)
   await setColorScheme(page, 'light');
   await page.locator('[data-item-id="preset1"]').click();
   await expect(page.locator('[data-item-id="preset1"]')).toHaveAttribute('aria-pressed', 'true');
@@ -744,5 +744,5 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
   expect(lightHc.selWidth).toBe('3px');
   expect(lightHc.selColor).toBe('rgb(147, 115, 209)');
   expect(lightHc.unselWidth).toBe('2px');
-  expect(lightHc.unselColor).toBe('rgb(25, 24, 32)');
+  expect(lightHc.unselColor).toBe('rgb(17, 17, 20)');
 });
