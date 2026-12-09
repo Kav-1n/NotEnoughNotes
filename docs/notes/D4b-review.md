@@ -590,3 +590,367 @@ Ready to paste, one entry per finding below major. Issue 1 (major) must be fixed
 - The optional `RecalcStyleCount` comparison (not run).
 - P3b and P10 ran on Chromium only; WebKit's P1 showed the same 320 cover. P7 is Chromium-only (CDP).
 - `webkit-portrait` was not run: the probes sized 820×1180 and 1024×1366 themselves, and no portrait question remained.
+
+## Re-check 1 (fix round 1, head `613b346`)
+
+**Re-check 1 verdict: FIX NEEDED.** 0 blockers, 1 major, 1 minor, 1 nit.
+
+- **Reviewer:** claude-opus-5-5 (Antigravity), Orca task `task_58d6b5949120`, dispatch `ctx_e8a3f6e69033`, 2026-12-09
+  (UTC).
+- **Head re-checked:** `613b346` on `Kav-1n/d4b-library` (10:42:22Z). Fix commits after this review (`c3fe0b4`):
+  `df819c3` (CSS: band, toast, Settings, drawer rule); `8aef783`, `d8bfb1a`, `e8be6c0`, `9f2b16f` and `bc1967f`
+  (spec); `613b346` (note).
+- **Scope:** `git diff --name-only c3fe0b4 613b346` lists 6 files, all inside `docs/task-specs/D4b.md:36–54`:
+  `docs/notes/D4b.md`, `e2e/d4b-library.spec.ts`, and the Library, Settings, StatusHost and Overlays CSS modules. No
+  TSX, token, string or icon change, and no `skip`, `only` or `fixme`.
+- **Side effects:** my light runs rebuilt the worktree's git-ignored `dist/`, `dist-e2e/` and `test-results/`; nothing
+  tracked changed apart from this section. Probes, mutants, the three fix drafts, the minimal rem page and both train 11
+  seams ran only in `/tmp/nen-d4brc1` (`git archive` plus hard-linked `node_modules`), deleted when I finished. An
+  `npx stylelint --version` lookup, which I stopped (stylelint is not installed), left an empty
+  `~/.npm/_npx/69cd2ba96dd4b8d2` folder; it is outside `/tmp`, so I left it.
+
+### In brief
+
+Issues 2–9 are fixed, and each has a check that fails when its fix is undone. I reproduced three of the builder's
+failure rows (Band, Toast, Settings) and added mutants of my own for issues 1 and 6. Issue 1 holds at 100 % text: the
+band reserves the tallest banner of each width class, focus and the last row stay clear at every width I probed, and
+the toast and the Settings sheet use the same band. It does not hold at the larger text sizes R13 supports. The band is
+in px, but the banner's text is in rem and its actions wrap, so the banner outgrows the band from 125 % root text at
+320 pt and from 130 % at 507 pt and at 744 pt and wider. Focus lands wholly under the banner at 125 % (320 pt) and
+150 % (820 and 1180 pt) in Chromium and WebKit, and at 200 % at every width I probed in Chromium. Issue 1 therefore
+stays major. A rem-based band in the same file, inside D4b's paths, is proven below in Chromium and WebKit. It sets
+the root's own scroll padding in em, because WebKit resolves rem on the root element against 16 px; my rem-only draft
+still left focus covered in WebKit. The ResizeObserver height stays D4d's follow-up. Two new findings: the band test
+cannot catch any of this (minor 17), and the note has two slips (nit 18). The train 11 seam merges cleanly, before and
+after D4c joined the train, and its d4b and t10a specs pass.
+
+### Issue 1. Major, still open: the band holds at 100 % text, not at the text sizes R13 supports
+
+- **The fix as read:**
+  - `src/app/status/StatusHost.module.css:36–57` sets `--nen-status-band` on
+    `:root:has(.host):has([data-base-outlet] :global(#main-content))`: the banner's bottom offset
+    (`max(env(safe-area-inset-bottom), 24px)`), plus 74, 130 or 167 px (regular and wider, medium, compact), plus
+    `var(--space-4)`.
+  - The band drives the root's `scroll-padding-block-end` (:42) and `#main-content`'s `padding-block-end` (:59–61).
+    The toast (`src/ui/overlays/Overlays.module.css:383–389`) and the Settings sheet
+    (`src/app/settings/Settings.module.css:148`, `:150`) read it as well.
+  - `.host` renders only while a variant is active (`src/app/status/StatusHost.tsx:71–72`), so the band exists only
+    while a banner shows.
+- **Scope at runtime** (probe D, 820×1180, Chromium):
+  - Library without a banner: band unset, root `scroll-padding` `auto`, main padding 40px.
+  - With the update banner: band `calc(max(0px, 24px) + 74px + 16px)`, root scroll padding and main padding 114px,
+    banner 24 pt above the bottom. Cleared: back to the defaults.
+  - Editor with a banner: the banner docks at the top (top 84) and the band stays unset.
+- **At 100 % text it holds.**
+  - Probe C's banner heights match the builder's table (`docs/notes/D4b.md:251–263`). "Can't save" is the tallest
+    variant at every width; the app shows it with "Export notebook" and "Retry" (`src/app/services/statusFeeds.ts:57`,
+    `:62–66`).
+  - Probe B1 ("Can't save"; 40 notebooks on `#/` and 12 in Trash; Tab through every control of the main column): 0
+    hidden, 0 partly covered and the last row clear at 320×800, 744×1024, 820×1180, 1024×768 and 1180×820, on both
+    routes.
+  - The clearance (band − 24 − banner height) at 100 % is 16–16.6 pt at the narrowest width of each class (probe F).
+- **From 125 % root text it does not.** The banner's text is in rem (R13), its width is capped in px
+  (`src/ui/status/Status.module.css:24`) and its actions wrap (`:30`), so it grows faster than a px band. Probe F (table
+  below) puts the band short of the banner:
+  - from 125 % at 320 pt, 137.5 % at 400 pt, 130 % at 507 pt, 140 % at 600 pt and 130 % at 744–1366 pt;
+  - by 0.2–41.1 pt, so part of a 44 pt control is covered, at 400 and 507 pt up to 160 %, at 600 pt up to 150 % and at
+    175 and 187.5 %, and at 744 pt and wider up to 142.5 %;
+  - by 44 pt or more, so a 44 pt control can be wholly covered, from 125 % at 320 pt (58.1–233.9 pt), from 145 % at
+    744 pt and wider (61.1–183.8 pt), from 175 % at 400 and 507 pt (91.3–125.9 pt), and at 160 and 200 % at 600 pt
+    (105 and 52.2 pt).
+- **Focus wholly hidden with the shipped band** (probes B2–B4; overlap 1.0, banner topmost):
+  - 125 %, 320×800: `#/` "Options for Probe 01" [251,543.6,44,44], last row 13 % covered at maximum scroll; Trash: 10
+    controls, e.g. "Restore Gone 02" [33,549.3,99,44], last row 39 % covered. WebKit: 39 on `#/` and 22 in Trash.
+  - 150 %, 820×1180: `#/` "Options for Probe 02" [353,1016.7,44,44]; Trash "Restore Gone 12". WebKit: 10 on `#/`.
+  - 150 %, 1180×820: 3 on `#/` in both engines.
+  - 200 % (Chromium): 1 to 8 per route at 744×1133, 820×1180, 1024×768 and 1180×820; the last row is 12–97 % covered.
+- **Why major:**
+  - R13 (`docs/design/ia.md:202–203`) requires 200 % text scaling in rem and names the ≥ 150 % behaviours;
+    `src/app/layout/widthClass.ts:40–45` sets `data-large-text` from a 24 px root.
+  - Three suites test a 200 % root: `e2e/library-layout.spec.ts:132–141`, `e2e/editor-layout.spec.ts:29–41` and
+    `e2e/b4-pages.spec.ts:820–829`.
+  - So focus is wholly hidden at a supported setting, which the coordinator's rule puts above minor. As in the review,
+    it is not a blocker: a keyboard path exists (Tab and Enter, with focus hidden).
+  - On an iPad the likely route to large text is Safari's page zoom, which scales px as well and lands in a narrower
+    width class at 100 % text, where the band holds **(unverified)**.
+- **Issues 7 and 8 at large text** (derived, not probed): the toast's `inset-block-end` is
+  `max(…, var(--nen-status-band, 0px))` and the Settings body pads by the band, so both fall short by the same amounts.
+- **Strings:** StatusHost shows four variants with fixed English strings (`StatusHost.tsx:29–55`); the only variable
+  text is the free-space figure (`src/ui/status/SafetyBanner.tsx:105`). A translation would need the measured height.
+- **Proposed fix** (CSS only, inside D4b's paths). Replace `StatusHost.module.css:36–57` with this block; the
+  `#main-content` rule at :59–61 stays.
+
+  ```css
+  /* Reserve the docked banner band while a banner is active over the Library (WCAG 2.4.11).
+     The banner's text is in rem and its actions wrap, so the band grows with the root text (R13); px floors keep
+     100 % text. The root's own scroll padding uses em: WebKit resolves rem on the root element against 16 px. */
+  :root:has(.host):has([data-base-outlet] :global(#main-content)) {
+    --nen-status-floor: 74px;
+    --nen-status-lines: 6.5;
+    --nen-status-band: calc(
+      max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
+        max(var(--nen-status-floor), var(--nen-status-lines) * 1rem) + var(--space-4)
+    );
+    scroll-padding-block-end: calc(
+      max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
+        max(var(--nen-status-floor), var(--nen-status-lines) * 1em) + var(--space-4)
+    );
+  }
+
+  :root[data-width='medium']:has(.host):has([data-base-outlet] :global(#main-content)) {
+    --nen-status-floor: 130px;
+    --nen-status-lines: 8.2;
+  }
+
+  :root[data-width='compact']:has(.host):has([data-base-outlet] :global(#main-content)) {
+    --nen-status-floor: 167px;
+    --nen-status-lines: 12.5;
+  }
+
+  /* From 150 % text the banner's copy wraps as well. */
+  :root[data-large-text]:has(.host):has([data-base-outlet] :global(#main-content)) {
+    --nen-status-lines: 10;
+  }
+
+  :root[data-large-text][data-width='compact']:has(.host):has(
+      [data-base-outlet] :global(#main-content)
+    ) {
+    --nen-status-lines: 13.5;
+  }
+  ```
+
+  - Why these terms: at 744 pt and wider the actions wrap on their own at 142.5–145 %, before `data-large-text` flips
+    at 150 %, and at 600 pt the banner reaches 9.8rem at 160 %. My first draft keyed the larger term on
+    `data-large-text` alone (`max(74px, 4.7rem)` and `9rem`) and left −26.8 pt at 145–149 % and −4.6 pt at 600 pt and
+    160 % (probe F).
+  - Why em on the root: my second draft had the same terms, written into `--nen-status-band`, with
+    `scroll-padding-block-end: var(--nen-status-band)`. It held in Chromium, but in WebKit the root's scroll padding
+    stayed short (200 px for a 280 px band at 150 %), so focus was still partly covered at 125 % (320 pt) and
+    142.5–149 % (600 pt and wider), and wholly hidden at 600×900 and 160 % (2 controls on `#/`, 18 in Trash; table
+    below). A minimal page with a 24 px root font shows why: in Playwright's WebKit 27.2, `10rem` in the root's own
+    `padding-block-end` gives 160 px, where Chromium 159 gives 240 px. `calc(24px + 10rem + 16px)` as the root's scroll
+    padding gives 200 px in WebKit and 280 px in Chromium, and the same with `10em` gives 280 px in both. A
+    descendant's padding gives 280 px in both. `--nen-status-band` stays in rem because the elements that read it
+    (`#main-content`, the toast and the Settings body) are descendants, where rem is right and em would follow their
+    own font size.
+  - Cost: at 100 % text the band grows from 114 to 144 pt at regular and wider widths and from 207 to 240 pt at compact
+    (medium: 170 to 171.2 pt), so 30–33 pt more bottom padding while a banner shows.
+  - Proof, in the `/tmp` tree: Prettier `--check` clean; Vitest `src/design` and `scripts/tokens.test.ts` 3 files, 15
+    tests passed; `build:e2e` rc 0.
+    - Probe F (Chromium): 208 rows (13 widths × 16 root sizes, worst of the four variants), clearance ≥ 15.7 pt on
+      every row (lowest at 744–1366 pt and 145 %). Banner heights match the shipped run, the band matches the second
+      draft on every row, and the root's scroll padding equals the band on every row.
+    - Probe B, Chromium (B1, B2, B3, B5 and B6): 50 route-cases (25 viewports × 2 routes, 100–200 %, including
+      142.5–149 % at 744–1180 pt and 600 pt at 147.5 and 160 %): 0 hidden, 0 partly covered, last row clear, and the
+      root's scroll padding equals the band in every case.
+    - Probe B, WebKit (B1, B2, B4 and B6): 40 route-cases (20 viewports × 2 routes, 100–200 %, including 320 pt at
+      125 %, 142.5–149 % at 744–1180 pt and 600 pt at 147.5 and 160 %): 0 hidden, 0 partly covered, last row clear, and
+      the root's scroll padding equals the band in every case.
+    - The d4b spec on the patched build (Chromium): 10 passed (17.9 s). Restored and `cmp`-equal; clean rebuild rc 0.
+- **The robust fix** is still the measured height: a ResizeObserver in `StatusHost.tsx` that publishes the host's height
+  as `--nen-status-band` (D4d; the builder's follow-up at `docs/notes/D4b.md:328–330`). It follows any wrap, string,
+  font and safe-area inset, and on an iPad's fonts the wrap points will move. The proposed block is the in-scope
+  stopgap; `StatusHost.tsx` is outside D4b's paths.
+
+### Issues 2–9: fixed
+
+| # | Fix | Check that can fail (`e2e/d4b-library.spec.ts`) | Proof that it fails |
+|---|---|---|---|
+| 2 | [SET-1] drives `page.emulateMedia({ contrast: 'more' })` | `:521–526` | builder's row 9, FAIL `:524` (as reported) |
+| 3 | the dock test reads the gap and the sidebar clearance | `:592–679`: gap 24 at `:617`; host start ≥ sidebar end at `:637–640` | builder's rows 16 (`:640`) and O3 (`:617`) (as reported) |
+| 4 | [LIB-1] reads the start edge, the nav's top padding and the drawer's surface | `:279`, `:282`, `:331` | builder's rows 3, 5 and O2 (`:331`) (as reported) |
+| 5 | [LIB-5] reads `.hint` and `.error` | `:416–422`, `:453–461` | builder's rows 12b (`:422`) and 12c (`:461`) (as reported) |
+| 6 | new test for the pressed shortcut and the install hint's shadow | `:897–977` | my mutants I6a (FAIL `:975`) and I6b (FAIL `:947`) |
+| 7 | the toast's `inset-block-end` takes the band (`Overlays.module.css:383–389`) | `:843–895` | builder's Toast row reproduced, FAIL `:893` |
+| 8 | the Settings body pads and scroll-pads by the band (`Settings.module.css:148`, `:150`) | `:794–841` | builder's Settings row reproduced, FAIL `:831` |
+| 9 | duplicate deleted; the drawer uses `.sidebarNav` (`src/app/library/Library.module.css:446`) | by reading | by reading |
+
+### Nits 10–16
+
+| # | Status | Evidence |
+|---|---|---|
+| 10 | fixed, except `:169` | `LC_ALL=C.UTF-8 awk 'length>120 && !/^\|/' docs/notes/D4b.md` prints only `:169` (164 characters of verbatim test output in a `text` fence) |
+| 11 | fixed | no line of `StatusHost.module.css` exceeds 120 characters |
+| 12 | fixed | the spec's longest line is 116 characters (`:342`) |
+| 13 | fixed on main `ddcfb1f` (coordinator) | `docs/task-specs/D4b.md:74` says "about 35 pt lower" |
+| 14 | fixed | `:408` and `:409–413` resolve `--font-weight-medium` and `--motion-micro-duration` with `resolveCssProp` |
+| 15 | fixed | the feature-to-test table says "none (CSS only)" (`docs/notes/D4b.md:199–203`) |
+| 16 | fixed | `docs/notes/D4b.md:110`: "Fixed by B8 `031c967`, verified in D4b." |
+
+The out-of-scope high-contrast token item stays a follow-up (not counted).
+
+### 17. Minor (new): the band test cannot fail on the cases that matter
+
+- `[APP-1] docked banner reserves band…` (`e2e/d4b-library.spec.ts:681–841`) shows only the update banner
+  (`ensureUpdateBanner`, `:245`, used at `:703`, `:716` and `:802`). By the builder's table it is 37 pt shorter than
+  "Can't save" at 320, 56 pt at 507 and 12 pt at 820 and wider (`docs/notes/D4b.md:257–263`).
+- It runs at 100 % text only, and it presses Tab 16 times (`:761`) over 18 cards (`:688`), 36 card controls, so focus
+  never reaches the last row.
+- My mutant R2 (compact term 167 → 130 px) stays green, although "Can't save" would then cover about 20 pt of the band
+  at 320.
+- Suggested: show the tallest banner (`window.__nen.status.getState().setSave('error')` after seeding), add a 150 % and
+  a 200 % root case per class, and tab until focus leaves `#main-content`. Run the large-text cases in WebKit as well:
+  only WebKit shows the gap of a rem scroll padding on the root. My probe B does this: it finds focus hidden with the
+  shipped band and none with the proposed one, in both engines.
+
+### 18. Nit (new): two slips in the note
+
+- The Band row (`docs/notes/D4b.md:299`) cites `:739`; on HEAD the failing assertion is at `:750`.
+- Check 10 (`:282`) reports "0 lines > 120 chars", but `:169` has 164 (verbatim output in a `text` fence; fine to keep,
+  but the claim should say so).
+
+### Runs (re-check 1)
+
+| UTC | Command (worktree at `613b346` unless noted; one at a time, `nice -n 10`, `timeout`) | Result |
+|---|---|---|
+| 10:46:37–10:47:04 | `check-changed.sh -b c3fe0b4 -V` | PASS (rc 0): 6 changed files, 1 code; Prettier, ESLint `--cache`, `tsc` 4/4 |
+| 10:47:23–10:47:34 | `npm run build && npm run check:bundle` | PASS: Library 192.8 KB ≤ 200, editor 223.4 KB ≤ 250, precache 9.89 MB (383 files) ≤ 12 MB; +0.0 KB |
+| 10:47:42–10:47:50 | `npm run build:e2e` | rc 0, 408 precache entries |
+| 10:49:27–10:50:16 | d4b spec, `webkit-landscape`, `--workers=2`, port 5911 | 10 passed (48.2 s) |
+| 10:50:28–10:50:59 | d4b spec, `chromium-landscape`, `--workers=2`, port 5911 | 10 passed (30.2 s) |
+| 10:51:16–10:51:18 | `npx vitest run --maxWorkers=2 src/design scripts/tokens.test.ts` | 3 files, 15 tests passed |
+| 10:52–10:57 | probes A, B1–B3 and C, Chromium (`/tmp` tree) | issue 1 and the probe tables |
+| 10:58:33–10:59:44 | failure proofs Band, Toast, Settings, R1 and R2 (`/tmp` tree) | failure-proof table |
+| 11:03:21–11:04:10 | train 11 seam 1 (`/tmp`, port 5952) | seam section |
+| 11:03:21–11:06:22 | I6a, I6b, WebKit B4, first fix draft with B1, B2, B3 and B5 (`/tmp` tree) | failure-proof table; issue 1 |
+| 11:07:40–11:07:47 | probes D and E, Chromium (`/tmp` tree) | issue 1; probe E below |
+| 11:10:11–11:12:07 | probe F, shipped band and first fix draft (`/tmp` tree) | F table |
+| 11:16:56–11:25:57 | second fix draft (rem on the root): Prettier, Vitest, build, probe F, B (both engines), d4b spec (`/tmp` tree) | issue 1 (why em on the root) |
+| 11:26:23–11:27:08 | train 11 seam 2 (`/tmp`, port 5952) | seam section |
+| 11:27:37 (seconds) | minimal page: rem and em on the root element, Chromium and WebKit (`/tmp`) | issue 1 (why em on the root) |
+| 11:29:12–11:38:33 | proposed fix (em on the root): Prettier, Vitest, build, probe F, B (both engines), d4b spec (`/tmp` tree) | issue 1 |
+
+### Probe F table (Chromium; tallest variant; pt)
+
+Each cell: banner height / clearance with the shipped band / clearance with the proposed band. Clearance is band − 24 −
+height; negative (bold) means the band ends inside the banner. "large" marks `data-large-text`. 506 and 743 pt never
+fall below 507 and 744 pt; 744, 820, 1023, 1024, 1180, 1365 and 1366 pt give identical rows.
+
+| Root text | 320 | 400 | 507 | 600 | 744–1366 |
+|---|---:|---:|---:|---:|---:|
+| 100 % | 166.4 / 16.6 / 49.6 | 130 / 53 / 86 | 130 / 16 / 17.2 | 74 / 72 / 73.2 | 74 / 16 / 46 |
+| 112.5 % | 177.7 / 5.3 / 63.3 | 136.7 / 46.3 / 104.3 | 136.7 / 9.3 / 26.9 | 121.7 / 24.3 / 41.9 | 80.7 / 9.3 / 52.3 |
+| 125 % | 241.1 / **−58.1** / 24.9 | 143.5 / 39.5 / 122.5 | 143.5 / 2.5 / 36.5 | 133.1 / 12.9 / 46.9 | 87.5 / 2.5 / 58.5 |
+| 130 % | 245.6 / **−62.6** / 30.4 | 146.2 / 36.8 / 129.8 | 146.2 / **−0.2** / 40.4 | 137.6 / 8.4 / 49 | 90.2 / **−0.2** / 61 |
+| 135 % | 250.1 / **−67.1** / 35.9 | 174.4 / 8.6 / 111.6 | 148.9 / **−2.9** / 44.2 | 142.1 / 3.9 / 51 | 92.9 / **−2.9** / 63.5 |
+| 137.5 % | 252.3 / **−69.3** / 38.7 | 200.3 / **−17.3** / 90.7 | 150.2 / **−4.2** / 46.2 | 144.3 / 1.7 / 52.1 | 94.2 / **−4.2** / 64.8 |
+| 140 % | 254.6 / **−71.6** / 41.4 | 202.6 / **−19.6** / 93.4 | 151.6 / **−5.6** / 48.1 | 146.6 / **−0.6** / 53.1 | 95.6 / **−5.6** / 66 |
+| 142.5 % | 256.9 / **−73.9** / 44.1 | 204.9 / **−21.9** / 96.1 | 153 / **−7** / 50 | 148.9 / **−2.9** / 54.1 | 123.9 / **−33.9** / 40.3 |
+| 145 % | 259.1 / **−76.1** / 46.9 | 207.1 / **−24.1** / 98.9 | 154.3 / **−8.3** / 52 | 151.1 / **−5.1** / 55.1 | 151.1 / **−61.1** / 15.7 |
+| 147.5 % | 261.4 / **−78.4** / 49.6 | 209.4 / **−26.4** / 101.6 | 155.6 / **−9.6** / 53.9 | 179.3 / **−33.2** / 30.3 | 153.4 / **−63.4** / 16 |
+| 149 % | 262.8 / **−79.8** / 51.2 | 210.8 / **−27.8** / 103.2 | 156.5 / **−10.5** / 55 | 180.9 / **−34.9** / 30.6 | 154.8 / **−64.8** / 16.2 |
+| 150 %, large | 263.6 / **−80.6** / 76.4 | 211.6 / **−28.6** / 128.4 | 157 / **−11** / 99 | 181.9 / **−35.9** / 74.1 | 155.6 / **−65.6** / 100.4 |
+| 160 %, large | 272.7 / **−89.7** / 88.9 | 220.7 / **−37.7** / 140.9 | 162.5 / **−16.5** / 109.5 | 251 / **−105** / 21 | 164.7 / **−74.7** / 107.3 |
+| 175 %, large | 316.9 / **−133.9** / 77.1 | 286.2 / **−103.2** / 107.8 | 237.3 / **−91.3** / 58.7 | 170.5 / **−24.5** / 125.5 | 178.2 / **−88.2** / 117.8 |
+| 187.5 %, large | 365.9 / **−182.9** / 55.1 | 297.6 / **−114.6** / 123.4 | 245.6 / **−99.6** / 70.4 | 187.1 / **−41.1** / 128.9 | 222.5 / **−132.5** / 93.5 |
+| 200 %, large | 416.9 / **−233.9** / 31.1 | 308.9 / **−125.9** / 139.1 | 256.9 / **−110.9** / 79.1 | 198.2 / **−52.2** / 137.8 | 273.8 / **−183.8** / 62.2 |
+
+### Probe B tables (focus and last row)
+
+"Can't save" shown; 40 notebooks on `#/`, 12 in Trash; Tab through every control of the main column. Hidden: overlap
+1.0 with the banner; partly: overlap above 0; last row: the share of the last row under the banner at maximum scroll.
+
+| Case (shipped band) | Engine | Hidden | Partly | Last row covered |
+|---|---|---:|---:|---:|
+| 320×800, 744×1024, 820×1180, 1024×768, 1180×820 at 100 %, both routes | Chromium | 0 | 0 | 0 |
+| 820×1180 and 1180×820 at 125 %, both routes | Chromium | 0 | 0 | 0 |
+| 320×800 at 125 %, `#/` / Trash | Chromium | 1 / 10 | 1 / 0 | 13 % / 39 % |
+| 320×800 at 125 %, `#/` / Trash | WebKit | 39 / 22 | 1 / 0 | 13 % / 40 % |
+| 820×1180 at 150 %, `#/` / Trash | Chromium | 1 / 1 | 2 / 3 | 10 % / 81 % |
+| 820×1180 at 150 %, `#/` / Trash | WebKit | 10 / 1 | 20 / 3 | 10 % / 83 % |
+| 1180×820 at 150 %, `#/` / Trash | Chromium | 3 / 0 | 4 / 3 | 4 % / 56 % |
+| 1180×820 at 150 %, `#/` / Trash | WebKit | 3 / 0 | 4 / 6 | 4 % / 57 % |
+| 744×1133 at 200 %, `#/` / Trash | Chromium | 1 / 8 | 1 / 2 | 17 % / 97 % |
+| 820×1180 at 200 %, `#/` / Trash | Chromium | 2 / 3 | 1 / 5 | 27 % / 87 % |
+| 1024×768 at 200 %, `#/` / Trash | Chromium | 1 / 6 | 2 / 8 | 17 % / 69 % |
+| 1180×820 at 200 %, `#/` / Trash | Chromium | 4 / 0 | 3 / 6 | 12 % / 60 % |
+
+With the proposed band (em on the root):
+
+| Case (proposed band) | Engine | Hidden | Partly | Last row covered |
+|---|---|---:|---:|---:|
+| B1, B2, B3, B5 and B6: 25 viewports at 100–200 %, both routes | Chromium | 0 | 0 | 0 |
+| B1, B2, B4 and B6: 20 viewports at 100–200 %, both routes | WebKit | 0 | 0 | 0 |
+
+With the second draft (the same band, `scroll-padding-block-end: var(--nen-status-band)` with rem on the root); the
+share in brackets is the largest overlap:
+
+| Case (second draft) | Engine | Hidden | Partly | Last row covered |
+|---|---|---:|---:|---:|
+| B1, B2, B3, B5 and B6: 25 viewports at 100–200 %, both routes | Chromium | 0 | 0 | 0 |
+| 820×1180 and 1180×820 at 150 %, both routes | WebKit | 0 | 0 | 0 |
+| 320×800 at 125 %, `#/` / Trash | WebKit | 0 / 0 | 38 / 22 (60 %) | 0 / 0 |
+| 744×1024 at 142.5 %, `#/` / Trash | WebKit | 0 / 0 | 27 / 8 (12 %) | 0 / 0 |
+| 820×1180 at 145 %, `#/` / Trash | WebKit | 0 / 0 | 18 / 2 (74 %) | 0 / 0 |
+| 1180×820 at 145 %, `#/` / Trash | WebKit | 0 / 0 | 18 / 12 (74 %) | 0 / 0 |
+| 1180×820 at 149 %, `#/` / Trash | WebKit | 0 / 0 | 30 / 12 (81 %) | 0 / 0 |
+| 600×900 at 147.5 %, `#/` / Trash | WebKit | 0 / 0 | 30 / 18 (76 %) | 0 / 0 |
+| 600×900 at 160 %, `#/` / Trash | WebKit | 2 / 18 | 0 / 2 | 0 / 0 |
+
+In each of these WebKit cases (all above 100 % text) the root's scroll padding was shorter than the band (for example
+144 px against 190.8 px at 145 %), while `#main-content`'s padding matched it, which is why the last row stayed clear.
+
+Probe E: entries with overlap 0 but a hit at the centre are controls cut by the viewport's top edge (e.g. "Restore Gone
+04", top −27.1, centre −5.1), where `elementFromPoint` returns null; they are a probe artefact, not cover, and the
+counts above use overlap only.
+
+### Failure-proof table (re-check 1)
+
+All on `chromium-landscape`, `--retries=0`, in the `/tmp` tree; files restored and `cmp`-checked; clean rebuild rc 0.
+
+| Row | Mutation | Expected | Result |
+|---|---|---|---|
+| Band (builder's, reproduced) | delete the root `scroll-padding-block-end` and the `#main-content` `padding-block-end` | FAIL | FAIL `:750`, "last row covered on ./#/ at 320" (≤ 647.015625, received 759.890625) |
+| Toast (builder's, reproduced) | `var(--nen-status-band, 0px)` → `0px` in the toast's offset | FAIL | FAIL `:893`, "toast overlaps banner at 320" (≤ 647.015625, received 724) |
+| Settings (builder's, reproduced) | delete both `.detailBody` band lines | FAIL | FAIL `:831`, padBottom > 80, received 20 |
+| R1 (mine) | delete only the root `scroll-padding-block-end` | FAIL | FAIL `:789`, "focused control under banner on ./#/trash at 320" |
+| R2 (mine) | compact term 167 → 130 px | FAIL | **passed** (1 passed, 7.3 s): minor 17 |
+| I6a (mine) | install hint `box-shadow` back to `var(--shadow-lg), var(--glass-inner-highlight)` | FAIL | FAIL `:975`: expected `rgba(0, 0, 0, 0.12) 0px 8px 24px 0px`, received that plus `, rgba(255, 255, 255, 0.88) 0px 1px 0px 0px inset` |
+| I6b (mine) | remove the `.menuItem:active:not(:disabled) .menuShortcut` selector (the pre-D4b rule) | FAIL | FAIL `:947`: expected `rgb(78, 84, 92)`, received `rgb(99, 106, 115)` (light) |
+
+The builder's other rows are taken as reported.
+
+### Train 11 seam
+
+| Seam (UTC) | Train 11 | `git merge-tree --write-tree` with `613b346` | `build:e2e` | d4b spec | t10a spec |
+|---|---|---|---|---|---|
+| 1 (11:03:21–11:04:10) | `74133a8` | tree `8927348`, no conflicts | rc 0, 410 precache entries (10180.68 KiB) | 10 passed (21.5 s) | 3 passed (19.6 s) |
+| 2 (11:26:23–11:27:08) | `e2bfce9` (D4c merged, 11:12:07Z) | tree `0ab0d04`, no conflicts | rc 0, 410 precache entries (10201.08 KiB) | 10 passed (20.4 s) | 3 passed (18.8 s) |
+
+- Both seams: `e2e/d4b-library.spec.ts` and `e2e/t10a-notifications.spec.ts` on `chromium-landscape`, `--workers=2`,
+  `--retries=0`, port 5952, in `/tmp` copies of the merge trees with hard-linked `node_modules`; `package.json` and the
+  lock match train 11's.
+- Seam 2: D4c's only change to a status file is an icon button's `border-radius` in `src/ui/status/Status.module.css`
+  (full → md), so the banner heights do not change. The built CSS carries `--nen-status-band` (main and settings
+  chunks).
+- Train 11 then moved twice more: `609531d` (11:28:49Z, B7f fix round 1) and `29552b9` (11:30:00Z, Q1 follow-up 1).
+  The merge with `29552b9` gives tree `be7896b`, no conflicts, and 9 files differ from train 11, all D4b's. Against
+  seam 2's tree it differs only in `docs/notes/B7f.md`, `docs/notes/Q1.md`, `src/features/export/pdf/budget.test.ts`
+  and two files in `src/test/bench/`, none of which is an input to the e2e build or the two specs. I did not re-run it.
+- In the train, `StatusHost.tsx:71–93` wraps `.host` and the toast in T10a's `<NotificationsRegion>` (`c621504`), an
+  unstyled `<section aria-label="Notifications">` (`src/ui/overlays/NotificationsRegion.tsx:111`, `:145`). `.host`
+  still renders only while a variant is active, so `:root:has(.host)` and the toast's offset still work. The seam's d4b
+  spec checks the band and the toast at 100 % text.
+
+### Unverified (re-check 1)
+
+- Real iPad: how a user reaches 125–200 % root text in the installed PWA (page zoom scales px too); iPad fonts, which
+  move the wrap points and heights; `env(safe-area-inset-bottom)` above 24 pt; VoiceOver.
+- The toast and the Settings sheet at large text (derived from the band, not probed).
+- The builder's failure-proof rows other than Band, Toast and Settings.
+- Probes C and F ran in Chromium only; B4 and the WebKit B passes of both drafts are the WebKit evidence.
+  `webkit-portrait` was not run.
+- Whether Safari on an iPad resolves rem on the root element against 16 px, as Playwright's WebKit 27.2 does; the em
+  term is right either way.
+
+### Follow-ups for KNOWN_ISSUES (re-check 1)
+
+- (D4b) The band is in px, so the banner hides focus from 125 % root text at 320 pt and from 145–150 % at 744 pt and
+  wider (issue 1). Replace `StatusHost.module.css:36–57` with the proven block (rem band, em scroll padding on the
+  root). Author, fix round 2.
+- (D4b) The band test shows only the update banner, at 100 % text, and stops after 16 Tab presses (minor 17). Author,
+  fix round 2.
+- (D4b) The note's Band row cites `:739` (now `:750`), and check 10 misses `:169` (nit 18). Author, fix round 2.
+- (D4d) Publish the banner's measured height from `StatusHost.tsx` (ResizeObserver) as `--nen-status-band` and drop
+  the constants; a px value also removes the need for em on the root. Already the builder's follow-up
+  (`docs/notes/D4b.md:328–330`).
