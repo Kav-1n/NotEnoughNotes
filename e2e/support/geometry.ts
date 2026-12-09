@@ -469,7 +469,6 @@ export interface V1TruncationRecord {
   readonly scrollWidth: number;
   readonly clientWidth: number;
   readonly overflowPx: number;
-  readonly clippedElementTag: string;
 }
 
 /**
@@ -562,7 +561,6 @@ export async function findTruncatedControls(page: Page): Promise<readonly V1Trun
           scrollWidth: el.scrollWidth,
           clientWidth: el.clientWidth,
           overflowPx: el.scrollWidth - el.clientWidth,
-          clippedElementTag: el.tagName,
         });
         continue;
       }
@@ -582,7 +580,6 @@ export async function findTruncatedControls(page: Page): Promise<readonly V1Trun
             scrollWidth: child.scrollWidth,
             clientWidth: child.clientWidth,
             overflowPx: child.scrollWidth - child.clientWidth,
-            clippedElementTag: child.tagName,
           });
           break;
         }
