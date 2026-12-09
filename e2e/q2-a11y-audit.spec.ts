@@ -165,12 +165,14 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     });
     await expectFocusNotObscured(page, { maxSteps: 16 });
 
-    // 2. Pen options popover: axe, geometry, and Tab focus trap (KNOWN_ISSUES:193)
+    // 2. Pen options popover: aria-expanded (KNOWN_ISSUES:197), axe, geometry, and Tab focus trap (KNOWN_ISSUES:193)
     const penBtn = page.getByRole('button', { name: 'Pen', exact: true }).first();
     if (await penBtn.isVisible()) {
+      await expect(penBtn).toHaveAttribute('aria-expanded', 'false');
       await penBtn.click();
       const popover = page.getByRole('dialog', { name: /Pen/i });
       if (await popover.isVisible().catch(() => false)) {
+        await expect(penBtn).toHaveAttribute('aria-expanded', 'true');
         await sweepSchemes(page, async () => {
           await expectNoAxeViolations(page);
           await expectGeometryPass(page);
@@ -189,6 +191,7 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         }
         await page.keyboard.press('Escape');
         await expect(popover).toHaveCount(0);
+        await expect(penBtn).toHaveAttribute('aria-expanded', 'false');
       }
     }
 
@@ -388,7 +391,9 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
       .getByRole('button', { name: /More options/i })
       .first()
       .click();
-    await page.getByRole('menuitem', { name: 'Present' }).click();
+    const presentItem = page.getByRole('menuitemcheckbox', { name: 'Present' });
+    await expect(presentItem).toHaveAttribute('aria-checked', 'false');
+    await presentItem.click();
     await expect(liveRegions).toContainText(/Presentation/i);
     await page.keyboard.press('Escape');
 
@@ -457,7 +462,22 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
       await expectNoAxeViolations(page);
     });
 
-    // Restore media defaults
+    // 4. Idle preset ring uses --border-control (>= 3:1) in light & dark (Finding 2, WCAG 1.4.11)
     await page.emulateMedia({ contrast: 'no-preference', reducedMotion: 'no-preference' });
+    await page.evaluate(async () => {
+      const { __nen } = globalThis as unknown as Q2Window;
+      await __nen.services?.services.device.set('appearance.reduceTransparency', false);
+    });
+    const addWell = page.locator('[data-preset-kind="add"] > span').first();
+    if (await addWell.isVisible().catch(() => false)) {
+      await setColorScheme(page, 'light');
+      await settleTransitions(page);
+      await expect(addWell).toHaveCSS('border-top-color', 'rgb(132, 138, 147)');
+      await setColorScheme(page, 'dark');
+      await settleTransitions(page);
+      await expect(addWell).toHaveCSS('border-top-color', 'rgb(116, 120, 133)');
+      await setColorScheme(page, 'light');
+      await settleTransitions(page);
+    }
   });
 });
