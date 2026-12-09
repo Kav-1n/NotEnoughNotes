@@ -1,4 +1,4 @@
-import { useId, useRef, type JSX, type ReactNode, type RefObject } from 'react';
+import { useId, useRef, type JSX, type ReactNode } from 'react';
 import { Button } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { useOverlayBehavior } from './OverlayHost';
@@ -17,7 +17,6 @@ export interface DialogProps {
   readonly role?: 'dialog' | 'alertdialog';
   /** Disables the confirm action (e.g. when a required rename field is empty). // B8 (fix) */
   readonly confirmDisabled?: boolean;
-  readonly returnFocusTo?: HTMLElement | RefObject<HTMLElement | null> | null | undefined;
   readonly className?: string;
 }
 
@@ -32,7 +31,6 @@ export function Dialog({
   destructive = false,
   role = 'alertdialog', // B8 (fix)
   confirmDisabled = false, // B8 (fix)
-  returnFocusTo,
   className,
 }: DialogProps): JSX.Element | null {
   const id = useId();
@@ -48,7 +46,6 @@ export function Dialog({
     onClose,
     containerRef,
     initialFocusRef: destructive ? cancelBtnRef : undefined,
-    returnFocusTo,
     trapFocus: true,
   });
 

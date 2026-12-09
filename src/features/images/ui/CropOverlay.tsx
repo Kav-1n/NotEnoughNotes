@@ -304,7 +304,15 @@ function Session({
     [controller],
   );
 
-  if (centre === null) return null;
+  if (
+    centre === null ||
+    !(widthPx > 0) ||
+    !(heightPx > 0) ||
+    !Number.isFinite(centre.x) ||
+    !Number.isFinite(centre.y)
+  ) {
+    return null;
+  }
 
   // Bar: 12 px below the (rotated) image, flipped above when it would pass 20 px from the viewport edge.
   const corners = [
@@ -558,7 +566,13 @@ export function CropOverlay({ engine }: { readonly engine: Engine }): JSX.Elemen
 
   // Exit crop mode if a selection (e.g. ⌘A) becomes non-empty or the active page changes (KNOWN_ISSUES:261).
   useEffect(() => {
-    if (controller === null || croppingPageId === null) return;
+    if (
+      controller === null ||
+      croppingPageId === null ||
+      typeof (engine as Partial<Engine>).subscribe !== 'function'
+    ) {
+      return;
+    }
     const check = (): void => {
       const sel = engine.getSnapshot('selection');
       const pg = engine.getSnapshot('page');

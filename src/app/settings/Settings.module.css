@@ -191,6 +191,8 @@
 .backButton {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   gap: var(--space-1);
   min-width: 44px;
   min-height: 44px;
@@ -202,11 +204,26 @@
   font: inherit;
   font-size: var(--text-body-size);
   font-weight: var(--font-weight-medium);
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .backButton:hover {
   background: var(--bg-hover);
+}
+
+.backLabel {
+  display: inline;
+}
+
+@media (max-width: 599px) {
+  .backButton {
+    padding-inline: 0;
+  }
+
+  .backLabel {
+    display: none;
+  }
 }
 
 .srOnly {

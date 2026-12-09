@@ -42,7 +42,10 @@ export function OverlayHost({ children }: OverlayHostProps): JSX.Element {
 const INTERACTIVE_TRIGGER_SELECTOR =
   'button:not([disabled]), a[href], [role="button"]:not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"])';
 
+const EXTERNAL_TRIGGER_MAX_AGE_MS = 1000;
+
 let lastExternalTrigger: HTMLElement | null = null;
+let lastExternalTriggerAt = 0;
 let trackerInstalled = false;
 
 function recordExternalTrigger(target: EventTarget | null): void {
@@ -52,6 +55,7 @@ function recordExternalTrigger(target: EventTarget | null): void {
   // Ignore elements inside an already-open dialog/menu so nested or autoFocus overlays keep the opener.
   if (candidate.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
   lastExternalTrigger = candidate;
+  lastExternalTriggerAt = Date.now();
 }
 
 function ensureTriggerTracker(): void {
@@ -85,7 +89,11 @@ function resolveReturnTarget(
   if (active && active !== document.body && !container?.contains(active)) {
     return active;
   }
-  if (lastExternalTrigger?.isConnected && !container?.contains(lastExternalTrigger)) {
+  if (
+    lastExternalTrigger?.isConnected &&
+    Date.now() - lastExternalTriggerAt <= EXTERNAL_TRIGGER_MAX_AGE_MS &&
+    !container?.contains(lastExternalTrigger)
+  ) {
     return lastExternalTrigger;
   }
   return null;

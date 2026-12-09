@@ -682,11 +682,8 @@ export function ElementsPopover({
         </div>
       </div>
       <div
-        className={styles.body}
+        className={elements.length === 0 ? styles.bodyEmpty : styles.body}
         data-testid="elements-body"
-        tabIndex={elements.length === 0 ? 0 : undefined}
-        role={elements.length === 0 ? 'region' : undefined}
-        aria-label={elements.length === 0 ? elementsText('elements.title') : undefined}
       >
         {elements.length === 0 ? (
           <EmptyState

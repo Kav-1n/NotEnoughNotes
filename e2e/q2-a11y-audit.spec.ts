@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expectNoAxeViolations } from './support/axe.ts';
-import { openEditor, openNotebook } from './support/editor.ts';
+import { openEditor, openNotebook, strokeCount } from './support/editor.ts';
 import { expectFocusNotObscured, expectGeometryPass } from './support/geometry.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
+import { pointer } from './support/pointer.ts';
+import { invokeAction, selectionSnapshot } from './support/selection.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -215,12 +217,21 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
       await expectNoAxeViolations(page);
     });
 
-    // 4. Elements popover (R4: B3e & T11a)
+    // 4. Elements popover (R4: B3e & T11a; Issue 7: no empty scroll container or duplicate region)
     const elementsItem = page.getByRole('menuitem', { name: 'Elements', exact: true });
     await expect(elementsItem).toBeVisible();
     await elementsItem.click();
     const elementsDialog = page.getByRole('dialog', { name: 'Elements' });
     await expect(elementsDialog).toBeVisible();
+    const emptyBodyOverflowY = await page.getByTestId('elements-body').evaluate((rawEl) => {
+      const win = globalThis as unknown as {
+        getComputedStyle(el: unknown): { readonly overflowY: string };
+      };
+      return win.getComputedStyle(rawEl).overflowY;
+    });
+    expect(emptyBodyOverflowY).not.toBe('auto');
+    expect(emptyBodyOverflowY).not.toBe('scroll');
+    expect(await elementsDialog.getByRole('region', { name: 'Elements' }).count()).toBe(0);
     await sweepSchemes(page, async () => {
       await expectNoAxeViolations(page);
       if (!isCompactProject) {
@@ -265,11 +276,70 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     });
     await page.keyboard.press('Escape');
     await expect(findBar).toHaveCount(0);
+
+    // 8. Issue 2: Canvas context menu & Selection More menu inside landmarks (light & dark)
+    await page.evaluate(() => {
+      const { __nen } = globalThis as unknown as Q2Window;
+      __nen.services?.services.actions.invoke('view.zoomFit', { screen: 'editor', source: 'menu' });
+    });
+    await settleTransitions(page);
+    const vpBox = await page.locator('.viewport').boundingBox();
+    if (!vpBox) throw new Error('Missing editor viewport');
+    const menuAt = {
+      x: Math.round(vpBox.x + vpBox.width * 0.55),
+      y: Math.round(vpBox.y + vpBox.height * 0.35),
+    };
+    expect(await invokeAction(page, 'menu.context', undefined, 'menu', menuAt)).toBe(true);
+    const canvasMenu = page.getByRole('menu', { name: 'Canvas menu', exact: true });
+    await expect(canvasMenu).toBeVisible();
+    await sweepSchemes(page, async () => {
+      await expectNoAxeViolations(page);
+      if (!isCompactProject) {
+        await expectGeometryPass(page);
+      }
+    });
+    await page.keyboard.press('Escape');
+    await expect(canvasMenu).toHaveCount(0);
+
+    expect(await invokeAction(page, 'tool.select:pen')).toBe(true);
+    const cx = Math.round(vpBox.x + vpBox.width / 2);
+    const cy = Math.round(vpBox.y + Math.min(220, vpBox.height * 0.35));
+    await pointer(page, 'pen', 91).path([
+      { x: cx - 45, y: cy - 8 },
+      { x: cx, y: cy + 8 },
+      { x: cx + 45, y: cy - 6 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBeGreaterThanOrEqual(1);
+    expect(await invokeAction(page, 'tool.select:lasso')).toBe(true);
+    await pointer(page, 'pen', 92).path([
+      { x: cx - 80, y: cy - 45 },
+      { x: cx + 80, y: cy - 45 },
+      { x: cx + 80, y: cy + 45 },
+      { x: cx - 80, y: cy + 45 },
+      { x: cx - 80, y: cy - 43 },
+    ]);
+    await expect
+      .poll(async () => (await selectionSnapshot(page)).strokeIds.length)
+      .toBeGreaterThanOrEqual(1);
+    const selBar = page.getByRole('toolbar', { name: 'Selection actions', exact: true });
+    await expect(selBar).toBeVisible();
+    await selBar.getByRole('button', { name: 'More selection actions', exact: true }).click();
+    const selMoreMenu = page.getByRole('menu', { name: 'More selection actions', exact: true });
+    await expect(selMoreMenu).toBeVisible();
+    await sweepSchemes(page, async () => {
+      await expectNoAxeViolations(page);
+      if (!isCompactProject) {
+        await expectGeometryPass(page);
+      }
+    });
+    await page.keyboard.press('Escape');
+    await expect(selMoreMenu).toHaveCount(0);
+    await page.keyboard.press('Escape');
   });
 
   test('[SET-1][ONB-1] @layout Settings (all 8 sections) pass axe, geometry & focus-not-obscured in light and dark', async ({
     page,
-  }) => {
+  }, testInfo) => {
     const sections = [
       'general',
       'pencil',
@@ -288,6 +358,34 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     for (const section of sections) {
       await page.goto(`./#/settings/${section}`);
       await waitForAppReady(page);
+      if (section === 'general' && testInfo.project.name === 'webkit-slim') {
+        const navGeneral = page.getByTestId('settings-nav-general');
+        await expect(navGeneral).toBeVisible();
+        await navGeneral.click();
+        const backBtn = page.getByTestId('settings-stack-back');
+        await expect(backBtn).toBeVisible();
+        await expect(backBtn).toHaveAccessibleName('Settings');
+        const heading = page.getByRole('heading', { name: 'General', level: 2 });
+        await expect(heading).toBeVisible();
+        const backBox = await backBtn.boundingBox();
+        const titleBox = await heading.boundingBox();
+        expect(backBox).not.toBeNull();
+        expect(titleBox).not.toBeNull();
+        if (backBox && titleBox) {
+          expect(backBox.x + backBox.width).toBeLessThanOrEqual(titleBox.x + 0.5);
+        }
+        const backOverflow = await backBtn.evaluate((rawEl) => {
+          const el = rawEl as unknown as {
+            readonly scrollWidth: number;
+            readonly clientWidth: number;
+          };
+          return el.scrollWidth - el.clientWidth;
+        });
+        expect(backOverflow).toBeLessThanOrEqual(1);
+        // Return to list view so the section loop below sweeps the same geometry as before.
+        await backBtn.click();
+        await expect(page.getByTestId('settings-nav-general')).toBeVisible();
+      }
       await sweepSchemes(page, async () => {
         await expectNoAxeViolations(page);
         await expectGeometryPass(page);

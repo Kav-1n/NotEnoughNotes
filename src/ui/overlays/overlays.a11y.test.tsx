@@ -182,4 +182,54 @@ describe('[APP-1] Q2 overlay accessibility regressions', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('OverlayHost ignores a stale external trigger recorded more than 1 s before opening (Q2 nit 13)', () => {
+    vi.useFakeTimers();
+    try {
+      function Harness(): JSX.Element {
+        const [open, setOpen] = useState(false);
+        return (
+          <OverlayHost>
+            <button type="button">Far away control</button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(true);
+              }}
+            >
+              Open programmatically
+            </button>
+            <Popover
+              open={open}
+              compact={false}
+              onClose={() => {
+                setOpen(false);
+              }}
+              title="Shortcut popover"
+            >
+              <button type="button">Inner action</button>
+            </Popover>
+          </OverlayHost>
+        );
+      }
+
+      render(<Harness />);
+      const farControl = screen.getByRole('button', { name: 'Far away control' });
+      fireEvent.pointerDown(farControl);
+      expect(document.activeElement).toBe(document.body);
+
+      // Advance > 1 s so the recorded external trigger expires before the overlay opens
+      vi.advanceTimersByTime(1500);
+      // Open without pointerdown/focusin (e.g. keyboard shortcut while focus is on body)
+      const opener = screen.getByRole('button', { name: 'Open programmatically' });
+      fireEvent.click(opener);
+
+      expect(screen.getByRole('dialog', { name: 'Shortcut popover' })).toBeTruthy();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Shortcut popover' })).toBeNull();
+      expect(document.activeElement).not.toBe(farControl);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
