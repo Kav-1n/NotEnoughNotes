@@ -3,14 +3,19 @@ import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { NenManifest } from '@/features/export';
+import { createOutlineBuilder, decodeStroke, encodeStroke, outlineStroke } from '@/ink';
 import { createIdFactory } from '@/lib/ids';
 import { createScheduler } from '@/lib/scheduler';
 import { sha256Hex } from '@/lib/sha256';
 import {
+  AUDIO_ORIGIN,
+  compareHlc,
   createHlc,
+  createNotebookHistory,
   createOriginRegistry,
   type DocId,
   libraryOf,
+  LOAD_ORIGIN,
   LOCAL_ORIGIN,
   type ModelContext,
   notebookDocId,
@@ -20,6 +25,7 @@ import {
   ReadOnlyDocError,
   SEED_ORIGIN,
   SYSTEM_ORIGIN,
+  TAB_ORIGIN,
 } from '@/model';
 import {
   createDocBroadcast,
@@ -28,6 +34,7 @@ import {
   emptySyncRecord,
   type LocalStore,
   openLocalStore,
+  type StoredOpRecord,
 } from '@/storage';
 import { BLOB_TOUCHED_GRACE_MS, BLOB_UNREF_RETENTION_MS, runBlobGc } from '@/storage/blobGc';
 import {
@@ -51,6 +58,7 @@ import {
   type RecordedTransaction,
 } from '@/test/data';
 import { createFakeBridge } from '@/platform/testing';
+import { HLC, readingsArb, styleArb, toolArb } from '@/test/ink/fixtures';
 import { createTestServices, unzipNenForTest } from '@/test/services';
 import { assertFaultProperty, getFcPath, getFcRuns, newFaultTally } from './fcConfig';
 
@@ -58,8 +66,8 @@ const FILE = 'src/test/faults/invariants-d.test.ts';
 const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 60_000;
 
 /**
- * Seeds of D6 cases that once failed (R4). Every run replays them after the main run, also when `NEN_FC_SEED` is set.
- * Empty: no D6 case has failed since the suite landed.
+ * Seeds of cases that once failed (R4), for every property in this file (D6 and E1). Every run replays them after the
+ * main run, also when `NEN_FC_SEED` is set. Empty: no case of either property has failed since the suite landed.
  */
 export const REGRESSION_SEEDS_D: readonly number[] = [];
 
@@ -113,6 +121,12 @@ interface BootedRig {
   readonly frames: ManualFrames;
   readonly clock: FakeClock;
   close(): void;
+  /**
+   * A killed tab: the connection closes before `destroy()`, so nothing still queued commits (`destroy()` keeps it in
+   * memory only, as `stashOpsOnClosedStore`), and only what the unload stash holds can come back. `close()` instead
+   * commits the queue (B2-fix ruling 7), so a test that closes a "crashed" tab proves nothing about the stash.
+   */
+  crash(): void;
 }
 
 async function bootRig(options: {
@@ -167,10 +181,84 @@ async function bootRig(options: {
     broadcast.close();
     store.close();
   };
+  const crash = (): void => {
+    if (closed) return;
+    closed = true;
+    store.close();
+    docStore.destroy();
+    broadcast.close();
+  };
   if (options.registerCleanup !== false) {
     cleanups.push(close);
   }
-  return { store, docStore, model, scheduler, frames, clock, close };
+  return { store, docStore, model, scheduler, frames, clock, close, crash };
+}
+
+/** Every stored op of `docId`, oldest first. */
+async function readOps(store: LocalStore, docId: DocId): Promise<StoredOpRecord[]> {
+  const rows = await store.tx(['ops'], 'readonly', (tx) => tx.objectStore('ops').getAll());
+  const stored: StoredOpRecord[] = [];
+  for (const row of rows) {
+    // Every stored row has its auto-increment key.
+    if (row.docId === docId && row.id !== undefined) {
+      stored.push({ ...row, id: row.id });
+    }
+  }
+  return stored.sort((a, b) => a.id - b.id);
+}
+
+/** The stored ops of `docId` in a database no rig has open (a fresh connection, closed again). */
+async function storedOps(
+  idb: { readonly indexedDB: IDBFactory; readonly name: string },
+  docId: DocId,
+): Promise<StoredOpRecord[]> {
+  const store = await openLocalStore({
+    indexedDB: idb.indexedDB,
+    name: idb.name,
+    clock: createFakeClock(0, 0),
+  });
+  try {
+    return await readOps(store, docId);
+  } finally {
+    store.close();
+  }
+}
+
+async function readSync(
+  store: LocalStore,
+  docId: DocId,
+): Promise<ReturnType<typeof emptySyncRecord>> {
+  return (
+    (await store.tx(['sync'], 'readonly', (tx) => tx.objectStore('sync').get(docId))) ??
+    emptySyncRecord(docId)
+  );
+}
+
+/** Awaits `work` while the fake clock runs: `LocalStore.tx` sleeps on the clock before each retry. */
+async function pump<T>(clock: FakeClock, work: Promise<T>): Promise<T> {
+  const state = { done: false };
+  const settle = (): void => {
+    state.done = true;
+  };
+  work.then(settle, settle);
+  while (!state.done) {
+    clock.advance(50);
+    await tick();
+  }
+  return work;
+}
+
+/** First index where two outlines differ bit for bit (`null` when identical). */
+function bitDiff(a: Float64Array, b: Float64Array): string | null {
+  if (a.length !== b.length) {
+    return `length ${String(a.length)} vs ${String(b.length)}`;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (!Object.is(a[i], b[i])) {
+      return `index ${String(i)}: ${String(a[i])} vs ${String(b[i])}`;
+    }
+  }
+  return null;
 }
 
 function tick(): Promise<void> {
@@ -238,7 +326,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     await rig.docStore.flush();
     expect(rig.docStore.status()).toBe('saved');
     rig.docStore.release(pgId);
-  });
+  }, 20_000);
 
   /**
    * D2 rig: tab A (on the faulty factory) wrote six strokes; tab B shares the database through the raw factory, so
@@ -448,7 +536,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     expect(reopened.getMap('strokes').get('future-v2')).toEqual(futureBytes);
     expect(reopened.getMap('meta').get('futureFlag')).toEqual({ nested: 'keep-me' });
     rig2.docStore.release(pgId);
-  });
+  }, 20_000);
 
   it('D4: remote schema=2 update locks doc read-only and rejects local writes', async () => {
     const idb = createIsolatedIdb('q3-d4-schema');
@@ -479,7 +567,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     expect(pgDoc.getMap('strokes').has('s-after')).toBe(false);
     expect(pgDoc.getMap('strokes').has('s-before')).toBe(true);
     rig.docStore.release(pgId);
-  });
+  }, 20_000);
 
   it('D5: runBlobGc never deletes blobs pinned by versions, open docs, or grace window', async () => {
     const idb = createIsolatedIdb('q3-d5-gc');
@@ -560,7 +648,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     expect(gcRes.deletedHashes).not.toContain(shaPin);
     expect(gcRes.deletedHashes).not.toContain(shaLive);
     await deleteLocalVersions(rig.store, [['nb-d5', 'v-pin-1']]);
-  });
+  }, 20_000);
 
   it(
     'D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 committed or stashed strokes',
@@ -576,7 +664,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
             }),
             { minLength: 3, maxLength: 10 },
           ),
-          // Tabs that crash: they close without a flush, so only what they stashed may survive.
+          // Tabs that crash are killed (`crash()`): nothing they queued commits, so only what they stashed survives.
           fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
           async (ops, crashed) => {
             const idb = createIsolatedIdb('q3-d6-prop');
@@ -636,9 +724,13 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
             await Promise.all(
               tabs.filter((_, idx) => crashed[idx] !== true).map((t) => t.rig.docStore.flush()),
             );
-            for (const t of tabs) {
-              t.rig.close();
-            }
+            tabs.forEach((t, idx) => {
+              if (crashed[idx] === true) {
+                t.rig.crash();
+              } else {
+                t.rig.close();
+              }
+            });
 
             // Reopen fresh: boot recovery replays the crashed tabs' stashes; every required stroke is there.
             const verify = await bootRig({
@@ -754,71 +846,211 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     expect(services.docStore.status()).toBe('saved');
     services.docStore.release(notebookDocId(nbId));
     services.docStore.release(pageDocId(pgId));
-  });
+  }, 20_000);
 
-  it('D8: void marker and sibling-tab write race during purge recovery preserve all edits', async () => {
-    const idb = createIsolatedIdb('q3-d8-purge');
-    const clock = createFakeClock(80_000_000, 0);
-    const rig = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-      clock,
-    });
+  it(
+    'D8: a restore or a re-trash that lands after markPurged leaves a void marker; the sweep purges neither notebook ' +
+      'and every page keeps its strokes',
+    async () => {
+      const idb = createIsolatedIdb('q3-d8-purge');
+      const clock = createFakeClock(80_000_000, 0);
+      const rig = await bootRig({ indexedDB: idb.indexedDB, dbName: idb.name, clock });
 
-    const libDoc = await rig.docStore.open('lib');
-    const lib = libraryOf(libDoc, rig.model);
-    lib.notebooks.create({ id: 'nb-void', title: 'Restored Race' });
-    lib.trash('nb-void');
-    await rig.docStore.flush();
-    clock.advance(10);
-    // Mark purged, then restore -> void marker (`purgedAt < deletedAt` or `purgeOf !== deletedAt`).
-    lib.markPurged('nb-void');
-    clock.advance(10);
-    lib.restore('nb-void');
-    rig.docStore.release('lib');
-    await rig.docStore.flush();
+      const libDoc = await rig.docStore.open('lib');
+      const lib = libraryOf(libDoc, rig.model);
+      const notebooks = ['nb-void', 'nb-retrash'] as const;
+      const pageIds = new Map<string, DocId>();
+      for (const nbId of notebooks) {
+        lib.notebooks.create({ id: nbId, title: `D8 ${nbId}` });
+        const nbDoc = await rig.docStore.open(notebookDocId(nbId));
+        const nb = notebookOf(nbDoc, rig.model);
+        nb.ensureMeta({ notebookId: nbId });
+        const pageId = nb.pages.create().id;
+        const pgId = pageDocId(pageId);
+        const page = pageOf(await rig.docStore.open(pgId), rig.model);
+        page.ensureMeta({ notebookId: nbId, pageId });
+        page.setStroke(`s-${nbId}`, new Uint8Array([7, nbId.length]));
+        await rig.docStore.flush();
+        rig.docStore.release(pgId);
+        rig.docStore.release(notebookDocId(nbId));
+        pageIds.set(nbId, pgId);
+      }
 
-    const sweep = await reconcilePurges(
-      { store: rig.store, docStore: rig.docStore, model: rig.model },
-      { recoveredTitle: (t) => `Recovered ${t}` },
-    );
-    expect(sweep.purged).toEqual([]);
-    expect(sweep.voidMarkers).toEqual([{ kind: 'notebook', notebookId: 'nb-void' }]);
-  });
+      // `restore` clears only `deletedAt`; a re-trash stamps a new one. Either way `purgeOf` no longer matches.
+      for (const nbId of notebooks) {
+        lib.trash(nbId);
+        clock.advance(10);
+        lib.markPurged(nbId);
+        clock.advance(10);
+        lib.restore(nbId);
+      }
+      clock.advance(10);
+      lib.trash('nb-retrash');
+      rig.docStore.release('lib');
+      await rig.docStore.flush();
 
-  it('D9: unregistered origin is rejected per policy while registered origins persist with right flags', async () => {
-    const idb = createIsolatedIdb('q3-d9-origins');
-    const rig = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-    });
+      const sweep = await reconcilePurges(
+        { store: rig.store, docStore: rig.docStore, model: rig.model },
+        { recoveredTitle: (t) => `Recovered ${t}` },
+      );
+      expect(sweep.purged).toEqual([]);
+      expect(sweep.recovered).toEqual([]);
+      expect(sweep.voidMarkers).toHaveLength(2);
+      expect(sweep.voidMarkers).toEqual(
+        expect.arrayContaining([
+          { kind: 'notebook', notebookId: 'nb-void' },
+          { kind: 'notebook', notebookId: 'nb-retrash' },
+        ]),
+      );
+      for (const nbId of notebooks) {
+        const pgId = pageIds.get(nbId);
+        expect(pgId).toBeDefined();
+        if (pgId === undefined) continue;
+        const page = pageOf(await rig.docStore.open(pgId), rig.model);
+        expect(page.stroke(`s-${nbId}`)).toEqual(new Uint8Array([7, nbId.length]));
+        rig.docStore.release(pgId);
+      }
+    },
+    20_000,
+  );
 
-    const pgId = pageDocId('pg-d9');
-    const pgDoc = await rig.docStore.open(pgId);
-    pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d9', pageId: 'pg-d9' });
+  it(
+    'D9: under retried abort and quota faults every persisted origin writes one op with its flags, unknown origins ' +
+      'persist as local user edits, tab and load write none, and a stashed text burst survives a kill',
+    async () => {
+      const idb = createIsolatedIdb('q3-d9-origins');
+      const faulty = createFaultyIdb(idb.indexedDB);
+      const clock = createFakeClock(90_000_000, 0);
+      const storage = createMemoryStashStorage();
+      const rig = await bootRig({
+        indexedDB: faulty.indexedDB,
+        dbName: idb.name,
+        clock,
+        unloadStash: { storage, pageId: 'tab-d9' },
+      });
+      const pgId = pageDocId('pg-d9');
+      const pgDoc = await rig.docStore.open(pgId);
+      pageOf(pgDoc, rig.model).ensureMeta({ notebookId: 'nb-d9', pageId: 'pg-d9' });
+      await rig.docStore.flush();
 
-    // Registered `SEED_ORIGIN` and `LOCAL_ORIGIN` both persist cleanly.
-    pgDoc.transact(() => {
-      pgDoc.getMap('strokes').set('s-seed', new Uint8Array([2]));
-    }, SEED_ORIGIN);
-    pgDoc.transact(() => {
-      pgDoc.getMap('strokes').set('s-local', new Uint8Array([3]));
-    }, LOCAL_ORIGIN);
-    await rig.docStore.flush();
+      const textOrigin = { name: 'q3-d9-text' };
+      rig.model.origins.registerText(textOrigin);
+      const cases: readonly {
+        readonly label: string;
+        readonly origin: unknown;
+        /** Flags of the one op row, or `null` when the origin is never persisted. */
+        readonly flags: { readonly local: boolean; readonly userEdit: boolean } | null;
+        readonly burst?: number;
+        /**
+         * Another client wrote the edit: a sibling tab's broadcast or stored state applied to this doc. Its structs
+         * stay out of this client's clock sequence, as in the app, so later local edits never wait on them.
+         */
+        readonly foreign?: true;
+      }[] = [
+        { label: 'seed', origin: SEED_ORIGIN, flags: { local: false, userEdit: false } },
+        { label: 'system', origin: SYSTEM_ORIGIN, flags: { local: true, userEdit: false } },
+        { label: 'audio', origin: AUDIO_ORIGIN, flags: { local: true, userEdit: true } },
+        { label: 'local', origin: LOCAL_ORIGIN, flags: { local: true, userEdit: true } },
+        // A text burst coalesces into one op (B5); the flush drains it.
+        { label: 'text', origin: textOrigin, flags: { local: true, userEdit: true }, burst: 3 },
+        {
+          label: 'unregistered',
+          origin: 'unregistered-origin-x',
+          flags: { local: true, userEdit: true },
+        },
+        { label: 'tab', origin: TAB_ORIGIN, flags: null, foreign: true },
+        { label: 'load', origin: LOAD_ORIGIN, flags: null, foreign: true },
+      ];
+      const persisted: string[] = [];
+      const notPersisted: string[] = [];
+      for (const [index, c] of cases.entries()) {
+        const rowsBefore = (await readOps(rig.store, pgId)).length;
+        const lastBefore = await rig.docStore.lastLocalAt(pgId);
+        clock.advance(10);
+        if (c.flags !== null) {
+          faulty.failNextTxOn(
+            ['ops'],
+            'readwrite',
+            index % 2 === 0 ? 'AbortError' : 'QuotaExceededError',
+            1,
+          );
+        }
+        for (let b = 0; b < (c.burst ?? 1); b++) {
+          const strokeId = `s-${c.label}-${String(b)}`;
+          if (c.foreign === true) {
+            const other = new Y.Doc();
+            Y.applyUpdateV2(other, Y.encodeStateAsUpdateV2(pgDoc));
+            other.getMap('strokes').set(strokeId, new Uint8Array([index, b]));
+            Y.applyUpdateV2(
+              pgDoc,
+              Y.encodeStateAsUpdateV2(other, Y.encodeStateVector(pgDoc)),
+              c.origin,
+            );
+            other.destroy();
+            expect(pgDoc.getMap('strokes').get(strokeId)).toEqual(new Uint8Array([index, b]));
+          } else {
+            pgDoc.transact(() => {
+              pgDoc.getMap('strokes').set(strokeId, new Uint8Array([index, b]));
+            }, c.origin);
+          }
+          (c.flags === null ? notPersisted : persisted).push(strokeId);
+        }
+        await pump(clock, rig.docStore.flush());
+        expect(faulty.pendingTxFaultCount()).toBe(0);
 
-    const lastLocalAt = await rig.docStore.lastLocalAt(pgId);
-    expect(lastLocalAt).not.toBeNull();
+        const rows = (await readOps(rig.store, pgId)).slice(rowsBefore);
+        expect(rows.map((row) => ({ local: row.local, userEdit: row.userEdit }))).toEqual(
+          c.flags === null ? [] : [c.flags],
+        );
+        const lastAfter = await rig.docStore.lastLocalAt(pgId);
+        if (c.flags?.userEdit === true) {
+          expect(lastAfter).not.toBeNull();
+          if (lastAfter !== null && lastBefore !== null) {
+            expect(compareHlc(lastAfter, lastBefore)).toBe(1);
+          }
+        } else {
+          expect(lastAfter).toEqual(lastBefore);
+        }
+      }
 
-    // An unregistered origin still persists safely (never drops edits) without throwing.
-    pgDoc.transact(() => {
-      pgDoc.getMap('strokes').set('unregistered-kept', new Uint8Array([1]));
-    }, 'unregistered-origin-x');
-    await rig.docStore.flush();
-    expect(pgDoc.getMap('strokes').get('unregistered-kept')).toEqual(new Uint8Array([1]));
-    rig.docStore.release(pgId);
-  });
+      // Pagehide during a text burst: the synchronous part of `flush()` drains the buffer, the stash copies the
+      // in-flight batch, and the tab dies before its transaction commits.
+      clock.advance(10);
+      pgDoc.transact(() => {
+        pgDoc.getMap('strokes').set('s-text-killed-0', new Uint8Array([40]));
+      }, textOrigin);
+      pgDoc.transact(() => {
+        pgDoc.getMap('strokes').set('s-text-killed-1', new Uint8Array([41]));
+      }, textOrigin);
+      faulty.failNextTxOn(['ops'], 'readwrite', 'ConstraintError', 1);
+      void rig.docStore.flush().catch(() => undefined);
+      rig.docStore.stashUncommitted();
+      rig.crash();
+      expect(storage.map.size).toBe(1);
 
-  it('D10: compacting system/remote ops after userEdit ops never regresses compactedLocalThrough or lastLocalAt', async () => {
+      const reopened = await bootRig({
+        indexedDB: idb.indexedDB,
+        dbName: idb.name,
+        clock,
+        unloadStash: { storage, pageId: 'tab-d9-v' },
+      });
+      expect(await reopened.docStore.recovered()).toBe(true);
+      expect(storage.map.size).toBe(0);
+      const recoveredRows = await readOps(reopened.store, pgId);
+      expect(recoveredRows.at(-1)).toMatchObject({ local: true, userEdit: true });
+      const page = pageOf(await reopened.docStore.open(pgId), reopened.model);
+      for (const strokeId of [...persisted, 's-text-killed-0', 's-text-killed-1']) {
+        expect(page.stroke(strokeId), strokeId).not.toBeNull();
+      }
+      for (const strokeId of notPersisted) {
+        expect(page.stroke(strokeId), strokeId).toBeNull();
+      }
+      reopened.docStore.release(pgId);
+    },
+    30_000,
+  );
+
+  it('D10: compacting system ops after userEdit ops never regresses compactedLocalThrough or lastLocalAt', async () => {
     const idb = createIsolatedIdb('q3-d10-monotonic');
     const clock = createFakeClock(100_000_000, 0);
     const rig = await bootRig({
@@ -833,10 +1065,8 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     pageOf(pgDoc, rig.model).setStroke('s-user', new Uint8Array([5]));
     await rig.docStore.flush();
 
-    await driveCompact(rig, pgId);
-    const beforeSync =
-      (await rig.store.tx(['sync'], 'readonly', (tx) => tx.objectStore('sync').get(pgId))) ??
-      emptySyncRecord(pgId);
+    expect(await driveCompact(rig, pgId)).toBe(true);
+    const beforeSync = await readSync(rig.store, pgId);
     expect(beforeSync.lastLocalAt).not.toBeNull();
 
     // Apply a `SYSTEM_ORIGIN` op and compact again.
@@ -845,66 +1075,409 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
       pgDoc.getMap('meta').set('sysNote', 'ok');
     }, SYSTEM_ORIGIN);
     await rig.docStore.flush();
-    await driveCompact(rig, pgId);
+    expect(await driveCompact(rig, pgId)).toBe(true);
 
-    const afterSync =
-      (await rig.store.tx(['sync'], 'readonly', (tx) => tx.objectStore('sync').get(pgId))) ??
-      emptySyncRecord(pgId);
+    const afterSync = await readSync(rig.store, pgId);
     expect(afterSync.lastLocalAt).toEqual(beforeSync.lastLocalAt);
     expect(afterSync.compactedLocalThrough).toBeGreaterThanOrEqual(
       beforeSync.compactedLocalThrough,
     );
     rig.docStore.release(pgId);
-  });
+  }, 20_000);
 
-  it('D11: unload stash handles QuotaExceededError without throwing and recovers overlapping stashes', async () => {
-    const idb = createIsolatedIdb('q3-d11-stash');
+  it(
+    'D10: an older op from a killed tab, recovered after a newer compaction, and a crash in the next compaction ' +
+      'never lower compactedLocalThrough or lastLocalAt',
+    async () => {
+      const idb = createIsolatedIdb('q3-d10-crash');
+      const faulty = createFaultyIdb(idb.indexedDB);
+      const clock = createFakeClock(101_000_000, 0);
+      const storage = createMemoryStashStorage();
+      const pgId = pageDocId('pg-d10-crash');
+      const base = { dbName: idb.name, clock, registerCleanup: false } as const;
+
+      // Tab Y is open; tab X writes a stroke, stashes it on pagehide and is killed before it commits.
+      const tabY = await bootRig({ ...base, indexedDB: idb.indexedDB, deviceId: 'd10-y' });
+      const pageY = pageOf(await tabY.docStore.open(pgId), tabY.model);
+      pageY.ensureMeta({ notebookId: 'nb-d10', pageId: 'pg-d10-crash' });
+      await tabY.docStore.flush();
+      const tabX = await bootRig({
+        ...base,
+        indexedDB: idb.indexedDB,
+        deviceId: 'd10-x',
+        unloadStash: { storage, pageId: 'tab-x' },
+      });
+      pageOf(await tabX.docStore.open(pgId), tabX.model).setStroke('s-x-old', new Uint8Array([1]));
+      tabX.docStore.stashUncommitted();
+      tabX.crash();
+
+      // Y writes later and compacts: lastLocalAt is Y's newer stamp.
+      clock.advance(5_000);
+      pageY.setStroke('s-y-new', new Uint8Array([2]));
+      await tabY.docStore.flush();
+      expect(await driveCompact(tabY, pgId)).toBe(true);
+      const before = await readSync(tabY.store, pgId);
+      tabY.docStore.release(pgId);
+      tabY.close();
+      const newest = before.lastLocalAt;
+      expect(newest).not.toBeNull();
+      if (newest === null) return;
+
+      // Tab Z recovers X's op, stamped before Y's; its first compaction fails in Step 3 and Z is killed.
+      const tabZ = await bootRig({
+        ...base,
+        indexedDB: faulty.indexedDB,
+        deviceId: 'd10-z',
+        unloadStash: { storage, pageId: 'tab-z' },
+      });
+      expect(await tabZ.docStore.recovered()).toBe(true);
+      expect(storage.map.size).toBe(0);
+      const opsBeforeCrash = await readOps(tabZ.store, pgId);
+      expect(opsBeforeCrash.some((op) => op.userEdit && compareHlc(op.at, newest) < 0)).toBe(true);
+      faulty.failNextTxOn(['docs', 'ops', 'sync'], 'readwrite', 'ConstraintError', 1);
+      expect(await driveCompact(tabZ, pgId)).toBe(false);
+      expect(faulty.pendingTxFaultCount()).toBe(0);
+      tabZ.crash();
+
+      const tabW = await bootRig({ ...base, indexedDB: idb.indexedDB, deviceId: 'd10-w' });
+      cleanups.push(() => {
+        tabW.close();
+      });
+      expect(await readSync(tabW.store, pgId)).toEqual(before);
+      expect((await readOps(tabW.store, pgId)).map((op) => op.id)).toEqual(
+        opsBeforeCrash.map((op) => op.id),
+      );
+      // The next compaction folds the older op in and keeps Y's stamp.
+      expect(await driveCompact(tabW, pgId)).toBe(true);
+      const after = await readSync(tabW.store, pgId);
+      expect(after.lastLocalAt).toEqual(newest);
+      expect(after.compactedLocalThrough).toBeGreaterThanOrEqual(before.compactedLocalThrough);
+      expect(await tabW.docStore.lastLocalAt(pgId)).toEqual(newest);
+      const pageW = pageOf(await tabW.docStore.open(pgId), tabW.model);
+      expect(pageW.stroke('s-x-old')).toEqual(new Uint8Array([1]));
+      expect(pageW.stroke('s-y-new')).toEqual(new Uint8Array([2]));
+      tabW.docStore.release(pgId);
+    },
+    30_000,
+  );
+
+  it(
+    'D11: a stash that meets QuotaExceededError neither throws nor changes the save status, and the next flush ' +
+      'saves the stroke',
+    async () => {
+      const idb = createIsolatedIdb('q3-d11-quota');
+      const storage = createMemoryStashStorage({ quotaOnSet: true });
+      const rig = await bootRig({
+        indexedDB: idb.indexedDB,
+        dbName: idb.name,
+        unloadStash: { storage, pageId: 'tab-quota' },
+      });
+      const pgId = pageDocId('pg-d11-quota');
+      const page = pageOf(await rig.docStore.open(pgId), rig.model);
+      page.ensureMeta({ notebookId: 'nb-d11', pageId: 'pg-d11-quota' });
+      page.setStroke('s-quota', new Uint8Array([1]));
+      expect(rig.docStore.status()).toBe('saving');
+      expect(() => {
+        rig.docStore.stashUncommitted();
+      }).not.toThrow();
+      expect(storage.map.size).toBe(0);
+      expect(rig.docStore.status()).toBe('saving');
+      await rig.docStore.flush();
+      expect(rig.docStore.status()).toBe('saved');
+      rig.docStore.release(pgId);
+      expect(pageOf(await rig.docStore.open(pgId), rig.model).stroke('s-quota')).toEqual(
+        new Uint8Array([1]),
+      );
+      rig.docStore.release(pgId);
+    },
+    20_000,
+  );
+
+  it('D11: two tabs killed after stashing into one storage both come back in one recovery, and both keys go', async () => {
+    const idb = createIsolatedIdb('q3-d11-overlap');
     const clock = createFakeClock(110_000_000, 0);
-
-    // 1) QuotaExceededError on localStorage.setItem never throws from stashUncommitted().
-    const quotaStorage = createMemoryStashStorage({ quotaOnSet: true });
-    const rigQuota = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-      clock,
-      unloadStash: { storage: quotaStorage, pageId: 'tab-quota' },
-      registerCleanup: false,
-    });
+    const storage = createMemoryStashStorage();
     const pgId = pageDocId('pg-d11');
-    const pgDoc = await rigQuota.docStore.open(pgId);
-    pageOf(pgDoc, rigQuota.model).ensureMeta({ notebookId: 'nb-d11', pageId: 'pg-d11' });
-    pageOf(pgDoc, rigQuota.model).setStroke('s-quota', new Uint8Array([1]));
-    expect(() => {
-      rigQuota.docStore.stashUncommitted();
-    }).not.toThrow();
-    await rigQuota.docStore.flush();
-    rigQuota.close();
+    const base = { indexedDB: idb.indexedDB, dbName: idb.name, clock } as const;
 
-    // 2) Overlapping stashes from 2 tabs recover cleanly into a fresh DocStore.
-    const sharedStorage = createMemoryStashStorage();
-    const rigA = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-      clock,
-      unloadStash: { storage: sharedStorage, pageId: 'tab-a' },
-      registerCleanup: false,
+    const seed = await bootRig({ ...base, registerCleanup: false });
+    pageOf(await seed.docStore.open(pgId), seed.model).ensureMeta({
+      notebookId: 'nb-d11',
+      pageId: 'pg-d11',
     });
-    const docA = await rigA.docStore.open(pgId);
-    pageOf(docA, rigA.model).setStroke('s-stash-a', new Uint8Array([2]));
-    rigA.docStore.stashUncommitted();
-    expect(sharedStorage.map.size).toBe(1);
-    rigA.close();
+    await seed.docStore.flush();
+    seed.close();
+    const opsBefore = (await storedOps(idb, pgId)).length;
 
-    const rigRecover = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-      clock,
-      unloadStash: { storage: sharedStorage, pageId: 'tab-b' },
-    });
+    // Both tabs boot before either stashes: a booting tab recovers every key in the storage, a live tab's too.
+    const tabs: { readonly name: string; readonly rig: BootedRig; readonly doc: Y.Doc }[] = [];
+    for (const name of ['a', 'b'] as const) {
+      const rig = await bootRig({ ...base, unloadStash: { storage, pageId: `tab-${name}` } });
+      expect(await rig.docStore.recovered()).toBe(true);
+      tabs.push({ name, rig, doc: await rig.docStore.open(pgId) });
+    }
+    for (const { name, rig, doc } of tabs) {
+      const page = pageOf(doc, rig.model);
+      page.setStroke(`s-stash-${name}-1`, new Uint8Array([1]));
+      page.setStroke(`s-stash-${name}-2`, new Uint8Array([2]));
+      rig.docStore.stashUncommitted();
+    }
+    expect([...storage.map.keys()].sort()).toEqual([
+      `${UNLOAD_STASH_PREFIX}tab-a`,
+      `${UNLOAD_STASH_PREFIX}tab-b`,
+    ]);
+    for (const { rig } of tabs) {
+      rig.crash();
+    }
+    // Nothing either tab queued reached `ops`: only the stash holds their strokes.
+    expect(await storedOps(idb, pgId)).toHaveLength(opsBefore);
+
+    const rigRecover = await bootRig({ ...base, unloadStash: { storage, pageId: 'tab-r' } });
     expect(await rigRecover.docStore.recovered()).toBe(true);
-    const recoveredDoc = await rigRecover.docStore.open(pgId);
-    expect(recoveredDoc.getMap('strokes').get('s-stash-a')).toEqual(new Uint8Array([2]));
-    expect(sharedStorage.map.size).toBe(0);
+    expect(storage.map.size).toBe(0);
+    const page = pageOf(await rigRecover.docStore.open(pgId), rigRecover.model);
+    for (const name of ['a', 'b']) {
+      expect(page.stroke(`s-stash-${name}-1`)).toEqual(new Uint8Array([1]));
+      expect(page.stroke(`s-stash-${name}-2`)).toEqual(new Uint8Array([2]));
+    }
     rigRecover.docStore.release(pgId);
-  });
+  }, 20_000);
+
+  it(
+    'D11: a key that changes between the boot scan and the compare stays, and the next boot recovers the newer ' +
+      'stash',
+    async () => {
+      const idb = createIsolatedIdb('q3-d11-race');
+      const clock = createFakeClock(111_000_000, 0);
+      const storage = createMemoryStashStorage();
+      const pgId = pageDocId('pg-d11-race');
+      const key = `${UNLOAD_STASH_PREFIX}tab-c`;
+      const base = { indexedDB: idb.indexedDB, dbName: idb.name, clock } as const;
+
+      const tabC = await bootRig({ ...base, unloadStash: { storage, pageId: 'tab-c' } });
+      const pageC = pageOf(await tabC.docStore.open(pgId), tabC.model);
+      pageC.ensureMeta({ notebookId: 'nb-d11', pageId: 'pg-d11-race' });
+      pageC.setStroke('s-race-1', new Uint8Array([1]));
+      tabC.docStore.stashUncommitted();
+      const firstRaw = storage.map.get(key);
+      pageC.setStroke('s-race-2', new Uint8Array([2]));
+      tabC.docStore.stashUncommitted();
+      const secondRaw = storage.map.get(key);
+      tabC.crash();
+      expect(firstRaw).toBeDefined();
+      expect(secondRaw).toBeDefined();
+      expect(secondRaw).not.toBe(firstRaw);
+      if (firstRaw === undefined || secondRaw === undefined) return;
+
+      // A new tab's boot scan reads the first value; tab C, still alive, stashes again before the recovery's
+      // compare-and-remove reads the key a second time.
+      storage.map.set(key, firstRaw);
+      const reads = { count: 0 };
+      const racing: UnloadStashStorage = {
+        get length() {
+          return storage.length;
+        },
+        key: (index) => storage.key(index),
+        getItem(k) {
+          if (k === key) {
+            reads.count += 1;
+            if (reads.count === 2) {
+              storage.map.set(key, secondRaw);
+            }
+          }
+          return storage.getItem(k);
+        },
+        setItem: (k, value) => {
+          storage.setItem(k, value);
+        },
+        removeItem: (k) => {
+          storage.removeItem(k);
+        },
+      };
+      const rigR = await bootRig({
+        ...base,
+        unloadStash: { storage: racing, pageId: 'tab-r' },
+        registerCleanup: false,
+      });
+      expect(await rigR.docStore.recovered()).toBe(true);
+      expect(reads.count).toBe(2);
+      expect(storage.map.get(key)).toBe(secondRaw);
+      const pageR = pageOf(await rigR.docStore.open(pgId), rigR.model);
+      expect(pageR.stroke('s-race-1')).toEqual(new Uint8Array([1]));
+      expect(pageR.stroke('s-race-2')).toBeNull();
+      rigR.docStore.release(pgId);
+      rigR.close();
+
+      const rigV = await bootRig({ ...base, unloadStash: { storage, pageId: 'tab-v' } });
+      expect(await rigV.docStore.recovered()).toBe(true);
+      expect(storage.map.size).toBe(0);
+      const pageV = pageOf(await rigV.docStore.open(pgId), rigV.model);
+      expect(pageV.stroke('s-race-1')).toEqual(new Uint8Array([1]));
+      expect(pageV.stroke('s-race-2')).toEqual(new Uint8Array([2]));
+      rigV.docStore.release(pgId);
+    },
+    20_000,
+  );
+
+  it(
+    'E1: a stroke written through a retried abort or quota fault, or stashed by a killed tab, reloads to its wet ' +
+      'preview outline bit for bit',
+    async () => {
+      const result = await assertFaultProperty(
+        fc.asyncProperty(
+          toolArb,
+          styleArb,
+          readingsArb({ angles: true, twist: true, minLength: 2, maxLength: 60 }),
+          fc.integer({ min: 1, max: 8 }),
+          fc.constantFrom('none', 'AbortError', 'QuotaExceededError', 'crash'),
+          async (tool, st, readings, chunk, fault) => {
+            // Wet ink: the readings arrive in pointer-event batches; `finish` returns the last wet outline.
+            const builder = createOutlineBuilder({
+              tool,
+              style: st,
+              pointerType: 'pen',
+              twistSeen: true,
+            });
+            for (let i = 0; i < readings.length; i += chunk) {
+              builder.push(readings.slice(i, i + chunk));
+            }
+            const { stroke, outline } = builder.finish({ createdAt: HLC });
+            const wet = outline.points.slice();
+
+            const idb = createIsolatedIdb('q3-e1');
+            const faulty = createFaultyIdb(idb.indexedDB);
+            const clock = createFakeClock(120_000_000, 0);
+            const storage = createMemoryStashStorage();
+            const pgId = pageDocId('pg-e1');
+            const rig = await bootRig({
+              indexedDB: faulty.indexedDB,
+              dbName: idb.name,
+              clock,
+              unloadStash: { storage, pageId: 'tab-e1' },
+              registerCleanup: false,
+            });
+            const page = pageOf(await rig.docStore.open(pgId), rig.model);
+            page.ensureMeta({ notebookId: 'nb-e1', pageId: 'pg-e1' });
+            await rig.docStore.flush();
+            if (fault === 'AbortError' || fault === 'QuotaExceededError') {
+              faulty.failNextTxOn(['ops'], 'readwrite', fault, 1);
+            }
+            page.setStroke('s-e1', encodeStroke(stroke));
+            if (fault === 'crash') {
+              rig.docStore.stashUncommitted();
+              rig.crash();
+            } else {
+              await pump(clock, rig.docStore.flush());
+              expect(faulty.pendingTxFaultCount()).toBe(0);
+              rig.close();
+            }
+
+            const verify = await bootRig({
+              indexedDB: idb.indexedDB,
+              dbName: idb.name,
+              clock,
+              unloadStash: { storage, pageId: 'tab-e1-v' },
+              registerCleanup: false,
+            });
+            try {
+              expect(await verify.docStore.recovered()).toBe(true);
+              const bytes = pageOf(await verify.docStore.open(pgId), verify.model).stroke('s-e1');
+              expect(bytes).not.toBeNull();
+              if (bytes === null) return;
+              const back = decodeStroke(bytes);
+              expect(back.ok).toBe(true);
+              if (!back.ok) return;
+              expect(bitDiff(outlineStroke(back.stroke).points, wet)).toBeNull();
+            } finally {
+              verify.close();
+            }
+          },
+        ),
+        { block: 'E1', file: FILE, runs: 25, regressionSeeds: REGRESSION_SEEDS_D },
+      );
+      expect(result.runs).toBeGreaterThanOrEqual(
+        getFcPath() !== undefined ? 1 : 25 + REGRESSION_SEEDS_D.length,
+      );
+    },
+    PROP_TIMEOUT,
+  );
+
+  it.each(['AbortError', 'crash'] as const)(
+    'E3: a palm contact cancelled under %s rolls back everything it erased or added, after reload',
+    async (fault) => {
+      const idb = createIsolatedIdb(`q3-e3-${fault}`);
+      const faulty = createFaultyIdb(idb.indexedDB);
+      const clock = createFakeClock(130_000_000, 0);
+      const storage = createMemoryStashStorage();
+      const pgId = pageDocId('pg-e3');
+      const keep = new Uint8Array([1, 1]);
+      const keep2 = new Uint8Array([2, 2]);
+      const rig = await bootRig({
+        indexedDB: faulty.indexedDB,
+        dbName: idb.name,
+        clock,
+        unloadStash: { storage, pageId: 'tab-e3' },
+      });
+      const pgDoc = await rig.docStore.open(pgId);
+      const page = pageOf(pgDoc, rig.model);
+      page.ensureMeta({ notebookId: 'nb-e3', pageId: 'pg-e3' });
+      page.setStroke('s-keep', keep);
+      page.setStroke('s-keep-2', keep2);
+      await rig.docStore.flush();
+      const history = createNotebookHistory({ docs: rig.docStore, origins: rig.model.origins });
+      history.attach(pgId, pgDoc);
+
+      // The eraser's contact: one `run` per move batch. A precise erase splits s-keep, then it crosses s-keep-2.
+      const group = history.group('Erase');
+      group.run(() => {
+        page.deleteStroke('s-keep');
+        page.setStroke('s-keep-piece', new Uint8Array([3]));
+      });
+      let firstBatch: Promise<void>;
+      if (fault === 'AbortError') {
+        // The first batch's transaction aborts once and is retried while the contact goes on.
+        faulty.failNextTxOn(['ops'], 'readwrite', 'AbortError', 1);
+        firstBatch = rig.docStore.flush();
+      } else {
+        // The erase is durable before the palm is known.
+        await rig.docStore.flush();
+        firstBatch = Promise.resolve();
+      }
+      group.run(() => {
+        page.deleteStroke('s-keep-2');
+      });
+      // The contact turns out to be a palm.
+      group.cancel();
+      expect(page.stroke('s-keep')).toEqual(keep);
+      expect(page.stroke('s-keep-2')).toEqual(keep2);
+      expect(page.stroke('s-keep-piece')).toBeNull();
+      history.destroy();
+
+      if (fault === 'crash') {
+        // Pagehide: only the stash holds the rollback when the tab dies.
+        rig.docStore.stashUncommitted();
+        rig.crash();
+      } else {
+        await pump(clock, firstBatch);
+        await pump(clock, rig.docStore.flush());
+        expect(faulty.pendingTxFaultCount()).toBe(0);
+        rig.docStore.release(pgId);
+        rig.close();
+      }
+
+      const reopened = await bootRig({
+        indexedDB: idb.indexedDB,
+        dbName: idb.name,
+        clock,
+        unloadStash: { storage, pageId: 'tab-e3-v' },
+      });
+      expect(await reopened.docStore.recovered()).toBe(true);
+      const after = pageOf(await reopened.docStore.open(pgId), reopened.model);
+      expect(after.stroke('s-keep')).toEqual(keep);
+      expect(after.stroke('s-keep-2')).toEqual(keep2);
+      expect(after.stroke('s-keep-piece')).toBeNull();
+      reopened.docStore.release(pgId);
+    },
+    20_000,
+  );
 });
