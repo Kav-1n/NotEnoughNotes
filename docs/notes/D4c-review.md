@@ -783,3 +783,263 @@ One entry for each finding below major, ready to paste:
   theme-independent tokens.
 - The note's `d7ba0fc` bundle figures were not re-measured.
 - [PAGE-1], the halo and the round items in dark were not probed.
+
+## Re-check 1
+
+**VERDICT (re-check 1): PASS** (0 blockers, 0 majors, 2 minors, 2 nits).
+
+Line 1 keeps the first review's verdict, as the other review notes do; the verdict above is the current one.
+
+- **Head re-checked:** `77e01e3` on `Kav-1n/d4c-editor` (10:47 UTC, adds only the note; last code commit `0391ccd`,
+  10:35).
+- **Range:** `git diff 6f696c6 77e01e3`, 6 commits (`72478c7`, `aabac68`, `1d478b3`, `98294cc`, `0391ccd`,
+  `77e01e3`), 9 files, +846 / −320.
+- **`git status --short`:** empty at the start (10:52) and again before this section was written. Runs 6 and 7
+  rebuilt the git-ignored `dist/` and `dist-e2e/` from the same head; `.shots/D4c-fix1/` was left alone, and my shots
+  went to `.shots/D4c-review/recheck1/` (10 PNGs, git-ignored).
+- **Reviewer:** Antigravity worker, task `task_b5a990705134`, dispatch `ctx_adb7a49f79cc`. **Date:** 2026-12-09,
+  received 10:48 UTC. **Ports:** 5912 (worktree and failure-proof copy), 5946 (seam copy).
+
+### Summary (re-check 1)
+
+The fix round does what the review asked, and every new check I tried fails for its own reason:
+
+1. **Issue 1 is fixed.** Pressed Record and Page navigator keep the tint, accent icon, border and `aria-pressed`
+   without the solid tile, and the tool picks keep the tile. No pressed toggle outside `ToolbarCapsule` gets it.
+2. **Issue 2 is fixed.** The focus-ring check reaches the Pen by keyboard only and fails on a flush, recoloured or
+   halo-less ring.
+
+Minors 3–8 and 11, nits 12 and 14–17 and the nit 13 comment are in. Scope is clean, every light check is green, and
+D4c merges onto train 11 without conflicts and passes `d4c-editor` and `b3e-elements` there.
+
+**Counts:** 0 blockers, 0 majors, 2 minors, 2 nits. None of them blocks the merge:
+
+- **Minors:** issues 9 (forced colours) and 10 (the colour square's pick model), deferred by the coordinator's
+  ruling.
+- **Nits:** nit 13 (open by design until Q2 gives RT its own values) and one new nit, R1-1: the e2e-only toolbar
+  gallery fixture's pressed Pen lost its tile.
+
+### Conclusions on items 1–8 (re-check 1)
+
+1. **Issue 1 (major): fixed.**
+   - `src/ui/primitives/ToolButton.tsx` (+5 / −1): `tile?: boolean` with a JSDoc line (:9–10), default `true`
+     (:24); `.toolSelected` only when `selected === true && tile` (:38).
+   - `src/ui/toolbar/ToolbarCapsule.tsx`: one added line, `tile={item.id.startsWith('tool.select:')}` (:212), right
+     after `selected={item.pressed}` (:211).
+   - The tool picks are `tool.select:*` (`src/app/editor/toolbarItems.ts:24–29`) and keep the tile. Record
+     (`audio.recordToggle`, :34), Page navigator (`page.navigatorToggle`, :36) and Focus (`view.focusToggle`, :38)
+     get `tile` false and keep `.selected` and `aria-pressed`.
+   - [TOOL-1] "pressed non-tool toggles" (`e2e/d4c-editor.spec.ts:462–537`) reads pressed Record at 1180×820, and
+     pressed Record and Navigator at 1366×1024, in light and dark: the tint, icon and border, `.selected`, no
+     `.toolSelected` and `aria-pressed`, next to the Pen's tile. It is green on WebKit and Chromium (runs 8 and 9).
+   - Focus mode hides its own button (review :409), so Focus rests on the same predicate; I read it in code and did
+     not press it.
+   - The unit case (`src/ui/primitives/primitives.test.tsx`, +6) renders `selected tile={false}` and expects
+     `aria-pressed` true and `.selected` without `.toolSelected`; the default Pen case keeps both.
+   - Other call sites (run 3): the primitives gallery Pen (`src/app/gallery/GalleryScreen.tsx:184`, `selected`,
+     default tile) keeps its tile; the corner Add page button (`src/app/editor/EditorChrome.tsx:530`) passes no
+     `selected`; the rest are `ToolbarCapsule.tsx:206` and the unit tests. **No pressed toggle outside
+     `ToolbarCapsule` gets the tile.**
+   - One surface the review's predicate missed: the toolbar gallery fixture (`#/__gallery/toolbar`) uses bare ids,
+     so its pressed Pen now shows the tint instead of the tile. It exists only in e2e builds; see R1-1.
+   - Failure proofs New 1 (unit and E2E) and New 2 (E2E) fail at their own assertions.
+2. **Issue 2 (major): fixed.**
+   - `focusPenByKeyboard` (`e2e/d4c-editor.spec.ts:122–167`) blurs the active element, presses Tab (at most 20)
+     until focus is in the Writing tools toolbar, then the arrow keys (at most 12 each way) until the Pen has it. No
+     `.focus()` call is left.
+   - The tile test (:373–460) asserts `:focus-visible`, `outline-offset` 2px, `outline-style` solid, a width of at
+     least 2, the outline colour `accentSolid` and the halo `focusHalo`, in light and dark.
+   - The high-contrast test (:539–636) repeats the 2px offset in the attribute pass and in the media pass.
+   - Row 7 (a flush ring), my mutant a (a white ring) and my mutant b (no halo) fail at :418, :424 and :425.
+3. **Issue 3: as ruled.** `e2e/b3-toolbar.spec.ts` (+4 / −1) adds the `waitForAnimations` import (:4), the call
+   (:403), a one-line comment (:405, 116 characters) and the halo box through `radial.locator('xpath=..')` (:406),
+   inside the ruled :401–413. Every number and tolerance (19.5, 72 and 44, 20 ± 1, 44 ± 1) is unchanged. New 3
+   fails at :415.
+4. **Issues 4–8 and 11: fixed, and each check can fail.** Each new check asserts an exact value (no either-or like
+   the old :238), and the builder reports its row red. I did not rerun these rows; item 7 lists the ones I chose.
+   - **4:** the high-contrast test adds an `emulateMedia({ contrast: 'more' })` pass (:603–634; builder row 6,
+     r5b).
+   - **5:** the pressed tile, through CDP `CSS.forcePseudoState` (`:active`, :436) on Chromium and a held Space
+     (:446) on WebKit (builder row m1).
+   - **6:** `SCHEMES` loops in [SEL-1] (:821–914), [PAGE-1] (:916–953), the [TOOL-3] halo (:684) and the [TOOL-2]
+     round items (:638) (builder row m2).
+   - **7:** the 320×800 compact island and a drag-to-dock drop zone in the islands test (:240–371) (builder rows
+     10a and 10b).
+   - **8:** the editor More menu (:833–842) and the Pen options popover (:844–857) are read opaque in both schemes.
+     The note's six-panel claim (D4c.md:150–152) now holds: the canvas menu (:899–911), selection More (:877–885),
+     lasso options (:887–897) and the FormatBar ([TXT-1], :799–819) are read too (builder row New 4).
+   - **11:** the thumb has a 2 px `--nen-neutral-0` border and a 1.5 px `--nen-neutral-1000` ring; [TOOL-2] reads
+     the 2px width, rgb(255, 255, 255) and a shadow containing rgb(0, 0, 0) (:744–761) (builder row New 5).
+     - I recomputed both figures (WCAG relative luminance, in python): white on rgb(11, 11, 11) is **19.68:1**,
+       and black on rgb(232, 232, 232) is **17.14:1**, as the note says (D4c.md:213–216).
+     - The primitive tokens are acceptable here: the file already used `--nen-neutral-*` at base (:60–73),
+       `tokens.md` has no rule against it, and a thumb over any colour needs a fixed white and black.
+5. **Nits 12 and 14–17 and the nit 13 comment: done.**
+   - **12:** `.accentSubtle` (`Button.module.css:147–149`) now sits above `.toolSelected` (:151).
+   - **13:** the RT comment is at `e2e/d4c-editor.spec.ts:554–555`; the nit stays open by design until Q2.
+   - **14:** the `EXPECTED` comment naming the tokens it mirrors is at :45–60.
+   - **15:** the four corrections are in (D4c.md:101–102 replay, :107–108 both themes, :129–130 "did not run",
+     :132 base `9a13438`), and no line outside a table is over 120 characters (0 of 292). One stale line number, not
+     counted: row New 1 (D4c.md:251) cites `ToolButton.tsx:36`; the predicate is at :38.
+   - **16:** `.hexInput` is `flex: 1 1 10ch; min-width: 10ch`; the probe below finds no clipping.
+   - **17:** `.renameInput` has `scroll-margin-block: 4px` (`ElementsPopover.module.css:194`); `b3e-elements`
+     passes on the train 11 seam (s3).
+   - **The side effect (`.hexRow` `flex-wrap: wrap`):** the row wraps at 320 and 1180 pt in light and dark, and it
+     still looks right; see "The hex row" below.
+6. **Scope: clean.** Each of the 9 files is in D4c's allowed paths (D4c.md:38–56) or a ruled exception:
+   - allowed: `docs/notes/D4c.md`, `e2e/d4c-editor.spec.ts`, `src/ui/primitives/Button.module.css`, the ToolButton
+     case in `primitives.test.tsx`, `src/app/editor/tools/ui/ToolsUi.module.css`, and
+     `src/app/editor/elements/ElementsPopover.module.css` (`elements/**` now that B3e has merged; nit 17 asked for
+     it);
+   - ruled: the `tile` prop in `ToolButton.tsx`, the one `ToolbarCapsule.tsx` line, and the `b3-toolbar` edit with
+     its import.
+7. **Failure proof:** four of the builder's rows (New 1, New 2, New 3 and row 7) and two mutants of my own, in a
+   `/tmp` copy only. All six fail at the intended assertion, and the control passes (table below).
+8. **Train 11 seam: clean and green** (below).
+
+### Commands (re-check 1)
+
+Every shell ran the worktree's `. scripts/env.sh` first. In the worktree,
+`P='nice -n 10 timeout 1200 npx playwright test --workers=2'` with `E2E_PORT=5912 E2E_WORKERS=2`; in the seam copy,
+`S` is the same with `timeout 1500` and `E2E_PORT=5946`. Each E2E run wrote its `--output` under
+`/tmp/nen-d4cr1/out/`, and `ss -ltn` showed its port free first. Logs were in `/tmp/nen-d4cr1/logs/` (deleted at the
+end). The load average was about 5 to 25.
+
+| # | Command | Exit | Result |
+|---|---|---|---|
+| 1 | `git log --oneline -1; git status --short` | 0 | `77e01e3 (HEAD -> Kav-1n/d4c-editor) docs(notes): update D4c hand-off note for fix round 1`; empty |
+| 2 | `git diff --stat 6f696c6 77e01e3` | 0 | `9 files changed, 846 insertions(+), 320 deletions(-)` |
+| 3 | `git grep -n '<ToolButton' src` | 0 | `GalleryScreen.tsx:184`, `EditorChrome.tsx:530`, `ToolbarCapsule.tsx:206` and the unit tests |
+| 4 | `nice -n 10 timeout 900 …/scripts/check-changed.sh -b 6f696c6 -V` | 0 | "9 changed files since 6f696c6, 5 of them code"; Prettier, ESLint `--cache` and `tsc` (ink, worker, app, node) pass; `check-changed: PASS` (14 s) |
+| 5 | `nice -n 10 timeout 600 npx vitest run --maxWorkers=2 src/ui/primitives src/ui/toolbar` | 0 | `Test Files 3 passed (3)`, `Tests 26 passed (26)` (2.73 s) |
+| 6 | `nice -n 10 timeout 900 npm run build && nice -n 10 timeout 300 npm run check:bundle` | 0 | built in 1.96 s; library entry 192.8 KB ≤ 200; editor chunk 223.4 KB ≤ 250; precache 9.89 MB (383 files) ≤ 12 |
+| 7 | `nice -n 10 timeout 900 npm run build:e2e` | 0 | built in 2.04 s |
+| 8 | `$P --project=webkit-landscape e2e/d4c-editor.spec.ts` | 0 | 12 passed (53.1 s) |
+| 9 | `$P --project=chromium-landscape e2e/d4c-editor.spec.ts` | 0 | 12 passed (37.2 s) |
+| 10 | hex-row probe: `nice -n 10 timeout 600 npx playwright test -c /tmp/nen-d4cr1/probe/probe.config.ts --workers=2`, `--project=chromium-landscape` then `--project=webkit-landscape` (port 5912) | 0, 0 | 2 passed (7.7 s); 2 passed (9.8 s) |
+| f | the failure proofs | — | the table below |
+| s0 | `git merge-tree --write-tree --name-only Kav-1n/train-11 Kav-1n/d4c-editor` | 0 | `fab7babe22001960be5db56e0e5429ca6c47280f`, no conflicts |
+| s1 | seam copy: `nice -n 10 timeout 600 npm run build:e2e` | 0 | built in 1.69 s |
+| s2 | seam copy: `$S --project=chromium-landscape e2e/d4c-editor.spec.ts` | 0 | 12 passed (47.5 s) |
+| s3 | seam copy: `$S --project=chromium-landscape e2e/b3e-elements.spec.ts` | 0 | 10 passed (36.8 s) |
+
+No run failed, so no load-flake rerun was needed.
+
+### Failure-proof table (re-check 1)
+
+Copy: `/tmp/nen-d4cr1/tree`, from `git archive HEAD` plus `cp -al node_modules`, with the copy's cache directories
+removed so that nothing writes through the hard links. Each mutation was one exact replacement (or an append) by a
+python helper that refuses a pattern found other than once, followed by `npm run build:e2e` and the targeted run on
+`chromium-landscape` at port 5912 (`timeout 900`). After each row the file was copied back from the worktree; at the
+end `diff -r src` and `diff -r e2e` against the worktree printed nothing.
+
+| Row | Mutation | Targeted check | Result |
+|---|---|---|---|
+| Control | none | unit `src/ui/primitives`; E2E `b3-toolbar.spec.ts:320`, `d4c-editor.spec.ts:373` and `:462` | unit 9/9 passed; build OK; E2E 3 passed (9.1 s) |
+| New 1 (builder) | `ToolButton.tsx:38`: drop `&& tile` | the unit case; [TOOL-1] pressed toggles (:462) | **FAIL** ✓ unit `primitives.test.tsx:98:34`: `expected '_iconBtn_4c215f _selected_4c215f _too…' not to contain '_toolSelected_4c215f'`; E2E `d4c-editor.spec.ts:492:59` "light 1180 Record tint": expected rgb(235, 228, 250), received rgb(113, 81, 184) |
+| New 2 (builder) | remove the `tile=` line (`ToolbarCapsule.tsx:212`) | [TOOL-1] pressed toggles (:462) | **FAIL** ✓ `:492:59`, the same message |
+| New 3 (builder) | `RadialQuickMenu.tsx:131`: `placement.left + 2` | `b3-toolbar.spec.ts:320`, the radial | **FAIL** ✓ `b3-toolbar.spec.ts:415:40`: expected `<= 1`, received `2` |
+| Row 7 (builder) | append `.toolSelected:focus-visible { outline-offset: 0; }` to `Button.module.css` | [TOOL-1] solid accent tile (:373) | **FAIL** ✓ `:418:66` "light focus outline-offset": expected "2px", received "0px" |
+| Own a | append `.toolSelected:focus-visible { outline-color: var(--icon-on-accent); }` (a white ring, lost on a light page) | the same | **FAIL** ✓ `:424:64` "light focus outline-color": expected rgb(113, 81, 184), received rgb(255, 255, 255), on `chromium-landscape` and `webkit-landscape` |
+| Own b | append `.toolSelected:focus-visible { box-shadow: none; }` (no halo) | the same | **FAIL** ✓ `:425:52` "light focus halo": expected substring "rgba(113, 81, 184, 0.2)", received "none" |
+
+The CSS has no `.toolSelected:focus-visible` rule; the ring comes from `src/design/global.css:64–68` (2.5 px
+`--focus-ring` outline, 2 px offset, `0 0 0 5px var(--focus-halo)`). A rule like the mutants is how a regression
+would come in.
+
+### The hex row (re-check 1)
+
+A temporary probe spec (`/tmp/nen-d4cr1/probe/`, deleted) opened the Pen options' custom colour popover at 1180×820
+and 320×800, light and dark, on `chromium-landscape` and `webkit-landscape`, filled three values and read the boxes.
+
+- **It wraps in all 8 cases:** row 1 holds the hex field and the pipette (44×44); row 2 holds "Save custom color"
+  (163 px on Chromium, 159 px on WebKit) alone, left-aligned.
+- **Sizes:** the popover's client width is 318 at 1180 and 278 at 320 (the bottom sheet); the field is 234 and
+  186 px wide, with a content box of 208 and 160 (Chromium) or 220 and 172 (WebKit).
+- **No clipping:** "#191820" (50–51 px), "#DDDDDD" (62–64.5 px) and "#191820FF" (66–66.4 px) give
+  `scrollWidth == clientWidth` in every case, and the popover has no horizontal overflow.
+- **Judgement:** it looks right. The row reads as a tidy form (the field and the pipette, then the action), every
+  digit shows, and the pipette keeps its 44×44 target. The cost is one more 52 px row in a popover that already
+  scrolls; that belongs to the open "cramped Pen options (also at 1180)" entry, not to D4c. The "Ballpoin" and
+  "Color-blind saf" segment truncation in the shots is that same entry.
+- **Shots** (git-ignored): `.shots/D4c-review/recheck1/hex-{1180,320}-{light,dark}-{chromium,webkit}-landscape.png`.
+  I viewed 1180 light on Chromium and 1180 dark and 320 dark on WebKit; the dark thumb ring reads well at the bottom
+  left.
+
+### Train 11 seam (re-check 1)
+
+- **Merge:** `git merge-tree --write-tree --name-only Kav-1n/train-11 Kav-1n/d4c-editor` (s0) exits 0 with tree
+  `fab7babe22001960be5db56e0e5429ca6c47280f` and no conflicts. Train 11 is at `74133a8` (the CP-20 merge plus T10a
+  `11f15a7`, T11a `c3069b6`, T11c `5a28441` and Q1 `35d7867`); the merge base is `9a13438`.
+- **Overlap:** since `9a13438`, train 11 changes 125 files and D4c 20. Only `src/ui/toolbar/ToolbarCapsule.tsx` is
+  in both, and git merges it cleanly: train 11's label changes (:259, :428) do not touch D4c's `tile=` line (:212).
+- **Dependencies:** train 11's `package.json` adds only the `test:faults` and `bench` scripts; the dependencies and
+  the lockfile are unchanged, so the worktree's `node_modules` is valid for the copy.
+- **Copy:** `/tmp/nen-d4cr1/seam` (`git archive fab7babe…` plus `cp -al node_modules`, cache directories removed).
+- **Runs:** `build:e2e` exits 0 (s1). On `chromium-landscape` at port 5946, `e2e/d4c-editor.spec.ts` passes 12/12
+  (s2) and `e2e/b3e-elements.spec.ts` passes 10/10 (s3), T11a's tests included: :894 (an outside tap closes only
+  the card menu) and :999 (the 320 pt rename scrolls inside its scroller). No flake.
+
+### Remaining issues (re-check 1)
+
+#### R1-1. The toolbar gallery fixture's pressed Pen shows the tint, not the tile (nit, new)
+
+- **Severity:** nit. The fixture exists only in e2e builds, so no user can reach it.
+- **File:line:** `src/app/gallery/GalleryScreen.tsx:55–107` (`buildGalleryToolbarItems`) gives the fixture's tools
+  the ids `pen`, `highlighter`, `eraser`, `lasso`, `shapes` and `text`, without `tool.select:`. So
+  `src/ui/toolbar/ToolbarCapsule.tsx:212` passes `tile` false, and the fixture's pressed Pen gets `.selected`
+  without `.toolSelected`.
+- **What is wrong:** the fixture no longer shows the tool tile it exists to display. Nothing else changes:
+  - the gallery mounts only when `import.meta.env.MODE === 'e2e'` (`src/app/compose.ts:99`);
+  - no test reads the fixture Pen's tile (`u1-a11y-and-shell` runs axe on it, `u1-geometry` reads geometry only),
+    and there are no screenshot baselines.
+- **Cause:** the review's suggested predicate (`item.id.startsWith('tool.select:')`) assumed every capsule uses the
+  editor's action ids.
+- **Repro:** open `#/__gallery/toolbar`. The Pen has class `_iconBtn _selected` without `_toolSelected`,
+  `aria-pressed` true, background rgb(235, 228, 250), colour rgb(113, 81, 184) and border
+  `1px solid rgb(147, 115, 209)`, in Chromium and WebKit. Shots:
+  `.shots/D4c-review/recheck1/gallery-toolbar-pen-light-{chromium,webkit}-landscape.png`.
+- **Suggested fix (either; both need a coordinator call):**
+  - key the ruled line on the tool slots (`item.slot`, `src/ui/toolbar/types.ts:45`; the fixture and the editor
+    share the slot names) instead of the id prefix; or
+  - give the fixture `tool.select:` ids in `GalleryScreen.tsx` (TSX outside D4c's paths).
+
+  Otherwise log it and fix it at D4d or with the next gallery change.
+
+#### Open by ruling or by design
+
+- **Issue 9 (minor, pre-existing):** forced colours; deferred to Q2 by the coordinator's ruling (D4c.md:170,
+  :286–287).
+- **Issue 10 (minor):** the colour square's pick model; deferred to a ColorPicker TSX follow-up by the same ruling
+  (D4c.md:288–290).
+- **Nit 13:** the RT check cannot tell RT on from off while the tokens are equal. The comment is in (:554–555); the
+  nit closes when Q2 gives RT its own values.
+
+### Follow-ups for KNOWN_ISSUES (re-check 1)
+
+- **New entry, ready to paste:**
+  - (D4c) The toolbar gallery fixture (`#/__gallery/toolbar`, e2e-only) gives its tools bare ids
+    (`src/app/gallery/GalleryScreen.tsx:55–107`), so `ToolbarCapsule.tsx:212` withholds the tile and its pressed
+    Pen shows the tint. Key the line on the tool slots or give the fixture `tool.select:` ids. D4d or the next
+    gallery change.
+- **Not needed any more** (from the first review's list, :713–747): the entries for issues 3–8, 11, 12, 15 and 16.
+  Issue 14's entry can go too: the spec now names the tokens it mirrors, which is the fix the review asked for.
+- **Can close:** the Elements rename-field entry (B3e, D4c; train 10 :699–701) once train 11 holds D4c and T11a.
+  The builder proposes a committed 3 px clearance check in `e2e/b3e-elements.spec.ts` then (D4c.md:291–292).
+- **Stay open:** forced colours (issue 9, Q2), the pick model (issue 10, a ColorPicker follow-up), the RT check
+  (nit 13, Q2).
+- **Amend:** "cramped Pen options (also at 1180)": the custom colour popover's hex row now wraps, which adds one
+  52 px row.
+- The first review's notes on existing entries (:749–766) still apply.
+
+### Unverified (re-check 1)
+
+- **Real iPad:** the toggles' tint under Pencil hover, Increase Contrast, and VoiceOver's pressed states.
+- Focus's pressed state was read in code only (focus mode hides the button).
+- I did not rerun the builder's rows 6, 10a, 10b, m1, m2, New 4, New 5 and New 6 (the brief asked for three rows
+  and one mutant of my own); I read each check they target.
+- I did not re-probe the nit 17 ring; the builder's merged-tree probe (D4c.md:258–273) and my seam `b3e-elements`
+  run (s3) cover it.
+- The seam ran on Chromium only, as the brief asks. WebKit ran on the worktree head (run 8), not on the merged tree.
+- `chromium-desktop` and the full `b3-toolbar` spec were not rerun by me; the builder reports 1/1 and 7/7, and my
+  failure-proof control ran the radial test (`b3-toolbar.spec.ts:320`) green.
