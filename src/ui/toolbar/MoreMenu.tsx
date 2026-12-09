@@ -89,7 +89,9 @@ function toMenuItem(
     icon: item.icon,
     active: item.pressed,
     disabled: item.disabled,
-    ...(item.ariaKeyShortcuts !== undefined ? { shortcut: item.ariaKeyShortcuts } : {}),
+    ...(item.ariaKeyShortcuts !== undefined
+      ? { shortcut: item.ariaKeyShortcuts, ariaKeyShortcuts: item.ariaKeyShortcuts }
+      : {}),
     onSelect: () => {
       onActivate(item.id, anchorRect);
     },
@@ -152,6 +154,7 @@ function buildGroups(
             active: false,
             disabled: false,
             shortcut: '⌘F',
+            ariaKeyShortcuts: 'Meta+f Control+f',
             onSelect: onFind,
           },
         ]

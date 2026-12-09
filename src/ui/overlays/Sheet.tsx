@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { IconButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { useOverlayBehavior } from './OverlayHost';
@@ -18,6 +26,7 @@ export interface SheetProps {
   readonly leadingAction?: ReactNode;
   readonly trailingAction?: ReactNode;
   readonly footer?: ReactNode;
+  readonly returnFocusTo?: HTMLElement | RefObject<HTMLElement | null> | null | undefined;
   readonly children: ReactNode;
   readonly className?: string;
 }
@@ -43,6 +52,7 @@ export function Sheet({
   leadingAction,
   trailingAction,
   footer,
+  returnFocusTo,
   children,
   className,
 }: SheetProps): JSX.Element | null {
@@ -57,6 +67,7 @@ export function Sheet({
     open,
     onClose,
     containerRef,
+    returnFocusTo,
     trapFocus: true,
   });
 

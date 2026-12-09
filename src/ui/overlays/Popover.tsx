@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type JSX,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { SIZE_PX } from '@/design/tokens';
 import { useOverlayBehavior } from './OverlayHost';
@@ -44,6 +45,7 @@ export interface PopoverProps {
   /** Expected width in pt when a caller overrides `.popover`'s default 320 pt width (T10b RC3-3). */
   readonly width?: number;
   readonly showHeader?: boolean;
+  readonly returnFocusTo?: HTMLElement | RefObject<HTMLElement | null> | null | undefined;
   readonly children: ReactNode;
   readonly className?: string;
 }
@@ -150,6 +152,7 @@ export function Popover({
   side = 'auto',
   width = 320,
   showHeader = true,
+  returnFocusTo,
   children,
   className,
 }: PopoverProps): JSX.Element | null {
@@ -166,7 +169,8 @@ export function Popover({
     open: open && !isCompact,
     onClose,
     containerRef,
-    trapFocus: false,
+    returnFocusTo,
+    trapFocus: true,
   });
 
   useEffect(() => {
@@ -188,7 +192,14 @@ export function Popover({
 
   if (isCompact) {
     return (
-      <Sheet open={open} onClose={onClose} title={title} detent="medium" compact>
+      <Sheet
+        open={open}
+        onClose={onClose}
+        title={title}
+        detent="medium"
+        compact
+        returnFocusTo={returnFocusTo}
+      >
         {children}
       </Sheet>
     );

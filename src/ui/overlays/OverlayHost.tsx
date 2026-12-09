@@ -39,6 +39,58 @@ export function OverlayHost({ children }: OverlayHostProps): JSX.Element {
   );
 }
 
+const INTERACTIVE_TRIGGER_SELECTOR =
+  'button:not([disabled]), a[href], [role="button"]:not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"])';
+
+let lastExternalTrigger: HTMLElement | null = null;
+let trackerInstalled = false;
+
+function recordExternalTrigger(target: EventTarget | null): void {
+  if (!(target instanceof HTMLElement)) return;
+  const candidate = target.closest<HTMLElement>(INTERACTIVE_TRIGGER_SELECTOR);
+  if (!candidate) return;
+  // Ignore elements inside an already-open dialog/menu so nested or autoFocus overlays keep the opener.
+  if (candidate.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+  lastExternalTrigger = candidate;
+}
+
+function ensureTriggerTracker(): void {
+  if (trackerInstalled || typeof document === 'undefined') return;
+  trackerInstalled = true;
+  document.addEventListener(
+    'pointerdown',
+    (ev) => {
+      recordExternalTrigger(ev.target);
+    },
+    true,
+  );
+  document.addEventListener(
+    'focusin',
+    (ev) => {
+      recordExternalTrigger(ev.target);
+    },
+    true,
+  );
+}
+
+function resolveReturnTarget(
+  explicit: HTMLElement | RefObject<HTMLElement | null> | null | undefined,
+  container: HTMLElement | null,
+): HTMLElement | null {
+  if (explicit) {
+    const el = 'current' in explicit ? explicit.current : explicit;
+    if (el) return el;
+  }
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (active && active !== document.body && !container?.contains(active)) {
+    return active;
+  }
+  if (lastExternalTrigger?.isConnected && !container?.contains(lastExternalTrigger)) {
+    return lastExternalTrigger;
+  }
+  return null;
+}
+
 /**
  * Shared overlay lifecycle hook: registers in the LIFO stack, moves focus into the overlay,
  * traps Tab cycling when `trapFocus` is true, and restores focus to the invoker on close.
@@ -50,24 +102,38 @@ export function useOverlayBehavior(opts: {
   readonly onClose: () => void;
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly initialFocusRef?: RefObject<HTMLElement | null> | undefined;
+  readonly returnFocusTo?: HTMLElement | RefObject<HTMLElement | null> | null | undefined;
   readonly trapFocus?: boolean;
 }): void {
-  const { id, open, onClose, containerRef, initialFocusRef, trapFocus = true } = opts;
+  const {
+    id,
+    open,
+    onClose,
+    containerRef,
+    initialFocusRef,
+    returnFocusTo,
+    trapFocus = true,
+  } = opts;
+
+  ensureTriggerTracker();
 
   const onCloseRef = useRef(onClose);
   const initialFocusRefRef = useRef(initialFocusRef);
+  const returnFocusToRef = useRef(returnFocusTo);
   const trapFocusRef = useRef(trapFocus);
 
   useLayoutEffect(() => {
     onCloseRef.current = onClose;
     initialFocusRefRef.current = initialFocusRef;
+    returnFocusToRef.current = returnFocusTo;
     trapFocusRef.current = trapFocus;
   });
 
   useEffect(() => {
     if (!open) return;
 
-    const invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const container = containerRef.current;
+    const invoker = resolveReturnTarget(returnFocusToRef.current, container);
     const unregister = registerOverlay({
       id,
       onClose: () => {
@@ -76,11 +142,14 @@ export function useOverlayBehavior(opts: {
       returnFocusTo: invoker,
     });
 
-    const container = containerRef.current;
     const initialTarget = initialFocusRefRef.current?.current;
+    const alreadyFocusedInside =
+      container !== null &&
+      document.activeElement instanceof HTMLElement &&
+      container.contains(document.activeElement);
     if (initialTarget) {
       initialTarget.focus();
-    } else if (container) {
+    } else if (!alreadyFocusedInside && container) {
       const focusables = getFocusableElements(container);
       const first = focusables[0];
       if (first) {
