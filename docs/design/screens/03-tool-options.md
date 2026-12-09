@@ -58,6 +58,10 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ### 2.6 Text Tool Defaults (`TXT-1`)
 - Sets default style for newly created text boxes: **Font Family** (`Inter`, `Newsreader`, `JetBrains Mono`, `Patrick Hand`), **Default Size** `Stepper` (`12–36 pt`, default `17 pt`), **Default Color** swatch row, and **Auto-width vs Fixed-width** toggle.
 
+### 2.7 Study Tape Options (`INK-7`, `B3x`)
+- Opened when tapping the active Study Tape tool (`tool.select:tape`, `study-tape` custom glyph, reached from More → Tools).
+- Displays a concise usage hint (`editor.tapeOptionsHint`), covered-color swatch picker (`ColorPicker`), stroke width picker (`WidthPicker`), and a hairline-separated action row with **`Reveal all tape`** (`eye`) and **`Hide all tape`** (`eye-off`) `≥ 44 pt` buttons. Study Tape strokes can also be included/excluded via the **Study Tape** switch in Lasso Options (§2.4).
+
 ---
 
 ## 3. Radial Quick Palette & Long-Press Resolution (`TOOL-3`, PRD §6.1 & §6.2)

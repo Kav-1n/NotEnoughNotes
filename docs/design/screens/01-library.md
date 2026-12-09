@@ -85,6 +85,10 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
   - **Restore Toast (`R2k`, `R11`):** Shows *"Restored to {folder}"* when its original folder exists, or *"Restored to Library because its folder was deleted"* when its folder is gone.
   - **Moved to Trash on Another Device (`R2d`):** One-time toast *"{title} was moved to Trash on another device"* with **`Restore`** (`≥ 8 s`, pauses on hover/focus; permanent path: Trash).
 
+### 4.4 Smart Views Sidebar Section & Sheet (`LIB-5`, `B9b`)
+- **Sidebar Section (`SmartViewsSidebarSection`):** Appears beneath built-in Smart Views with a `New view` (`plus`) button and saved view rows (`44+ pt`, single-line truncating label + tabular match count + `ellipsis` menu for Edit / Delete; active row uses `accent.subtle` + `text.accentStrong`, navigating to `#/view/<id>`).
+- **Create / Edit Sheet (`SmartViewSheet`):** Centered/bottom `Sheet` containing View name input, `#Tag` multi-select chips, Folder filter, Date range segmented control + custom date inputs (`--border-control` boundary with `2px` `--border-accent` focus ring), and a live-count footer (`Cancel` / `Save`). Active Smart View headers render a summary `.filterBar` of `--radius-full` `.filterPill` chips with `Edit` / `Delete` actions.
+
 ---
 
 ## 5. New-Notebook Sheet (`LIB-2`, `PAGE-1`, `PAGE-3`)
