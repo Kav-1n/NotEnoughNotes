@@ -6,6 +6,7 @@ import {
   fingerPinchTimed,
   fingerSequence,
   fingerTap,
+  IPAD_FINGERTIP_PT,
   pointerSequence,
   type TimedPointerStep,
   type TimedTouchStep,
@@ -79,9 +80,6 @@ const TWO: readonly TouchPoint[] = [
   { x: 440, y: 420 },
 ];
 const THREE: readonly TouchPoint[] = [...TWO, { x: 560, y: 420 }];
-
-/** The full touch projects; `@layout` bodies run only on the layout matrix (B5 convention). */
-const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
 
 const TIP_TEXT = 'Drawing with your finger? Turn on Draw with finger';
 
@@ -196,6 +194,33 @@ function drag1(a: TouchPoint, b: TouchPoint, steps = 12, stepMs = 16): TimedTouc
     });
   }
   seq.push({ type: 'up', finger: 0, x: b.x, y: b.y, t: steps * stepMs + 100 });
+  return seq;
+}
+
+/** A 2-finger drag of fingers at `a` and `b` by `d`, one finger per event, then a 100 ms rest before the lift. */
+function drag2(
+  a: TouchPoint,
+  b: TouchPoint,
+  d: TouchPoint,
+  steps = 12,
+  stepMs = 16,
+): TimedTouchStep[] {
+  const seq: TimedTouchStep[] = [
+    { type: 'down', finger: 0, x: a.x, y: a.y, t: 0 },
+    { type: 'down', finger: 1, x: b.x, y: b.y, t: 1 },
+  ];
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps;
+    seq.push(
+      { type: 'move', finger: 0, x: a.x + d.x * f, y: a.y + d.y * f, t: i * stepMs },
+      { type: 'move', finger: 1, x: b.x + d.x * f, y: b.y + d.y * f, t: i * stepMs + 0.5 },
+    );
+  }
+  const lift = steps * stepMs + 100;
+  seq.push(
+    { type: 'up', finger: 1, x: b.x + d.x, y: b.y + d.y, t: lift },
+    { type: 'up', finger: 0, x: a.x + d.x, y: a.y + d.y, t: lift + 0.5 },
+  );
   return seq;
 }
 
@@ -469,6 +494,51 @@ test('[GEST-1] one finger scrolls by default and never draws', async ({ page }, 
   expect(await lastGesture(page)).toMatchObject({ kind: 'drag1', detail: { mode: 'scroll' } });
 });
 
+// HF1: an iPad reports a fingertip 41.7 to 62.5 pt wide (2 × UITouch.majorRadius in WebKit), where the other tests use
+// 22 pt. Before the fix every such contact was a palm (`size`), so nothing scrolled, panned or zoomed.
+test('[GEST-1] at real iPad contact sizes one finger scrolls and two fingers pan and pinch, none a palm (HF1)', async ({
+  page,
+}, testInfo) => {
+  touchProjects(testInfo);
+  await openEditor(page, 3);
+  const vp = canvas(page);
+  await expect.poll(async () => (await view(page)).fitWidth).toBe(true);
+  const fit = (await view(page)).zoom;
+
+  const top0 = (await view(page)).topPt;
+  await fingerSequence(vp, drag1({ x: 500, y: 620 }, { x: 500, y: 260 }), {
+    width: IPAD_FINGERTIP_PT,
+    height: IPAD_FINGERTIP_PT,
+  });
+  await expect.poll(async () => (await view(page)).topPt).toBeGreaterThan(top0 + 100);
+  expect(await lastGesture(page)).toMatchObject({ kind: 'drag1', detail: { mode: 'scroll' } });
+
+  // Two 52 pt fingers go 360 px up: the content follows them, so the view scrolls down. A pan emits no gesture event,
+  // so the last one stays the drag (a rejected touch would leave `palm`).
+  const top1 = (await view(page)).topPt;
+  await fingerSequence(vp, drag2({ x: 320, y: 620 }, { x: 440, y: 620 }, { x: 0, y: -360 }), {
+    width: 52,
+    height: 52,
+  });
+  await expect.poll(async () => (await view(page)).topPt).toBeGreaterThan(top1 + 100);
+  expect((await lastGesture(page))?.kind).toBe('drag1');
+
+  // A slow pinch-in of two 52 pt fingers zooms out below fit width and stays.
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no canvas');
+  await fingerPinchTimed(vp, {
+    center: { x: box.width / 2, y: box.height / 2 },
+    startDistance: 360,
+    endDistance: 180,
+    restMs: 160,
+    width: 52,
+    height: 52,
+  });
+  await expect.poll(async () => (await view(page)).zoom).toBeLessThan(0.9 * fit);
+  expect((await lastGesture(page))?.kind).toBe('drag1');
+  expect(await strokeCount(page)).toBe(0);
+});
+
 test('[GEST-1] Draw with finger draws with one finger; Nothing ignores it', async ({
   page,
 }, testInfo) => {
@@ -507,10 +577,9 @@ test('[GEST-1] after a 1-finger drag with no Pencil seen, the tip offers Draw wi
 });
 
 // The layout projects (@layout) run only tagged specs: the tip's geometry, axe and screenshots once per layout project.
-test('[GEST-1] @layout the finger-draw tip fits the layout matrix and passes R10 and axe', async ({
+test('[GEST-1] @layout @layout-only the finger-draw tip fits the layout matrix and passes R10 and axe', async ({
   page,
 }, testInfo) => {
-  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
   await openEditor(page, 3);
   const vp = canvas(page);
   const box = await vp.boundingBox();

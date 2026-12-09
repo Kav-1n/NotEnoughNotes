@@ -55,6 +55,12 @@ const PAGE_SLOTS: ReadonlySet<ToolbarSlotId> = new Set([
   'focus',
 ]);
 
+const TOGGLE_MORE_IDS: ReadonlySet<string> = new Set([
+  'view.presentToggle',
+  'view.focusToggle',
+  'audio.recordToggle',
+]);
+
 function inferGroup(item: ToolbarItem): 'tools' | 'page' | 'share' {
   if (item.group) return item.group;
   if (TOOL_SLOTS.has(item.slot)) return 'tools';
@@ -87,9 +93,12 @@ function toMenuItem(
       ? { swatch: item.inkColor }
       : {}),
     icon: item.icon,
+    ...(TOGGLE_MORE_IDS.has(item.id) ? { checked: Boolean(item.pressed) } : {}),
     active: item.pressed,
     disabled: item.disabled,
-    ...(item.ariaKeyShortcuts !== undefined ? { shortcut: item.ariaKeyShortcuts } : {}),
+    ...(item.ariaKeyShortcuts !== undefined
+      ? { shortcut: item.ariaKeyShortcuts, ariaKeyShortcuts: item.ariaKeyShortcuts }
+      : {}),
     onSelect: () => {
       onActivate(item.id, anchorRect);
     },
@@ -152,6 +161,7 @@ function buildGroups(
             active: false,
             disabled: false,
             shortcut: '⌘F',
+            ariaKeyShortcuts: 'Meta+f Control+f',
             onSelect: onFind,
           },
         ]

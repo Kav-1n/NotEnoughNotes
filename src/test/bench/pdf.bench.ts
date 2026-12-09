@@ -1,7 +1,8 @@
 /* v8 ignore file -- @preserve: a benchmark, never part of coverage. */
 /**
- * P-PDF (Q1 §4), labelled "B7f format": the export and size rows measure the export as B7f left it (the fineliner
- * and the highlighter as stroked cubic centrelines, outlines simplified at ε 0.3 pt; `docs/notes/B7f.md`). Run alone:
+ * P-PDF (Q1 §4), labelled "B7g format": the export and size rows measure the export as B7g leaves it (the fineliner
+ * and the highlighter as stroked cubic centrelines, B7f; every filled outline's contours refit as closed cubic paths
+ * within ε 0.3 pt, B7g; `docs/notes/B7f.md`, `docs/notes/B7g.md`). Run alone:
  *
  *   npx vitest bench --run src/test/bench/pdf.bench.ts --project "node*"
  *
@@ -52,7 +53,7 @@ import { load1, recordRow, round, rowFrom, summarize, vcpus, type LoadCell } fro
 import { cpuMs, seedBenchNotebook } from './seed';
 
 const BENCH_TIMEOUT_MS = 600_000;
-const LABELS = ['B7f format'] as const;
+const LABELS = ['B7g format'] as const;
 const EXPORT_OPTIONS: ExportOptions = { style: 'asShown', includeLines: true };
 /** PRD §7.1: 20 annotated pages in at most 5.0 s on desktop. */
 const EXPORT_TARGET_MS = 5000;
@@ -160,7 +161,7 @@ function probeNotebook(mix: ToolMix | null): BenchNotebook {
   return { ...nb, title: mix === null ? 'Blank probe' : nb.title };
 }
 
-describe('P-PDF: export speed and size (B7f format)', () => {
+describe('P-PDF: export speed and size (B7g format)', () => {
   test(
     '20-page export, wall and CPU',
     async () => {

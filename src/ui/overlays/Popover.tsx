@@ -166,7 +166,7 @@ export function Popover({
     open: open && !isCompact,
     onClose,
     containerRef,
-    trapFocus: false,
+    trapFocus: true,
   });
 
   useEffect(() => {

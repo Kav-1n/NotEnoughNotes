@@ -52,6 +52,11 @@
   min-block-size: 8rem;
 }
 
+.bodyEmpty {
+  padding: var(--space-3);
+  min-block-size: 8rem;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

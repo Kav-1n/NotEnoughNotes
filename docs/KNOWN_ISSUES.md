@@ -708,14 +708,14 @@ the coordinator moves them to **Resolved**.
   margin was at least 5.5 s at load average 45, so the risk is a flaky run, not a false pass. Fix: a fresh toast per
   width where the loop does not depend on one banner session, or a longer test-only toast duration (T10c review,
   issue 3).
-- (B8, T12a) A second audio segment whose encoded bytes equal an earlier segment's is dropped: M2 idempotence in
-  `sealSegmentFromChunks` (`src/features/audio/chunks.ts:596-597`) matches segments by blob hash alone, so it skips
-  `appendSegment` and deletes the segment's `recChunks` rows. Linux WebKit's deterministic `MediaRecorder` stand-in
-  (`e2e/support/audio.ts:132-258`) makes two segments with the same number of 1 s chunks byte-identical, so
-  `e2e/b8-audio.spec.ts:597` now and then keeps one segment (line 725): train 11's CI failed it on webkit-1024 and
-  webkit-split, a rerun failed on webkit-split, and train 10 (`9cca23d`) failed 1 of 3 runs on webkit-split. On an iPad
-  the same could happen to two silent segments of equal length (unverified). Fix: match the segment's identity, not the
-  hash alone (T12a, train 12; found by train 11's CI).
+- (B8, T12a) In `runAudioBootRecovery` (`src/features/audio/recovery.ts:218-243`), an orphan segment whose first chunk
+  has `startMs === 0` (`startMsDerived`) matches the first unclaimed existing segment with the same blob SHA-256. If
+  segment 0's background seal failed before `appendSegment` (keeping its `recChunks` rows per A12), and a resumed
+  segment 1 in the same recording encoded to byte-identical audio and sealed before reload, boot recovery claims
+  segment 1's position (`alreadySealed: true`) and deletes segment 0's `recChunks` rows, losing segment 0. Fix: store an
+  explicit segment index/id on `RecordingSegment` (or restrict `startMsDerived` to `segIdx > 0` so `segIdx === 0` always
+  uses `startMs: 0` with default `(blob, startMs)` identity, and order recovered segments by `startMs`) (T12a review,
+  minor 1; T12a fixed the live case and the `e2e/b8-audio.spec.ts:597` WebKit flake).
 - (B8) Dragging the toolbar into the bottom dock measures the capsule while it is still sliding in, so the 76 pt
   fallback stays published until the next window resize (`src/app/editor/audio/fills.tsx:142-159`); invisible while
   the island height is fixed at 52 pt. Fix: measure again on the toolbar's `transitionend` (T10c review, issue 4).

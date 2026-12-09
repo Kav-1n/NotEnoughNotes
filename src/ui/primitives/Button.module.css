@@ -224,6 +224,20 @@
   border: 2px solid var(--glass-hc-border);
 }
 
+@media (forced-colors: active) {
+  .toolSelected {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+
+  .toolSelected .inkBar,
+  .toolSelected .badgeDot {
+    box-shadow: 0 0 0 1.5px HighlightText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .iconBtn {

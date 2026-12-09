@@ -209,12 +209,13 @@ export function SettingsScreen({ route, router }: ScreenComponentProps): JSX.Ele
               type="button"
               className={styles.backButton}
               data-testid="settings-stack-back"
+              aria-label={tSettings('settings.back')}
               onClick={() => {
                 setStackView('list');
               }}
             >
               <Icon name="chevron-left" size="sm" />
-              <span>{tSettings('settings.back')}</span>
+              <span className={styles.backLabel}>{tSettings('settings.back')}</span>
             </button>
             <h1 className={styles.srOnly}>{t('settings.title')}</h1>
             <h2 className={styles.detailTitle}>{activeMeta.label()}</h2>
