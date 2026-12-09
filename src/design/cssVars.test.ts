@@ -13,10 +13,12 @@ export const RUNTIME_SET_VARS: ReadonlySet<string> = new Set([
   '--vv-height', // src/app/layout/viewport.ts (startVisualViewportSync)
   '--vv-offset-top', // src/app/layout/viewport.ts (startVisualViewportSync)
   '--popover-space', // src/ui/overlays/Popover.tsx (computePopoverPosition)
+  '--nen-audio-banner-top', // src/features/audio/ui/bottomClearance.ts
+  '--nen-editor-bottom-clearance', // src/features/audio/ui/bottomClearance.ts
 ]);
 
 /**
- * Undefined CSS custom properties present at base 63cc156.
+ * Undefined CSS custom properties present at CP-19 base 3e87139.
  * D4b and D4c fix these without editing this test (no staleness check); D4d empties the map.
  */
 export const KNOWN_UNDEFINED: Readonly<Record<string, readonly string[]>> = {
