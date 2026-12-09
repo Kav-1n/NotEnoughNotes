@@ -118,6 +118,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
       env.emitGesture({ kind: 'palm', at: env.clock.now(), detail: { reason, pointerId } });
     },
     tapOwned: () => isTapOwned(env.overlay),
+    oneFingerMode: () => env.device.oneFingerMode,
   });
 
   /** The focused canvas text box (`[contenteditable="true"]` inside `.text-layer`), if any. */
@@ -160,6 +161,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     lastPenAt: () => shield.lastPenAt(),
     penBusy: (t) => shield.penBusy(t),
     tapOwned: (id) => shield.tapOwned(id),
+    relaxed: (id) => shield.isRelaxed(id),
   };
 
   function emit(kind: string, extra: Omit<GestureEvent, 'kind' | 'at'> = {}): void {
