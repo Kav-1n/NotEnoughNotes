@@ -52,6 +52,7 @@ export interface ContextMenuProps {
   readonly inline?: boolean | undefined;
   /** When true with `inline`, fills the parent container width instead of the 256 pt popover cap. */
   readonly fillWidth?: boolean | undefined;
+  readonly returnFocusTo?: HTMLElement | null | undefined;
   readonly className?: string | undefined;
 }
 
@@ -66,6 +67,7 @@ export function ContextMenu({
   bottomSlotLabel,
   inline = false,
   fillWidth = false,
+  returnFocusTo,
   className,
 }: ContextMenuProps): JSX.Element | null {
   const id = useId();
@@ -79,6 +81,7 @@ export function ContextMenu({
     onClose,
     containerRef,
     trapFocus: false,
+    ...(returnFocusTo !== undefined ? { returnFocusTo } : {}),
   });
 
   if (!open) {
@@ -234,6 +237,10 @@ export function ContextMenu({
                     ) : item.shortcut ? (
                       <span className={styles.menuShortcut} aria-hidden="true">
                         {item.shortcut}
+                      </span>
+                    ) : item.checked === true ? (
+                      <span className={styles.menuItemCheck} aria-hidden="true">
+                        <Icon name="check" size="sm" />
                       </span>
                     ) : null}
                   </button>

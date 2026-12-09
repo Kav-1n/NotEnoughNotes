@@ -307,6 +307,9 @@ async function pasteClip(
   const notebookId = notebookIdOf(env, pageId);
   const sameNotebook = notebookId === source.sourceNotebookId;
   const nb = env.pages.notebook();
+  const startHistoryTop = env.history.top;
+  const startPageId = typeof env.pages.currentId === 'function' ? env.pages.currentId() : pageId;
+  const isOptionDrag = place.delta !== undefined && place.delta !== null;
   const { x: dx, y: dy } = placeClip(env, source, pageId, place);
   let skipped = 0;
   const inputs: CreateItemInput[] = [];
@@ -333,7 +336,19 @@ async function pasteClip(
     announce(strings.pasteFailed);
     return null;
   }
-  if (env.status.readOnly() || env.history.busy) {
+  const currentPageId = typeof env.pages.currentId === 'function' ? env.pages.currentId() : pageId;
+  const historyChanged = env.history.top !== startHistoryTop;
+  const pageChanged = currentPageId !== startPageId;
+  const selectionCleared =
+    isOptionDrag && (ctrl.api.get().empty || ctrl.api.get().pageId !== pageId);
+  if (
+    env.status.readOnly() ||
+    env.history.busy ||
+    historyChanged ||
+    pageChanged ||
+    selectionCleared
+  ) {
+    announce(strings.pasteFailed);
     return null;
   }
   const strokeIds: string[] = [];

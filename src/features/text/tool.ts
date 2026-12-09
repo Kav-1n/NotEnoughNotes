@@ -37,6 +37,7 @@ export function createTextTool(ctx: ToolContext): Tool {
     cursor: () => ({ css: 'text' }),
     deactivate(): void {
       down = null;
+      controller()?.clearEndedEdit();
     },
   };
 }

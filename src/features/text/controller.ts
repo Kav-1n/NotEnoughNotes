@@ -37,6 +37,8 @@ export interface TextController {
   insertAt(point: Point | undefined): Promise<void>;
   /** True once after a pointerdown that ended an edit: the tool then inserts nothing. */
   consumeEndedEdit(): boolean;
+  /** Clears any stale ended-edit flag (called on tool deactivate / switch, F1). */
+  clearEndedEdit(): void;
   setItemStyle(patch: Partial<Omit<TextBoxStyle, 'v'>>): void;
   /** The J12 chain inside B5: link chip, then an armed handle, then the edit itself. */
   escape(): void;
@@ -121,6 +123,7 @@ export function createController(
   let session: Session | null = null;
   let token = 0;
   let endedEdit = false;
+  let pendingReturnPointerId: number | null = null;
   const locked = new Map<string, () => void>();
   const keyOf = (p: string, i: string): string => `${p}/${i}`;
   const doc = (): Document => document;
@@ -146,6 +149,32 @@ export function createController(
     return !!el.closest(`[${UI_ATTR}]`) || (session?.handle.host.contains(el) ?? false);
   };
 
+  /** True when `target` is editor chrome (toolbar, dialog, menu, overlay host) rather than paper (F1). */
+  const insideChrome = (target: EventTarget | null): boolean => {
+    const el = target instanceof Element ? target : null;
+    if (!el) return false;
+    return Boolean(
+      el.closest(
+        '[data-nen-toolbar], [role="toolbar"], [role="dialog"], [role="menu"], [data-overlay-host], #nen-overlay-host, [role="banner"]',
+      ),
+    );
+  };
+
+  function returnIfUnlocked(): void {
+    if (ctx.tools.activeId() !== 'text') return;
+    const toolSettings = ctx.engine.getSnapshot('toolSettings');
+    const isTextLocked = toolSettings.toolLocks?.text ?? false;
+    if (isTextLocked) return;
+    if (
+      toolSettings.previousId != null &&
+      ctx.actions.get('tool.previous')?.enabled({ screen: 'editor', source: 'gesture' }) === true
+    ) {
+      void ctx.actions.invoke('tool.previous', { screen: 'editor', source: 'gesture' });
+    } else {
+      ctx.tools.select(toolSettings.penType ?? 'ballpoint');
+    }
+  }
+
   /** Writes the rendered size back to `frame` as a system write (no undo step), so bounds match what is drawn. */
   function writeBackSize(s: Session): void {
     if (readOnly() || s.page.isDeleted(s.itemId)) return;
@@ -168,7 +197,7 @@ export function createController(
     stopEditing('escape');
   }
 
-  function stopEditing(reason: StopReason, skipStamp = false): void {
+  function stopEditing(reason: StopReason, skipStamp = false, skipReturn = false): void {
     const s = session;
     if (!s) return;
     session = null;
@@ -199,22 +228,10 @@ export function createController(
       }
     }
     if (
-      (reason === 'action' || reason === 'escape' || reason === 'pointer' || reason === 'focus') &&
-      ctx.tools.activeId() === 'text'
+      !skipReturn &&
+      (reason === 'action' || reason === 'escape' || reason === 'pointer' || reason === 'focus')
     ) {
-      const toolSettings = ctx.engine.getSnapshot('toolSettings');
-      const isTextLocked = toolSettings.toolLocks?.text ?? false;
-      if (!isTextLocked) {
-        if (
-          toolSettings.previousId != null &&
-          ctx.actions.get('tool.previous')?.enabled({ screen: 'editor', source: 'gesture' }) ===
-            true
-        ) {
-          void ctx.actions.invoke('tool.previous', { screen: 'editor', source: 'gesture' });
-        } else {
-          ctx.tools.select(toolSettings.penType ?? 'ballpoint');
-        }
-      }
+      returnIfUnlocked();
     }
   }
 
@@ -353,7 +370,15 @@ export function createController(
             const active = doc().activeElement;
             if (active && (insideUi(active) || live.contains(active))) return;
             if (doc().hidden || !doc().hasFocus()) burst.end();
-            else stopEditing('focus');
+            else {
+              const focusToPaper =
+                active === null ||
+                active === doc().body ||
+                active === doc().documentElement ||
+                active.id === 'nen-main' ||
+                active.closest('.viewport') !== null;
+              stopEditing('focus', false, !focusToPaper || insideChrome(active));
+            }
           });
         },
       },
@@ -411,10 +436,24 @@ export function createController(
     }
     if (e.pointerType === 'touch') return;
     if (insideUi(e.target)) return;
+    const chrome = insideChrome(e.target);
+    if (chrome) {
+      // Ending edit via chrome (e.g. active Text button -> Text options, More, right-click):
+      // end the edit but keep Text active and do not arm endedEdit for a later canvas tap (F1).
+      stopEditing('pointer', false, true);
+      return;
+    }
     endedEdit = true;
-    stopEditing('pointer');
+    // Defer the unlocked-Text tool return until this pointer ends so the Text tool swallows the tap
+    // via consumeEndedEdit() and the previous pen never receives this pointerdown (F1).
+    pendingReturnPointerId = e.pointerId;
+    stopEditing('pointer', false, true);
   };
   const onPointerUp = (e: PointerEvent): void => {
+    if (pendingReturnPointerId === e.pointerId) {
+      pendingReturnPointerId = null;
+      queueMicrotask(returnIfUnlocked);
+    }
     const p = placing;
     if (p?.id !== e.pointerId) return;
     placing = null;
@@ -425,6 +464,10 @@ export function createController(
     if (clean) session.handles?.consumeTap(e);
   };
   const onPointerCancel = (e: PointerEvent): void => {
+    if (pendingReturnPointerId === e.pointerId) {
+      pendingReturnPointerId = null;
+      queueMicrotask(returnIfUnlocked);
+    }
     if (placing?.id === e.pointerId) placing = null;
   };
   const onVisibility = (): void => session?.burst.end();
@@ -435,7 +478,11 @@ export function createController(
   window.addEventListener('blur', onVisibility);
   window.addEventListener('pagehide', onVisibility);
   const offTool = ctx.engine.subscribe('tool', () => {
-    if (ctx.engine.getSnapshot('tool').activeId !== 'text') stopEditing('tool');
+    if (ctx.engine.getSnapshot('tool').activeId !== 'text') {
+      endedEdit = false;
+      pendingReturnPointerId = null;
+      stopEditing('tool');
+    }
   });
   const offStatus = ctx.engine.subscribe('status', () => {
     if (readOnly()) stopEditing('readonly');
@@ -542,6 +589,10 @@ export function createController(
       const v = endedEdit;
       endedEdit = false;
       return v;
+    },
+    clearEndedEdit(): void {
+      endedEdit = false;
+      pendingReturnPointerId = null;
     },
     setItemStyle(patch): void {
       const s = session;

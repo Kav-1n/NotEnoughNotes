@@ -84,7 +84,7 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
       presets,
       customColors,
       usbcPressureSeen,
-      toolLocks: state.toolLocks,
+      toolLocks: Object.freeze({ ...state.toolLocks, eraser: !state.eraser.autoDeselect }),
     });
 
   let currentSnapshot = buildSnapshot();
@@ -232,7 +232,6 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     updateState({
       ...state,
       eraser: Object.freeze({ mode, size, highlighterOnly, autoDeselect }),
-      toolLocks: Object.freeze({ ...state.toolLocks, eraser: !autoDeselect }),
     });
   }
 

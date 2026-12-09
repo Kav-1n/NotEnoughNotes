@@ -1873,6 +1873,7 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
         );
         expect(rig.activeId).toBe(ERASER_ID);
         expect(rt.settings.isToolLocked?.(ERASER_ID)).toBe(true);
+        expect(rt.settings.snapshot().toolLocks?.eraser).toBe(true);
         expect(rt.settings.snapshot().eraser?.autoDeselect).toBe(false);
         expect(announced.at(-1)).toMatch(/locked/i);
 

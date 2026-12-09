@@ -210,12 +210,12 @@
 
 .lockBadge {
   position: absolute;
-  inset-block-start: 4px;
-  inset-inline-end: 4px;
-  width: 14px;
-  height: 14px;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  width: 12px;
+  height: 12px;
   border-radius: var(--radius-full);
-  background: var(--bg-selected);
+  background: transparent;
   color: var(--icon-accent-active);
   display: inline-grid;
   place-items: center;
@@ -252,10 +252,21 @@
     border: 2px solid Highlight;
   }
 
+  .lockBadge {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+
   .toolSelected .inkBar,
-  .toolSelected .badgeDot,
-  .toolSelected .lockBadge {
+  .toolSelected .badgeDot {
     box-shadow: 0 0 0 1.5px HighlightText;
+  }
+
+  .toolSelected .lockBadge {
+    forced-color-adjust: none;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: 0 0 0 1px HighlightText;
   }
 }
 

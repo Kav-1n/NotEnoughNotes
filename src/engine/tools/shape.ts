@@ -167,10 +167,7 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
         drop(p.pointerId);
       }
       if (hadSamples && !ctx.readOnly()) {
-        const locked =
-          ctx.settings.isToolLocked?.(SHAPE_ID) ??
-          ctx.settings.snapshot().toolLocks?.shape ??
-          DEFAULT_TOOL_LOCKS.shape;
+        const locked = ctx.settings.isToolLocked?.(SHAPE_ID) ?? DEFAULT_TOOL_LOCKS.shape;
         if (!locked) {
           ctx.settings.returnToPrevious?.();
         }

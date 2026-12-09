@@ -203,13 +203,25 @@ test('[INK-5][TXT-1] lock/unlock Text, Eraser and Shape via touch/pen long-press
     await expect(textBtn).toHaveAttribute('aria-label', 'Text box');
   }
 
-  // 4) Lock Eraser via pen long-press, then verify right-click & keyboard ContextMenu key
+  // 4) Lock Eraser via pen long-press, verify F3 aria-checked false -> true, then right-click, F4 focus return, N3 Enter
   await longPressButton(eraserBtn, 'pen');
   const eraserMenu = page.getByRole('menu', { name: 'Eraser' });
   await expect(eraserMenu).toBeVisible();
-  await eraserMenu.getByRole('menuitemcheckbox', { name: 'Keep tool selected' }).click();
+  const lockItem = eraserMenu.getByRole('menuitemcheckbox', { name: 'Keep tool selected' });
+  await expect(lockItem).toHaveAttribute('aria-checked', 'false');
+  await lockItem.click();
   await expect(eraserBtn).toHaveAttribute('data-tool-locked', 'true');
   await expect(eraserBtn).toHaveAttribute('aria-label', 'Eraser, locked');
+
+  // Re-open menu via touch long-press: verify F3 aria-checked is now 'true' and F4 Escape returns focus to Eraser
+  await longPressButton(eraserBtn, 'touch');
+  await expect(
+    page.getByRole('menu', { name: 'Eraser' }).getByRole('menuitemcheckbox', {
+      name: 'Keep tool selected',
+    }),
+  ).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(eraserBtn).toBeFocused();
 
   // Verify Eraser options switch ("Return to previous tool after lifting") is now OFF
   await eraserBtn.click();
@@ -226,6 +238,16 @@ test('[INK-5][TXT-1] lock/unlock Text, Eraser and Shape via touch/pen long-press
   await page.getByRole('menuitemcheckbox', { name: 'Keep tool selected' }).click();
   await expect(eraserBtn).not.toHaveAttribute('data-tool-locked', 'true');
 
+  // N3: right-click + Escape then Enter still activates Eraser (not swallowed)
+  await invokeAction(page, 'tool.select:pen');
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+  await eraserBtn.click({ button: 'right' });
+  await expect(page.getByRole('menu', { name: 'Eraser' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(eraserBtn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => activeToolId(page)).toBe('eraser');
+
   // ContextMenu / Shift+F10 key on Eraser opens the menu
   await eraserBtn.focus();
   await page.keyboard.press('Shift+F10');
@@ -236,7 +258,54 @@ test('[INK-5][TXT-1] lock/unlock Text, Eraser and Shape via touch/pen long-press
   await page.keyboard.press('Escape');
 });
 
-test('[INK-5] @layout toolbar lock badge and Keep tool selected menu fit inside viewport', async ({
+test('[TXT-1] F1: unlocked Text tap outside makes 0 strokes, next tap places immediately, and chrome clicks keep Text', async ({
+  page,
+}) => {
+  await openEditor(page);
+  const toolbar = page.locator('[data-nen-toolbar="writing"]');
+  const textBtn = toolbar.locator('[data-item-id="text"]');
+
+  // 1) Tap on empty paper while editing unlocked Text -> 0 pen strokes, returns to ballpoint
+  await selectTextTool(page);
+  await insertBoxAt(page, 180, 220);
+  await page.keyboard.type('Alpha');
+  await page.mouse.click(420, 420);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+  expect(await strokeCount(page)).toBe(0);
+
+  // 2) Select Text again -> very first tap immediately places a box (no stale endedEdit swallow)
+  await selectTextTool(page);
+  await insertBoxAt(page, 180, 320);
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(1);
+  await page.keyboard.type('Beta');
+
+  // 3-4) Clicking or right-clicking active Text button while editing keeps Text
+  const textBtnVisible = await textBtn.isVisible();
+  if (textBtnVisible) {
+    await textBtn.click();
+    await expect(page.getByRole('dialog', { name: 'Tool options' })).toBeVisible();
+    await expect.poll(() => activeToolId(page)).toBe('text');
+    await page.keyboard.press('Escape');
+
+    await insertBoxAt(page, 180, 420);
+    await page.keyboard.type('Gamma');
+    await textBtn.click({ button: 'right' });
+    await expect(page.getByRole('menu', { name: 'Text box' })).toBeVisible();
+    await expect.poll(() => activeToolId(page)).toBe('text');
+    await page.keyboard.press('Escape');
+  }
+
+  // 5) Clicking More while editing -> keeps Text (Beta is still active when Text is in More)
+  if (textBtnVisible) {
+    await insertBoxAt(page, 180, 500);
+    await page.keyboard.type('Delta');
+  }
+  await page.getByRole('button', { name: 'More options', exact: true }).click();
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await page.keyboard.press('Escape');
+});
+
+test('[INK-5] @layout toolbar lock badge and Keep tool selected menu fit inside viewport (including right dock)', async ({
   page,
 }) => {
   await openEditor(page);
@@ -253,13 +322,47 @@ test('[INK-5] @layout toolbar lock badge and Keep tool selected menu fit inside 
   expect(vp).not.toBeNull();
   expect(menuBox).not.toBeNull();
   if (vp && menuBox) {
-    expect(menuBox.x).toBeGreaterThanOrEqual(0);
-    expect(menuBox.y).toBeGreaterThanOrEqual(0);
-    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(vp.width + 1);
-    expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(vp.height + 1);
+    expect(menuBox.x).toBeGreaterThanOrEqual(11);
+    expect(menuBox.y).toBeGreaterThanOrEqual(11);
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(vp.width - 11);
+    expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(vp.height - 11);
   }
   await menu.getByRole('menuitemcheckbox', { name: 'Keep tool selected' }).click();
   await expect(eraserBtn).toHaveAttribute('data-tool-locked', 'true');
+
+  // F2: right-dock case (on viewports >= 744 pt where vertical side docks apply)
+  if (vp && vp.width >= 744) {
+    await page.evaluate(() => {
+      const g = globalThis as unknown as {
+        __nen?: {
+          services?: {
+            services?: { prefs?: { accessor?: { set(k: string, v: unknown): void } } };
+          };
+        };
+      };
+      g.__nen?.services?.services?.prefs?.accessor?.set('toolbar', {
+        dock: 'right',
+        order: [],
+        hidden: [],
+      });
+    });
+    await page.waitForTimeout(150);
+    const rightEraser = toolbar.locator('[data-item-id="eraser"]');
+    await rightEraser.click({ button: 'right' });
+    const rightMenu = page.getByRole('menu', { name: 'Eraser' });
+    await expect(rightMenu).toBeVisible();
+    const rBox = await rightMenu.boundingBox();
+    const anchorBox = await rightEraser.boundingBox();
+    expect(rBox).not.toBeNull();
+    expect(anchorBox).not.toBeNull();
+    if (rBox && anchorBox) {
+      expect(rBox.x).toBeGreaterThanOrEqual(11);
+      expect(rBox.x + rBox.width).toBeLessThanOrEqual(vp.width - 11);
+      // Menu sits to the left of the right-docked anchor
+      expect(rBox.x + rBox.width).toBeLessThanOrEqual(anchorBox.x + 2);
+    }
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('[SEL-2] Option-drag duplicates mixed selection (stroke + text + image) in one undo step, rolls back on cancel, and supports WCAG 2.5.7 parity', async ({

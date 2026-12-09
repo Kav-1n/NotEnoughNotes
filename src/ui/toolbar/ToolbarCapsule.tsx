@@ -141,6 +141,7 @@ export function ToolbarItemButton({
   };
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLButtonElement>): void => {
+    suppressClickRef.current = false;
     if (!canMenu || !onItemMenu) return;
     if ((ev.shiftKey && ev.key === 'F10') || ev.key === 'ContextMenu') {
       ev.preventDefault();

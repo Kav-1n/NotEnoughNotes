@@ -1132,4 +1132,91 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       h.off();
     }
   });
+
+  it('F1: defers pointer return until pointerup, skips return on chrome pointerdown, and handles focus targets', async () => {
+    const h = await boot();
+    try {
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+
+      // 1) Pointerdown on empty paper ends edit without switching tool until pointerup
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 100, y: 100 });
+      expect(h.controller.editing()).not.toBeNull();
+      const paper = document.createElement('div');
+      document.body.append(paper);
+      paper.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 19,
+          pointerType: 'mouse',
+          button: 0,
+        }),
+      );
+      expect(h.controller.editing()).toBeNull();
+      // Still on text during pointerdown so pen does not receive this tap
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      expect(h.controller.consumeEndedEdit()).toBe(true);
+      paper.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 19,
+          pointerType: 'mouse',
+          button: 0,
+        }),
+      );
+      await Promise.resolve();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 2) Pointerdown on chrome ([data-nen-toolbar]) ends edit but keeps text active and does not arm endedEdit
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 120, y: 120 });
+      expect(h.controller.editing()).not.toBeNull();
+      const toolbar = document.createElement('div');
+      toolbar.setAttribute('data-nen-toolbar', 'writing');
+      const btn = document.createElement('button');
+      toolbar.append(btn);
+      document.body.append(toolbar);
+      btn.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 20,
+          pointerType: 'mouse',
+          button: 0,
+        }),
+      );
+      btn.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 20,
+          pointerType: 'mouse',
+          button: 0,
+        }),
+      );
+      await Promise.resolve();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      expect(h.controller.consumeEndedEdit()).toBe(false);
+
+      // 3) Focus stop reason returns to ballpoint when called directly (blur to body/canvas)
+      await h.controller.insertAt({ x: 140, y: 140 });
+      expect(h.controller.editing()).not.toBeNull();
+      h.controller.stopEditing('focus');
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
 });

@@ -21,7 +21,6 @@ import {
   DEFAULT_TOOL_LOCKS,
   getToolsRuntime,
   parseToolbarPrefs,
-  type LockableToolId,
   type PenToolId,
   type ToolbarDock,
 } from '@/engine/tools';
@@ -32,6 +31,7 @@ import { useServices } from '@/app/services';
 import { showToast } from '@/app/status';
 import { useAnnounce } from '@/ui/a11y';
 import {
+  computePopoverPosition,
   ContextMenu,
   Dialog,
   getOverlayStack,
@@ -152,6 +152,25 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   const clearConfirm = useToolsUiStore((s) => s.clearConfirm);
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const toolMenuRef = useRef<HTMLDivElement>(null);
+  const [toolMenuSize, setToolMenuSize] = useState<{ readonly w: number; readonly h: number }>({
+    w: 256,
+    h: 102,
+  });
+
+  useLayoutEffect(() => {
+    if (toolMenu === null) return;
+    const el = toolMenuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setToolMenuSize((prev) =>
+        Math.abs(prev.w - rect.width) < 0.5 && Math.abs(prev.h - rect.height) < 0.5
+          ? prev
+          : { w: rect.width, h: rect.height },
+      );
+    }
+  }, [toolMenu]);
 
   // Keyboard hand-off after a preset save/remove (U2 ruling 3). The request waits (at most
   // PRESET_FOCUS_MAX_FRAMES frames) until the toolbar DOM differs from what it showed before the
@@ -656,81 +675,91 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         />
       )}
 
-      {toolMenu !== null && (
-        <div
-          style={{
-            position: 'fixed',
-            left: Math.max(
-              12,
-              Math.min(
-                (typeof window !== 'undefined' && window.innerWidth > 0
-                  ? window.innerWidth
-                  : 1024) - 232,
-                toolMenu.anchorRect.left,
-              ),
-            ),
-            top:
-              toolMenu.anchorRect.bottom + 120 <=
-              (typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 768)
-                ? toolMenu.anchorRect.bottom + 8
-                : Math.max(12, toolMenu.anchorRect.top - 112),
-            zIndex: 'var(--z-popover)',
-          }}
-        >
-          <ContextMenu
-            open
-            onClose={() => {
-              toolsUiStore.closeToolMenu();
-            }}
-            label={
-              toolMenu.toolId === 'eraser'
-                ? t('editor.toolEraser')
-                : toolMenu.toolId === 'shape'
-                  ? t('editor.toolShapes')
-                  : toolMenu.toolId === 'text'
-                    ? t('editor.toolText')
-                    : t('editor.elements')
-            }
-            groups={[
-              {
-                id: 'tool-lock-actions',
-                items: [
+      {toolMenu !== null &&
+        (() => {
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          const m = 12;
+          const { w, h } = toolMenuSize;
+          const dock = toolbarPrefs.dock;
+          const clamp = (v: number, hi: number): number => Math.max(m, Math.min(hi, v));
+          const a = toolMenu.anchorRect;
+          let left: number;
+          let top: number;
+          if ((dock === 'left' || dock === 'right') && vw >= 744) {
+            left = clamp(dock === 'left' ? a.right + 8 : a.left - w - 8, vw - w - m);
+            top = clamp(a.top, vh - h - m);
+          } else {
+            const pos = computePopoverPosition(a, hand, vw, vh, w, 'auto', h);
+            const rawTop =
+              pos.insetBlockEnd !== undefined
+                ? vh - Number.parseFloat(String(pos.insetBlockEnd)) - h
+                : Number.parseFloat(String(pos.insetBlockStart ?? a.bottom + 8));
+            left = clamp(Number.parseFloat(String(pos.insetInlineStart ?? a.left)), vw - w - m);
+            top = clamp(rawTop, vh - h - m);
+          }
+          const tid = toolMenu.toolId;
+          const slotId = tid === 'shape' ? 'shapes' : tid;
+          const returnFocusTo = document.querySelector<HTMLElement>(
+            `[data-nen-toolbar="writing"] [data-item-id="${slotId}"]`,
+          );
+          const locked =
+            runtime?.settings.isToolLocked?.(tid) ??
+            snapshot.toolLocks?.[tid] ??
+            DEFAULT_TOOL_LOCKS[tid];
+          const labelKey =
+            tid === 'eraser'
+              ? 'editor.toolEraser'
+              : tid === 'shape'
+                ? 'editor.toolShapes'
+                : tid === 'text'
+                  ? 'editor.toolText'
+                  : 'editor.elements';
+          return (
+            <div
+              ref={toolMenuRef}
+              style={{ position: 'fixed', left, top, zIndex: 'var(--z-popover)' }}
+            >
+              <ContextMenu
+                open
+                returnFocusTo={returnFocusTo}
+                onClose={() => {
+                  toolsUiStore.closeToolMenu();
+                }}
+                label={t(labelKey)}
+                groups={[
                   {
-                    id: 'toggle-lock',
-                    label: t('editor.toggleToolLock'),
-                    icon: 'pin',
-                    checked:
-                      toolMenu.toolId === 'eraser'
-                        ? !(snapshot.eraser?.autoDeselect ?? true)
-                        : (snapshot.toolLocks?.[toolMenu.toolId as LockableToolId] ??
-                          DEFAULT_TOOL_LOCKS[toolMenu.toolId]),
-                    onSelect: () => {
-                      const targetTool = toolMenu.toolId;
-                      toolsUiStore.closeToolMenu();
-                      void services.actions.invoke(
-                        'tool.toggleLock',
-                        { screen: 'editor', source: 'menu' },
-                        { toolId: targetTool },
-                      );
-                    },
+                    id: 'tool-lock-actions',
+                    items: [
+                      {
+                        id: 'toggle-lock',
+                        label: t('editor.toggleToolLock'),
+                        icon: 'pin',
+                        checked: locked,
+                        onSelect: () => {
+                          void services.actions.invoke(
+                            'tool.toggleLock',
+                            { screen: 'editor', source: 'menu' },
+                            { toolId: tid },
+                          );
+                        },
+                      },
+                      {
+                        id: 'tool-options',
+                        label: t('editor.toolOptions'),
+                        icon: 'sliders-horizontal',
+                        onSelect: () => {
+                          runtime?.selectTool(tid);
+                          toolsUiStore.openToolPopover(tid, a, false);
+                        },
+                      },
+                    ],
                   },
-                  {
-                    id: 'tool-options',
-                    label: t('editor.toolOptions'),
-                    icon: 'sliders-horizontal',
-                    onSelect: () => {
-                      const { toolId, anchorRect } = toolMenu;
-                      toolsUiStore.closeToolMenu();
-                      runtime?.selectTool(toolId);
-                      toolsUiStore.openToolPopover(toolId, anchorRect, false);
-                    },
-                  },
-                ],
-              },
-            ]}
-          />
-        </div>
-      )}
+                ]}
+              />
+            </div>
+          );
+        })()}
 
       {renamingPresetId !== null && (
         <Dialog

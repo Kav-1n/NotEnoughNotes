@@ -63,7 +63,7 @@ export function ToolButton({
       ) : null}
       {locked ? (
         <span className={styles.lockBadge} aria-hidden="true">
-          <Icon name="pin" size={10} />
+          <Icon name="pin" size={9} />
         </span>
       ) : null}
       {badge ? (

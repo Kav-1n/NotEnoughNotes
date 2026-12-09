@@ -505,6 +505,10 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `editor.toolText` | `Text box` |
 | `editor.toolImage` | `Insert image` |
 | `editor.previousTool` | `Switch back to previous tool` |
+| `editor.toggleToolLock` | `Keep tool selected` |
+| `editor.toolLockedLabel` | `{label}, locked` |
+| `editor.toolLockedAnnounce` | `{tool} locked` |
+| `editor.toolUnlockedAnnounce` | `{tool} unlocked` |
 | `editor.undo` | `Undo` |
 | `editor.redo` | `Redo` |
 | `editor.addPage` | `Add page` |
@@ -1365,7 +1369,3 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `common.save` | `Save` |
 | `common.delete` | `Delete` |
 | `common.dismiss` | `Dismiss` |
-| `editor.toggleToolLock` | `Keep tool selected` |
-| `editor.toolLockedLabel` | `{label}, locked` |
-| `editor.toolLockedAnnounce` | `{tool} locked` |
-| `editor.toolUnlockedAnnounce` | `{tool} unlocked` |

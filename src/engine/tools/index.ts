@@ -380,18 +380,17 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     },
   });
 
-  function lockableToolLabel(toolId: ToolId): string {
-    if (toolId === ERASER_ID) return s.eraser;
-    if (toolId === SHAPE_ID) return s.shapes;
-    if (toolId === 'text') return s.text ?? 'Text box';
-    if (toolId === 'elements') return s.elements ?? 'Elements';
-    return toolId;
-  }
+  const lockLabels: Readonly<Record<string, string | undefined>> = {
+    [ERASER_ID]: s.eraser,
+    [SHAPE_ID]: s.shapes,
+    text: s.text,
+    elements: s.elements,
+  };
 
   pushAction<{ readonly toolId?: ToolId } | undefined>({
     id: 'tool.toggleLock',
     group: 'tools',
-    title: s.toggleToolLock ?? 'Keep tool selected',
+    title: s.toggleToolLock ?? '',
     icon: 'pin',
     enabled: isEnabled,
     checked: () => settings.isToolLocked?.(currentActiveId()) ?? false,
@@ -403,7 +402,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
       }
       const next = !(settings.isToolLocked?.(target) ?? false);
       settings.setToolLocked?.(target, next);
-      const label = lockableToolLabel(target);
+      const label = lockLabels[target] ?? target;
       const msg = next
         ? (s.toolLockedAnnounce?.(label) ?? `${label} locked`)
         : (s.toolUnlockedAnnounce?.(label) ?? `${label} unlocked`);

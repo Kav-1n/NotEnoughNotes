@@ -459,4 +459,83 @@ describe('[SEL-2] C8 Option-drag duplicate', () => {
     expect(ro.runs()).toBe(0);
     expect(ro.strokes.size).toBe(1);
   });
+
+  it('F6/F7: aborts and announces when history changes (undo) or notebook turns read-only during deferred prepareClone', async () => {
+    // 1) F6: undo during deferred prepareClone
+    let resolveClone1!: (val: { kind: string; frame: ItemRecord['frame']; z: string }) => void;
+    const base1 = makeOptionEnv();
+    let historyTop: object | null = { id: 'step-1' };
+    Object.defineProperty(base1.env.history, 'top', { get: () => historyTop });
+    base1.prepareClone.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveClone1 = resolve;
+        }),
+    );
+    base1.items.set('orig-i', {
+      id: 'orig-i',
+      kind: 'text',
+      frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel1 = createSelection(base1.env).selection;
+    const ctrl1 = must(controllerFor(sel1));
+    const announced1: string[] = [];
+    ctrl1.setAnnouncer((m) => announced1.push(m));
+    sel1.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['orig-i'] });
+
+    const ptr = (x: number, y: number): ToolPointer =>
+      ({
+        pageId: 'p',
+        at: { x, y },
+        client: { x, y },
+        pointerType: 'pen',
+        altKey: true,
+      }) as ToolPointer;
+
+    const c1 = startTransformClaim(base1.env, ctrl1, 'move', ptr(50, 50), 'Move');
+    c1.onPointerMove(ptr(110, 90));
+    c1.onPointerUp(ptr(110, 90));
+    // Simulate undo while prepareClone is still pending
+    historyTop = { id: 'step-0' };
+    resolveClone1({ kind: 'text', frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 }, z: 'a0' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(base1.runs()).toBe(0);
+    expect(base1.items.size).toBe(1);
+    expect(announced1).toHaveLength(1);
+
+    // 2) F7 / M6: read-only flips to true during deferred prepareClone
+    let resolveClone2!: (val: { kind: string; frame: ItemRecord['frame']; z: string }) => void;
+    let isRo = false;
+    const base2 = makeOptionEnv();
+    (base2.env.status as { readOnly: () => boolean }).readOnly = () => isRo;
+    base2.prepareClone.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveClone2 = resolve;
+        }),
+    );
+    base2.items.set('orig-i', {
+      id: 'orig-i',
+      kind: 'text',
+      frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel2 = createSelection(base2.env).selection;
+    const ctrl2 = must(controllerFor(sel2));
+    const announced2: string[] = [];
+    ctrl2.setAnnouncer((m) => announced2.push(m));
+    sel2.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['orig-i'] });
+
+    const c2 = startTransformClaim(base2.env, ctrl2, 'move', ptr(50, 50), 'Move');
+    c2.onPointerMove(ptr(110, 90));
+    c2.onPointerUp(ptr(110, 90));
+    // Flip read-only while prepareClone is pending
+    isRo = true;
+    resolveClone2({ kind: 'text', frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 }, z: 'a0' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(base2.runs()).toBe(0);
+    expect(base2.items.size).toBe(1);
+    expect(announced2).toHaveLength(1);
+  });
 });
