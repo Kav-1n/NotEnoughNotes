@@ -1084,4 +1084,57 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     const utilityBar = screen.getByRole('toolbar', { name: 'Document actions' });
     expect(utilityBar.hasAttribute('data-nen-toolbar')).toBe(false);
   });
+
+  it('[TOOL-1] R1-1: pressed bare-id tool slots get the solid tool tile while pressed non-tool slots do not', () => {
+    const entries: readonly ResolvedRowEntry[] = [
+      {
+        kind: 'item',
+        item: {
+          id: 'pen',
+          slot: 'pen',
+          label: 'Pen',
+          icon: 'fountain-pen',
+          pressed: true,
+        },
+      },
+      {
+        kind: 'item',
+        item: {
+          id: 'record',
+          slot: 'record',
+          label: 'Record audio',
+          icon: 'mic',
+          pressed: true,
+        },
+      },
+      {
+        kind: 'item',
+        item: {
+          id: 'pageNav',
+          slot: 'pageNavigator',
+          label: 'Page navigator',
+          icon: 'panel-right',
+          pressed: true,
+        },
+      },
+    ];
+
+    render(<ToolbarCapsule entries={entries} onActivate={() => undefined} label="Writing tools" />);
+
+    const penBtn = screen.getByRole('button', { name: 'Pen' });
+    const recordBtn = screen.getByRole('button', { name: 'Record audio' });
+    const navBtn = screen.getByRole('button', { name: 'Page navigator' });
+
+    expect(penBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(penBtn.className).toContain('selected');
+    expect(penBtn.className).toContain('toolSelected');
+
+    expect(recordBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(recordBtn.className).toContain('selected');
+    expect(recordBtn.className).not.toContain('toolSelected');
+
+    expect(navBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(navBtn.className).toContain('selected');
+    expect(navBtn.className).not.toContain('toolSelected');
+  });
 });

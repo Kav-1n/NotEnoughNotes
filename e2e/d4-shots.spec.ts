@@ -33,6 +33,35 @@ async function waitForSettledUi(page: Page): Promise<void> {
   await settleAnimations(page);
 }
 
+/**
+ * Waits until every rendered ink tile canvas has its backing store redrawn at the current
+ * `devicePixelRatio` (preventing stretched pre-resize rasters in editor screenshots).
+ */
+async function waitForSharpInkTiles(page: Page): Promise<void> {
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        interface CanvasLike {
+          readonly width: number;
+          getBoundingClientRect(): { readonly width: number; readonly height: number };
+        }
+        const g = globalThis as unknown as {
+          readonly devicePixelRatio: number;
+          readonly document: { querySelectorAll(sel: string): Iterable<CanvasLike> };
+        };
+        const dpr = g.devicePixelRatio || 1;
+        const tiles = Array.from(g.document.querySelectorAll('.viewport canvas.tile.ink'));
+        if (tiles.length === 0) return false;
+        return tiles.every((canvas) => {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          return Math.abs(canvas.width / rect.width - dpr) <= 0.05;
+        });
+      }),
+    )
+    .toBe(true);
+}
+
 /** Generates a natural-looking handwritten wave line of pen samples. */
 function makeHandwritingLine(
   startX: number,
@@ -172,8 +201,17 @@ test('[APP-1] D4 visual refresh shots', async ({ page }, testInfo) => {
           },
         ];
 
-        for (const entry of entries) {
-          services.library.accessor.notebooks.create(entry, 'local');
+        const baseMs = Date.now() - 60_000;
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
+          if (!entry) continue;
+          services.library.accessor.notebooks.create(
+            {
+              ...entry,
+              createdAt: { ms: baseMs - (i + 1) * 3_600_000, counter: 0, deviceId: 'd4-seed' },
+            },
+            'local',
+          );
         }
       }, 'local');
       await services.docStore.flush();
@@ -250,6 +288,7 @@ test('[APP-1] D4 visual refresh shots', async ({ page }, testInfo) => {
   await expect.poll(() => strokeCount(page)).toBe(lines.length);
 
   // 8. Editor light landscape (1180x820, toolbar visible)
+  await waitForSharpInkTiles(page);
   await saveShot('editor-light-1180x820');
 
   // 9. Tool options light landscape (Pen options popover open, 1180x820)
@@ -257,6 +296,7 @@ test('[APP-1] D4 visual refresh shots', async ({ page }, testInfo) => {
   await expect(penBtn).toBeVisible();
   await penBtn.click();
   await expect(page.getByRole('dialog', { name: 'Pen options' })).toBeVisible();
+  await waitForSharpInkTiles(page);
   await saveShot('tool-options-light-1180x820');
 
   // Close popover for compact and dark editor shots
@@ -266,11 +306,13 @@ test('[APP-1] D4 visual refresh shots', async ({ page }, testInfo) => {
   // 10. Editor light compact (320x800)
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(inkCanvas).toBeVisible();
+  await waitForSharpInkTiles(page);
   await saveShot('editor-light-320x800');
 
   // 11. Editor dark landscape (1180x820)
   await page.setViewportSize({ width: 1180, height: 820 });
   await setColorScheme(page, 'dark');
   await settleTransitions(page);
+  await waitForSharpInkTiles(page);
   await saveShot('editor-dark-1180x820');
 });
