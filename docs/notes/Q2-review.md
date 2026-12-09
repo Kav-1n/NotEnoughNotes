@@ -1,8 +1,10 @@
-VERDICT: FIX NEEDED
+VERDICT: PASS (Q2b fix round re-check)
 
 # Q2-review — Independent review of Q2 (WCAG 2.2 AA audit and remediation)
 
-- **Q2b review** (head `1b64a66`): FIX NEEDED, with 1 blocker, 0 majors, 4 minors and 6 nits. See "Q2b review" at
+- **Q2b fix round re-check** (head `f9d78b7`): PASS, with 0 blockers, 0 majors, 1 minor and 3 nits. See "Q2b fix
+  round re-check" at the end of this file.
+- **Q2b review** (head `1b64a66`): FIX NEEDED, with 1 blocker, 0 majors, 4 minors and 6 nits. See "Q2b review" near
   the end of this file.
 - **Round A re-review** (head `3246f74`): FIX NEEDED, with 0 blockers, 1 major, 2 minors and 6 nits. See
   "Round A re-review" after the first review.
@@ -1600,3 +1602,281 @@ Head equals base for each of these.
 - The builder's `mc1t`, `mc2t` and `mGal`, which I did not rerun.
 - On a real iPad: how VoiceOver reads the "Size" group and the "Additional options" region, and the coach in Slide
   Over with large text.
+
+---
+
+# Q2b fix round re-check
+
+**VERDICT for the Q2b fix round (head `f9d78b7`): PASS.**
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). The builder was the neon builder. Date: 2026-12-09 (UTC).
+- **Change:** branch `Kav-1n/q2b-audit`, re-checked as `git diff 300bd50..f9d78b7`: 5 files, +615/−144, in one
+  commit, `f9d78b7`. Before it came two merges of train-12: `d68bd9d` (`a5a7a12`) and `300bd50` (`a0398bb`).
+- **Contract:**
+  - the coordinator's re-check brief and its five checks;
+  - the "Suggested fix" of B1–B6 and B9–B11 in "Q2b review" above;
+  - the builder's "Q2b fix round" section, `docs/notes/Q2.md:585–657`.
+- **Scope:** B1–B6, B9–B11 and the two merges. Out of scope, and not raised again: B7 and B8 (`geometry.ts` was
+  fenced), the optional overlay walks, closing the coach on Escape, and the PageNavigator drawer's
+  `trapFocus: false`. I did not redo the ten checks of the Q2b review.
+- **`npm run ci`:** not run, and no queued run.
+  - Every run was direct: one spec and one project per command, `--workers=1`, under `nice -n 10` and `timeout`, on
+    port 5896.
+  - Probes and mutants ran in `/tmp` copies of head and of base `300bd50`, which I deleted at the end.
+- **Evidence kept**, in the gitignored `.shots/Q2b-recheck/`: 36 screenshots, listed under "Screenshots (re-check)".
+
+## Summary (re-check)
+
+**PASS: 0 blockers, 0 majors, 1 minor and 3 nits.**
+
+- **B1 is fixed.**
+  - The audit passes 4 of 4 on `webkit-split`, `webkit-1024` and `webkit-pro13`.
+  - Every width branch keys off the viewport width, through a copy of `widthClassFor` that matches it.
+  - The medium floors (Library 9, Editor 5, Settings 10) are the exact stop counts at 507 pt.
+- **B4 is fixed.**
+  - At 320 pt the coach card stays inside the viewport at 100, 150 and 200 %, with its heading and Close at the top.
+    At 200 %, Tab and the wheel reach its actions.
+  - At 507 and 744 pt, head equals base: the same computed style and box, and byte-identical shots once the storage
+    line is masked.
+  - At 150 % nothing shows that the card scrolls (R2).
+- **B6 fixes the clipping, but changes more than the note says (R1).**
+  - At 320 pt no label spills out of its segment, every segment is at least 44 pt tall, and the selected pill is
+    intact.
+  - But wrapping leaves one segment alone on a row, stretched to the full width, in 7 of the 9 groups at some text
+    size. One of them is One-finger drag at 100 %, a screen that the V1 notice says does not change.
+  - The rule cannot reach 507 pt and wider.
+- **B2, B3, B5, B9, B10 and B11 are closed** (B3 as scoped), and no assertion was weakened.
+  - The builder's B4 and B6 fail-first proofs fail as the note says.
+  - My B9 unit mutants are all caught, including the three kinds that survived the Q2b review.
+  - The new overlay walks check less than the shared walk, and their floors are loose (R4).
+- **The two merges brought in only train-12 content:** HF2 and the D4d follow-up, then H2 and HF1. Both reproduce
+  with `git merge-tree`, and their remerge diffs are empty.
+
+## Findings (re-check)
+
+### R1. minor: at 320 pt, wrapped segment groups leave one segment alone on a row, and the V1 notice misses a screen
+
+- **File:line:**
+  - `src/ui/primitives/Forms.module.css:56–58`, the new `flex-wrap: wrap`, acting on `.segBtn { flex: 1 1 auto; }`
+    at `:15`;
+  - the claims at `docs/notes/Q2.md:598`, `:643` and `:648–650`.
+- **What is wrong:**
+  - A wrapping flex line breaks on each segment's one-line label width (its `flex-basis: auto`), not on the narrowest
+    width its label could wrap to. So groups that fit on one row at base, with a label on two lines or some padding
+    used up, now wrap as well.
+  - `flex-grow: 1` then stretches a segment that is alone on its row to the full 236 px track. At some text size, 7
+    of the 9 groups that a 320 pt user can reach leave one segment alone:
+    - One-finger drag: "Nothing" at 100 %, and "Scroll (recommended)" alone on the first row at 150 and 200 %;
+    - Appearance and the three Gestures groups at 200 % ("Dark", "Off");
+    - Default dock at 150 % ("Right", split from "Left");
+    - Focus puck corner at 150 % ("Bottom right").
+  - A lone full-width segment reads more like a separate button than like one choice of several, and splitting Left
+    from Right breaks a pair.
+  - The note says that groups that fit keep their single-row look and only groups that would overflow wrap (`:598`,
+    `:643`), and that at 100 % only Focus puck corner changes (`:648–650`). But One-finger drag fits on one row at
+    base at 100 %, and wraps to 2 + 1 at head; the builder's own `seg-320-pencil-100-light.png` shows it. So the V1
+    re-shoot list is missing Settings → Pencil & touch at 100 %.
+- **Evidence:**
+  - A rows probe of the 9 groups at 320 pt, at 100, 150 and 200 %, head against base, on `webkit-slim` (table under
+    "Segment rows at 320 pt").
+  - Shots: my `rows-pencil-100-*` and `rows-toolbar-150-*`, and the builder's `seg-320-pencil-100-*` and
+    `seg-320-gestures-200-*`.
+  - It is not a WCAG failure: no label spills out, every segment is at least 44 pt tall, the selected pill is intact,
+    and each group is still one radio group.
+- **Suggested fix:** one of these, then correct `Q2.md:598`, `:643` and `:648–650`, and add Pencil & touch at 100 % to
+  the V1 notice.
+  - Keep one row while it fits, and stack every segment in one column when it does not. For example,
+    `SegmentedControl` could measure the one-row layout with a `ResizeObserver` and set a stacked state on overflow.
+  - Equal-width cells (a grid with `repeat(auto-fit, minmax(…, 1fr))`), so a wrapped row lines up with the one above.
+  - `flex: 0 1 auto` with centred rows, so a lone segment keeps its own width.
+  - Or keep 2 + 1 on purpose, and record it in the design system.
+
+### R2. nit: at 320 pt and 150 % the coach card gives no sign that it scrolls
+
+- **File:line:** `src/app/pwa/installHint.module.css:22–28`, the capped compact `.card`.
+- **What is wrong:** at 150 % the card ends just under "Remind later". "Don't show again" is out of view, and nothing
+  shows that the card scrolls: no cut-off line, fade or shadow, and Safari on iPad shows a scroll bar only while
+  scrolling. At 200 % a cut-off line of text gives the cue.
+- **Evidence:** the builder's `install-coach-320-150-{light,dark}.png`. At 200 %, Tab goes Close → "Remind later" (the
+  card scrolls itself to the end) → "Don't show again", then leaves the card, and the wheel scrolls to the end too
+  (`coach-320-200-{light,dark}-wheel-bottom-head.png`). I did not test touch scrolling.
+- **Suggested fix:** a bottom fade or shadow while the card can scroll further, or a sticky actions row.
+
+### R3. nit: a redundant branch in the Settings floor
+
+- **File:line:** `e2e/q2-a11y-audit.spec.ts:627`: `widthClass === 'compact' ? 6 : widthClass === 'medium' ? 10 : 10`.
+- **What is wrong:** both non-compact branches give 10. The value is right (10 stops at 507 pt), but the shape
+  suggests a medium value of its own.
+- **Suggested fix:** `widthClass === 'compact' ? 6 : 10`.
+
+### R4. nit: the new overlay walks check less than the shared walk, and their floors are loose
+
+- **File:line:** `walkMenuFocusLightDark` (`e2e/q2-a11y-audit.spec.ts:159–227`, used at `:459`) and
+  `walkContainerFocusLightDark` (`:229–298`, used at `:507`); the overlay floors at `:371`, `:433`, `:459`, `:461`
+  and `:505`.
+- **What is wrong:**
+  - The two new helpers hit-test only the centre point (`:205`, `:279`), with no inset corners and no scan for
+    fixed overlays with `pointer-events: none`.
+  - They count any outline of 2 px or more, or any `box-shadow` at all, as a ring (`:208–209`, `:282–283`). So a
+    resting elevation shadow passes, and no contrast is checked.
+  - The container walk passes if it reaches its cap of 25 without leaving or repeating, and it checks the stop it
+    starts on only if focus comes back to it.
+  - The floors are far under the counts at 507 pt: the new-notebook sheet 4 of 8, the Pen popover 8 of 20, the More
+    menu 5 of 25 and the navigator sheet 4 of 16–19 (table under "Focus-walk floors at 507 pt").
+- **Evidence:** reading, and the count probe.
+- **Suggested fix:** with B7 and B8, once `geometry.ts` is open again, let these walks reuse its hit-test and ring
+  check, and set the overlay floors per width class from measured counts.
+
+## The five checks
+
+| Check | Result | Notes |
+|---|---|---|
+| 1. B1 on `webkit-split`, `webkit-1024` and `webkit-pro13`, one project at a time | PASS | 4 of 4 on each (1.5, 1.6 and 2.1 min). `viewportWidthClass` (`:16–29`) matches `widthClassFor` (`widthClass.ts:10–16`) and `BREAKPOINT_PX` (`tokens.ts:480–486`). The branches that keyed off the project name (base `:137`, `:237`, `:421`, `:829` and `:1034`) are gone; the one project check left, `:1222`, picks Chromium for forced colours and predates Q2b. The medium floors are the real counts (table below). |
+| 2. B4: the six coach shots, and head against base at 507 or 744 pt | PASS; R2 | In all six shots the card is inside the viewport, with its heading and Close at the top. At 507 and 744 pt, at 100 and 200 %, head and base have the same computed style (`maxBlockSize: none`, `overflowY: visible`) and box, and the four masked pairs are byte-identical. |
+| 3. B6: the seg shots, General at 320 pt and 100 %, and the media query | clipping fixed; R1 | No label spills out, every segment is at least 44 pt, and the selected pill is intact. General at 320 pt and 100 % is byte-identical to base. The built rule is `@media (width<=400px)`, a viewport query, so it cannot reach 507 pt or wider. Lone full-width segments in 7 of 9 groups (R1). |
+| 4. B2, B3, B5, B9, B10 and B11, and two proofs | PASS; R3, R4 | Each closes its finding (next table). The removed lines are guards, screenshot blocks and the remount workaround; no assertion is weaker. The B4 and B6 proofs fail as the note says. |
+| 5. Merges `d68bd9d` and `300bd50` | PASS | Only train-12 content ("Merges" below). |
+
+## Q2b items: status (re-check)
+
+| Item | Status | Where and notes |
+|---|---|---|
+| B1 | fixed | check 1 above |
+| B2 | fixed | hard `getByRole('button', { name: 'Delete now, Old Draft' })` (`:326`) and Empty Trash (`:337`); each dialog is swept in both schemes, closed with Escape, and asserted gone |
+| B3 | fixed as scoped | light and dark walks in the new-notebook sheet (`:371`), the Pen popover (`:433`), the More menu (`:459`) or its compact sheet (`:461`), and the page navigator, as a sheet below 744 pt (`:505`) or as a drawer (`:507`); R4 |
+| B4 | fixed | `installHint.module.css:27–28`; the KI (d) test asserts the card's top, bottom, heading and Close (`:860–870`), sweeps axe and geometry (`:888–889`), then dismisses it with "Remind later" (`:904`) before measuring the controls |
+| B5 | fixed | the loop taps `settings-nav-<id>` (`:633`), sweeps the pane, and goes back (`:644`); the KI (d) test sweeps axe and geometry with the coach up and dismissed (`:888–889`, `:933–934`); rows 1, 4 and 5 are corrected |
+| B6 | fixed for clipping | R1 |
+| B9 | fixed | presets at 2.96 and 3.15:1 on `#FCFCFC` and at 2.87 and 3.04:1 on `#202025` (my ratios match), and two `#RRGGBBFF` presets |
+| B10 | fixed | `toHaveCount(0)` on the region at `:404`, `:554` and `:597` |
+| B11 | fixed | `hasCard` is returned (`:786`) and asserted (`:796`); hard `toBeVisible`; the dead `else` branch is gone |
+
+## Focus-walk floors at 507 pt
+
+From an instrumented copy of the audit on `webkit-split` (3 passed, 1.9 min) that logged each walk's stop count:
+
+| Walk | Floor | Stops visited |
+|---|---|---|
+| Library (light, dark, HC) | 9 (`:352`) | 9, 9, 9 |
+| New-notebook sheet (light, dark) | 4 (`:371`) | 8, 8 |
+| Editor (light, dark, HC) | 5 (`:412`) | 5, 5, 5 |
+| Pen popover (light, dark) | 8 (`:433`) | 20, 20 |
+| More menu (light, dark) | 5 (`:459`) | 25, 25 items |
+| Page navigator sheet (light, dark) | 4 (`:505`) | 19, 16 |
+| Settings (light, dark, HC) | 10 (`:627`) | 10, 10, 10 |
+
+- `requireCycle` is on by default (`e2e/support/geometry.ts:73`), so a shared walk that reaches its cap without a
+  repeat fails.
+- The shared walk's stop key includes the position (`geometry.ts:208`), which probably explains 19 against 16
+  (**unverified**).
+
+## Segment rows at 320 pt (head against base)
+
+From the rows probe of the 9 groups on `webkit-slim`. "a \| b" is one row and "/" starts a new row. "Lone" is a
+segment alone on its row at the full 236 px. "~N" is how many px a label spills out of its segment at base.
+
+| Group | 100 % | 150 % | 200 % |
+|---|---|---|---|
+| Appearance | same, 1 row | same, 1 row | head: System \| Light / lone Dark; base: 1 row, System ~2 |
+| One-finger drag | **head: Scroll (recommended) \| Draw / lone Nothing; base: 1 row with a two-line label, fits** | head: lone Scroll (recommended) / Draw \| Nothing; base: 1 row, ~16/4/11 | head as at 150 %; base: 1 row, ~44/13/24 |
+| Writing hand | same, 1 row | head: 2 rows of 1; base: 1 row, fits | head: 2 rows of 1; base: 1 row, fits |
+| Gestures (3 groups) | same, 1 row | same, 1 row | head: 2 / lone Off; base: 1 row, fits |
+| Default dock | same, 1 row | head: Top \| Bottom \| Left / lone Right; base: 1 row, fits | head: 2 / 2; base: 1 row, ~1/10/2/5 |
+| Focus puck corner | head: 3 / 2; base: 1 row, Automatic ~13, Bottom left ~1 | head: 2 / 2 / lone Bottom right; base: 1 row, ~30/0/1/13/11 | head: 5 rows of 1; base: 1 row, ~48/3/9/25/23 |
+| Width | same, 1 row | head: 2 rows of 1; base: 1 row, fits | head: 2 rows of 1; base: 1 row, fits |
+
+At head no label spills out anywhere, every segment is at least 44 pt tall, and the selected pill is intact.
+
+## Fail-first proofs (re-check)
+
+| Copy | Mutation | Result |
+|---|---|---|
+| `mb4` | the builder's B4 proof: `max-block-size` and `overflow-y` removed from the compact `.card` | caught: "InstallCoachMark (150% light) top >= 0", received −25.53125, as at `Q2.md:635` |
+| `mb6` | the builder's B6 proof: `flex-wrap: wrap` removed, `overflow-wrap` kept | caught: "general/Appearance/System (200% light) overflow <= 1 px", received 2, as at `Q2.md:636` |
+| `u8-light-lt2` (mine) | `toolbarItems.ts:198`: the light threshold `< 3` became `< 2` | fails: "expected undefined to be true" |
+| `u8-dark-lt2` (mine) | `:200`: the dark threshold `< 3` became `< 2` | fails: "expected undefined to be true" |
+| `u8-light-lt3.2` (mine) | the light threshold became `< 3.2`, which also covers the Q2b review's `< 12` | fails: "expected true to be undefined" |
+| `u14-noslice` (mine) | `slice(0, 7)` removed (`:195`) | fails: "expected undefined to be true" |
+
+The E2E rows ran the KI (d) test (`:739`) on `webkit-slim`. The unit rows ran `toolbarItems.a11y.test.ts`, which
+passes 2 of 2 unmutated. In the Q2b review the `< 2`, `< 12` and no-slice mutants survived; all three kinds are caught
+now. I did not rerun the builder's B2 and B10 proofs.
+
+## Screenshots (re-check)
+
+- **The builder's shots in `.shots/Q2b-fix/`:**
+  - `install-coach-320-*` (6), all opened: the card is inside the viewport, with its heading and Close at the top. At
+    150 % it ends just under "Remind later" (R2).
+  - Of the 24 `seg-320-*` shots I opened `pencil-100-light`, `toolbar-150-light` and `gestures-200-dark`. They match
+    the rows probe: "Nothing" and "Off" sit alone on their rows (R1), and Width stacks at 150 %.
+- **My 36 shots in `.shots/Q2b-recheck/`**, on `webkit-slim`:
+  - `coach-{507,744}-{100,200}-light-{head,base}` and their `-masked-` versions (16), at 507 × 1180 and 744 × 1133:
+    the masked pairs are byte-identical, and the unmasked ones differ only in the storage line ("692 kB" against
+    "880 kB used").
+  - `coach-320-200-{light,dark}-wheel-bottom-head` (2): the card scrolled to the end by wheel, with both actions in
+    view.
+  - `settings-general-320-100-light-{head,base}` (2): byte-identical.
+  - `settings-toolbar-320-100-light-slot6-{head,base}` (2): Slot 6 is the same in both ("Outside this round").
+  - `seg-320-100-{Appearance,Focus-puck-corner}-{head,base}` (4): Appearance is unchanged; Focus puck corner wraps
+    3 + 2 at head and spills out at base.
+  - `rows-pencil-100-{0,1}-{head,base}` and `rows-toolbar-150-{0,1,2}-{head,base}` (10): R1.
+
+## Runs (re-check)
+
+All direct, under `nice -n 10` and `timeout`, with `E2E_PORT=5896` and `--workers=1`, against a `build:e2e` output.
+
+| Run | Where | Result |
+|---|---|---|
+| The audit on `webkit-split` | worktree at head | 4 passed (1.5 min) |
+| The audit on `webkit-1024` | worktree at head | 4 passed (1.6 min) |
+| The audit on `webkit-pro13` | worktree at head | 4 passed (2.1 min) |
+| Count probe: the audit with each walk's stop count logged | `/tmp` copy of head, `webkit-split` | 3 passed (1.9 min) |
+| Shots probe: the coach at 507 and 744 pt (100 and 200 %), General and Toolbar at 320 pt and 100 %, and the coach's Tab order and wheel at 320 pt and 200 % | `/tmp` copies of head and base, `webkit-slim` | passed on both after two fixes to the probe (open the section through the stack, and wait for the pane to settle) |
+| Rows probe: the 9 groups at 320 pt, at 100, 150 and 200 % | `/tmp` copies of head and base, `webkit-slim` | the table above |
+| `mb4` and `mb6` | `/tmp` copies, `webkit-slim`, `-g` on the KI (d) test | 1 failed each, as expected |
+| Unit mutants: a baseline and four mutants | `/tmp` copy of head, `npx vitest run … --maxWorkers=1` | baseline 2 of 2; each mutant 1 failed and 1 passed |
+
+## Merges
+
+| Merge | Parents | Brought in | Check |
+|---|---|---|---|
+| `d68bd9d` | `5bb5fff` (my Q2b review) and train-12 `a5a7a12` | HF2 and the D4d follow-up (12 files) | `git merge-tree --write-tree` gives the recorded tree `f2e2d73…`; `git show --remerge-diff` is empty; `git diff --stat a5a7a12 d68bd9d` lists only the 17 Q2 and Q2b files |
+| `300bd50` | `d68bd9d` and train-12 `a0398bb` | the H2 legal pages and HF1 (11 files) | the recorded tree `0b7346c…` is reproduced; the remerge diff is empty; `git diff --stat a0398bb 300bd50` lists the same 17 files |
+
+- The brief named train-12 `d57f646`. Train-12 is now at `9f918a5`. Head still merges with it cleanly (tree
+  `78d5324…`), and train-12's newer commits touch none of the 17 files.
+
+## Outside this round
+
+- **Toolbar slots at 320 pt:** at 100 % the "Slot N" labels are cut off at the left ("ot 2"), and the slot buttons
+  reach the card's right edge (Slot 6 at x 40.2–299.2, in a card at 20–300). Head and base are identical at 100 %. At
+  150 %, in the builder's `seg-320-toolbar-150-light.png`, the buttons' right ends are cut off at the card's edge. B6's
+  rules select only `.segmented` and `.segBtn`, so they cannot cause it.
+- **At 200 %**, as in the Q2b review: the font picker's "JetBrains Mono" (a FaceRadio, not a SegmentedControl)
+  overflows, and the "System setting" selects and the pane titles ("Ges…") are truncated.
+- **Follow-ups for KNOWN_ISSUES:** B7 and B8, with R4; closing the coach on Escape; the drawer's `trapFocus: false`;
+  and the optional overlay walks (Elements, the Find bar, the canvas menu and the selection More menu).
+
+## Checked and fine (re-check)
+
+- **The media query** is `@media (max-width: 400px)` (built as `width<=400px`), a viewport query. 507 pt and wider
+  never match it.
+- **The 744 pt gates** in the audit match the product: the Settings stack below 744 pt (`:604`,
+  `SettingsScreen.tsx:92`), and the navigator as a sheet below 744 pt and a drawer from `regular` up
+  (`PageNavigator.tsx:346–347`).
+- **`viewportWidthClass`** is a copy of `widthClassFor`, not an import, and matches it today.
+- **Scope:** only the 5 files changed. No strings changed, and the fenced files are untouched: `src/ui/strings`,
+  `docs/design/ia.md`, `e2e/support/geometry.ts` and `e2e/d4d-geometry.spec.ts`.
+- **B5's row 1** now names `e2e/pwa-shell.spec.ts` for `InstallCoachMark`, and that test exists (`:621`,
+  "InstallCoachMark fits every width and passes axe").
+- **The coach at 320 pt and 200 %:** Tab leaves the card after "Don't show again", which suits a non-modal card, and
+  each focused control scrolls into view inside the card.
+
+## Unverified (re-check)
+
+- Touch scrolling of the capped coach card, and `100dvh` with Safari's moving toolbar, on a real iPad.
+- How VoiceOver reads a wrapped segment group (R1).
+- Why the navigator sheet walk counts 19 stops in light and 16 in dark.
+- Where the product sets the 744 pt threshold that `hasTopBarPresets` (`:1171`) mirrors. The audit passes with it
+  on all seven projects in the builder's runs, and on three in mine.
+- The builder's B2 and B10 proofs, which I did not rerun.
