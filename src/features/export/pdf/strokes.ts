@@ -1,9 +1,10 @@
 /**
  * Ink in the export (B7 item 9, ADR-0005 §3, INK-3): highlighters (tool 4) drawn opaque inside one isolated
  * transparency group per page that is painted with the tone's blend and opacity (`highlighterComposite`), then every
- * other stroke in z order as its own nonzero fill (opposite windings of two strokes must never cancel). Pencil keeps
- * its full outline with the grain holes, tape its stored alpha; both resolve as role `'pen'`. Strokes that do not
- * decode or fail `canRender` are skipped and counted (`D3`). Worker code.
+ * other stroke in z order as its own nonzero fill (opposite windings of two strokes must never cancel). Pencil exports
+ * as a solid soft stroke, its outline's body contours without the grain holes (owner decision R9, 2026-12-09);
+ * `pencilGrain` writes the full outline with the holes (kept for later, no UI). Tape keeps its stored alpha; both
+ * resolve as role `'pen'`. Strokes that do not decode or fail `canRender` are skipped and counted (`D3`). Worker code.
  */
 import {
   TOOL,
@@ -84,10 +85,16 @@ export function decodePageStrokes(page: Pick<ExportPagePlan, 'strokes'>): {
   return { strokes: out.map((d) => d.stroke), skipped };
 }
 
-function strokePath(stroke: StrokeData): string[] {
+/** How ink is exported. `pencilGrain`: the pencil keeps its grain holes (default off: a solid soft stroke, R9). */
+export interface InkExportOptions {
+  readonly pencilGrain?: boolean;
+}
+
+/** The stroke's outline as path operators; `bodyOnly` leaves out the pencil's grain holes (other tools have none). */
+function strokePath(stroke: StrokeData, bodyOnly = true): string[] {
   const parts: string[] = [];
   try {
-    writeOutlinePath(outlineStroke(stroke), parts);
+    writeOutlinePath(outlineStroke(stroke), parts, { bodyOnly });
   } catch {
     return [];
   }
@@ -136,10 +143,12 @@ export function writePens(
   page: Pick<ExportPagePlan, 'tone' | 'darkPaperHex'>,
   style: ExportStyle,
   names: InkNames,
+  options: InkExportOptions = {},
 ): void {
+  const bodyOnly = options.pencilGrain !== true;
   for (const stroke of strokes) {
     if (stroke.tool === TOOL.highlighter) continue;
-    const parts = strokePath(stroke);
+    const parts = strokePath(stroke, bodyOnly);
     if (parts.length === 0) continue;
     const ink = exportInk(stroke, page.tone, page.darkPaperHex, style);
     w.gs(names.alpha(ink.alpha));

@@ -1,7 +1,8 @@
 /**
  * The PDF writer (`buildPdf`, B7 item 9, ADR-0005 §3) on hand-made plans, read back with pdf-lib: the same plan gives
  * the same bytes; highlighters sit in one isolated transparency group blended per tone (`/Multiply` α 0.48 on light
- * paper, `/Screen` α 0.42 on dark, light in print); pencil keeps every grain hole (R9); tape keeps its stored alpha;
+ * paper, `/Screen` α 0.42 on dark, light in print); pencil is a solid soft stroke, its grain holes only on request (R9);
+ * tape keeps its stored alpha;
  * undecodable strokes and unreadable items are skipped and counted (`D3`); a crop is a clip; what the writer cannot
  * write comes back as `needs`. Source pages: rotation and the visible box.
  */
@@ -32,9 +33,10 @@ import {
   type ExportPlan,
   type ExportStrokes,
 } from '../protocol';
-import { applyMat } from './content';
+import { applyMat, ContentWriter } from './content';
 import { buildPdf, EXPORT_PRODUCER, type BuildResult } from './build';
 import { quarterTurns, sourcePageMatrix, viewBoxOf } from './sources';
+import { writePens } from './strokes';
 
 /** A 1×1 transparent PNG. */
 const PNG = Uint8Array.from(
@@ -277,7 +279,7 @@ describe('buildPdf', () => {
     expect(read.content).not.toMatch(/\/Hl\S* Do/);
   });
 
-  it('writes the pencil’s full outline, grain holes included, as one nonzero fill (R9)', async () => {
+  it('writes the pencil as a solid soft stroke by default: its body contours, no grain holes, one nonzero fill (R9)', async () => {
     const pencil = pencilShadingFixture().slice(0, 3);
     const read = await readPage(
       done(await buildPdf(plan([page({ strokes: packStrokes(pencil.map(encodeStroke)) })]))).pdf,
@@ -290,10 +292,41 @@ describe('buildPdf', () => {
       body += outline.bodyContours ?? outline.contours.length;
     }
     expect(contours).toBeGreaterThan(body);
-    // One subpath per contour (body and holes), one nonzero `f` per stroke, never `f*`.
-    expect(count(read.content, / m$/gm)).toBe(contours);
+    // One subpath per body contour (the holes left out), one nonzero `f` per stroke, never `f*`.
+    expect(count(read.content, / m$/gm)).toBe(body);
     expect(count(read.content, /^f$/gm)).toBe(3);
     expect(read.content).not.toContain('f*');
+  });
+
+  it('keeps the pencil’s grain holes as an option, and other tools trace the same either way (R9)', () => {
+    const pencil = pencilShadingFixture().slice(0, 3);
+    const others = [
+      strokeData(TOOL.fineliner, '#1F1A2EFF', LINE, 10),
+      strokeData(TOOL.tape, '#9373D1FF', LINE, 11, 16),
+    ];
+    const content = (strokes: readonly StrokeData[], pencilGrain?: boolean): string => {
+      const w = new ContentWriter();
+      writePens(
+        w,
+        strokes,
+        { tone: 'light', darkPaperHex: '#222129' },
+        'asShown',
+        { alpha: () => '/A1' },
+        pencilGrain === undefined ? {} : { pencilGrain },
+      );
+      return new TextDecoder().decode(w.bytes());
+    };
+    let contours = 0;
+    let body = 0;
+    for (const stroke of pencil) {
+      const outline = outlineStroke(stroke);
+      contours += outline.contours.length;
+      body += outline.bodyContours ?? outline.contours.length;
+    }
+    expect(count(content(pencil, true), / m$/gm)).toBe(contours);
+    expect(count(content(pencil, false), / m$/gm)).toBe(body);
+    expect(content(pencil)).toBe(content(pencil, false));
+    expect(content(others, true)).toBe(content(others));
   });
 
   it('keeps a revealed tape strip’s stored alpha and draws covered tape opaque', async () => {
