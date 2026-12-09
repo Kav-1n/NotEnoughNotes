@@ -910,6 +910,11 @@ test.describe('B3e — Elements (stickers)', () => {
     await invokeAction(page, 'selection.saveAsElement');
     await expect.poll(() => getElementsCount(page)).toBe(2);
 
+    // Reload once so prior save toasts do not sit over Card 2 at 320 pt.
+    await page.reload();
+    await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
+    await expect.poll(() => strokeCount(page)).toBe(1);
+
     const widths = [
       { w: 320, h: 800, isSheet: true },
       { w: 506, h: 900, isSheet: true },
@@ -933,8 +938,7 @@ test.describe('B3e — Elements (stickers)', () => {
       const card2Box = await card2.boundingBox();
       expect(card2Box).not.toBeNull();
       if (card2Box) {
-        // Click a visible point on Card 2 (near its bottom-right, clear of the upward menu at 320/506)
-        await page.mouse.click(card2Box.x + card2Box.width - 12, card2Box.y + card2Box.height - 12);
+        await page.mouse.click(card2Box.x + card2Box.width / 2, card2Box.y + card2Box.height / 2);
       }
       await expect(menu1).toHaveCount(0);
       await expect(dialog).toBeVisible();
