@@ -8,7 +8,8 @@ coordinator decision B (06:47 UTC): smooth cubic centrelines. The task message i
 
 ## Outcome
 
-**Succeeded.** Head `af32838` (code; this note and the gate tail are docs-only commits on top).
+**Succeeded.** Head `af32838` (code; this note and the gate tail are docs-only commits on top). The pre-review
+gate (every CI stage except E2E) passed at `85a0abf`.
 
 - **Bytes.** The 20-page bench notebook: file 4,740.1 → 3,961.9 KiB (−16 %), counted part 2,834.1 → 2,083.6 KiB
   (−26 %), which is 0.72 of the new budget. Fineliner words (1.5 pt): 493 B per stroke on the base, 175 B with
@@ -378,6 +379,87 @@ Bundle against `3e87139` (`node scripts/bundle-report.ts --base 3e87139 --head H
 
 The export worker carries the fit, the centreline check and the parity regions; nothing new reaches the library or
 the editor.
+
+### Gate (the queued pre-review run)
+
+Every CI stage except E2E, in CI order, through `ci-slot.sh -p 5944` at head `85a0abf`: heavy ticket 26, queued at
+08:32 UTC, ran in slot 1 from 10:26:49 to 10:48:56 UTC, **exit 0**.
+
+| Stage           | Result                                                                                                                                                                                                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format:check`  | All matched files use Prettier code style                                                                                                                                                                                                                                                    |
+| `lint`          | passed (`eslint . --max-warnings 0`)                                                                                                                                                                                                                                                         |
+| `typecheck`     | All 4 TypeScript projects passed                                                                                                                                                                                                                                                             |
+| `tokens:check`  | token files match `docs/design/tokens.json`; 294 of 294 contrast checks passed                                                                                                                                                                                                               |
+| `test:coverage` | 373 files, 4,430 tests passed (826.8 s); all files 89.78 % statements, 80.38 % branches, 88.75 % functions, 91.53 % lines; `src/features/export/pdf` 95.94 / 78 / 98.9 / 97.09                                                                                                               |
+| `build`         | passed; precache 388 entries (10,146.05 KiB)                                                                                                                                                                                                                                                 |
+| `check:dist`    | passed (387 files checked; CSP verified in `index.html`)                                                                                                                                                                                                                                     |
+| `check:bundle`  | initial JS 192.7 KB gzip (≤ 200), editor chunk 223.4 KB (≤ 250), precache 9.91 MB, 383 files (≤ 12)                                                                                                                                                                                          |
+| `check:deps`    | passed (597 packages verified, 105 runtime)                                                                                                                                                                                                                                                  |
+| `audit`         | the production gate found 0 vulnerabilities; the informational full audit lists 4 moderate advisories in build tooling (`glob` and `minimatch` under `workbox-build` and `vite-plugin-pwa`); this branch changes no dependency (`package.json` and `package-lock.json` match main `6091088`) |
+
+Coverage of the files this task adds or changes (statements / branches / functions / lines): `budget.ts` 100 / 100 /
+100 / 100, `fit.ts` 97.57 / 78.46 / 100 / 98.16, `centreline.ts` 94.59 / 84.05 / 100 / 96.72, `parity.ts` 98.46 / 73.1
+/ 95.83 / 98.88, `paths.ts` 99.57 / 74.43 / 100 / 100, `content.ts` 95.06 / 85.36 / 100 / 95.58, `strokes.ts` 89.47 /
+85 / 100 / 91.04.
+
+Tail of the gate's log:
+
+```text
+> notenoughnotes@0.1.0 check:bundle
+> node scripts/check-bundle.ts
+
+---------------------------------------------------------------------------------------------------
+Budget Metric                        | Measured           | Limit            | Status
+---------------------------------------------------------------------------------------------------
+Initial JS (library entry, gzip)     | 192.7 KB           | <= 200.0 KB      | PASS
+Editor chunk JS (gzip)               | 223.4 KB           | <= 250.0 KB      | PASS
+Precache raw total (383 files)       | 9.91 MB            | <= 12.00 MB      | PASS
+---------------------------------------------------------------------------------------------------
+
+> notenoughnotes@0.1.0 check:deps
+> node scripts/check-deps.ts
+
+check:deps passed (597 packages verified, 105 runtime; singletons: yjs@13.6.33, prosemirror-model@1.25.13, prosemirror-state@1.4.4, prosemirror-view@1.44.1, prosemirror-transform@1.12.8).
+
+> notenoughnotes@0.1.0 audit
+> node scripts/audit.ts
+
+Running production vulnerability gate (`npm audit --audit-level=high --omit=dev`)...
+found 0 vulnerabilities
+
+Running informational full audit (`npm audit`)...
+# npm audit report
+
+glob  <=14.0.5
+Severity: moderate
+Glob: AbortSignal cancellation bypass allows post-timeout filesystem traversal - https://github.com/advisories/GHSA-3g3m-2fjr-6pw4
+Glob: Absolute `ignore` pattern silently bypassed when `root`/`cwd` path contains braces - https://github.com/advisories/GHSA-c6wh-w8c3-cv3g
+Depends on vulnerable versions of minimatch
+fix available via `npm audit fix --force`
+Will install workbox-build@7.3.0, which is a breaking change
+node_modules/glob
+  workbox-build  >=7.4.0
+  Depends on vulnerable versions of glob
+  node_modules/workbox-build
+    vite-plugin-pwa  >=1.2.0
+    Depends on vulnerable versions of workbox-build
+    node_modules/vite-plugin-pwa
+
+minimatch  7.0.0 - 11.0.7
+Severity: moderate
+minimatch has potential denial of service via globparts amplification - https://github.com/advisories/GHSA-g3hv-75wg-m249
+minimatch: minimatch.escape() output matches more or less than the literal input - https://github.com/advisories/GHSA-c859-jr93-m5j4
+fix available via `npm audit fix --force`
+Will install workbox-build@7.3.0, which is a breaking change
+node_modules/glob/node_modules/minimatch
+
+4 moderate severity vulnerabilities
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+GATE_EXIT=0 at 10:48:56
+```
 
 ## Decisions
 
