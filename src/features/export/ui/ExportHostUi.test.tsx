@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACTION_TOAST_MIN_MS, DEFAULT_TOAST_MS } from '@/ui/overlays';
+import { ACTION_TOAST_MIN_MS, DEFAULT_TOAST_MS, resetNotificationsRegion } from '@/ui/overlays';
 import { t } from '@/ui/strings';
 import '@/ui/strings/registerEditor';
 import {
@@ -113,6 +113,7 @@ afterEach(() => {
   resetExportHostForTests();
   resetExportRuntimeForTests();
   resetBackupStoreForTests();
+  resetNotificationsRegion();
   sheets.mounted.length = 0;
   sheets.unmounted.length = 0;
 });
@@ -190,6 +191,8 @@ describe('ExportHostUi', () => {
       run.signal = startBackupRun(3);
     });
     expect(screen.getByTestId('export-host-pills')).toBeTruthy();
+    const notifications = screen.getByRole('region', { name: 'Notifications' });
+    expect(notifications.contains(screen.getByTestId('export-host-pills'))).toBe(true);
     expect(pill().textContent).toContain(t('export.backupProgress', { done: 0, total: 3 }));
 
     act(() => {
@@ -217,6 +220,7 @@ describe('ExportHostUi', () => {
     });
     expect(backupState()).toBeNull();
     expect(screen.queryByTestId('export-host-pills')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
 
     act(() => {
       startBackupRun(2);

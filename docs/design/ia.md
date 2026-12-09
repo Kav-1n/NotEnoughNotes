@@ -264,6 +264,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `brand.subtitle` | `Made by Kav1n` |
 | `a11y.skipToNotebooks` | `Skip to notebooks` |
 | `a11y.skipToPage` | `Skip to page` |
+| `a11y.notifications` | `Notifications` |
 | `nav.allNotebooks` | `All notebooks` |
 | `nav.starred` | `Starred` |
 | `nav.recent` | `Recent` |
