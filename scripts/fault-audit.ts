@@ -24,6 +24,7 @@ interface FaultSummaryEntry {
   readonly checkedStrokes?: number;
   readonly lostStrokes?: number;
   readonly convergenceFailures?: number;
+  readonly idbFaults?: number;
   readonly p95Ms?: number;
   readonly p95BudgetMs?: number;
   readonly baselineP95Ms?: number;
@@ -73,7 +74,10 @@ interface BlockRequirement {
 /** S5 repeats `s5Runs()` in `invariants-s.test.ts`; S1 and B8 are single cases. */
 function blockRequirements(runs: number): ReadonlyMap<string, BlockRequirement> {
   return new Map<string, BlockRequirement>([
-    ['S10', { runs, measures: ['checkedStrokes', 'lostStrokes', 'convergenceFailures'] }],
+    [
+      'S10',
+      { runs, measures: ['checkedStrokes', 'lostStrokes', 'convergenceFailures', 'idbFaults'] },
+    ],
     ['D6', { runs, measures: ['checkedStrokes', 'lostStrokes'] }],
     ['S5', { runs: Math.max(4, Math.ceil(runs / 10)), measures: [] }],
     ['S1', { runs: 1, measures: ['p95Ms', 'p95BudgetMs', 'baselineP95Ms'] }],
@@ -121,6 +125,7 @@ function mergeBlock(entries: readonly FaultSummaryEntry[]): FaultSummaryEntry {
     checkedStrokes: sum((e) => e.checkedStrokes),
     lostStrokes: sum((e) => e.lostStrokes),
     convergenceFailures: sum((e) => e.convergenceFailures),
+    idbFaults: sum((e) => e.idbFaults),
     p95Ms: max((e) => e.p95Ms),
     p95BudgetMs: min((e) => e.p95BudgetMs),
     baselineP95Ms: max((e) => e.baselineP95Ms),
@@ -152,6 +157,9 @@ function describeBlock(entry: FaultSummaryEntry): string {
   }
   if (entry.convergenceFailures !== undefined) {
     parts.push(`${String(entry.convergenceFailures)} convergence failures`);
+  }
+  if (entry.idbFaults !== undefined) {
+    parts.push(`${String(entry.idbFaults)} IndexedDB faults fired`);
   }
   if (entry.p95Ms !== undefined) {
     parts.push(
@@ -188,6 +196,9 @@ function gateProblems(
     }
     if (entry.checkedStrokes === 0) {
       problems.push(`${block}: checked no strokes`);
+    }
+    if (measures.includes('idbFaults') && entry.idbFaults === 0) {
+      problems.push(`${block}: no IndexedDB fault fired`);
     }
   }
   for (const entry of blocks.values()) {

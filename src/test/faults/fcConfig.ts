@@ -157,6 +157,8 @@ export interface FaultTally {
   lostStrokes: number;
   /** Runs whose devices did not end in the same state; absent for a block with one device. */
   convergenceFailures?: number;
+  /** IndexedDB transaction faults that fired during the block's runs; absent for a block without them. */
+  idbFaults?: number;
 }
 
 /** A zeroed tally; `convergence` adds the convergence counter, for blocks that sync several devices. */
@@ -176,6 +178,8 @@ export interface FaultSummaryEntry {
   readonly checkedStrokes?: number;
   readonly lostStrokes?: number;
   readonly convergenceFailures?: number;
+  /** IndexedDB transaction faults that fired during the block's runs. */
+  readonly idbFaults?: number;
   /** p95 of the block's measured local commit latencies, the budget it was held to, and the healthy baseline. */
   readonly p95Ms?: number;
   readonly p95BudgetMs?: number;
