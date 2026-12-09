@@ -13,11 +13,14 @@ import { AUDIO_ORIGIN, type DocId, notebookDocId, notebookOf, pageDocId, pageOf 
 import { createFakeBridge } from '@/platform/testing';
 import { sha256Hex } from '@/lib/sha256';
 import type { DocStore, LocalStore, StorageProblem } from '@/storage';
+import { listKeptPageIds, packLocalVersionDocs, putLocalVersion } from '@/storage/versions';
+import { restoreLocalVersion, type VersionRestoreResult } from '@/sync/versions/restore';
 import {
   createFakeClock,
   createIsolatedIdb,
   createManualFrames,
   type FakeClock,
+  type FaultyIdbController,
   installUnhandledRejectionGuard,
   type ManualFrames,
 } from '@/test/data';
@@ -504,22 +507,82 @@ describe('Q3 .nenbackup interruption faults (B11v)', () => {
     );
   }, 30_000);
 
+  /** A `DocStore` whose chosen `open` fails its record read; see `failDocRead`. */
+  interface DocReadFault {
+    readonly docStore: DocStore;
+    /** True once the chosen `open` was reached and every failure armed for it fired. */
+    readonly fired: () => boolean;
+  }
+
+  /**
+   * `target` whose first `open(id)` for which `choose(id)` returns true fails its read of the `docs` record `id`
+   * `times` times in a row with `errorName`. Only that one read fails, whatever else runs at the same time (background
+   * compaction opens `docs+ops` transactions too, so a fault on "the next transaction" can miss the copy).
+   */
+  function failDocRead(
+    target: DocStore,
+    faulty: FaultyIdbController,
+    choose: (id: DocId) => boolean,
+    errorName: string,
+    times: number,
+  ): DocReadFault {
+    const state = { armed: false };
+    const docStore = new Proxy(target, {
+      get(t, prop, receiver): unknown {
+        if (prop !== 'open') {
+          return Reflect.get(t, prop, receiver) as unknown;
+        }
+        return (id: DocId): Promise<Y.Doc> => {
+          if (!state.armed && choose(id)) {
+            state.armed = true;
+            for (let n = 0; n < times; n += 1) {
+              faulty.failNextGet('docs', id, errorName);
+            }
+          }
+          return t.open(id);
+        };
+      },
+    });
+    return { docStore, fired: () => state.armed && faulty.pendingTxFaultCount() === 0 };
+  }
+
+  /** A `choose` for `failDocRead` that picks the `nth` `open` made once `counting.on` is true. */
+  function nthOpenWhile(counting: { on: boolean }, nth: number): () => boolean {
+    let opens = 0;
+    return () => {
+      if (!counting.on) {
+        return false;
+      }
+      opens += 1;
+      return opens === nth;
+    };
+  }
+
   it.each(['AbortError', 'QuotaExceededError'])(
     'B11v: a transient %s while notebook k+1 is written is retried, and the import ends with every notebook once, intact',
     async (errorName) => {
       const file = await exportSourceBackup();
       const problems: StorageProblem[] = [];
       const dst = await createDestination(`transient-${errorName}`, problems);
-      const faulty = dst.faultyIdb;
-      let pendingWhenNextDone: number | null = null;
-      const run = await runImport(dst, file, dst.services.docStore, (progress) => {
+      const counting = { on: false };
+      // Three failures in a row on the read of notebook k+1's first page doc: LocalStore retries a plain AbortError,
+      // and on QuotaExceededError clears the disposable stores, retries, and reports `storage.full` when it repeats.
+      const faulted = failDocRead(
+        dst.services.docStore,
+        dst.faultyIdb,
+        nthOpenWhile(counting, 1),
+        errorName,
+        3,
+      );
+      let firedWhenNextDone = false;
+      const run = await runImport(dst, file, faulted.docStore, (progress) => {
         if (progress.phase !== 'write') {
           return;
         }
         if (progress.done === K) {
-          faulty.failNextTx(errorName, 3);
+          counting.on = true;
         } else if (progress.done === K + 1) {
-          pendingWhenNextDone = faulty.pendingTxFaultCount();
+          firedWhenNextDone = faulted.fired();
         }
       });
       expect(run.error).toBeNull();
@@ -529,9 +592,12 @@ describe('Q3 .nenbackup interruption faults (B11v)', () => {
         cancelled: false,
       });
       // Every injected failure fired while notebook k+1 was written, and LocalStore retried it.
-      expect(pendingWhenNextDone).toBe(0);
+      expect(firedWhenNextDone).toBe(true);
+      const codes = problems.map((problem) => problem.code);
       if (errorName === 'QuotaExceededError') {
-        expect(problems.map((problem) => problem.code)).toContain('storage.full');
+        expect(codes).toContain('storage.full');
+      } else {
+        expect(codes).not.toContain('storage.full');
       }
       expect(await libraryContents(dst.services)).toEqual(
         SOURCE_TITLES.map(sourceContent).sort(byTitle),
@@ -559,37 +625,22 @@ describe('Q3 .nenbackup interruption faults (B11v)', () => {
     const dst = await createDestination(`hard-${String(failAtOpen)}`);
     const faulty = dst.faultyIdb;
     const before = await storedDocIds(dst.services.store);
-    const opens = { counting: false, count: 0, pendingAfterFault: -1 };
-    const docStore = new Proxy(dst.services.docStore, {
-      get(target, prop, receiver): unknown {
-        if (prop !== 'open') {
-          return Reflect.get(target, prop, receiver) as unknown;
-        }
-        return async (id: DocId): Promise<Y.Doc> => {
-          if (!opens.counting) {
-            return target.open(id);
-          }
-          opens.count += 1;
-          if (opens.count !== failAtOpen) {
-            return target.open(id);
-          }
-          faulty.failNextTx('ConstraintError', 1);
-          try {
-            return await target.open(id);
-          } finally {
-            opens.pendingAfterFault = faulty.pendingTxFaultCount();
-          }
-        };
-      },
-    });
-    const run = await runImport(dst, file, docStore, (progress) => {
+    const counting = { on: false };
+    const faulted = failDocRead(
+      dst.services.docStore,
+      faulty,
+      nthOpenWhile(counting, failAtOpen),
+      'ConstraintError',
+      1,
+    );
+    const run = await runImport(dst, file, faulted.docStore, (progress) => {
       if (progress.phase === 'write' && progress.done === K) {
-        opens.counting = true;
+        counting.on = true;
       }
     });
     return {
       run,
-      faultFired: opens.pendingAfterFault === 0,
+      faultFired: faulted.fired(),
       services: dst.services,
       residue: async () => {
         // Let every queued commit land first: DocStore never drops an op it was given.
@@ -655,6 +706,223 @@ describe('Q3 .nenbackup interruption faults (B11v)', () => {
         return;
       }
       expect(await residue()).toEqual([]);
+    },
+    30_000,
+  );
+
+  // --- "Restore as copy" of a local version (Q3 §3). It writes through the same `copyNotebookFromScratch`. ---
+
+  const VERSIONED_TITLE = 'Versioned';
+  const VERSION_ID = 'q3-version';
+
+  /** The versioned notebook's content: stroke `v-p{p}-s{j}` holds `[9, p, j]`; `later` adds the stroke written after. */
+  function versionedContent(title: string, later: boolean): NotebookContent {
+    return {
+      title,
+      pages: Array.from({ length: PAGES_PER_NOTEBOOK }, (_, p) => {
+        const strokes: (readonly [string, readonly number[]])[] = Array.from(
+          { length: STROKES_PER_PAGE },
+          (_, j) => [`v-p${String(p + 1)}-s${String(j + 1)}`, [9, p + 1, j + 1]] as const,
+        );
+        if (later && p === 0) {
+          strokes.push(['v-z-later', [9, 9, 9]]);
+        }
+        return strokes;
+      }),
+    };
+  }
+
+  interface VersionedSetup {
+    readonly dst: TestServicesHandle;
+    readonly notebookId: string;
+    /** Doc ids stored once the version row exists and the later stroke is written. */
+    readonly before: Set<string>;
+  }
+
+  /**
+   * A device with one notebook (two pages of two strokes), a `versions` row of it taken the way local versions take
+   * one, and a stroke written after the version, so the copy (the version) and the original differ.
+   */
+  async function createVersionedNotebook(label: string): Promise<VersionedSetup> {
+    const dst = await createDestination(`version-${label}`);
+    const { services } = dst;
+    const entry = services.library.accessor.notebooks.create({ title: VERSIONED_TITLE });
+    const nbDocId = notebookDocId(entry.id);
+    const nbDoc = await services.docStore.open(nbDocId);
+    const nbAcc = notebookOf(nbDoc, services.model);
+    nbAcc.ensureMeta({ notebookId: entry.id });
+    const pageIds: string[] = [];
+    for (const strokes of versionedContent(VERSIONED_TITLE, false).pages) {
+      const pg = nbAcc.pages.create();
+      pageIds.push(pg.id);
+      const pgDoc = await services.docStore.open(pageDocId(pg.id));
+      const page = pageOf(pgDoc, services.model);
+      page.ensureMeta({ notebookId: entry.id, pageId: pg.id });
+      for (const [strokeId, bytes] of strokes) {
+        page.setStroke(strokeId, new Uint8Array(bytes));
+      }
+      services.docStore.release(pageDocId(pg.id));
+    }
+    await services.docStore.flush();
+    const states: [DocId, Uint8Array][] = [[nbDocId, await services.docStore.exportState(nbDocId)]];
+    for (const pageId of listKeptPageIds(nbDoc, services.model)) {
+      states.push([pageDocId(pageId), await services.docStore.exportState(pageDocId(pageId))]);
+    }
+    services.docStore.release(nbDocId);
+    const packed = await packLocalVersionDocs(states);
+    await putLocalVersion(services.store, {
+      notebookId: entry.id,
+      versionId: VERSION_ID,
+      createdAt: dst.clock.now(),
+      deviceId: services.deviceId,
+      deviceName: 'Q3 device',
+      title: VERSIONED_TITLE,
+      docIndex: packed.docIndex,
+      docs: packed.docs,
+      blobs: [],
+      editedAt: null,
+    });
+    const firstPageId = pageIds[0];
+    if (firstPageId === undefined) {
+      throw new Error('The versioned notebook has no page.');
+    }
+    const laterDoc = await services.docStore.open(pageDocId(firstPageId));
+    pageOf(laterDoc, services.model).setStroke('v-z-later', new Uint8Array([9, 9, 9]));
+    services.docStore.release(pageDocId(firstPageId));
+    await services.docStore.flush();
+    return { dst, notebookId: entry.id, before: await storedDocIds(services.store) };
+  }
+
+  interface RestoreRun {
+    readonly result: VersionRestoreResult | null;
+    readonly error: unknown;
+  }
+
+  /** Runs `restoreLocalVersion` of the setup's version through the given `store` and `docStore`. */
+  async function runRestore(
+    setup: VersionedSetup,
+    store: LocalStore,
+    docStore: DocStore,
+  ): Promise<RestoreRun> {
+    const { services } = setup.dst;
+    let run: RestoreRun = { result: null, error: null };
+    const promise = restoreLocalVersion(
+      {
+        store,
+        docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        scheduler: services.scheduler,
+        restoredTitle: (title) => `${title} (restored)`,
+      },
+      setup.notebookId,
+      VERSION_ID,
+    ).then(
+      (result) => {
+        run = { result, error: null };
+      },
+      (error: unknown) => {
+        run = { result: null, error };
+      },
+    );
+    await settleWith(setup.dst.clock, setup.dst.frames, promise, 5_000);
+    return run;
+  }
+
+  /** A `choose` for `failDocRead`: the copy's first page doc (the restore opens no other `pg:` doc). */
+  const isPageDoc = (id: DocId): boolean => id.startsWith('pg:');
+
+  /** Doc ids stored now (after every queued commit landed) that were not stored before and no listed notebook has. */
+  async function restoreResidue(setup: VersionedSetup): Promise<string[]> {
+    const { dst } = setup;
+    dst.faultyIdb.clearFaults();
+    await settleWith(dst.clock, dst.frames, dst.services.docStore.flush(), 5_000);
+    const kept = await libraryDocIds(dst.services);
+    return [...(await storedDocIds(dst.services.store))].filter(
+      (id) => id !== 'lib' && !setup.before.has(id) && !kept.has(id),
+    );
+  }
+
+  it.each(['AbortError', 'QuotaExceededError'])(
+    'B11v version restore: a transient %s while the copy is written is retried; the copy holds the version and the original is untouched',
+    async (errorName) => {
+      const setup = await createVersionedNotebook(`transient-${errorName}`);
+      const { services, faultyIdb } = setup.dst;
+      const faulted = failDocRead(services.docStore, faultyIdb, isPageDoc, errorName, 3);
+      const run = await runRestore(setup, services.store, faulted.docStore);
+      expect(run.error).toBeNull();
+      expect(run.result?.title).toBe(`${VERSIONED_TITLE} (restored)`);
+      expect(faulted.fired()).toBe(true);
+      expect(await libraryContents(services)).toEqual([
+        versionedContent(VERSIONED_TITLE, true),
+        versionedContent(`${VERSIONED_TITLE} (restored)`, false),
+      ]);
+    },
+    30_000,
+  );
+
+  it('B11v version restore: a ConstraintError on reading the version row writes nothing and leaves the original intact', async () => {
+    const setup = await createVersionedNotebook('row-read');
+    const { services, faultyIdb } = setup.dst;
+    const armed = { fired: false };
+    // Arms the failure when the restore opens its `versions` read, for a readonly `versions` transaction only.
+    const store = new Proxy(services.store, {
+      get(target, prop, receiver): unknown {
+        const value = Reflect.get(target, prop, receiver) as unknown;
+        if (prop !== 'tx' || typeof value !== 'function') {
+          return value;
+        }
+        return (names: readonly string[], ...rest: unknown[]): unknown => {
+          if (!armed.fired && names.includes('versions')) {
+            armed.fired = true;
+            faultyIdb.failNextTxOn(['versions'], 'readonly', 'ConstraintError', 1);
+          }
+          return (value as (...args: unknown[]) => unknown).call(target, names, ...rest);
+        };
+      },
+    });
+    const run = await runRestore(setup, store, services.docStore);
+    expect(armed.fired).toBe(true);
+    expect(faultyIdb.pendingTxFaultCount()).toBe(0);
+    expect(run.error).toBeInstanceOf(DOMException);
+    expect((run.error as DOMException).name).toBe('ConstraintError');
+    expect(await libraryContents(services)).toEqual([versionedContent(VERSIONED_TITLE, true)]);
+    expect(await restoreResidue(setup)).toEqual([]);
+  }, 30_000);
+
+  it('B11v version restore: a ConstraintError on reading the first page doc of the copy writes nothing and leaves the original intact', async () => {
+    const setup = await createVersionedNotebook('page-read');
+    const { services, faultyIdb } = setup.dst;
+    const faulted = failDocRead(services.docStore, faultyIdb, isPageDoc, 'ConstraintError', 1);
+    const run = await runRestore(setup, services.store, faulted.docStore);
+    expect(faulted.fired()).toBe(true);
+    expect(run.error).toBeInstanceOf(DOMException);
+    expect((run.error as DOMException).name).toBe('ConstraintError');
+    expect(await libraryContents(services)).toEqual([versionedContent(VERSIONED_TITLE, true)]);
+    expect(await restoreResidue(setup)).toEqual([]);
+  }, 30_000);
+
+  /** Q3-F5 on the version-restore path: the copy's page docs stay stored when reading its `nb:` doc fails. */
+  it.fails(
+    'Q3-F5 (version restore): a ConstraintError on reading the nb: doc of the copy leaves its two written page docs stored',
+    async () => {
+      const setup = await createVersionedNotebook('nb-read');
+      const { services, faultyIdb } = setup.dst;
+      const original = notebookDocId(setup.notebookId);
+      const faulted = failDocRead(
+        services.docStore,
+        faultyIdb,
+        (id) => id.startsWith('nb:') && id !== original,
+        'ConstraintError',
+        1,
+      );
+      const run = await runRestore(setup, services.store, faulted.docStore);
+      if (!faulted.fired() || run.error === null) {
+        // A broken setup must not pass as the finding: `it.fails` fails when the body does not throw.
+        return;
+      }
+      expect(await libraryContents(services)).toEqual([versionedContent(VERSIONED_TITLE, true)]);
+      expect(await restoreResidue(setup)).toEqual([]);
     },
     30_000,
   );
