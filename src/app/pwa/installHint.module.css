@@ -15,7 +15,7 @@
   border-radius: var(--radius-lg);
   background: var(--glass-bg);
   backdrop-filter: var(--glass-backdrop);
-  box-shadow: var(--shadow-lg), var(--glass-inner-highlight);
+  box-shadow: var(--shadow-lg);
   color: var(--text-primary);
 }
 
