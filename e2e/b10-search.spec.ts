@@ -1209,7 +1209,7 @@ test('[SRCH-1] @layout results, the indexing note, partial and empty states and 
 
   // Empty: nothing matches, and the hint says handwriting needs the model.
   await page.goto('./#/?q=qzxjv');
-  await expect(page.getByText('No matches for "qzxjv"')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No matches for "qzxjv"' })).toBeVisible();
   await expect(
     page.getByText('Download the handwriting model to include handwritten notes in search.'),
   ).toBeVisible();
@@ -1264,7 +1264,7 @@ test('[SRCH-2] [SEL-3] no model, ORT or recognition-worker byte loads before opt
 
   // Without the model, handwriting is not searchable: the empty state hints at the download and the banner offers it.
   await searchBox(page).fill('world');
-  await expect(page.getByText('No matches for "world"')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No matches for "world"' })).toBeVisible();
   await expect(
     page.getByText('Download the handwriting model to include handwritten notes in search.'),
   ).toBeVisible();
