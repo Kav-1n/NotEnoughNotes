@@ -18,6 +18,7 @@ import {
   OUTLINE_REFIT_MIN_VERTICES,
   OUTLINE_REFIT_PARITY_PT,
   OUTLINE_REFIT_SMALL_PT,
+  OUTLINE_REFIT_TOLERANCE_PT,
   flattenContour,
   writeOutlinePath,
 } from './paths';
@@ -382,6 +383,13 @@ describe('writeOutlinePath with the refit (B7g)', () => {
       12,
     );
     expect(OUTLINE_REFIT_BOUND_PT).toBeLessThanOrEqual(OUTLINE_REFIT_PARITY_PT);
+  });
+
+  it('keeps the refit’s tolerance at 0.2 pt, not the 0.3 pt reserve, and no looser than ε', () => {
+    // No bound or size guard notices a looser tolerance: the fitter clamps it to ε, and a looser fit only saves bytes.
+    // Taking the 0.3 pt reserve is the coordinator's decision, so it has to change this pin.
+    expect(OUTLINE_REFIT_TOLERANCE_PT).toBe(0.2);
+    expect(OUTLINE_REFIT_TOLERANCE_PT).toBeLessThanOrEqual(OUTLINE_EPSILON_PT);
   });
 
   it.each(SHAPES)(
