@@ -9,6 +9,7 @@ import { COVERS, readCover, type Cover } from './covers';
 import { FolderPicker } from './FolderPicker';
 import { notebookDefaults, type NewNotebook } from './operations';
 import type { FolderProjection } from './projection';
+import { matchTemplateChip, resolveTemplateChip, templateForCreate } from './templateMatch';
 import { getTemplateOptions, libraryTemplates } from './templates';
 import styles from './Library.module.css';
 
@@ -44,11 +45,11 @@ export function NewNotebookSheet({
   const [folder, setFolder] = useState(folderId);
   const [cover, setCover] = useState<Cover>({ kind: 'page1' });
   const [paper, setPaper] = useState(defaults.paper);
-  const [templateId, setTemplate] = useState(
-    () =>
-      templates.find((item) => JSON.stringify(item.value) === JSON.stringify(defaults.template))
-        ?.id ?? '',
-  );
+  // Derived on every render, so the default's chip is selected whether or not the catalogue has
+  // registered, and follows it if it registers or changes while the sheet is open (T12b).
+  const [pickedTemplateId, setTemplate] = useState<string | null>(null);
+  const defaultTemplateId = matchTemplateChip(templates, defaults.template);
+  const templateId = resolveTemplateChip(templates, pickedTemplateId, defaultTemplateId);
   const [sizeId, setSize] = useState(
     () =>
       sizes.find((item) => item.value.w === defaults.size.w && item.value.h === defaults.size.h)
@@ -104,7 +105,7 @@ export function NewNotebookSheet({
             defaults: {
               paper,
               size: size?.value ?? defaults.size,
-              template: template?.value ?? defaults.template,
+              template: templateForCreate(template, defaultTemplateId, defaults.template),
             },
           });
         }}

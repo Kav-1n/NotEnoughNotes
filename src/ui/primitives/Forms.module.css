@@ -267,8 +267,19 @@
   font-family: var(--font-ui);
   font-size: var(--text-callout-size);
   line-height: var(--text-callout-lh);
+  /* An unfocused field ends a value or hint too long for it with an ellipsis, never mid-word (T12b). The
+     placeholder takes this from the input in Chromium and WebKit, and both engines clip a focused field's hint
+     whatever the CSS, so a hint must fit its narrowest field (docs/notes/T12b.md). */
+  text-overflow: ellipsis;
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* One focus ring per field (T12b): the box's :focus-within ring is the cue, so the input drops the
+   :focus-visible outline and halo of global.css (and of theme.css in high contrast, below). */
+.fieldInput:focus-visible {
+  outline: 0;
+  box-shadow: none;
 }
 
 .fieldInput::placeholder {
@@ -380,6 +391,15 @@ button.listRow:active:not(:disabled) {
     border: 2px solid var(--glass-hc-border);
     box-shadow: none;
   }
+
+  /* High contrast (T12b): the box keeps its border, and the stronger focus ring of D2f R7 (theme.css) goes around
+     the box instead of the input, as on every other control. */
+  .fieldBox:focus-within {
+    border-color: var(--glass-hc-border);
+    box-shadow: none;
+    outline: 3px solid var(--focus-ring-hc);
+    outline-offset: 2px;
+  }
 }
 
 :root[data-contrast='more'] .segmented,
@@ -388,6 +408,25 @@ button.listRow:active:not(:disabled) {
   background: var(--glass-hc-bg);
   border: 2px solid var(--glass-hc-border);
   box-shadow: none;
+}
+
+:root[data-contrast='more'] .fieldBox:focus-within {
+  border-color: var(--glass-hc-border);
+  outline: 3px solid var(--focus-ring-hc);
+  outline-offset: 2px;
+}
+
+:root[data-contrast='more'] .fieldInput:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+/* Forced colours drop box-shadow and force border colours, so focus needs an outline (T12b). */
+@media (forced-colors: active) {
+  .fieldBox:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
