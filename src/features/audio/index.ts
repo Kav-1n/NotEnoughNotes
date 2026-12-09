@@ -9,10 +9,13 @@ export type {
   AudioService,
   AudioServiceDeps,
   AudioSnapshot,
+  AudioStartError,
+  AudioStartErrorKind,
   AudioState,
   AudioToastInput,
   FiveBarLevels,
   InterruptedRecordingPrompt,
+  InterruptedRecordingReason,
   LockManagerLike,
   MediaCaptureAdapter,
   MediaRecorderLike,
@@ -32,3 +35,8 @@ export {
   type AudioInstallDeps,
 } from './extension';
 export { audioStateOf, subscribeAudio } from './stateMap';
+export {
+  measureTopFromViewportBottom,
+  setBottomDockTop,
+  setEditorRouteActive,
+} from './ui/bottomClearance';

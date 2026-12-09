@@ -47,6 +47,18 @@ function makeCanvas(width: number, height: number): OffscreenCanvas | HTMLCanvas
   return canvas;
 }
 
+/**
+ * Asks the narrowed canvas type for its 2D context. Called on the `OffscreenCanvas | HTMLCanvasElement` union,
+ * TypeScript matches the two overload lists in type-creation order, and an incremental build can then pair the
+ * offscreen `'2d'` overload with the HTML catch-all one and type the context as `RenderingContext`.
+ */
+function context2d(
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null {
+  if ('convertToBlob' in canvas) return canvas.getContext('2d');
+  return canvas.getContext('2d');
+}
+
 async function decodeViaImageElement(
   blob: Blob,
   resize: { readonly width: number; readonly height: number } | undefined,
@@ -59,7 +71,7 @@ async function decodeViaImageElement(
     const width = resize?.width ?? img.naturalWidth;
     const height = resize?.height ?? img.naturalHeight;
     const canvas = makeCanvas(width, height);
-    const ctx = canvas.getContext('2d');
+    const ctx = context2d(canvas);
     if (ctx === null) throw new Error('2D canvas unavailable');
     ctx.drawImage(img, 0, 0, width, height);
     return { width, height, source: canvas, close: () => undefined };
@@ -98,7 +110,7 @@ export function createBrowserCodec(): ImageCodec {
     },
     async encode(src, width, height, mime, quality) {
       const canvas = makeCanvas(width, height);
-      const ctx = canvas.getContext('2d');
+      const ctx = context2d(canvas);
       if (ctx === null) throw new Error('2D canvas unavailable');
       if (mime === 'image/jpeg') {
         ctx.fillStyle = '#ffffff';

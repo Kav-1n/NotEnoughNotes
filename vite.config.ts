@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { CSP_POLICY, formatHeadersFile } from './scripts/csp.ts';
 import { resolvePort } from './scripts/port.ts';
@@ -159,6 +159,10 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@': path.resolve(ROOT_DIR, 'src'),
       },
+      // B10 (R15): ORT's extern-wasm build. The default `onnxruntime-web/wasm` export bundles the 14.8 MB wasm into
+      // `/assets/`, outside the `nen-models` cache; this condition selects `ort.wasm.min.mjs`, which takes the
+      // verified wasm bytes from the recognition worker (`env.wasm.wasmBinary`) and its glue from `/ort/1.31.1/`.
+      conditions: [...defaultClientConditions, 'onnxruntime-web-use-extern-wasm'],
     },
     server: {
       port,
@@ -259,14 +263,17 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [/\/models\//, /\/ort\//, /\/harness\.html$/, /^\/__/],
           runtimeCaching: [
             {
+              // B10's model and ONNX Runtime files. The downloader (src/features/recognition/models.ts) is the only
+              // writer: it stores each file in `nen-models` after its SHA-256 check. This route serves those copies,
+              // offline included, and passes a miss to the network as it is (Range header and all) without storing
+              // the answer. Storing it would let a 200 page from a captive portal leave an unverified copy that
+              // outlives the downloader's clean-up (B10 review, issue 1).
               urlPattern: ({ sameOrigin, url }) =>
                 sameOrigin && (url.pathname.includes('/models/') || url.pathname.includes('/ort/')),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'nen-models',
-                cacheableResponse: {
-                  statuses: [200],
-                },
+                plugins: [{ cacheWillUpdate: () => Promise.resolve(null) }],
               },
             },
           ],

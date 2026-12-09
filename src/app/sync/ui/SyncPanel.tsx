@@ -19,6 +19,7 @@ import { MissingPermissionCard } from './MissingPermissionCard';
 import { ProblemCard } from './ProblemCard';
 import { problemRows, rowsOfferRetry, type ProblemAction } from './problems';
 import styles from './SyncUi.module.css';
+import { BackupExportFooterButton } from '../versions/BackupExportFooterButton'; // B11v
 
 export interface SyncPanelProps {
   readonly controls: SyncControls;
@@ -193,6 +194,7 @@ export function SyncPanel({ controls, onClose }: SyncPanelProps): JSX.Element {
               {t('sync.versionsTitle')}
             </Button>
           )}
+          <BackupExportFooterButton controls={controls} onClose={onClose} /> {/* B11v */}
           {settingsLink === null ? (
             <Button pill data-sync-action="signOut" onClick={openSignOutConfirm}>
               {t('sync.signOut')}

@@ -1,0 +1,9 @@
+/*
+ * B11v: Export backup takes a line of its own in the sync popover's footer row. The popover is at most 320 pt wide,
+ * and three pills in one line cut "Version history" and "Export backup" short; with a full basis the row stacks
+ * Version history, Export backup and Sign out (or Sync settings), each as wide as the popover, at every text size.
+ * `button.` outranks the row's `.footerRow > *` (B11w), whichever order the two sheets load in.
+ */
+button.footerButton {
+  flex: 1 1 100%;
+}

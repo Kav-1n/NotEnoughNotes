@@ -24,7 +24,8 @@ type PresetToolNameKey =
   | 'editor.toolBallpoint'
   | 'editor.toolFountain'
   | 'editor.toolFineliner'
-  | 'editor.toolHighlighter';
+  | 'editor.toolHighlighter'
+  | 'editor.toolPencil';
 
 interface PresetToolMeta {
   readonly icon: IconName;
@@ -37,6 +38,7 @@ const PRESET_TOOL_META: Readonly<Record<string, PresetToolMeta>> = Object.freeze
   fineliner: { icon: 'pen', nameKey: 'editor.toolFineliner' },
   highlighter: { icon: 'highlighter', nameKey: 'editor.toolHighlighter' },
   // region B3x
+  pencil: { icon: 'pencil-line', nameKey: 'editor.toolPencil' },
   // endregion B3x
 });
 
@@ -44,6 +46,7 @@ const PRESET_TOOL_META: Readonly<Record<string, PresetToolMeta>> = Object.freeze
 export function penTypeIcon(penType: string): IconName {
   if (penType === 'fountain') return 'fountain-pen';
   if (penType === 'ballpoint') return 'ballpoint-pen';
+  if (penType === 'pencil') return 'pencil-line';
   return 'pen';
 }
 

@@ -31,6 +31,7 @@ import {
   ERASER_SIZE_RANGE,
   HIGHLIGHTER_WIDTH_RANGE,
   PEN_WIDTH_RANGE,
+  TAPE_WIDTH_RANGE,
   isPenToolId,
   normalizeHex8,
   parsePresets,
@@ -161,7 +162,12 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
   function setStyle(id: ToolId, patch: Partial<StrokeStyle>): void {
     const targetId = id === 'shape' ? state.penType : id;
     const prev = style(targetId);
-    const range = targetId === 'highlighter' ? HIGHLIGHTER_WIDTH_RANGE : PEN_WIDTH_RANGE;
+    const range =
+      targetId === 'highlighter'
+        ? HIGHLIGHTER_WIDTH_RANGE
+        : targetId === 'tape'
+          ? TAPE_WIDTH_RANGE // B3x: tape width range
+          : PEN_WIDTH_RANGE;
     const width =
       patch.width !== undefined && Number.isFinite(patch.width)
         ? Math.min(range.max, Math.max(range.min, patch.width))

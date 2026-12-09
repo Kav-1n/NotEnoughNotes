@@ -502,17 +502,26 @@ test('[APP-1][SYNC-1] boot failure screens (missing IndexedDB and VersionError) 
   const pageVer = await context.newPage();
   try {
     await pageVer.addInitScript(() => {
+      // Override IDBFactory.prototype.open, not an expando on the indexedDB instance: WebKit could drop the
+      // unrooted expando and boot to the library in about 3 of 20 runs (KNOWN_ISSUES "(B2w, T1, Q3)").
       const g = globalThis as unknown as {
-        indexedDB: BrowserIdbFactory;
+        readonly IDBFactory: {
+          readonly prototype: {
+            open: (this: unknown, name: string, version?: number) => BrowserIdbRequest;
+          };
+        };
       };
-      const origOpen = g.indexedDB.open.bind(g.indexedDB);
-      g.indexedDB.open = (name: string, version?: number): BrowserIdbRequest => {
+      const proto = g.IDBFactory.prototype;
+      const origOpen = proto.open;
+      proto.open = function open(this: unknown, name: string, version?: number): BrowserIdbRequest {
         if (name === 'notenoughnotes') {
           const err = new Error('Simulated newer DB version');
           err.name = 'VersionError';
           throw err;
         }
-        return version !== undefined ? origOpen(name, version) : origOpen(name);
+        return version !== undefined
+          ? origOpen.call(this, name, version)
+          : origOpen.call(this, name);
       };
     });
 

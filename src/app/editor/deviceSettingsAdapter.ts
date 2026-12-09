@@ -12,6 +12,10 @@ const keys = [
   'edgeProtection',
   'tools.state',
   'selection.lassoFilters',
+  // B3x
+  'tape.lassoFilter',
+  'zoomBox.magnification',
+  'zoomBox.autoAdvance',
 ] as const;
 
 export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceSettings {
@@ -74,6 +78,30 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     },
     // endregion B3s
     // region B3x
+    get tapeLassoFilter() {
+      return device.get('tape.lassoFilter');
+    },
+    setTapeLassoFilter(enabled) {
+      void device.set('tape.lassoFilter', enabled).catch((error: unknown) => {
+        console.error('[editor] failed to save tape lasso filter', error);
+      });
+    },
+    get zoomBoxMagnification() {
+      return device.get('zoomBox.magnification');
+    },
+    setZoomBoxMagnification(magnification) {
+      void device.set('zoomBox.magnification', magnification).catch((error: unknown) => {
+        console.error('[editor] failed to save zoom box magnification', error);
+      });
+    },
+    get zoomBoxAutoAdvance() {
+      return device.get('zoomBox.autoAdvance');
+    },
+    setZoomBoxAutoAdvance(enabled) {
+      void device.set('zoomBox.autoAdvance', enabled).catch((error: unknown) => {
+        console.error('[editor] failed to save zoom box auto-advance', error);
+      });
+    },
     // endregion B3x
     // region B7
     // endregion B7

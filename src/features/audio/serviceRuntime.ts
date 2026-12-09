@@ -11,13 +11,19 @@ import {
 } from '@/model';
 import { t } from '@/ui/strings';
 import {
+  CODEC_CANDIDATES,
   formatAudioDuration,
+  formatSpokenDuration,
+  INTERRUPTED_PROMPTS_META_KEY,
+  RELOAD_RESUME_MAX_AGE_MS,
   SAVED_TOAST_DURATION_MS,
   WEB_LOCK_PREFIX,
   ZERO_LEVELS,
   type AudioSaveProblem,
   type AudioService,
   type AudioServiceDeps,
+  type AudioStartError,
+  type AudioStartErrorKind,
   type AudioState,
   type FiveBarLevels,
   type InterruptedRecordingPrompt,
@@ -118,6 +124,10 @@ export interface AudioServiceRuntime {
   levels(): FiveBarLevels;
   interruptedFor(notebookId: string): InterruptedRecordingPrompt | null;
   dismissInterrupted(notebookId: string): void;
+  startErrorFor(notebookId: string): AudioStartError | null;
+  dismissStartError(notebookId: string): void;
+  savingWarningFor(notebookId: string): AudioSaveProblem | null;
+  dismissSavingWarning(notebookId: string): void;
   playerDiagnostics(): {
     readonly liveElementCount: number;
     readonly lastTransitionGapMs: number;
@@ -128,6 +138,48 @@ export interface AudioServiceRuntime {
 
 const isValidPlaybackRate = (v: unknown): v is PlaybackRate =>
   v === 0.5 || v === 0.75 || v === 1 || v === 1.25 || v === 1.5 || v === 2;
+
+function errorNameOf(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    return String((err as { readonly name?: unknown }).name);
+  }
+  return '';
+}
+
+function classifyGetUserMediaError(err: unknown): AudioStartErrorKind | 'startFailed' {
+  const name = errorNameOf(err);
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'micBlocked';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'micInUse';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'micMissing';
+  return 'startFailed';
+}
+
+function parsePersistedPrompt(raw: unknown): InterruptedRecordingPrompt | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.notebookId !== 'string' ||
+    typeof r.recordingId !== 'string' ||
+    typeof r.title !== 'string' ||
+    typeof r.nextSegmentIndex !== 'number' ||
+    typeof r.priorDurationMs !== 'number'
+  ) {
+    return null;
+  }
+  const reason = r.reason === 'reloaded' ? 'reloaded' : 'backgrounded';
+  const lastSavedAtMs = typeof r.lastSavedAtMs === 'number' ? r.lastSavedAtMs : 0;
+  const offerPlayOnly = r.offerPlayOnly === true;
+  return {
+    notebookId: r.notebookId,
+    recordingId: r.recordingId,
+    title: r.title,
+    nextSegmentIndex: r.nextSegmentIndex,
+    priorDurationMs: r.priorDurationMs,
+    reason,
+    lastSavedAtMs,
+    ...(offerPlayOnly ? { offerPlayOnly: true } : {}),
+  };
+}
 
 export function createAudioServiceRuntime(
   deps: AudioServiceDeps,
@@ -148,9 +200,75 @@ export function createAudioServiceRuntime(
   let activePlayer: ActivePlaybackHandle | null = null;
   let pendingFinalize: Promise<unknown> = Promise.resolve();
   const interruptedByNotebook = new Map<string, InterruptedRecordingPrompt>();
+  const startErrorByNotebook = new Map<string, AudioStartError>();
+  const savingWarningByNotebook = new Map<string, AudioSaveProblem>();
   const isDisposedNow = (): boolean => disposed;
   const hasActiveRecNow = (): boolean => activeRec !== null;
   const isActivePlayerHandle = (h: ActivePlaybackHandle): boolean => activePlayer === h;
+
+  function persistInterruptedPrompts(): void {
+    if (deps.store.closed) return;
+    const payload: Record<string, InterruptedRecordingPrompt> = {};
+    for (const [nbId, prompt] of interruptedByNotebook.entries()) {
+      payload[nbId] = prompt;
+    }
+    void deps.store
+      .tx(['meta'], 'readwrite', async (tx) => {
+        if (Object.keys(payload).length === 0) {
+          await tx.objectStore('meta').delete(INTERRUPTED_PROMPTS_META_KEY);
+        } else {
+          await tx.objectStore('meta').put(payload, INTERRUPTED_PROMPTS_META_KEY);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  function setInterruptedPrompt(notebookId: string, prompt: InterruptedRecordingPrompt): void {
+    interruptedByNotebook.set(notebookId, prompt);
+    persistInterruptedPrompts();
+  }
+
+  function clearInterruptedPrompt(notebookId: string): boolean {
+    if (!interruptedByNotebook.delete(notebookId)) return false;
+    persistInterruptedPrompts();
+    return true;
+  }
+
+  function setStartError(notebookId: string, kind: AudioStartErrorKind): void {
+    startErrorByNotebook.set(notebookId, { notebookId, kind });
+    const msgKey =
+      kind === 'micBlocked'
+        ? 'audio.micPermissionDenied'
+        : kind === 'micInUse'
+          ? 'audio.micInUse'
+          : kind === 'micMissing'
+            ? 'audio.micMissing'
+            : 'audio.recordingUnsupported';
+    deps.announce?.(t(msgKey));
+    stateEmitter.emit();
+  }
+
+  function showStartFailedToast(
+    notebookId: string,
+    resumePrompt: InterruptedRecordingPrompt | null,
+  ): void {
+    deps.showToast?.({
+      key: 'audio.startFailed',
+      tone: 'danger',
+      icon: 'mic-off',
+      durationMs: SAVED_TOAST_DURATION_MS,
+      action: {
+        key: 'audio.tryAgain',
+        run: () => {
+          if (resumePrompt !== null) {
+            void facade.resumeInterrupted(notebookId);
+          } else {
+            void facade.record(notebookId);
+          }
+        },
+      },
+    });
+  }
 
   function setState(next: AudioState, clockChanged = false): void {
     currentState = next;
@@ -238,14 +356,17 @@ export function createAudioServiceRuntime(
     const rec = activeRec;
     activeRec = null;
     dismissWarningToastOf(rec);
+    savingWarningByNotebook.delete(rec.notebookId);
     const totalMs = Math.max(rec.priorDurationMs, Math.round(rec.session.totalOffsetMs()));
 
-    interruptedByNotebook.set(rec.notebookId, {
+    setInterruptedPrompt(rec.notebookId, {
       notebookId: rec.notebookId,
       recordingId: rec.recordingId,
       title: rec.title,
       nextSegmentIndex: rec.segmentIndex + 1,
       priorDurationMs: totalMs,
+      reason: 'backgrounded',
+      lastSavedAtMs: deps.clock.now(),
     });
 
     releaseWakeLockOf(rec);
@@ -264,9 +385,10 @@ export function createAudioServiceRuntime(
         if (!isDisposedNow()) {
           deps.showToast?.({
             key: 'audio.backgroundSavedToast',
-            params: { duration: formatAudioDuration(totalMs) },
+            params: { duration: formatSpokenDuration(totalMs) },
             tone: 'info',
             icon: 'mic-off',
+            durationMs: SAVED_TOAST_DURATION_MS,
           });
         }
       })
@@ -293,6 +415,17 @@ export function createAudioServiceRuntime(
 
     try {
       const capture = deps.capture ?? createDefaultMediaCaptureAdapter();
+      const isSupported =
+        capture.isRecordingSupported !== undefined
+          ? capture.isRecordingSupported()
+          : CODEC_CANDIDATES.some((c) => capture.isTypeSupported(c.mimeType));
+      if (!isSupported) {
+        if (!isDisposedNow()) {
+          setStartError(notebookId, 'notSupported');
+        }
+        return;
+      }
+
       let stream;
       try {
         stream = await capture.getUserMedia({
@@ -302,13 +435,14 @@ export function createAudioServiceRuntime(
             noiseSuppression: true,
           },
         });
-      } catch {
+      } catch (err) {
         if (!isDisposedNow()) {
-          deps.showToast?.({
-            key: 'audio.micPermissionDenied',
-            tone: 'warning',
-            icon: 'mic-off',
-          });
+          const kind = classifyGetUserMediaError(err);
+          if (kind === 'startFailed') {
+            showStartFailedToast(notebookId, resumePrompt);
+          } else {
+            setStartError(notebookId, kind);
+          }
         }
         return;
       }
@@ -317,93 +451,92 @@ export function createAudioServiceRuntime(
         for (const tr of stream.getTracks()) tr.stop();
         return;
       }
-
-      interruptedByNotebook.delete(notebookId);
 
       const nbDocId = notebookDocId(notebookId);
-      const nbDoc = await deps.docStore.open(nbDocId);
-      if (isDisposedNow()) {
-        deps.docStore.release(nbDocId);
-        for (const tr of stream.getTracks()) tr.stop();
-        return;
-      }
+      let openedDoc = false;
+      let releaseWebLock: (() => void) | null = null;
+      let releaseWakeLock: (() => void) | null = null;
 
-      const nbAcc = notebookOf(nbDoc, deps.model);
-      nbAcc.ensureMeta({ notebookId }, 'system');
-
-      let recordingId: string;
-      let title: string;
-      let segmentIndex: number;
-      let priorDurationMs: number;
-
-      if (resumePrompt !== null) {
-        recordingId = resumePrompt.recordingId;
-        const existing = nbAcc.recordings.get(recordingId);
-        title = existing?.title ?? resumePrompt.title;
-        if (existing === null) {
-          nbAcc.recordings.create({ id: recordingId, title }, AUDIO_ORIGIN);
+      try {
+        const nbDoc = await deps.docStore.open(nbDocId);
+        openedDoc = true;
+        if (isDisposedNow()) {
+          deps.docStore.release(nbDocId);
+          for (const tr of stream.getTracks()) tr.stop();
+          return;
         }
-        segmentIndex = Math.max(resumePrompt.nextSegmentIndex, existing?.segments.length ?? 0);
-        const storedDuration =
-          existing?.segments.reduce((acc, s) => Math.max(acc, s.startMs + s.durationMs), 0) ?? 0;
-        priorDurationMs = Math.max(resumePrompt.priorDurationMs, storedDuration);
-      } else {
-        recordingId = deps.ids.newId();
-        const index = nbAcc.recordings.list({ includeTrashed: true }).length + 1;
-        title = t('audio.defaultTitle', { index });
-        nbAcc.recordings.create({ id: recordingId, title }, AUDIO_ORIGIN);
-        segmentIndex = 0;
-        priorDurationMs = 0;
-      }
 
-      const [releaseWebLock, releaseWakeLock] = await Promise.all([
-        acquireRecordingWebLock(locks, recordingId),
-        deps.bridge.acquireWakeLock('recording').catch(() => () => undefined),
-      ]);
+        const nbAcc = notebookOf(nbDoc, deps.model);
+        nbAcc.ensureMeta({ notebookId }, 'system');
 
-      if (isDisposedNow()) {
-        releaseWakeLock();
-        releaseWebLock();
-        deps.docStore.release(nbDocId);
-        for (const tr of stream.getTracks()) tr.stop();
-        return;
-      }
+        let recordingId: string;
+        let title: string;
+        let segmentIndex: number;
+        let priorDurationMs: number;
+        let needsCreateRow = false;
 
-      let handleRef: ActiveRecordingHandle | null = null;
-      const session = startRecorderSession({
-        store: deps.store,
-        blobStore: deps.blobStore,
-        docStore: deps.docStore,
-        notebook: nbAcc,
-        notebookId,
-        recordingId,
-        segmentIndex,
-        priorDurationMs,
-        clock: deps.clock,
-        capture,
-        stream,
-        onStarted: () => {
-          if (disposed || handleRef === null || activeRec !== handleRef) return;
-          setState(
-            {
-              kind: 'recording',
-              notebookId,
-              recordingId,
-              title: handleRef.title,
-              segmentIndex,
-              elapsedMs: Math.round(session.totalOffsetMs()),
-              started: true,
-              savingProblem: handleRef.savingProblem,
-            },
-            true,
-          );
-          deps.announce?.(
-            resumePrompt !== null ? t('audio.resumedAnnounce') : t('audio.startedAnnounce'),
-          );
-        },
-        onStateTick: () => {
-          if (disposed || handleRef === null || activeRec !== handleRef) return;
-          if (currentState.kind === 'recording') {
+        if (resumePrompt !== null) {
+          recordingId = resumePrompt.recordingId;
+          const existing = nbAcc.recordings.get(recordingId);
+          title = existing?.title ?? resumePrompt.title;
+          needsCreateRow = existing === null;
+          segmentIndex = Math.max(resumePrompt.nextSegmentIndex, existing?.segments.length ?? 0);
+          const storedDuration =
+            existing?.segments.reduce((acc, s) => Math.max(acc, s.startMs + s.durationMs), 0) ?? 0;
+          priorDurationMs = Math.max(resumePrompt.priorDurationMs, storedDuration);
+        } else {
+          recordingId = deps.ids.newId();
+          // Rn8: never repeat a live default recording name after deleting an earlier recording
+          const liveRecs = nbAcc.recordings.list();
+          const liveTitles = new Set(liveRecs.map((r) => r.title));
+          let maxIndex = 0;
+          for (const r of liveRecs) {
+            const m = /^Recording (\d+)$/.exec(r.title.trim());
+            if (m?.[1]) {
+              const n = Number.parseInt(m[1], 10);
+              if (Number.isFinite(n) && n > maxIndex) maxIndex = n;
+            }
+          }
+          let nextIndex = Math.max(maxIndex + 1, liveRecs.length + 1);
+          while (liveTitles.has(t('audio.defaultTitle', { index: nextIndex }))) {
+            nextIndex += 1;
+          }
+          title = t('audio.defaultTitle', { index: nextIndex });
+          needsCreateRow = true;
+          segmentIndex = 0;
+          priorDurationMs = 0;
+        }
+
+        const [acquiredWebLock, acquiredWakeLock] = await Promise.all([
+          acquireRecordingWebLock(locks, recordingId),
+          deps.bridge.acquireWakeLock('recording').catch(() => () => undefined),
+        ]);
+        releaseWebLock = acquiredWebLock;
+        releaseWakeLock = acquiredWakeLock;
+
+        if (isDisposedNow()) {
+          releaseWakeLock();
+          releaseWebLock();
+          deps.docStore.release(nbDocId);
+          for (const tr of stream.getTracks()) tr.stop();
+          return;
+        }
+
+        let handleRef: ActiveRecordingHandle | null = null;
+        const session = startRecorderSession({
+          store: deps.store,
+          blobStore: deps.blobStore,
+          docStore: deps.docStore,
+          notebook: nbAcc,
+          notebookId,
+          recordingId,
+          segmentIndex,
+          priorDurationMs,
+          clock: deps.clock,
+          capture,
+          stream,
+          onStarted: () => {
+            if (disposed || handleRef === null || activeRec !== handleRef) return;
             setState(
               {
                 kind: 'recording',
@@ -412,88 +545,149 @@ export function createAudioServiceRuntime(
                 title: handleRef.title,
                 segmentIndex,
                 elapsedMs: Math.round(session.totalOffsetMs()),
-                started: session.started,
+                started: true,
                 savingProblem: handleRef.savingProblem,
               },
-              false,
+              true,
             );
-          }
-        },
-        onTrackEnded: () => {
-          if (handleRef !== null && activeRec === handleRef) {
-            handleBackgroundInterrupt();
-          }
-        },
-        onWriteProblemChange: (problem) => {
-          if (disposed || handleRef === null || activeRec !== handleRef) return;
-          handleRef.savingProblem = problem;
-          dismissWarningToastOf(handleRef);
-          if (problem !== null) {
-            const dismiss = deps.showToast?.({
-              key: problem === 'quota' ? 'audio.saveWarningQuota' : 'audio.saveWarningError',
-              tone: 'warning',
-              durationMs: 0,
-            });
-            handleRef.dismissWarningToast = dismiss ?? null;
-          }
-          if (currentState.kind === 'recording' || currentState.kind === 'paused') {
-            setState({ ...currentState, savingProblem: problem }, false);
-          }
-        },
-        onPendingCapReached: () => {
-          if (handleRef !== null && activeRec === handleRef) {
-            void stopActiveRecording('cap');
-          }
-        },
-      });
+            deps.announce?.(
+              resumePrompt !== null ? t('audio.resumedAnnounce') : t('audio.startedAnnounce'),
+            );
+          },
+          onStateTick: () => {
+            if (disposed || handleRef === null || activeRec !== handleRef) return;
+            if (currentState.kind === 'recording') {
+              setState(
+                {
+                  kind: 'recording',
+                  notebookId,
+                  recordingId,
+                  title: handleRef.title,
+                  segmentIndex,
+                  elapsedMs: Math.round(session.totalOffsetMs()),
+                  started: session.started,
+                  savingProblem: handleRef.savingProblem,
+                },
+                false,
+              );
+            }
+          },
+          onTrackEnded: () => {
+            if (handleRef !== null && activeRec === handleRef) {
+              handleBackgroundInterrupt();
+            }
+          },
+          onError: () => {
+            if (handleRef !== null && activeRec === handleRef) {
+              void stopActiveRecording('error');
+            }
+          },
+          onWriteProblemChange: (problem) => {
+            if (disposed || handleRef === null || activeRec !== handleRef) return;
+            handleRef.savingProblem = problem;
+            dismissWarningToastOf(handleRef);
+            // RM1: surface storage-full / save warnings via B8 SafetyBanner rather than a blocking durationMs:0 toast
+            if (problem !== null) {
+              savingWarningByNotebook.set(notebookId, problem);
+              deps.announce?.(
+                t(problem === 'quota' ? 'audio.saveWarningQuota' : 'audio.saveWarningError'),
+              );
+            } else {
+              savingWarningByNotebook.delete(notebookId);
+            }
+            if (currentState.kind === 'recording' || currentState.kind === 'paused') {
+              setState({ ...currentState, savingProblem: problem }, false);
+            }
+          },
+          onPendingCapReached: () => {
+            if (handleRef !== null && activeRec === handleRef) {
+              void stopActiveRecording('cap');
+            }
+          },
+        });
 
-      const handle: ActiveRecordingHandle = {
-        notebookId,
-        nbDocId,
-        nbAcc,
-        recordingId,
-        title,
-        segmentIndex,
-        priorDurationMs,
-        session,
-        savingProblem: session.savingProblem,
-        dismissWarningToast: null,
-        releaseWakeLock,
-        releaseWebLock,
-      };
-      handleRef = handle;
-      activeRec = handle;
+        // Only create the recording row and clear notices once the recorder has started cleanly (M5, n3).
+        if (needsCreateRow) {
+          nbAcc.recordings.create({ id: recordingId, title }, AUDIO_ORIGIN);
+        }
+        startErrorByNotebook.delete(notebookId);
+        clearInterruptedPrompt(notebookId);
 
-      setState(
-        {
-          kind: 'recording',
+        const handle: ActiveRecordingHandle = {
           notebookId,
+          nbDocId,
+          nbAcc,
           recordingId,
           title,
           segmentIndex,
-          elapsedMs: Math.round(session.totalOffsetMs()),
-          started: session.started,
-          savingProblem: handle.savingProblem,
-        },
-        true,
-      );
-      if (session.started) {
-        deps.announce?.(
-          resumePrompt !== null ? t('audio.resumedAnnounce') : t('audio.startedAnnounce'),
+          priorDurationMs,
+          session,
+          savingProblem: session.savingProblem,
+          dismissWarningToast: null,
+          releaseWakeLock,
+          releaseWebLock,
+        };
+        handleRef = handle;
+        activeRec = handle;
+
+        setState(
+          {
+            kind: 'recording',
+            notebookId,
+            recordingId,
+            title,
+            segmentIndex,
+            elapsedMs: Math.round(session.totalOffsetMs()),
+            started: session.started,
+            savingProblem: handle.savingProblem,
+          },
+          true,
         );
+        if (session.started) {
+          deps.announce?.(
+            resumePrompt !== null ? t('audio.resumedAnnounce') : t('audio.startedAnnounce'),
+          );
+        }
+      } catch {
+        // M5 (R4): stop all tracks, release locks/doc, leave no empty recording behind, and tell the user.
+        for (const tr of stream.getTracks()) {
+          tr.onended = null;
+          try {
+            tr.stop();
+          } catch {
+            // Ignore track stop errors
+          }
+        }
+        try {
+          releaseWakeLock?.();
+        } catch {
+          // Ignore wake lock release errors
+        }
+        try {
+          releaseWebLock?.();
+        } catch {
+          // Ignore web lock release errors
+        }
+        if (openedDoc) {
+          deps.docStore.release(nbDocId);
+        }
+        if (!isDisposedNow()) {
+          showStartFailedToast(notebookId, resumePrompt);
+        }
       }
     } finally {
       startingRecord = false;
     }
   }
 
-  async function stopActiveRecording(reason: 'manual' | 'cap'): Promise<void> {
+  async function stopActiveRecording(reason: 'manual' | 'cap' | 'error'): Promise<void> {
     if (disposed || activeRec === null) {
       return;
     }
     const rec = activeRec;
     activeRec = null;
     dismissWarningToastOf(rec);
+    savingWarningByNotebook.delete(rec.notebookId);
     releaseWakeLockOf(rec);
     setState({ kind: 'idle' }, true);
 
@@ -548,6 +742,33 @@ export function createAudioServiceRuntime(
         tone: 'danger',
         durationMs: SAVED_TOAST_DURATION_MS,
       });
+      return;
+    }
+
+    if (reason === 'error') {
+      deps.announce?.(t('audio.stoppedAnnounce'));
+      if (hasAnySavedAudio) {
+        deps.showToast?.({
+          key: 'audio.recorderErrorSavedToast',
+          params: { duration: formatAudioDuration(totalSavedMs) },
+          tone: 'warning',
+          icon: 'mic-off',
+          durationMs: SAVED_TOAST_DURATION_MS,
+          action: {
+            key: 'audio.play',
+            run: () => {
+              void facade.play(rec.notebookId, rec.recordingId, 0);
+            },
+          },
+        });
+      } else {
+        deps.showToast?.({
+          key: 'audio.saveErrorToast',
+          tone: 'danger',
+          icon: 'mic-off',
+          durationMs: SAVED_TOAST_DURATION_MS,
+        });
+      }
       return;
     }
 
@@ -649,6 +870,11 @@ export function createAudioServiceRuntime(
       deps.docStore.release(nbDocId);
       setState({ kind: 'idle' }, false);
       return;
+    }
+
+    // Opening or playing the recovered recording clears its one-time reload notice (R1).
+    if (interruptedByNotebook.get(notebookId)?.recordingId === targetEntry.id) {
+      clearInterruptedPrompt(notebookId);
     }
 
     const host = deps.playbackHost ?? createDefaultPlaybackHost();
@@ -881,11 +1107,38 @@ export function createAudioServiceRuntime(
     },
 
     interruptedFor(notebookId) {
-      return interruptedByNotebook.get(notebookId) ?? null;
+      const prompt = interruptedByNotebook.get(notebookId) ?? null;
+      if (prompt === null) return null;
+      const libEntry = deps.library.notebooks.get(notebookId);
+      if (libEntry !== null && isPurgeValid(libEntry)) {
+        clearInterruptedPrompt(notebookId);
+        return null;
+      }
+      return prompt;
     },
 
     dismissInterrupted(notebookId) {
-      if (interruptedByNotebook.delete(notebookId)) {
+      if (clearInterruptedPrompt(notebookId)) {
+        stateEmitter.emit();
+      }
+    },
+
+    startErrorFor(notebookId) {
+      return startErrorByNotebook.get(notebookId) ?? null;
+    },
+
+    dismissStartError(notebookId) {
+      if (startErrorByNotebook.delete(notebookId)) {
+        stateEmitter.emit();
+      }
+    },
+
+    savingWarningFor(notebookId) {
+      return savingWarningByNotebook.get(notebookId) ?? null;
+    },
+
+    dismissSavingWarning(notebookId) {
+      if (savingWarningByNotebook.delete(notebookId)) {
         stateEmitter.emit();
       }
     },
@@ -901,7 +1154,54 @@ export function createAudioServiceRuntime(
     async runBootRecovery(signal) {
       const canRun = (): boolean => !isDisposedNow() && !signal.aborted && !deps.store.closed;
       if (!canRun()) return;
-      await runAudioBootRecovery({
+
+      // 1. Rehydrate device-local interrupted notices (S13 / M6) and drop any whose notebook was deleted (R1).
+      let hydratedAny = false;
+      let hasReloadedNotice = false;
+      try {
+        const saved: unknown = await deps.store.tx(['meta'], 'readonly', (tx) =>
+          tx.objectStore('meta').get(INTERRUPTED_PROMPTS_META_KEY),
+        );
+        if (typeof saved === 'object' && saved !== null) {
+          let pruned = false;
+          const nowMs = deps.clock.now();
+          for (const [nbId, rawPrompt] of Object.entries(saved as Record<string, unknown>)) {
+            const parsed = parsePersistedPrompt(rawPrompt);
+            if (!parsed) {
+              pruned = true;
+              continue;
+            }
+            const libEntry = deps.library.notebooks.get(nbId);
+            if (libEntry === null || isPurgeValid(libEntry)) {
+              pruned = true;
+              continue;
+            }
+            const offerPlayOnly =
+              parsed.reason === 'reloaded' &&
+              parsed.lastSavedAtMs !== undefined &&
+              parsed.lastSavedAtMs > 0 &&
+              nowMs - parsed.lastSavedAtMs > RELOAD_RESUME_MAX_AGE_MS;
+            if (!interruptedByNotebook.has(nbId)) {
+              interruptedByNotebook.set(nbId, {
+                ...parsed,
+                ...(offerPlayOnly ? { offerPlayOnly: true } : {}),
+              });
+              hydratedAny = true;
+              if (parsed.reason === 'reloaded') {
+                hasReloadedNotice = true;
+              }
+            }
+          }
+          if (pruned) {
+            persistInterruptedPrompts();
+          }
+        }
+      } catch {
+        // Ignore meta read errors on boot
+      }
+
+      if (!canRun()) return;
+      const summaries = await runAudioBootRecovery({
         store: deps.store,
         docStore: deps.docStore,
         blobStore: deps.blobStore,
@@ -913,6 +1213,39 @@ export function createAudioServiceRuntime(
         ...(deps.locks !== undefined ? { locks: deps.locks } : {}),
         signal,
       });
+
+      if (!canRun()) return;
+
+      // 2. For every interrupted recording sealed into an existing notebook (trashed included),
+      //    surface a persisted one-time reload notice (R1 / M6).
+      let addedNotice = false;
+      const nowMs = deps.clock.now();
+      for (const summary of summaries) {
+        if (!summary.ownerExists || summary.createdNewNotebook) {
+          continue;
+        }
+        const offerPlayOnly = nowMs - summary.lastChunkAtMs > RELOAD_RESUME_MAX_AGE_MS;
+        setInterruptedPrompt(summary.notebookId, {
+          notebookId: summary.notebookId,
+          recordingId: summary.recordingId,
+          title: summary.title,
+          nextSegmentIndex: summary.nextSegmentIndex,
+          priorDurationMs: summary.totalDurationMs,
+          reason: 'reloaded',
+          lastSavedAtMs: summary.lastChunkAtMs,
+          ...(offerPlayOnly ? { offerPlayOnly: true } : {}),
+        });
+        addedNotice = true;
+        hasReloadedNotice = true;
+      }
+
+      if (hydratedAny || addedNotice) {
+        if (hasReloadedNotice) {
+          // Rn4: announce the R1 reload notice politely to screen readers
+          deps.announce?.(`${t('audio.reloadedBannerTitle')}. ${t('audio.reloadedBannerBody')}`);
+        }
+        stateEmitter.emit();
+      }
     },
 
     async dispose() {

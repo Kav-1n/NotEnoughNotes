@@ -1,10 +1,11 @@
 import { createEmitter } from '@/lib/emitter';
-import type {
-  AudioService,
-  AudioServiceDeps,
-  AudioState,
-  FiveBarLevels,
-  RecordingClock,
+import {
+  INTERRUPTED_PROMPTS_META_KEY,
+  type AudioService,
+  type AudioServiceDeps,
+  type AudioState,
+  type FiveBarLevels,
+  type RecordingClock,
 } from './constants';
 import type { AudioServiceRuntime } from './serviceRuntime';
 
@@ -46,11 +47,17 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
       .quiet(undefined, ac.signal)
       .then(() =>
         ok()
-          ? deps.store.tx(['recChunks'], 'readonly', (t) => t.objectStore('recChunks').count())
-          : 0,
+          ? deps.store.tx(['recChunks', 'meta'], 'readonly', async (t) => {
+              const count = await t.objectStore('recChunks').count();
+              const saved: unknown = await t.objectStore('meta').get(INTERRUPTED_PROMPTS_META_KEY);
+              const hasSaved =
+                typeof saved === 'object' && saved !== null && Object.keys(saved).length > 0;
+              return count > 0 || hasSaved;
+            })
+          : false,
       )
-      .then((n) =>
-        n > 0 && ok()
+      .then((shouldLoad) =>
+        shouldLoad && ok()
           ? load().then((r) => (ok() ? r?.runBootRecovery(ac.signal) : undefined))
           : undefined,
       )
@@ -88,6 +95,10 @@ export function createAudioService(deps: AudioServiceDeps): AudioService {
     interruptedFor: (id) => rt?.interruptedFor(id) ?? null,
     resumeInterrupted: call((r, id: string) => r.resumeInterrupted(id)),
     dismissInterrupted: (id) => rt?.dismissInterrupted(id),
+    startErrorFor: (id) => rt?.startErrorFor(id) ?? null,
+    dismissStartError: (id) => rt?.dismissStartError(id),
+    savingWarningFor: (id) => rt?.savingWarningFor(id) ?? null,
+    dismissSavingWarning: (id) => rt?.dismissSavingWarning(id),
     playerDiagnostics: () => rt?.playerDiagnostics() ?? null,
     dispose: () => {
       if (off) return Promise.resolve();

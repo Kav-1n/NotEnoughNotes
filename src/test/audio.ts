@@ -23,11 +23,14 @@ export interface FakeMediaRecorderHandle extends MediaRecorderLike {
   readonly stopCount: number;
   fireStart(): void;
   emitChunk(data?: Blob | Uint8Array): void;
+  triggerError(ev?: unknown): void;
 }
 
 export interface FakeMediaCaptureOptions {
   readonly supportedMimeTypes?: readonly string[];
   readonly denyPermission?: boolean;
+  readonly getUserMediaError?: Error;
+  readonly createRecorderError?: Error;
   readonly autoFireStart?: boolean;
   readonly autoTimesliceClock?: Clock | undefined;
   readonly emitTailOnStop?: boolean;
@@ -81,6 +84,9 @@ export function createFakeMediaCapture(
 
     getUserMedia(): Promise<MediaStreamLike> {
       getUserMediaCalls += 1;
+      if (options.getUserMediaError !== undefined) {
+        return Promise.reject(options.getUserMediaError);
+      }
       if (denied) {
         return Promise.reject(new DOMException('Microphone permission denied.', 'NotAllowedError'));
       }
@@ -109,6 +115,9 @@ export function createFakeMediaCapture(
     },
 
     createRecorder(_stream, recOptions): MediaRecorderLike {
+      if (options.createRecorderError !== undefined) {
+        throw options.createRecorderError;
+      }
       let state: 'inactive' | 'recording' | 'paused' = 'inactive';
       const resolvedMime = recOptions.mimeType ?? 'audio/webm;codecs=opus';
       let startTimesliceMs: number | undefined;
@@ -172,6 +181,13 @@ export function createFakeMediaCapture(
           const blob =
             raw instanceof Blob ? raw : new Blob([new Uint8Array(raw)], { type: resolvedMime });
           rec.ondataavailable?.({ data: blob });
+        },
+
+        triggerError(ev: unknown = new Event('error')): void {
+          cancelAutoChunk?.();
+          cancelAutoChunk = null;
+          state = 'inactive';
+          rec.onerror?.(ev);
         },
 
         start(timesliceMs?: number): void {

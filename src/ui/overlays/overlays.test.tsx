@@ -315,6 +315,34 @@ describe('src/ui/overlays — OverlayHost, focus return, Escape & closeTopOverla
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('Dialog supports optional role="dialog" and confirmDisabled (B8 fix)', () => {
+    const onClose = vi.fn();
+    const onConfirm = vi.fn();
+
+    render(
+      <Dialog
+        open
+        role="dialog"
+        confirmDisabled
+        onClose={onClose}
+        onConfirm={onConfirm}
+        title="Rename recording"
+        body={<input aria-label="Name" defaultValue="" />}
+        confirmLabel="Save"
+      />,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Rename recording' })).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const saveBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(saveBtn.disabled).toBe(true);
+    fireEvent.click(saveBtn);
+    const input = screen.getByLabelText('Name');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('ToastPill announces politely, enforces >= 8s for action toasts, and pauses on hover/focus (R11)', () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();

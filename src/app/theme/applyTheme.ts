@@ -41,11 +41,68 @@ export function applyThemeToDocument(
   }
 }
 
+function afterTwoFrames(win: Window | null, cb: () => void): () => void {
+  if (!win || typeof win.requestAnimationFrame !== 'function') {
+    cb();
+    return () => undefined;
+  }
+  let raf2: number | null = null;
+  const raf1 = win.requestAnimationFrame(() => {
+    raf2 = win.requestAnimationFrame(cb);
+  });
+  return () => {
+    win.cancelAnimationFrame(raf1);
+    if (raf2 !== null) win.cancelAnimationFrame(raf2);
+  };
+}
+
 export function bindThemeToDocument(doc: Document = document): () => void {
-  const sync = (): void => {
+  const win = doc.defaultView;
+  let cancelFrames: (() => void) | null = null;
+  let lastTheme: ThemePreference = themeStore.getState().theme;
+
+  const suppress = (): void => {
+    cancelFrames?.();
+    const root = doc.documentElement;
+    root.setAttribute('data-theme-switching', 'true');
+    cancelFrames = afterTwoFrames(win, () => {
+      cancelFrames = null;
+      root.removeAttribute('data-theme-switching');
+    });
+  };
+
+  const applyCurrent = (): void => {
     const s = themeStore.getState();
     applyThemeToDocument(s.theme, s.reduceTransparency, doc);
   };
-  sync();
-  return themeStore.subscribe(sync);
+
+  applyCurrent();
+
+  const unsubStore = themeStore.subscribe((next) => {
+    if (next.theme !== lastTheme) {
+      lastTheme = next.theme;
+      suppress();
+    }
+    applyThemeToDocument(next.theme, next.reduceTransparency, doc);
+  });
+
+  const mediaQuery =
+    win && typeof win.matchMedia === 'function'
+      ? win.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+
+  const onMediaChange = (): void => {
+    if (themeStore.getState().theme !== 'system') return;
+    suppress();
+    applyCurrent();
+  };
+
+  mediaQuery?.addEventListener('change', onMediaChange);
+
+  return () => {
+    unsubStore();
+    mediaQuery?.removeEventListener('change', onMediaChange);
+    cancelFrames?.();
+    doc.documentElement.removeAttribute('data-theme-switching');
+  };
 }

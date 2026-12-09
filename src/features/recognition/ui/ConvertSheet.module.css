@@ -1,0 +1,108 @@
+/* The Convert to Text sheet (B10 item 12): the body of a U1 Popover, or of a Sheet in compact width. */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.message {
+  margin: 0;
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  color: var(--text-primary);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--text-footnote-size);
+  line-height: var(--text-footnote-lh);
+  color: var(--text-secondary);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--size-touch-min);
+}
+
+.status > :first-child {
+  flex: 0 0 auto;
+}
+
+.bar {
+  align-self: stretch;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.label {
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-secondary);
+}
+
+/* A multiline field styled as U1's TextField box (U1 has no multiline TextField yet). */
+.textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: calc(var(--size-touch-min) * 2);
+  max-block-size: 40vh;
+  margin: 0;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 1.5px solid var(--border-control);
+  border-radius: var(--radius-md);
+  outline: 0;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-callout-size);
+  line-height: var(--text-callout-lh);
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color var(--motion-micro-duration) var(--motion-micro-ease);
+}
+
+.textarea:focus {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+:root[data-contrast='more'] .textarea {
+  border: 2px solid var(--glass-hc-border);
+}
+
+@media (prefers-contrast: more) {
+  .textarea {
+    border: 2px solid var(--glass-hc-border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .textarea {
+    transition: none;
+  }
+}

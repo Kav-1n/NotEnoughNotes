@@ -207,6 +207,120 @@ export function validateWebManifest(rawJson: string, allFilesSet: ReadonlySet<st
   return errors;
 }
 
+// region B7
+/** `eval(` and `Function(` / `new Function(` as calls, not as part of a longer name (`new FunctionBasedShading(`). */
+const STRING_EVAL_RE = /(?<![\w$.])(?:eval|(?:new\s+)?Function)\s*\(/g;
+/** fontkit's inlined `function-bind` fallback, minified (template literals) or not, read from the call itself. */
+const BIND_POLYFILL_RE = /^Function\s*\(\s*['"`]binder['"`]/;
+/** pdf.js and the PDF feature's chunks (`pdfjs-*`, `pdf-*`, `pdf.worker.min-*`, `PdfHostUi-*`). */
+const PDF_CHUNK_RE = /^assets\/[^/]*pdf[^/]*\.m?js$/i;
+const PDFJS_WORKER_RE = /^assets\/pdf\.worker[^/]*\.m?js$/;
+const EXPORT_WORKER_RE = /^assets\/export-[\w-]+\.m?js$/;
+/** A built `new Worker(new URL('…/export-<hash>.js', …))`, any quotes; group 1 is the chunk's file name. */
+const EXPORT_WORKER_URL_RE =
+  /new Worker\(\s*new URL\(\s*['"`](?:[^'"`]*\/)?(export-[\w-]+\.m?js)['"`]/g;
+const JS_CHUNK_RE = /^assets\/[^/]+\.m?js$/;
+const FONT_CHUNK_RE =
+  /^assets\/(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/;
+/** The export's inline font chunks: Inter, JetBrains Mono and Newsreader in four cuts, Patrick Hand in one. */
+export const EXPORT_FONT_CHUNKS = 13;
+
+interface EvalSite {
+  /** The call with 40 characters either side. */
+  readonly text: string;
+  /** The call is fontkit's `Function('binder', …)`. */
+  readonly polyfill: boolean;
+}
+
+function evalCalls(source: string): EvalSite[] {
+  return [...source.matchAll(STRING_EVAL_RE)].map((m) => ({
+    text: source.slice(Math.max(0, m.index - 40), m.index + 40),
+    polyfill: BIND_POLYFILL_RE.test(source.slice(m.index, m.index + 64)),
+  }));
+}
+
+/** The string evaluation sites in `source`, with 40 characters either side. */
+export function stringEvalSites(source: string): string[] {
+  return evalCalls(source).map((site) => site.text);
+}
+
+/**
+ * String evaluation other than the `function-bind` polyfill that `@pdf-lib/fontkit` 1.1.1 inlines
+ * (`Function.prototype.bind || function bind(…) { … Function('binder', …) … }`): it runs only where `bind` is
+ * missing, which no supported engine is. Without the native check, or with a second polyfill site, every site counts.
+ */
+export function unguardedStringEval(source: string): string[] {
+  const sites = evalCalls(source);
+  const polyfill = sites.filter((site) => site.polyfill);
+  const guarded = polyfill.length <= 1 && /Function\.prototype\.bind\s*\|\|/.test(source);
+  return sites.filter((site) => !(guarded && site.polyfill)).map((site) => site.text);
+}
+
+/**
+ * B7 `[PDF-1]` (ambiguity 53): the header CSP's `script-src` has no `'unsafe-eval'`, so the built pdf.js and PDF
+ * chunks, the export worker chunk and the inline font chunks must never evaluate strings. A chunk that is missing (or
+ * renamed, so it would pass unscanned) fails too: the pdf.js worker and main builds, one export worker, 13 fonts.
+ */
+export function auditStringEval(
+  allFiles: readonly string[],
+  read: (relPath: string) => string,
+): string[] {
+  const errors: string[] = [];
+  const sources = new Map<string, string>();
+  const source = (relPath: string): string => {
+    let text = sources.get(relPath);
+    if (text === undefined) {
+      text = read(relPath);
+      sources.set(relPath, text);
+    }
+    return text;
+  };
+  const pdf = allFiles.filter((f) => PDF_CHUNK_RE.test(f));
+  // The export worker is the `export-*` chunk that a chunk starts with `new Worker(new URL(…))`. A name match alone
+  // is not enough: `src/features/export/index.ts` (the lazy .nen backup loaders) builds to an `export-*` chunk too.
+  const workerUrls = new Set(
+    allFiles
+      .filter((f) => JS_CHUNK_RE.test(f))
+      .flatMap((f) =>
+        [...source(f).matchAll(EXPORT_WORKER_URL_RE)].map((m) => `assets/${m[1] ?? ''}`),
+      ),
+  );
+  const exportWorker = allFiles.filter((f) => EXPORT_WORKER_RE.test(f) && workerUrls.has(f));
+  const fonts = allFiles.filter((f) => FONT_CHUNK_RE.test(f));
+  if (!pdf.some((f) => PDFJS_WORKER_RE.test(f))) {
+    errors.push('Missing the pdf.js worker chunk "assets/pdf.worker*.js" in dist/ (B7, [PDF-1]).');
+  }
+  if (exportWorker.length !== 1) {
+    errors.push(
+      `Expected 1 export worker chunk in dist/ (an "assets/export-*.js" that a chunk starts with new Worker(new URL(…))), found ${String(exportWorker.length)} (B7).`,
+    );
+  }
+  if (fonts.length !== EXPORT_FONT_CHUNKS) {
+    errors.push(
+      `Expected ${String(EXPORT_FONT_CHUNKS)} inline font chunks in dist/assets, found ${String(fonts.length)} (B7).`,
+    );
+  }
+  let pdfjsMain = false;
+  for (const relPath of [...pdf, ...exportWorker, ...fonts]) {
+    const text = source(relPath);
+    if (!PDFJS_WORKER_RE.test(relPath) && text.includes('GlobalWorkerOptions.workerSrc')) {
+      pdfjsMain = true;
+    }
+    for (const site of unguardedStringEval(text)) {
+      errors.push(
+        `${relPath}: evaluates a string (eval or Function), which the header CSP blocks (B7, [PDF-1]): …${site}…`,
+      );
+    }
+  }
+  if (!pdfjsMain) {
+    errors.push(
+      'Missing the pdf.js main build (a pdf chunk with "GlobalWorkerOptions.workerSrc") in dist/ (B7).',
+    );
+  }
+  return errors;
+}
+// endregion B7
+
 function collectFilesRecursively(dir: string, baseDir = dir): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -307,6 +421,12 @@ export function auditDistDirectory(
       errors.push(`Missing required pdf.js asset directory "${requiredPdfPrefix}" in dist/.`);
     }
   }
+
+  errors.push(
+    ...auditStringEval(allFiles, (relPath) =>
+      fs.readFileSync(path.join(distDir, relPath), 'utf-8'),
+    ),
+  ); // B7
 
   for (const relPath of allFiles) {
     const baseName = path.posix.basename(relPath);

@@ -165,6 +165,18 @@ export function assertValidStroke(stroke: StrokeData): void {
       (Number.isFinite(st.nibAngle) && st.nibAngle >= 0 && st.nibAngle < 180),
     'style.nibAngle must be auto or 0 ≤ a < 180',
   );
+  // region C6a
+  // Render flags are `true` or absent (never `false`), so encode(decode(b)) = b holds.
+  const renderFlags: { readonly filled?: unknown; readonly dotted?: unknown } = st;
+  invariant(
+    renderFlags.filled === undefined || renderFlags.filled === true,
+    'style.filled must be true or absent',
+  );
+  invariant(
+    renderFlags.dotted === undefined || renderFlags.dotted === true,
+    'style.dotted must be true or absent',
+  );
+  // endregion C6a
   const s = stroke.samples;
   const n = s.x.length;
   invariant(n >= 1, 'a stroke needs at least one sample');

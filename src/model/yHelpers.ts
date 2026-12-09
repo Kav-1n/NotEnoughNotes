@@ -304,7 +304,16 @@ export function observeDocHlcFields(doc: Y.Doc, hlc: Hlc): void {
       hlc.observe(createdAt);
     }
   }
-  for (const collectionName of ['folders', 'notebooks', 'pages', 'recordings', 'items']) {
+  for (const collectionName of [
+    'folders',
+    'notebooks',
+    'pages',
+    'recordings',
+    'items',
+    // region B3e
+    'elements',
+    // endregion B3e
+  ]) {
     if (!shareKeys.includes(collectionName)) {
       continue;
     }

@@ -59,15 +59,24 @@ const EXTRA_MORE = [
   ['view.zoomFit', 'page', 'crop'],
   ['help.shortcuts', 'help', 'keyboard'],
   // region B3x
+  ['tool.select:tape', 'tools', 'study-tape'],
+  ['zoomBox.toggle', 'tools', 'zoom-window'],
+  ['tape.revealAll', 'page', 'eye'],
+  ['tape.hideAll', 'page', 'eye-off'],
   // endregion B3x
+  // region B3e
+  ['elements.open', 'tools', 'sticker'],
+  // endregion B3e
   // region B6
   // endregion B6
   // region B7
+  ['pdf.insertPages', 'page', 'file-text'],
   // endregion B7
   // region B8
   ['audio.openPlayer', 'tools', 'audio-lines'],
   // endregion B8
   // region B10
+  ['find.inNotebook', 'page', 'file-search'],
   // endregion B10
   // region B14p
   ['tool.select:laser', 'tools', 'laser'],
@@ -121,7 +130,7 @@ export function toolbarItems(
     const fallback: IconName = slot === 'undo' ? 'undo-2' : slot === 'redo' ? 'redo-2' : 'pen';
     let icon: IconName = action.icon && isIconName(action.icon) ? action.icon : fallback;
     if (slot === 'pen') {
-      icon = penTypeIcon(penType);
+      icon = penType === 'pencil' ? 'pencil-line' : penTypeIcon(penType);
     } else if (slot === 'lasso' && selectionFiltersActive) {
       icon = 'lasso-select';
     }

@@ -9,6 +9,8 @@ import {
   type NenDocInput,
   type NenOmittedEntry,
 } from '@/features/export';
+import type { RecognitionClient } from '@/features/recognition'; // B10
+import type { SearchClient } from '@/features/search'; // B10
 import { type Clock, scheduleClockTimer } from '@/lib/clock';
 import { createEmitter, type Emitter, type Unsubscribe } from '@/lib/emitter';
 import { createIdFactory, type IdFactory } from '@/lib/ids';
@@ -129,7 +131,13 @@ export interface TestDeviceSettingValueMap {
   readonly 'library.recoveredDismissed': readonly string[];
   // endregion B9
   // region B10
-  // B10: search / recognition device-only state
+  // B10: the installed handwriting model (`null` until a verified download finishes)
+  readonly 'recognition.model': {
+    readonly id: string;
+    readonly revision: string;
+    readonly bytes: number;
+    readonly installedAt: number;
+  } | null;
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
@@ -138,6 +146,13 @@ export interface TestDeviceSettingValueMap {
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
+  readonly 'appearance.theme': 'system' | 'light' | 'dark';
+  readonly 'appearance.reduceTransparency': boolean;
+  readonly 'tips.enabled': boolean;
+  readonly 'tips.shown': readonly string[];
+  readonly 'onboarding.progress': readonly string[];
+  readonly 'onboarding.completed': boolean;
+  readonly 'onboarding.welcomeCopies': readonly string[];
   // endregion B13
   // region B14
   readonly 'pwa.installDismissed': boolean;
@@ -145,9 +160,13 @@ export interface TestDeviceSettingValueMap {
   // endregion B14
   // region B3x
   // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  readonly 'tape.lassoFilter': boolean;
+  readonly 'zoomBox.magnification': number;
+  readonly 'zoomBox.autoAdvance': boolean;
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state
+  readonly 'pdf.pendingImports': readonly unknown[];
   // endregion B7
 }
 
@@ -236,6 +255,8 @@ export interface TestServices {
   // region B7
   // endregion B7
   // region B10
+  search?: SearchClient;
+  recognition?: RecognitionClient;
   // endregion B10
 }
 
@@ -473,8 +494,20 @@ const TEST_DEVICE_RULES: {
   },
   // endregion B14
   // region B3x
+  'tape.lassoFilter': testBoolRule(true),
+  'zoomBox.magnification': {
+    defaultValue: 2.5,
+    parse: (raw: unknown): number =>
+      typeof raw === 'number' && Number.isFinite(raw) ? Math.min(4, Math.max(1.5, raw)) : 2.5,
+  },
+  'zoomBox.autoAdvance': testBoolRule(true),
   // endregion B3x
   // region B7
+  'pdf.pendingImports': {
+    defaultValue: [],
+    parse: (raw: unknown): readonly unknown[] =>
+      Array.isArray(raw) && raw.length > 0 ? (raw as readonly unknown[]) : [],
+  },
   // endregion B7
   // region B8
   'audio.playbackRate': {
@@ -487,8 +520,54 @@ const TEST_DEVICE_RULES: {
   },
   // endregion B8
   // region B10
+  'recognition.model': {
+    defaultValue: null,
+    parse(raw: unknown) {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+      const r = raw as Record<string, unknown>;
+      return typeof r.id === 'string' &&
+        r.id.length > 0 &&
+        typeof r.revision === 'string' &&
+        r.revision.length > 0 &&
+        typeof r.bytes === 'number' &&
+        Number.isFinite(r.bytes) &&
+        r.bytes >= 0 &&
+        typeof r.installedAt === 'number' &&
+        Number.isFinite(r.installedAt)
+        ? { id: r.id, revision: r.revision, bytes: r.bytes, installedAt: r.installedAt }
+        : null;
+    },
+  },
   // endregion B10
   // region B13
+  'appearance.theme': testEnumRule(['system', 'light', 'dark'] as const, 'system'),
+  'appearance.reduceTransparency': testBoolRule(false),
+  'tips.enabled': testBoolRule(true),
+  'tips.shown': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.progress': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.completed': testBoolRule(false),
+  'onboarding.welcomeCopies': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
   // endregion B13
 };
 

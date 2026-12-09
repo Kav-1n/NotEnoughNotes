@@ -10,18 +10,24 @@
   }
 }
 
-/* Editor overlay anchor: sits in non-writing corner above PageIndicatorPill (76px from bottom) */
+/* Editor overlay anchor: sits in non-writing corner above PageIndicatorPill (76px from bottom) and clears any active B8 banner (RM1) */
 .editorAnchor {
   position: fixed;
   z-index: var(--z-toolbar);
   pointer-events: auto;
-  inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2));
+  inset-block-end: max(
+    calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2)),
+    calc(var(--nen-audio-banner-top, 0px) + var(--space-2))
+  );
   max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
 }
 
 @media (max-width: 743px) {
   .editorAnchor {
-    inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-5));
+    inset-block-end: max(
+      calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-5)),
+      calc(var(--nen-audio-banner-top, 0px) + var(--space-2))
+    );
   }
 }
 
@@ -196,10 +202,51 @@
   white-space: nowrap;
 }
 
+.captionWrapPaused {
+  padding-inline-end: 0;
+}
+
 @media (max-width: 639px) {
-  .captionWrap:not(.captionWrapProblem) {
+  .captionWrap:not(.captionWrapProblem):not(.captionWrapPaused) {
     display: none;
   }
+}
+
+.notebookLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-block-size: var(--size-touch-min);
+  padding-block: 0;
+  padding-inline: var(--space-2);
+  margin-inline-start: calc(-1 * var(--space-1));
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  min-inline-size: 0;
+  max-inline-size: 200px;
+  box-sizing: border-box;
+}
+
+.notebookLinkBtn:hover {
+  background: var(--bg-hover);
+}
+
+.notebookLinkBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.notebookLinkText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
 }
 
 @media (max-width: 399px) {
@@ -306,14 +353,14 @@
   outline-offset: 2px;
 }
 
-/* AudioPlayerBar: min-height 56px, width min(620px, calc(100vw - 40px)), 2 rows at compact */
+/* AudioPlayerBar: min-height 56px, width min(880px, calc(100vw - 40px)), 2 rows at compact (M4) */
 .playerStack {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-1-5);
-  inline-size: min(620px, calc(100vw - (2 * var(--size-edge-band))));
+  inline-size: min(880px, calc(100vw - (2 * var(--size-edge-band))));
   max-inline-size: calc(100vw - (2 * var(--size-edge-band)));
   box-sizing: border-box;
 }
@@ -322,14 +369,108 @@
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  padding-block: var(--space-1);
-  padding-inline: var(--space-3);
+  gap: var(--space-1);
+  min-block-size: var(--size-touch-min);
+  padding-block: 0;
+  padding-inline-start: var(--space-3);
+  padding-inline-end: var(--space-0-5);
   border-radius: var(--radius-full);
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-lh);
   color: var(--text-secondary);
   max-inline-size: 100%;
   box-sizing: border-box;
+}
+
+.tapHintText {
+  padding-block: var(--space-1);
+}
+
+/* Recordings pill (R5): floating Lavender Glass capsule in bottom-start corner above page pill */
+.recordingsPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  min-inline-size: var(--size-touch-min);
+  min-block-size: var(--size-touch-min);
+  block-size: var(--size-touch-min);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-full);
+  font-family: var(--font-ui);
+  font-size: var(--text-footnote-size);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.recordingsPill:hover {
+  background: var(--bg-hover);
+}
+
+.recordingsPill:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.recordingsPillCount {
+  color: var(--text-accent);
+}
+
+@media (max-width: 639px) {
+  .recordingsPill {
+    padding-inline: var(--space-2);
+  }
+  .recordingsPillLabel {
+    display: none;
+  }
+}
+
+/* Mic Help Sheet (R2 / M1) */
+.micHelpBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-lh);
+  color: var(--text-primary);
+}
+
+.micHelpSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.micHelpHeading {
+  margin: 0;
+  font-size: var(--text-headline-size);
+  line-height: var(--text-headline-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.micHelpList {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+}
+
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .playerBar {
@@ -426,19 +567,20 @@
   margin-inline-start: 1px;
 }
 
-/* Scrubber: min-height 44px, role="slider", waveform + 2pt stroke ticks */
+/* Scrubber: min-height 44px, role="slider", waveform + 2pt stroke ticks + 24/28pt thumb (M4) */
 .scrubberWrap {
   display: flex;
   align-items: center;
-  gap: var(--space-1-5);
-  flex: 1 1 140px;
-  min-inline-size: 96px;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-inline-size: 120px;
 }
 
 @media (max-width: 743px) {
   .scrubberWrap {
     order: 4;
-    flex: 1 1 96px;
+    flex: 1 0 100%;
+    min-inline-size: 0;
   }
   .transportRow {
     order: 3;
@@ -456,7 +598,7 @@
   min-inline-size: var(--size-touch-min);
   min-block-size: var(--size-touch-min);
   block-size: var(--size-touch-min);
-  padding-inline: var(--space-1);
+  padding-inline: 14px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -467,6 +609,14 @@
 .scrubberSlider:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.scrubberRail {
+  position: relative;
+  inline-size: 100%;
+  block-size: 18px;
+  display: flex;
+  align-items: center;
 }
 
 .scrubberTrack {
@@ -529,13 +679,50 @@
   position: absolute;
   z-index: 3;
   inset-block-start: 50%;
-  inline-size: 14px;
-  block-size: 14px;
+  inline-size: 24px;
+  block-size: 24px;
   border-radius: var(--radius-full);
   background: var(--bg-surface);
   border: 2px solid var(--accent-solid);
   box-shadow: var(--shadow-sm);
   transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.scrubberSlider:hover .scrubberPlayhead {
+  inline-size: 26px;
+  block-size: 26px;
+  box-shadow:
+    0 0 0 4px var(--bg-selected),
+    var(--shadow-sm);
+}
+
+.scrubberPlayheadDragging {
+  inline-size: 28px;
+  block-size: 28px;
+  box-shadow:
+    0 0 0 5px var(--bg-selected),
+    var(--shadow-md);
+}
+
+.scrubberDragReadout {
+  position: absolute;
+  z-index: 4;
+  inset-block-end: calc(100% + 10px);
+  transform: translateX(-50%);
+  padding-block: var(--space-0-5);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-accent);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -546,12 +733,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
-}
-
-@media (max-width: 479px) {
-  .timeLabel {
-    display: none;
-  }
+  flex-shrink: 0;
 }
 
 .trailingCluster {
@@ -603,17 +785,18 @@
   line-height: var(--text-caption-lh);
 }
 
-/* Selector dropdown menu positioned cleanly above AudioPlayerBar (or below when docked top) */
+/* Selector dropdown menu positioned cleanly above AudioPlayerBar (or below when docked top); opaque surface (n1) */
 .selectorMenu {
   position: absolute;
   z-index: var(--z-popover);
   inset-block-end: calc(100% + var(--space-2));
   inset-inline-start: 0;
-  inline-size: min(300px, 100%);
+  inline-size: min(320px, 100%);
   max-block-size: 280px;
   overflow-y: auto;
   padding: var(--space-1-5);
   border-radius: var(--radius-lg);
+  background: var(--glass-rt-bg);
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);

@@ -1,6 +1,6 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
-import { showToast } from '@/app/status';
+import { showToast } from '@/app/status'; // B4
 import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B11w
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
@@ -10,18 +10,30 @@ import {
   FINELINER_ID,
   FOUNTAIN_ID,
   HIGHLIGHTER_ID,
+  PENCIL_ID, // B3x
   SHAPE_ID,
   createBallpoint,
   createEraser,
   createFineliner,
   createFountain,
   createHighlighter,
+  createPencil, // B3x
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { createTapeExtension, createTapeTool, TAPE_ID } from '@/engine/tape'; // B3x
+import {
+  createZoomBoxAdvanceFilter,
+  createZoomBoxExtension,
+  ZOOM_BOX_FILTER_ID,
+} from '@/engine/zoomBox'; // B3x
 import { install as installAudio } from '@/features/audio';
 import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
+import { installSearchEditor } from '@/features/search'; // B10
+import { installRecognitionEditor } from '@/features/recognition'; // B10
+import { openExport } from '@/features/export/boot'; // B7
+import { installPdfEditor } from '@/features/pdf'; // B7
 import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
 import { AudioOverlayFill, FocusPuckBadgeFill, ResumeBannerFill } from './audio/fills';
@@ -30,13 +42,17 @@ import { HudOverlay } from './hud/HudOverlay'; // B12
 import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
 import { ImagesOverlayFill } from './images/fills';
 import { ColumnFooterSlotFill, PageIndicatorSlotFill, PagesOverlaySlotFill } from './pages'; // B4
+import { ConvertSheetFill, FindBarFill } from './search/fills'; // B10
+import { PDF_OVERLAY_ORDER, PdfOverlayFill } from './pdf'; // B7
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
+import { TapeOptionsPanel, ZoomBoxPane } from './inkExtras'; // B3x
+import { createElementsExtension, ElementsOverlayFill } from './elements'; // B3e
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
-export function installEditor(services: AppServices): () => void {
+function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
   // region B1b
   // endregion B1b
@@ -136,7 +152,37 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B12
   // region B3x
+  cleanups.push(
+    services.tools.register(PENCIL_ID, createPencil),
+    services.tools.register(TAPE_ID, createTapeTool),
+    services.extensions.register('b3x.tape', createTapeExtension),
+    services.extensions.register('b3x.zoomBox', (ctx) =>
+      createZoomBoxExtension(ctx, { contacts: services.scheduler }),
+    ),
+    services.strokeFilters.register(ZOOM_BOX_FILTER_ID, createZoomBoxAdvanceFilter),
+    registerSlotFill('editor.toolOptionsPanel', {
+      id: 'b3x.tapeOptions',
+      order: 25,
+      Component: TapeOptionsPanel,
+    }),
+    registerSlotFill('editor.dockedPane', {
+      id: 'b3x.zoomBoxPane',
+      Component: ZoomBoxPane,
+    }),
+  );
   // endregion B3x
+  // region B3e
+  cleanups.push(
+    services.extensions.register('b3e.elements', (ctx) =>
+      createElementsExtension(ctx, { library: services.library.accessor }),
+    ),
+    registerSlotFill('editor.overlay', {
+      id: 'b3e.elementsOverlay',
+      order: 28,
+      Component: ElementsOverlayFill,
+    }),
+  );
+  // endregion B3e
   // region B6
   const requestSyncBlob = createLateRequestBlob(() => services.sync);
   cleanups.push(
@@ -167,6 +213,25 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B6
   // region B7
+  cleanups.push(
+    installPdfEditor({
+      backgrounds: services.backgrounds,
+      extensions: services.extensions,
+      scheduler: services.scheduler,
+      blobStore: services.blobStore,
+      bridge: services.bridge,
+      idle: services.idle,
+      device: services.device,
+      ids: services.ids,
+      clock: services.clock,
+      openExport,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b7.pdf',
+      order: PDF_OVERLAY_ORDER,
+      Component: PdfOverlayFill,
+    }),
+  );
   // endregion B7
   // region B8
   cleanups.push(
@@ -190,6 +255,16 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B8
   // region B10
+  cleanups.push(
+    installSearchEditor(services),
+    installRecognitionEditor(services),
+    registerSlotFill('editor.overlay', { id: 'b10.findBar', Component: FindBarFill }),
+    registerSlotFill('editor.overlay', {
+      id: 'b10.convertSheet',
+      order: 21,
+      Component: ConvertSheetFill,
+    }),
+  );
   // endregion B10
   // region B14p
   cleanups.push(services.tools.register(LASER_ID, createLaserTool));
@@ -199,6 +274,39 @@ export function installEditor(services: AppServices): () => void {
   // endregion B14p
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
+  };
+}
+
+// B7 (R4): ref-counted installs.
+interface EditorInstallHold {
+  count: number;
+  readonly uninstall: () => void;
+}
+
+const installHolds = new WeakMap<AppServices, EditorInstallHold>();
+
+/**
+ * Installs the editor features (tools, item kinds and their `exportPart`, backgrounds, extensions, editor fills) once
+ * per `services` and counts the holders (B7 R4): the editor route holds them while an engine is mounted, the export
+ * sheet and the PDF backups hold them while they run. The first hold installs, the last release uninstalls, in
+ * either order; each release is idempotent.
+ */
+export function installEditor(services: AppServices): () => void {
+  let hold = installHolds.get(services);
+  if (hold === undefined) {
+    hold = { count: 0, uninstall: installEditorFeatures(services) };
+    installHolds.set(services, hold);
+  }
+  hold.count += 1;
+  const current = hold;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    current.count -= 1;
+    if (current.count > 0) return;
+    if (installHolds.get(services) === current) installHolds.delete(services);
+    current.uninstall();
   };
 }
 

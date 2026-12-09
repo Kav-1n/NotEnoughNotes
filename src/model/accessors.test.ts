@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createIdFactory } from '@/lib/ids';
 import { createFakeClock, installUnhandledRejectionGuard } from '@/test/data';
+// region B3e
+import { fcRuns } from '@/test/sync/arbitraries';
+// endregion B3e
 import {
   createHlc,
   createNotebookHistory,
@@ -30,6 +33,18 @@ import {
   // region B9b
   orderBetween,
   // endregion B9b
+  // region B3e
+  compareHlc,
+  CURRENT_SCHEMA,
+  ElementLimitError,
+  MAX_ELEMENT_BYTES,
+  MAX_ELEMENT_NAME_LENGTH,
+  MAX_ELEMENT_STROKES,
+  MAX_LIBRARY_ELEMENT_BYTES,
+  MAX_LIBRARY_ELEMENTS,
+  observeDocHlcFields,
+  ReadOnlyDocError,
+  // endregion B3e
   type PageChange,
   pageDocId,
   pageOf,
@@ -1305,6 +1320,418 @@ describe('src/model/library — smartViews (B9b)', () => {
   });
 });
 // endregion B9b
+
+// region B3e
+describe('LibraryElementsApi (B3e, INK-10)', () => {
+  const sampleStroke = (tag = 1): Uint8Array => new Uint8Array([1, 2, 3, tag]);
+
+  it('supports CRUD, name sanitization, ordering, diffs, and keeps CURRENT_SCHEMA.lib === 1', () => {
+    expect(CURRENT_SCHEMA.lib).toBe(1);
+    const doc = new Y.Doc({ guid: 'lib' });
+    const { ctx } = makeContext({ deviceId: 'dev-el' });
+    const lib = libraryOf(doc, ctx);
+
+    // Read paths never mutate lib
+    let txCount = 0;
+    doc.on('afterTransaction', () => {
+      txCount += 1;
+    });
+    expect(lib.elements.list()).toEqual([]);
+    expect(lib.elements.get('missing')).toBeNull();
+    expect(txCount).toBe(0);
+
+    const changes: LibraryChange[] = [];
+    const unsub = lib.observe((c) => {
+      changes.push(c);
+    });
+
+    const longName = `  ${'A'.repeat(100)}  `;
+    const e1 = lib.elements.create({
+      name: longName,
+      bounds: { w: 120, h: 60 },
+      strokes: [sampleStroke(1)],
+    });
+    expect(e1.name).toBe('A'.repeat(MAX_ELEMENT_NAME_LENGTH));
+    expect(e1.bounds).toEqual({ w: 120, h: 60 });
+    expect(e1.strokes).toHaveLength(1);
+    expect(e1.strokes[0]).toEqual(sampleStroke(1));
+    expect(changes.at(-1)?.elements).toEqual({ added: [e1.id], updated: [], removed: [] });
+
+    const e2 = lib.elements.create({
+      name: '   ',
+      bounds: { w: 40, h: 30 },
+      strokes: [sampleStroke(2)],
+    });
+    expect(e2.name).toBe('Element');
+    expect(lib.elements.list().map((e) => e.id)).toEqual([e1.id, e2.id]);
+
+    // Update name
+    const renamed = lib.elements.update(e2.id, { name: 'Star' });
+    expect(renamed?.name).toBe('Star');
+    expect(changes.at(-1)?.elements).toEqual({ added: [], updated: [e2.id], removed: [] });
+
+    // Move e2 before e1
+    const earlierOrder = orderBetween(null, e1.order);
+    const moved = lib.elements.move(e2.id, earlierOrder);
+    expect(moved?.order).toBe(earlierOrder);
+    expect(lib.elements.list().map((e) => e.id)).toEqual([e2.id, e1.id]);
+
+    // Delete e1
+    lib.elements.delete(e1.id);
+    expect(lib.elements.get(e1.id)).toBeNull();
+    expect(lib.elements.list().map((e) => e.id)).toEqual([e2.id]);
+    expect(changes.at(-1)?.elements).toEqual({ added: [], updated: [], removed: [e1.id] });
+
+    // Deleting missing id is a no-op
+    const before = changes.length;
+    lib.elements.delete('missing');
+    expect(changes.length).toBe(before);
+
+    // Updating missing id returns null
+    expect(lib.elements.update('missing', { name: 'Nope' })).toBeNull();
+
+    unsub();
+    doc.destroy();
+  });
+
+  it('observes element createdAt HLC via observeDocHlcFields (non-vacuous, Issue 8)', () => {
+    const docA = new Y.Doc({ guid: 'lib' });
+    const { ctx: ctxA, clock: clockA } = makeContext({
+      deviceId: 'dev-a',
+      initialMs: 1_700_000_000_000,
+    });
+    const libA = libraryOf(docA, ctxA);
+    // Write meta first at t=0, then advance A's clock by 60s before creating the element
+    libA.ensureMeta();
+    clockA.advance(60_000);
+    const created = libA.elements.create({
+      name: 'Diagram',
+      bounds: { w: 50, h: 50 },
+      strokes: [sampleStroke(7)],
+    });
+
+    const docB = new Y.Doc({ guid: 'lib' });
+    const { ctx: ctxB } = makeContext({ deviceId: 'dev-b', initialMs: 1_699_999_990_000 });
+    Y.applyUpdateV2(docB, Y.encodeStateAsUpdateV2(docA), REMOTE_ORIGIN);
+    observeDocHlcFields(docB, ctxB.hlc);
+
+    const nextTs = ctxB.hlc.now();
+    expect(compareHlc(nextTs, created.createdAt)).toBeGreaterThan(0);
+
+    docA.destroy();
+    docB.destroy();
+  });
+
+  it('clamps element name to 80 UTF-16 code units without splitting surrogate pairs (Issue 6)', () => {
+    const doc = new Y.Doc({ guid: 'lib' });
+    const { ctx } = makeContext({ deviceId: 'dev-surrogate' });
+    const lib = libraryOf(doc, ctx);
+
+    // 'a' (1 unit) + 40 emojis (80 units) = 81 units; naive slice(0, 80) leaves lone high surrogate 0xD83D at index 79
+    const input = `a${'😀'.repeat(40)}`;
+    const created = lib.elements.create({
+      name: input,
+      bounds: { w: 20, h: 20 },
+      strokes: [sampleStroke(1)],
+    });
+    expect(created.name.length).toBeLessThanOrEqual(MAX_ELEMENT_NAME_LENGTH);
+    const lastCode = created.name.charCodeAt(created.name.length - 1);
+    expect(lastCode < 0xd800 || lastCode > 0xdbff).toBe(true);
+    expect(created.name).toBe(`a${'😀'.repeat(39)}`);
+
+    doc.destroy();
+  });
+
+  it('enforces local creation caps without mutating lib, while synced over-cap data stays readable (E2)', () => {
+    const doc = new Y.Doc({ guid: 'lib' });
+    const { ctx } = makeContext({ deviceId: 'dev-cap' });
+    const lib = libraryOf(doc, ctx);
+
+    // Empty strokes / invalid bounds throw RangeError
+    expect(() =>
+      lib.elements.create({ name: 'Empty', bounds: { w: 10, h: 10 }, strokes: [] }),
+    ).toThrow(RangeError);
+    expect(() =>
+      lib.elements.create({ name: 'Bad', bounds: { w: 0, h: 10 }, strokes: [sampleStroke()] }),
+    ).toThrow(RangeError);
+
+    // Per-element stroke count cap (> 500)
+    const tooManyStrokes = Array.from({ length: MAX_ELEMENT_STROKES + 1 }, () => sampleStroke());
+    let err: unknown;
+    try {
+      lib.elements.create({ name: 'Big', bounds: { w: 10, h: 10 }, strokes: tooManyStrokes });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(RangeError);
+    expect(err).toBeInstanceOf(ElementLimitError);
+    expect((err as ElementLimitError).kind).toBe('tooLarge');
+    expect(lib.elements.list()).toHaveLength(0);
+
+    // Per-element byte cap (> 256 KiB)
+    const bigStroke = new Uint8Array(MAX_ELEMENT_BYTES + 1);
+    try {
+      lib.elements.create({ name: 'Heavy', bounds: { w: 10, h: 10 }, strokes: [bigStroke] });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ElementLimitError);
+    expect((err as ElementLimitError).kind).toBe('tooLarge');
+    expect(lib.elements.list()).toHaveLength(0);
+
+    // Library-wide element count cap (200)
+    for (let i = 0; i < MAX_LIBRARY_ELEMENTS; i++) {
+      lib.elements.create({
+        name: `E${String(i)}`,
+        bounds: { w: 10, h: 10 },
+        strokes: [sampleStroke()],
+      });
+    }
+    expect(lib.elements.list()).toHaveLength(MAX_LIBRARY_ELEMENTS);
+    try {
+      lib.elements.create({
+        name: 'Overflow',
+        bounds: { w: 10, h: 10 },
+        strokes: [sampleStroke()],
+      });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ElementLimitError);
+    expect((err as ElementLimitError).kind).toBe('limitReached');
+    expect(lib.elements.list()).toHaveLength(MAX_LIBRARY_ELEMENTS);
+
+    // Synced data over a cap stays readable and is never deleted
+    const remoteDoc = new Y.Doc({ guid: 'lib' });
+    const { ctx: remoteCtx } = makeContext({ deviceId: 'dev-remote' });
+    const remoteLib = libraryOf(remoteDoc, remoteCtx);
+    remoteLib.elements.create({
+      name: 'Synced201',
+      bounds: { w: 10, h: 10 },
+      strokes: [sampleStroke(9)],
+    });
+    Y.applyUpdateV2(doc, Y.encodeStateAsUpdateV2(remoteDoc), REMOTE_ORIGIN);
+    expect(lib.elements.list()).toHaveLength(MAX_LIBRARY_ELEMENTS + 1);
+
+    doc.destroy();
+    remoteDoc.destroy();
+
+    // Library-wide total byte cap (4 MiB)
+    const byteDoc = new Y.Doc({ guid: 'lib' });
+    const { ctx: byteCtx } = makeContext({ deviceId: 'dev-bytes' });
+    const byteLib = libraryOf(byteDoc, byteCtx);
+    const chunk = new Uint8Array(MAX_ELEMENT_BYTES); // 256 KiB each; 16 = 4 MiB
+    const chunksNeeded = Math.floor(MAX_LIBRARY_ELEMENT_BYTES / MAX_ELEMENT_BYTES);
+    for (let i = 0; i < chunksNeeded; i++) {
+      byteLib.elements.create({
+        name: `C${String(i)}`,
+        bounds: { w: 10, h: 10 },
+        strokes: [chunk],
+      });
+    }
+    try {
+      byteLib.elements.create({
+        name: 'Over4MiB',
+        bounds: { w: 10, h: 10 },
+        strokes: [sampleStroke()],
+      });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ElementLimitError);
+    expect((err as ElementLimitError).kind).toBe('limitReached');
+    byteDoc.destroy();
+  });
+
+  it('preserves unknown map keys on update/move and handles corrupt fields safely (D3) and enforces readOnly (D4)', () => {
+    const doc = new Y.Doc({ guid: 'lib' });
+    const readOnlyIds = new Set<string>();
+    const { ctx } = makeContext({ deviceId: 'dev-d3', readOnlyIds });
+    const lib = libraryOf(doc, ctx);
+
+    const el = lib.elements.create({
+      name: 'Orig',
+      bounds: { w: 80, h: 40 },
+      strokes: [sampleStroke(3)],
+    });
+
+    // Inject unknown field on element Y.Map
+    const rawMap = doc.getMap<unknown>('elements').get(el.id) as Y.Map<unknown>;
+    doc.transact(() => {
+      rawMap.set('futureField', { nested: 42 });
+    }, REMOTE_ORIGIN);
+
+    lib.elements.update(el.id, { name: 'Updated' });
+    lib.elements.move(el.id, orderBetween(null, el.order));
+    expect(rawMap.get('futureField')).toEqual({ nested: 42 });
+    expect(lib.elements.get(el.id)?.strokes).toEqual([sampleStroke(3)]);
+
+    // Corrupt entry reads safely without throwing
+    doc.transact(() => {
+      const bad = new Y.Map<unknown>();
+      bad.set('name', 12345);
+      bad.set('order', '!!!invalid');
+      bad.set('bounds', { w: -5, h: Number.NaN });
+      const arr = new Y.Array<unknown>();
+      arr.push(['not-bytes', sampleStroke(4)]);
+      bad.set('strokes', arr);
+      doc.getMap<unknown>('elements').set('corrupt-el', bad);
+    }, REMOTE_ORIGIN);
+    const readBad = lib.elements.get('corrupt-el');
+    expect(readBad?.name).toBe('Element');
+    expect(readBad?.order).toBe('a0');
+    expect(readBad?.bounds).toEqual({ w: 1, h: 1 });
+    expect(readBad?.strokes).toEqual([sampleStroke(4)]);
+
+    // Read-only mode blocks mutations (D4)
+    readOnlyIds.add('lib');
+    expect(() =>
+      lib.elements.create({ name: 'Blocked', bounds: { w: 10, h: 10 }, strokes: [sampleStroke()] }),
+    ).toThrow(ReadOnlyDocError);
+    expect(() => lib.elements.update(el.id, { name: 'Blocked' })).toThrow(ReadOnlyDocError);
+    expect(() => lib.elements.move(el.id, 'a1')).toThrow(ReadOnlyDocError);
+    expect(() => {
+      lib.elements.delete(el.id);
+    }).toThrow(ReadOnlyDocError);
+
+    doc.destroy();
+  });
+
+  it(
+    'converges two lib peers under concurrent element create/rename/reorder/delete (property, E7)',
+    { timeout: 30_000 },
+    () => {
+      type Op =
+        | { readonly peer: 0 | 1; readonly kind: 'create'; readonly name: string }
+        | {
+            readonly peer: 0 | 1;
+            readonly kind: 'rename';
+            readonly idx: number;
+            readonly name: string;
+          }
+        | {
+            readonly peer: 0 | 1;
+            readonly kind: 'move';
+            readonly idx: number;
+            readonly toFront: boolean;
+          }
+        | { readonly peer: 0 | 1; readonly kind: 'delete'; readonly idx: number };
+
+      const opArb: fc.Arbitrary<Op> = fc.oneof(
+        fc.record({
+          peer: fc.constantFrom<0 | 1>(0, 1),
+          kind: fc.constant<'create'>('create'),
+          name: fc.string({ minLength: 0, maxLength: 12 }),
+        }),
+        fc.record({
+          peer: fc.constantFrom<0 | 1>(0, 1),
+          kind: fc.constant<'rename'>('rename'),
+          idx: fc.integer({ min: 0, max: 5 }),
+          name: fc.string({ minLength: 0, maxLength: 12 }),
+        }),
+        fc.record({
+          peer: fc.constantFrom<0 | 1>(0, 1),
+          kind: fc.constant<'move'>('move'),
+          idx: fc.integer({ min: 0, max: 5 }),
+          toFront: fc.boolean(),
+        }),
+        fc.record({
+          peer: fc.constantFrom<0 | 1>(0, 1),
+          kind: fc.constant<'delete'>('delete'),
+          idx: fc.integer({ min: 0, max: 5 }),
+        }),
+      );
+
+      const numRuns = fcRuns(100);
+      fc.assert(
+        fc.property(
+          fc.array(opArb, { minLength: 1, maxLength: 20 }),
+          fc.array(fc.integer({ min: 0, max: 100 }), { minLength: 1, maxLength: 30 }),
+          fc.array(fc.integer({ min: 0, max: 100 }), { minLength: 1, maxLength: 30 }),
+          (ops, orderA, orderB) => {
+            const docA = new Y.Doc({ guid: 'lib' });
+            const docB = new Y.Doc({ guid: 'lib' });
+            const { ctx: ctxA } = makeContext({ deviceId: 'dev-a' });
+            const { ctx: ctxB } = makeContext({ deviceId: 'dev-b' });
+            const libA = libraryOf(docA, ctxA);
+            const libB = libraryOf(docB, ctxB);
+
+            const updatesA: Uint8Array[] = [];
+            const updatesB: Uint8Array[] = [];
+            docA.on('updateV2', (u: Uint8Array, origin: unknown) => {
+              if (origin !== REMOTE_ORIGIN) updatesA.push(u);
+            });
+            docB.on('updateV2', (u: Uint8Array, origin: unknown) => {
+              if (origin !== REMOTE_ORIGIN) updatesB.push(u);
+            });
+
+            // Seed one shared element so concurrent updates/deletes hit the same id too
+            libA.elements.create({
+              id: 'shared-1',
+              name: 'Shared',
+              bounds: { w: 20, h: 20 },
+              strokes: [sampleStroke(1)],
+            });
+            Y.applyUpdateV2(docB, Y.encodeStateAsUpdateV2(docA), REMOTE_ORIGIN);
+            updatesA.length = 0;
+
+            for (const op of ops) {
+              const lib = op.peer === 0 ? libA : libB;
+              const list = lib.elements.list();
+              if (op.kind === 'create') {
+                lib.elements.create({
+                  name: op.name,
+                  bounds: { w: 30, h: 20 },
+                  strokes: [sampleStroke(op.peer + 2)],
+                });
+              } else if (list.length > 0) {
+                const target = list[op.idx % list.length];
+                const first = list[0];
+                const last = list[list.length - 1];
+                if (target === undefined || first === undefined || last === undefined) {
+                  continue;
+                }
+                if (op.kind === 'rename') {
+                  lib.elements.update(target.id, { name: op.name });
+                } else if (op.kind === 'move') {
+                  const nextOrder = op.toFront
+                    ? orderBetween(null, first.order)
+                    : orderBetween(last.order, null);
+                  lib.elements.move(target.id, nextOrder);
+                } else {
+                  lib.elements.delete(target.id);
+                }
+              }
+            }
+
+            // Deliver a random permutation with duplicates, plus every update at least once (Nit 9)
+            if (updatesA.length > 0) {
+              for (const k of orderA) {
+                const u = updatesA[k % updatesA.length];
+                if (u) Y.applyUpdateV2(docB, u, REMOTE_ORIGIN);
+              }
+              for (const u of updatesA) Y.applyUpdateV2(docB, u, REMOTE_ORIGIN);
+            }
+            if (updatesB.length > 0) {
+              for (const k of orderB) {
+                const u = updatesB[k % updatesB.length];
+                if (u) Y.applyUpdateV2(docA, u, REMOTE_ORIGIN);
+              }
+              for (const u of updatesB) Y.applyUpdateV2(docA, u, REMOTE_ORIGIN);
+            }
+
+            expect(libA.elements.list()).toEqual(libB.elements.list());
+
+            docA.destroy();
+            docB.destroy();
+          },
+        ),
+        { numRuns },
+      );
+    },
+  );
+});
+// endregion B3e
 
 // region B4
 describe('NotebookAccessor.setDefaults (B4 ruling 4)', () => {

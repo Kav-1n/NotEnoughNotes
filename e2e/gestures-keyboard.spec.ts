@@ -502,6 +502,9 @@ test('[GEST-4] the shortcut overlay passes axe on both tabs in light and dark', 
   page,
 }, testInfo) => {
   await openEditor(page);
+  // The first hardware keypress (this ⌘/) queues B13's shortcuts tip, whose toast sits outside any landmark (axe
+  // `region`, a known issue). This test is about the overlay, so tips stay off.
+  await setDevice(page, 'tips.enabled', false);
   const mod = await keymapMod(page);
   for (const scheme of ['light', 'dark'] as const) {
     await setColorScheme(page, scheme);

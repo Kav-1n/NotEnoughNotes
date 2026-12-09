@@ -1,0 +1,37 @@
+/* Import pills: one toast row above the app's ToastPill position, centred, newest at the bottom. */
+.pills {
+  position: fixed;
+  inset-block-end: calc(
+    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
+      var(--size-touch-min) + var(--space-2)
+  );
+  inset-inline: var(--size-edge-band);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.pill {
+  pointer-events: auto;
+}
+
+.passwordForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.filename {
+  margin: var(--space-0);
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.note {
+  margin: var(--space-0);
+  color: var(--text-secondary);
+}

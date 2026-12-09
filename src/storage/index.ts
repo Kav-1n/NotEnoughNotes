@@ -98,3 +98,21 @@ export {
   type TxOptions,
   UnknownDocKindError,
 } from './types';
+// B11v: local version rows (V3), scratch decoding (S5, D3) and copy from decoded docs (V5). Types only: lazy code
+// imports the values by path (`@/storage/versions`, `@/storage/purge`), so this barrel never pulls either module into
+// the library entry (P1 storage barrel rule, 2026-12-08).
+export type {
+  LocalVersion,
+  LocalVersionDoc,
+  LocalVersionDocId,
+  LocalVersionKey,
+  LocalVersionSummary,
+  ScratchDoc,
+  ScratchDocErrorCode,
+} from './versions';
+export type {
+  CopyNotebookFromScratchOptions,
+  ScratchNotebookSource,
+  ScratchPageSource,
+} from './purge';
+// End B11v.

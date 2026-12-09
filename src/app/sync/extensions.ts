@@ -71,4 +71,13 @@ export function resetSyncExtensions(): void {
   pdfBackupExporter.reset();
   versionHistoryEntry.reset();
   syncSettingsLink.reset();
+  backupExportEntry.reset(); // B11v
 }
+
+// B11v: the popover footer's Export backup (coordinator ruling, B11v Deliverable 4). Mirrors `versionHistoryEntry`.
+/** B11v: exports the whole library to a `.nenbackup` file. */
+export type BackupExportEntry = () => void | Promise<void>;
+export const backupExportEntry = createSyncExtension<BackupExportEntry>();
+/** The popover footer shows Export backup only while an entry is registered. */
+export const registerBackupExportEntry = backupExportEntry.register;
+// End B11v.

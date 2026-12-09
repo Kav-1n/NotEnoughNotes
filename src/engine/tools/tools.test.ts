@@ -751,6 +751,29 @@ describe('B3 engine tools', () => {
     }
   });
 
+  it('preset.apply:N shows the stored preset tool icon, pencil-line for a Pencil preset (G1 nit 7)', async () => {
+    const rig = await createRig();
+    try {
+      expect(rig.actions.get('preset.apply:1')?.icon).toBe('pen');
+      rig.prefs.setPreset('preset-a', {
+        tool: TOOL.pencil,
+        color: '#2D2A3AFF',
+        width: 2,
+        stabiliser: 0,
+      });
+      rig.prefs.setPreset('preset-b', {
+        tool: TOOL.fountain,
+        color: '#7151B8FF',
+        width: 3,
+        stabiliser: 0,
+      });
+      const icons = [1, 2].map((n) => rig.actions.get(`preset.apply:${String(n)}`)?.icon);
+      expect(icons.sort()).toEqual(['fountain-pen', 'pencil-line']);
+    } finally {
+      rig.destroy();
+    }
+  });
+
   it('fast-check: undo∘redo is identity through random eraser and snap gestures', async () => {
     const rig = await createRig();
     try {

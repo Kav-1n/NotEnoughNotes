@@ -31,6 +31,9 @@ export function FocusRecordingBadge({ audio }: FocusRecordingBadgeProps): JSX.El
 
   const isPaused = state.kind === 'paused';
   const durationStr = formatAudioDuration(state.elapsedMs);
+  const triggerLabel = isPaused
+    ? t('audio.focusBadgePausedLabel', { duration: durationStr })
+    : t('audio.focusBadgeRecordingLabel', { duration: durationStr });
 
   const onPointerDownGuard = (ev: PointerEvent<HTMLButtonElement>): void => {
     blockedTouchRef.current = isTouchBlockedByPalmGuard(ev);
@@ -62,7 +65,7 @@ export function FocusRecordingBadge({ audio }: FocusRecordingBadgeProps): JSX.El
         type="button"
         className={styles.focusBadgeTrigger}
         aria-expanded={expanded}
-        aria-label={`${durationStr}, ${t('audio.controlsLabel')}`}
+        aria-label={triggerLabel}
         data-testid="nen-focus-recording-toggle"
         onPointerDown={onPointerDownGuard}
         onClick={(ev) => {
@@ -76,6 +79,11 @@ export function FocusRecordingBadge({ audio }: FocusRecordingBadgeProps): JSX.El
             .filter(Boolean)
             .join(' ')}
         />
+        {isPaused ? (
+          <span className={styles.captionStatePaused} aria-hidden="true">
+            {t('audio.paused')}
+          </span>
+        ) : null}
         <bdi>{durationStr}</bdi>
       </button>
 

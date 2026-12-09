@@ -13,6 +13,10 @@ export interface DialogProps {
   readonly confirmLabel: string;
   readonly cancelLabel?: string;
   readonly destructive?: boolean;
+  /** Optional ARIA role (`'alertdialog'` default; `'dialog'` for non-alert forms like rename). // B8 (fix) */
+  readonly role?: 'dialog' | 'alertdialog';
+  /** Disables the confirm action (e.g. when a required rename field is empty). // B8 (fix) */
+  readonly confirmDisabled?: boolean;
   readonly className?: string;
 }
 
@@ -25,6 +29,8 @@ export function Dialog({
   confirmLabel,
   cancelLabel = t('common.cancel'),
   destructive = false,
+  role = 'alertdialog', // B8 (fix)
+  confirmDisabled = false, // B8 (fix)
   className,
 }: DialogProps): JSX.Element | null {
   const id = useId();
@@ -58,7 +64,7 @@ export function Dialog({
     >
       <div
         ref={containerRef}
-        role="alertdialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
@@ -77,7 +83,9 @@ export function Dialog({
           </Button>
           <Button
             variant={destructive ? 'dangerSolid' : 'primary'}
+            disabled={confirmDisabled}
             onClick={() => {
+              if (confirmDisabled) return;
               onConfirm();
               onClose();
             }}
