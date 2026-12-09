@@ -77,36 +77,41 @@ Recorded in `src/design/cssVars.test.ts` (6 files, 22 undefined CSS custom prope
 
 ## E2E Assertions Updated (Ruling 12)
 
-Only exact background/theme-color literals replaced by the new neutral `bg.app` pair (`#F9FAFB` / `#101011`):
-- `e2e/shell.spec.ts:46`: `rgb(248, 247, 252)` → `rgb(249, 250, 251)` (light `bg.app`)
-- `e2e/shell.spec.ts:57`: `rgb(25, 24, 32)` → `rgb(16, 16, 17)` (dark `bg.app`)
-- `e2e/shell.spec.ts:75`: `rgb(248, 247, 252)` → `rgb(249, 250, 251)` (forced light `bg.app`)
+Only exact chrome-token assertions replaced by the new neutral tokens (`bg.app` `#F9FAFB` / `#101011`, `--glass-hc-border` `#111114` / `#F4F4F6`; comments updated for `--glass-rt-border` `#32323c` and `--glass-hc-border`):
+- `e2e/shell.spec.ts:46`: `rgb(248, 247, 252)` → `rgb(249, 250, 251)` (light `--bg-app` `#F9FAFB`)
+- `e2e/shell.spec.ts:57`: `rgb(25, 24, 32)` → `rgb(16, 16, 17)` (dark `--bg-app` `#101011`)
+- `e2e/shell.spec.ts:75`: `rgb(248, 247, 252)` → `rgb(249, 250, 251)` (forced light `--bg-app` `#F9FAFB`)
 - `e2e/pwa-shell.spec.ts:93`: `rgb(248, 247, 252)` / `rgb(25, 24, 32)` → `rgb(249, 250, 251)` / `rgb(16, 16, 17)` (pre-JS splash `expectedBg`; 22px mark radius check untouched)
-- `e2e/pwa-shell.spec.ts:119`: `#F8F7FC` / `#191820` → `#F9FAFB` / `#101011` (`theme-color` meta)
-- `e2e/u1-a11y-and-shell.spec.ts:121,125,139,143`: `#191820` → `#101011`, `#F8F7FC` → `#F9FAFB` (`theme-color` meta in theme-mode test)
+- `e2e/pwa-shell.spec.ts:119`: `#F8F7FC` / `#191820` → `#F9FAFB` / `#101011` (`theme-color` meta, `--bg-app`)
+- `e2e/u1-a11y-and-shell.spec.ts:121,125,139,143`: `#191820` → `#101011`, `#F8F7FC` → `#F9FAFB` (`theme-color` meta in theme-mode test, `--bg-app`)
+- `e2e/b13/settings.spec.ts:141`: `'#191820'` → `'#101011'` (dark `theme-color` meta, `--bg-app`; fix round 1, `61fdb14`)
+- `e2e/b13/settings.spec.ts:170`: `'rgb(25, 24, 32)'` → `'rgb(16, 16, 17)'` (first-rAF dark `<html>` background, `--bg-app`; fix round 1, `61fdb14`)
+- `e2e/u2-presets.spec.ts:664,665,722,723`: `'rgb(245, 243, 250)'` → `'rgb(244, 244, 246)'` (dark high-contrast unselected preset face & add-well border, dark `--glass-hc-border` `#f4f4f6`; fix round 1, `61fdb14`)
+- `e2e/u2-presets.spec.ts:747`: `'rgb(25, 24, 32)'` → `'rgb(17, 17, 20)'` (light high-contrast unselected preset face border, light `--glass-hc-border` `#111114`; fix round 1, `61fdb14`)
+- `e2e/u2-presets.spec.ts:615,701,725`: stale comments updated (`#4b4561` → `#32323c` dark `--glass-rt-border`; `#f5f3fa` → `#f4f4f6` dark `--glass-hc-border`; `#191820` → `#111114` light `--glass-hc-border`; fix round 1, `61fdb14`)
 
 ## Commands & Verification Results
 
-All checks run sequentially in the foreground under `nice -n 10` (no queued heavy runs per early-start ruling):
+Initial build checks (all run sequentially in the foreground under `nice -n 10`; no queued heavy runs per early-start ruling):
 
-1. `npm run tokens && git diff --exit-code src/design/tokens.css src/design/tokens.ts` → **PASS** (0 diff)
-2. `python3 docs/design/tools/contrast.py` → **PASS** (`SUMMARY: 320/320 checks PASSED, 0 FAILED`)
-3. `npm run typecheck` → **PASS** (`All 4 TypeScript projects passed.`)
-4. `npm run lint` → **PASS** (`eslint . --max-warnings 0`, 0 errors, 0 warnings)
-5. `npx vitest run src/design/ scripts/tokens.test.ts scripts/prejs-splash.test.ts scripts/check-dist.test.ts src/app/shell.test.tsx src/features/text/pure.test.ts src/ink/color.test.ts src/ui/strings/strings.test.ts --maxWorkers=2` → **PASS** (`9 passed (9)`, `77 passed (77)` in 6.48s)
-6. `npm run build` → **PASS**
-7. `npm run check:bundle` → **PASS** (all 3 budgets green)
-8. `npm run check:dist` → **PASS**
-9. `npm run build:e2e` → **PASS**
+1. `npm run tokens && git diff --exit-code src/design/tokens.css src/design/tokens.ts` (on `7d51fa7`) → **PASS** (0 diff)
+2. `python3 docs/design/tools/contrast.py` (on `7d51fa7`) → **PASS** (`SUMMARY: 320/320 checks PASSED, 0 FAILED`)
+3. `npm run typecheck` (on `460c017` pre-commit / `460c017`) → **PASS** (`All 4 TypeScript projects passed.`)
+4. `npm run lint` (on `460c017`) → **PASS** (`eslint . --max-warnings 0`, 0 errors, 0 warnings)
+5. `npx vitest run src/design/ scripts/tokens.test.ts scripts/prejs-splash.test.ts scripts/check-dist.test.ts src/app/shell.test.tsx src/features/text/pure.test.ts src/ink/color.test.ts src/ui/strings/strings.test.ts --maxWorkers=2` (on `460c017`) → **PASS** (`9 passed (9)`, `77 passed (77)` in 6.48s)
+6. `npm run build` (on `460c017`) → **PASS**
+7. `npm run check:bundle` (on `460c017`) → **PASS** (all 3 budgets green)
+8. `npm run check:dist` (on `460c017`) → **PASS**
+9. `npm run build:e2e` (on `460c017`) → **PASS**
 10. Playwright (`E2E_PORT=5910 E2E_WORKERS=2`, `--project chromium-landscape`, one spec per command):
-    - `e2e/d4a-tokens.spec.ts` → **PASS** (`5 passed`, 12.3s)
-    - `e2e/shell.spec.ts` → **PASS** (`6 passed`, 13.2s)
-    - `e2e/pwa-shell.spec.ts` → **PASS** (`17 passed`, 31.1s)
-    - `e2e/u1-a11y-and-shell.spec.ts` → **PASS** (`13 passed`, 1.1m)
-    - `e2e/b5-text.spec.ts` → **PASS** (`12 passed, 2 skipped (@layout)`, 35.9s)
-    - `e2e/b3s-selection-fix.spec.ts` → **PASS** (`21 passed`, 56.1s)
-    - `D4_SHOTS=before` on `e2e/d4-shots.spec.ts` (at `63cc156`) → **PASS** (`1 passed`, 8.4s; 11 PNGs)
-    - `D4_SHOTS=after-d4a` on `e2e/d4-shots.spec.ts` (at `4046bc8`) → **PASS** (`1 passed`, 9.7s; 11 PNGs)
+    - `e2e/d4a-tokens.spec.ts` (on `4046bc8`) → **PASS** (`5 passed`, 12.3s)
+    - `e2e/shell.spec.ts` (on `4046bc8`) → **PASS** (`6 passed`, 13.2s)
+    - `e2e/pwa-shell.spec.ts` (on `4046bc8`) → **PASS** (`17 passed`, 31.1s)
+    - `e2e/u1-a11y-and-shell.spec.ts` (on `4046bc8`) → **PASS** (`13 passed`, 1.1m)
+    - `e2e/b5-text.spec.ts` (on `4046bc8`) → **PASS** (`12 passed, 2 skipped (@layout)`, 35.9s)
+    - `e2e/b3s-selection-fix.spec.ts` (on `4046bc8`) → **PASS** (`21 passed`, 56.1s)
+    - `D4_SHOTS=before` on `e2e/d4-shots.spec.ts` (on `63cc156` + harness before Commit 1) → **PASS** (`1 passed`, 8.4s; 11 PNGs)
+    - `D4_SHOTS=after-d4a` on `e2e/d4-shots.spec.ts` (on `4046bc8`) → **PASS** (`1 passed`, 9.7s; 11 PNGs)
 
 ## Screenshots Inspected
 
@@ -114,7 +119,7 @@ Inspected all 22 PNGs in full:
 - Before (`63cc156`): `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/d4a-tokens/.shots/D4/before/` (11 PNGs: `library-light-1180x820`, `library-dark-1180x820`, `library-light-1024x768`, `library-light-820x1180`, `library-drawer-light-820x1180`, `sheet-light-1180x820`, `sheet-dark-1180x820`, `editor-light-1180x820`, `editor-dark-1180x820`, `editor-light-320x800`, `tool-options-light-1180x820`)
 - After D4a (`4046bc8`): `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/d4a-tokens/.shots/D4/after-d4a/` (same 11 PNGs)
 
-**What changed in `after-d4a`:** neutral `#F9FAFB`/`#FCFCFC` (light) and `#101011`/`#202025` (dark) chrome surfaces, opaque panels with crisp `1px` hairlines and zero backdrop blur/bleed-through, `6/8/10 px` radii on token-driven surfaces/inputs/cards/sheets, flatter shadows, Inter Variable UI typography, and pinned pre-D4 brand mark + untouched paper/ink.
+**What changed in `after-d4a`:** neutral `#F9FAFB`/`#FCFCFC` (light) and `#101011`/`#202025` (dark) chrome surfaces, opaque panels with crisp `1px` hairlines and zero backdrop blur/bleed-through, `6/8/10 px` radii on token-driven surfaces/inputs/cards/sheets, flatter shadows, and pinned pre-D4 brand mark + untouched paper/ink. (The Linux before/after shots cannot visually show the `Inter Variable` UI font change because the pre-D4 stack `-apple-system, BlinkMacSystemFont, Inter Variable, ...` already fell through to Inter on Linux; the font stack change is verified by `scripts/tokens.test.ts` `--font-ui` order, `e2e/d4a-tokens.spec.ts` computed `fontFamily`, and the review's Chromium/WebKit `FontFace.status === 'loaded'` precache/offline probes.)
 
 **Differences remaining for D4b and D4c (component CSS intentionally untouched in D4a):**
 - **D4b closes:** converting the pinned Library sidebar at `≥ 1024 pt` from a floating inset card to a flush full-height docked column (`100dvh`, `1px` inline-end `--border-subtle` hairline, `2px` in HC), removing `--glass-inner-highlight` from shadow lists, and fixing the 7 undefined CSS variables in `SmartViews.module.css`.
@@ -135,4 +140,64 @@ Inspected all 22 PNGs in full:
 
 ## Open Issues & CP-19 Follow-Up
 
-- None blocking. Per the early-start coordinator ruling, after CP-19 (feature-complete) merges B3e, B10, B7, and the B8 fixes: merge the integration branch, add any new undefined CSS custom properties they introduce to `KNOWN_UNDEFINED`, confirm `frozenPalette.fixture.json` still matches unchanged, and re-run the checks.
+- None blocking. Per the early-start coordinator ruling, after CP-19 (feature-complete) merges B3e, B10, B7, and the B8 fixes: merge the integration branch, add any new undefined CSS custom properties they introduce to `KNOWN_UNDEFINED` (and B8's two runtime vars `--nen-audio-banner-top` / `--nen-editor-bottom-clearance` to `RUNTIME_SET_VARS`), confirm `frozenPalette.fixture.json` still matches unchanged, and re-run the checks.
+
+---
+
+## Fix round 1 (2026-12-09)
+
+Addressed `docs/notes/D4a-review.md` (`80617fe`): fixed **1 major** (Issue 1), **1 minor** (Issue 2), and **2 nits** (Nit 8, Nit 11). Issues 3–7, 9, and 10 are deferred to `KNOWN_ISSUES` / D4b, D4c, D4d, and Q2 per review §12 (none of their files edited).
+
+### Items Fixed, Tests, and Quoted Failures on `80617fe`
+
+1. **Issue 1 (major, Ruling 12) — `61fdb14` (`e2e/b13/settings.spec.ts`, `e2e/u2-presets.spec.ts`):**
+   - Updated chrome-token assertions from `src/design/tokens.css` (`--bg-app` `#101011`, dark `--glass-hc-border` `#f4f4f6`, light `--glass-hc-border` `#111114`, dark `--glass-rt-border` `#32323c`); listed line-by-line in the Ruling 12 section above.
+   - **Quoted failure 1 (`e2e/b13/settings.spec.ts` on `80617fe`):**
+     `1) [chromium-landscape] › e2e/b13/settings.spec.ts:54:3 › ... › [SET-1] System/Light/Dark persists with theme-color, zero transition animations, first-rAF R6 no-flash, and computed token styles (Rulings 1, 8)` — `e2e/b13/settings.spec.ts:141:53`: `Expected: true / Received: false` (`expect(darkMetas.every((c) => c === '#191820')).toBe(true);`).
+   - **Quoted failure 2 (`e2e/u2-presets.spec.ts` on `80617fe`):**
+     `1) [chromium-landscape] › e2e/u2-presets.spec.ts:536:1 › [TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring specificity` — `e2e/u2-presets.spec.ts:664:35`: `Expected: "rgb(245, 243, 250)" / Received: "rgb(244, 244, 246)"` (`expect(mediaDarkHcBorders.face).toBe('rgb(245, 243, 250)');`).
+   - **Old chrome-value grep audit (`e2e/` and `src/**/*.test.*` for `#191820`, `#F8F7FC`, `#222129`, `#4b4561`, `#2c273c`, `#322f3f`, `#f5f3fa` and their `rgb(...)` forms):**
+     - `src/app/settings/themePersistence.test.ts:238,245` → **Changed** in Issue 2 (`#191820` / `#F8F7FC` → `#101011` / `#F9FAFB`).
+     - `e2e/d4a-tokens.spec.ts:323,325–327` → **Stays** (pinned pre-D4 brand mark dark sheet `rgb(34, 33, 41)` and border `rgb(50, 47, 63)`, Ruling 3).
+     - `e2e/b3-ink.spec.ts:339,369,388`, `e2e/u2-presets.spec.ts:495,545`, `e2e/u2-sheet.spec.ts:50`, `e2e/b3x-ink-extras.spec.ts:527` → **Stays** (frozen Obsidian pen ink `#191820FF`/`#191820` and Night Slate dark paper `[34, 33, 41, 255]`).
+     - `src/ink/*.test.ts`, `src/engine/**/*.test.ts`, `src/features/**/*.test.ts`, `src/model/accessors.test.ts:589`, `src/ui/overlays/overlays.test.tsx:809`, `src/app/editor/**/*.test.*`, `src/app/onboarding/**/*.test.*` → **Stays** (frozen Obsidian ink `#191820`/`#191820FF`, Night Slate paper `#222129`, or sample text-box defaults).
+     - Zero other stale chrome literals remain.
+
+2. **Issue 2 (minor) — `a0d2474` (`public/theme-hint.js`, `src/app/settings/themePersistence.test.ts`):**
+   - Updated `public/theme-hint.js:6` to `'#101011' : '#F9FAFB'`, updated `themePersistence.test.ts:238,245`, and added a new test case reading `public/theme-hint.js` via `@/test/nodeFs` and asserting its two literals equal `THEME_COLORS.dark.bg.app` and `THEME_COLORS.light.bg.app`.
+   - **Quoted failure (new test against old `public/theme-hint.js` on `61fdb14`):**
+     `FAIL |node| src/app/settings/themePersistence.test.ts > ... > public/theme-hint.js theme-color literals match THEME_COLORS.dark.bg.app and THEME_COLORS.light.bg.app` — `src/app/settings/themePersistence.test.ts:274:39`: `AssertionError: expected '#191820' to be '#101011' // Object.is equality`.
+
+3. **Nit 8 (nit) — `0e692c6` (`docs/design/tokens.json`, `docs/design/components.md`):**
+   - Recomputed all four ratios via `docs/design/tools/contrast.py`'s `contrast_ratio`: `darkFocusRing` `#D4C4FA` on `#101011` = `11.8414` → `11.84:1` (`tokens.json:434`); `text.secondary` `#4E545C` on `#F9FAFB` = `7.3164` → `7.32:1` (`tokens.json:87`); `icon.primary` `#232529` on `#F9FAFB` = `14.6883` → `14.69:1` (`tokens.json:96`); `SearchField` placeholder (`text.tertiary` `#636A73`) = `4.7783` → `4.78:1` on `bg.surfaceSubtle` `#EDF0F2` and `5.3309` → `5.33:1` on `bg.surface` `#FCFCFC` (`components.md:170`).
+   - Ran `npm run tokens` (0 diff in `src/design/tokens.{css,ts}`) and `npm run tokens:check` (320/320 PASS).
+
+4. **Nit 11 (nit) — this note commit (`docs/notes/D4a.md`):**
+   - Named the exact head for every initial run above and qualified the Linux shot `Inter Variable` statement.
+
+### Fix Round 1 Files Changed (Since `80617fe`)
+
+- `e2e/b13/settings.spec.ts` (`61fdb14`)
+- `e2e/u2-presets.spec.ts` (`61fdb14`)
+- `public/theme-hint.js` (`a0d2474`)
+- `src/app/settings/themePersistence.test.ts` (`a0d2474`)
+- `docs/design/tokens.json` (`0e692c6`)
+- `docs/design/components.md` (`0e692c6`)
+- `docs/notes/D4a.md` (note commit)
+
+### Fix Round 1 Verification Results (All Run on Head `0e692c6`)
+
+1. `npm run tokens && npm run tokens:check` → **PASS** (`Token files match docs/design/tokens.json.`, `SUMMARY: 320/320 checks PASSED, 0 FAILED`)
+2. `npm run typecheck` → **PASS** (`All 4 TypeScript projects passed.`)
+3. `npm run lint` → **PASS** (`eslint . --max-warnings 0`, 0 errors, 0 warnings)
+4. `npx vitest run src/design src/app/settings src/app/theme scripts/tokens.test.ts scripts/prejs-splash.test.ts --maxWorkers=2` → **PASS** (`11 passed (11)`, `40 passed (40)` in 17.48s)
+5. `npm run build && npm run check:bundle && npm run check:dist` → **PASS**:
+   - Initial JS (library entry, gzip): `194,128 B` (`189.6 KB`, unchanged vs `4046bc8`)
+   - Editor chunk JS (gzip): `188,022 B` (`183.6 KB`, unchanged vs `4046bc8`)
+   - Precache raw total (318 files): `6,423,530 B` (`6.13 MB`, unchanged vs `4046bc8`)
+   - `check:dist passed (322 files checked; CSP verified in index.html).`
+6. `npm run build:e2e` → **PASS** (`precache 343 entries (6310.37 KiB)`)
+7. Playwright (`E2E_PORT=5910 E2E_WORKERS=2`, `--project chromium-landscape`, one spec per command):
+   - `e2e/b13/settings.spec.ts` → **PASS** (`7 passed`, 39.5s)
+   - `e2e/u2-presets.spec.ts` → **PASS** (`4 passed`, 37.5s)
+   - `e2e/d4a-tokens.spec.ts` → **PASS** (`5 passed`, 27.3s)
