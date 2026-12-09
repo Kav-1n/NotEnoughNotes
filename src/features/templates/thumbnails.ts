@@ -71,6 +71,11 @@ export interface ThumbnailServiceDeps {
   readonly maxEntries?: number;
   readonly maxBytes?: number;
   readonly workerTimeoutMs?: number;
+  /**
+   * B7 (R5b): holds the editor installs, where the `'pdf'` background registers, for one PDF page render; resolves
+   * with the release. Covers and thumbnails render in the Library too, where no editor holds them.
+   */
+  readonly holdEditorInstalls?: () => Promise<() => void>;
 }
 
 export interface ThumbnailService {
@@ -264,6 +269,16 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
   const workerJobs = new Map<string, PendingWorkerJob>();
   let destroyed = false;
   const isDestroyed = (): boolean => destroyed;
+
+  /** B7 (R5b): one hold of the editor installs for a PDF page render; a failed load renders without them. */
+  const holdPdfInstalls = async (): Promise<(() => void) | null> => {
+    if (!deps.holdEditorInstalls) return null;
+    try {
+      return await deps.holdEditorInstalls();
+    } catch {
+      return null;
+    }
+  };
 
   const bumpGeneration = (pageId: string): number => {
     const next = (pageGenerations.get(pageId) ?? 0) + 1;
@@ -592,6 +607,8 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
 
     let pdfBg: PageBackground | null = null;
+    // B7 (R5b): hold the editor installs for this render; released in `finally`.
+    const releaseInstalls = page.pdf !== undefined ? await holdPdfInstalls() : null;
     if (page.pdf !== undefined) {
       const pdfFactory = deps.backgrounds.current('pdf');
       if (pdfFactory) {
@@ -779,6 +796,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       });
     } finally {
       pdfBg?.destroy();
+      releaseInstalls?.(); // B7 (R5b)
       customBitmap?.close();
       for (const img of imageItems) img.bitmap.close();
     }

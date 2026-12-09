@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createActionRegistry, type ActionContext } from '@/engine/actions';
+import { createActionRegistry, type ActionContext, type ActionRegistry } from '@/engine/actions';
 import type { LibraryActionHandlers } from '../library/actions';
 import {
   APP_ACTION_IDS,
   FIND_ACTION_ID,
+  // region B10
+  FIND_IN_NOTEBOOK_ACTION_ID,
+  // endregion B10
   QUICK_NOTE_ACTION_ID,
   registerAppActions,
   SHORTCUTS_ACTION_ID,
@@ -129,3 +132,68 @@ describe('[GEST-4] registerAppActions', () => {
     again();
   });
 });
+
+// region B10
+/** B10's `find.inNotebook` as the find extension registers it while an editor is mounted (no chord). */
+function findInNotebook(actions: ActionRegistry, enabled: () => boolean = () => true) {
+  const run = vi.fn();
+  const off = actions.register({
+    id: FIND_IN_NOTEBOOK_ACTION_ID,
+    title: 'Find in notebook',
+    group: 'find',
+    enabled,
+    run,
+  });
+  return { run, off };
+}
+
+describe('[SRCH-1] find.open in the editor (B10 ruling R8)', () => {
+  it('runs find.inNotebook in the editor only while it is registered and enabled', async () => {
+    const { actions } = setup();
+    expect(actions.get(FIND_ACTION_ID)?.enabled(EDITOR)).toBe(false);
+
+    let enabled = false;
+    const find = findInNotebook(actions, () => enabled);
+    expect(actions.get(FIND_ACTION_ID)?.enabled(EDITOR)).toBe(false);
+    expect(await actions.invoke(FIND_ACTION_ID, EDITOR)).toBe(false);
+
+    enabled = true;
+    expect(actions.get(FIND_ACTION_ID)?.enabled(EDITOR)).toBe(true);
+    expect(await actions.invoke(FIND_ACTION_ID, EDITOR)).toBe(true);
+    expect(find.run).toHaveBeenCalledTimes(1);
+    expect(find.run.mock.calls[0]?.[0]).toEqual(EDITOR);
+
+    find.off();
+    expect(actions.get(FIND_ACTION_ID)?.enabled(EDITOR)).toBe(false);
+    expect(await actions.invoke(FIND_ACTION_ID, EDITOR)).toBe(false);
+    expect(find.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Library branch: the Library focuses its search and never runs find.inNotebook', async () => {
+    const { actions, library } = setup();
+    const find = findInNotebook(actions);
+    expect(await actions.invoke(FIND_ACTION_ID, LIBRARY)).toBe(false);
+
+    const h = handlers();
+    library.set(h);
+    expect(await actions.invoke(FIND_ACTION_ID, LIBRARY)).toBe(true);
+    expect(h.focusSearch).toHaveBeenCalledTimes(1);
+    expect(find.run).not.toHaveBeenCalled();
+
+    // In the editor the find bar answers, not the Library's handlers.
+    expect(await actions.invoke(FIND_ACTION_ID, EDITOR)).toBe(true);
+    expect(find.run).toHaveBeenCalledTimes(1);
+    expect(h.focusSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays the only ⌘F binding', () => {
+    const { actions } = setup();
+    findInNotebook(actions);
+    const chordF = actions
+      .list()
+      .filter((a) => a.shortcuts?.some((s) => s.key === 'f' && s.mod === true) === true)
+      .map((a) => a.id);
+    expect(chordF).toEqual([FIND_ACTION_ID]);
+  });
+});
+// endregion B10

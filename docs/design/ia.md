@@ -151,7 +151,7 @@ Layouts respond continuously to window width (exposed on root as `data-width="co
 
 ### 4.2 Complete Cross-Screen System States Matrix (D2f R2a–R2n)
 
-> Amended 2026-12-08 (B10 R7): the handwriting model download is ≈ 76 MB (≈ 61 MB model, ≈ 15 MB ONNX Runtime);
+> Amended 2026-12-08 (B10 R7): the handwriting model download is ≈ 83 MB (≈ 68 MB model, ≈ 15 MB ONNX Runtime);
 > the UI shows the manifest's total as `{size}`.
 
 Every state pairs a distinct icon + semantic color + clear plain-language copy (never color alone, zero implementation jargon).
@@ -170,12 +170,13 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 | **S10** | **Moved to Trash on another device** (`R2d`, ARCH §8) | Remote pull moves a recently edited item to Trash | One-time `ToastPill` (`≥ 8 s`, pauses on hover/focus; polite live region) | **`"{title} was moved to Trash on another device"`** · Action: **`Restore`** (permanent path: Library → Trash). | Never vanishes without notice. |
 | **S11** | **Updated in another tab** (`R2e`, ARCH §8) | Another browser tab upgraded local storage | Persistent `SafetyBanner` (`status.info`) until reload | **`"NotEnoughNotes was updated in another tab"`** · *"Reload this tab so your notes stay up to date."* · Action: **`Reload`**. | Never continues writing to a closed connection. |
 | **S12** | **Update available (idle-gated)** (`APP-1`) | New app version waiting — shown **only when idle** | Quiet opaque chrome `SafetyBanner` | *"Update ready"* · *"Reload whenever you're ready. All changes are saved on this iPad."* · Actions: **`Reload`**, **`Later`**. | Never appears or reloads mid-stroke or while recording. |
-| **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording | Non-modal `SafetyBanner` (`status.warning`) | **`"Recording paused when you left the app"`** · **`"Everything up to that point is saved."`** · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
+| **S13** | **Resume recording** (`R2f`, ARCH §8) | App backgrounded or interrupted during recording (persisted on this device only across reloads until acted on) | Non-modal `SafetyBanner` (`status.warning`) | **`"Recording paused when you left the app"`** · **`"Everything up to that point is saved."`** · Actions: **`Resume recording`**, **`Dismiss`**. | Never blocks editing or discards recorded segments. |
+| **S13b** | **Reloaded mid-recording** (B8 uifix R1) | Boot recovery seals an interrupted recording into an existing notebook (trashed included); persisted on this device only until acted on | Non-modal `SafetyBanner` (`status.warning`, `mic-off`) in `editor.banner` | **`"Recording stopped when NotEnoughNotes reloaded"`** · **`"Everything recorded before that is saved."`** · Actions: **`Resume recording`** (or **`Play`** if last saved chunk is > 30 min old at boot), **`Dismiss`**. | Never syncs the notice; drops it if the notebook is deleted. |
 | **S14** | **Recovered content** (`R2h`, D3 16, ARCH §8) | Remote purge with unuploaded local edits, orphan notebook, or interrupted audio chunks | Library items named **`"Recovered {title}"`**, **`"Recovered notebook"`**, or **`"Recovered recording – {date}"`** + one-time `Recovered` badge/banner | Banner: *"Recovered from this iPad — your recent edits were kept safe."* · Actions: **`Move to folder…`** + **`Keep`** (single consistent label everywhere). | Never discards local work on remote purge. |
 | **S15** | **Settings → Sync `off` & Sign-out confirm** (`R2i`) | Not signed in, or user taps Sign out | Settings → Sync card + `Dialog` | Off state: *"Sync is off"* + **`Turn on sync`**. Sign-out confirm: *"Sign out of Google Drive?"* · *"Your notes stay on this iPad. Sync stops until you sign in again."* · **`Sign out`** / **`Cancel`**. | Never deletes local notes on sign-out. |
 | **S16** | **Trash: Delete now & Restore destinations** (`R2k`, D3 33, ADR-0004 §10) | Deleting a single item in Trash or restoring an item | `Dialog` (Delete now) + `ToastPill` (Restore) | Delete now confirm: *"Delete "{title}" permanently?"* · **`"This removes it from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days."`** · **`Delete now`** / **`Cancel`**. Restore toast: *"Restored to {folder}"* or *"Restored to Library because its folder was deleted"*. Trash row shows visible **`Delete now`** text at `≥ 744 pt`. | Never deletes without confirmation. |
 | **S17** | **Import progress & failure** (`PDF-1`) | Importing PDF, images, or `.nen` notebook; encrypted or damaged file | `ToastPill` progress / password `Dialog` / inline error banner | Password: *"This PDF is password-protected"* (*"Kept in memory for this session only — never stored or synced."*). Failure: *"Couldn't import "{filename}" — the file appears damaged or unsupported."* *(Note: the 20 MB limit applies only to single-page custom templates `PAGE-4`, not `PDF-1` imports.)* | Never leaves partial records or persists PDF passwords. |
-| **S18** | **Handwriting model download & recognition progress** (`R2n`, `SRCH-2`) | Opt-in ≈ 76 MB English model download (size from the model manifest); idle recognition indexing | Dedicated card in Settings → Handwriting & States Board (separate from Import error) | Download: *"Downloading English handwriting model · {done} of {total} MB · Runs on this iPad"* + **`Cancel`**. Recognition: *"Recognizing handwriting · {done} of {total} pages"*. | Never downloads without opt-in; never mixed into Import error card. |
+| **S18** | **Handwriting model download & recognition progress** (`R2n`, `SRCH-2`) | Opt-in ≈ 83 MB English model download (size from the model manifest); idle recognition indexing | Dedicated card in Settings → Handwriting & States Board (separate from Import error) | Download: *"Downloading English handwriting model · {done} of {total} MB · Runs on this iPad"* + **`Cancel`**. Recognition: *"Recognizing handwriting · {done} of {total} pages"*. | Never downloads without opt-in; never mixed into Import error card. |
 | **S19** | **Small library & search states** (`R2n`) | Indexing search, deleting a folder, renaming, empty multi-select, editing tags | Inline status / `Dialog` / batch bar / popover | Search indexing: *"Updating search index…"*. Delete folder confirm: *"Move "{folder}" and its {count} notebooks to Trash?"* (**`Move to Trash`** / **`Cancel`**). Rename dialog: title input + **`Save`** / **`Cancel`**. Empty multi-select: *"Select notebooks to move, tag, duplicate, or delete"* (actions disabled). Tag editor: add/remove `#tags` with `44 pt` input and chips. | Never traps focus or uses `< 44 pt` inputs. |
 
 ---
@@ -251,7 +252,7 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 ## 8. String Table (Complete Source for `src/ui/strings/en.ts`)
 
 > Amended 2026-12-08 (B10 R7): B10 changes `search.hwrOptInPrompt`, `settings.hwrPrivacyNote` and
-> `settings.hwrDownload` to take `{size}`, the model manifest's download total in whole MB (≈ 76 MB). Until then these
+> `settings.hwrDownload` to take `{size}`, the model manifest's download total in whole MB (≈ 83 MB). Until then these
 > rows keep today's text: `src/ui/strings/strings.test.ts` checks this table against `en.ts` verbatim, so B10 edits
 > the rows and `en.ts` in the same commit.
 
@@ -454,18 +455,20 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `pages.applyAll` | `All pages` |
 | `pages.applyDefault` | `New page default` |
 | `audio.recording` | `Recording` |
-| `audio.linkingInk` | `Lining up with your audio` |
+| `audio.linkingInk` | `Your writing is linked to this audio` |
 | `audio.paused` | `Paused` |
 | `audio.stop` | `Stop recording` |
 | `audio.skipBack` | `Back 15 seconds` |
 | `audio.skipForward` | `Forward 15 seconds` |
 | `audio.tapInkHint` | `Tap any handwritten stroke to jump to that moment` |
 | `audio.savedToast` | `Saved {title} · {duration}` |
-| `audio.backgroundSavedToast` | `Recording saved at {duration} before leaving the app` |
+| `audio.backgroundSavedToast` | `Saved {duration} of audio before you left the app.` |
 | `audio.resumeBannerTitle` | `Recording paused when you left the app` |
 | `audio.resumeBannerBody` | `Everything up to that point is saved.` |
 | `audio.resumeBannerCta` | `Resume recording` |
-| `audio.micPermissionDenied` | `Microphone access is turned off. Turn it on in iPad Settings → Privacy & Security → Microphone.` |
+| `audio.reloadedBannerTitle` | `Recording stopped when NotEnoughNotes reloaded` |
+| `audio.reloadedBannerBody` | `Everything recorded before that is saved.` |
+| `audio.micPermissionDenied` | `Microphone is blocked for this site. In Safari, tap aA → Website Settings → Microphone → Allow.` |
 | `search.filterAll` | `All ({count})` |
 | `search.filterNotebooks` | `Notebooks ({count})` |
 | `search.filterTextPdf` | `Typed & PDF ({count})` |
@@ -474,7 +477,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `search.groupTextPdf` | `Typed text & PDFs` |
 | `search.groupHandwriting` | `Handwriting` |
 | `search.indexing` | `Updating search index…` |
-| `search.hwrOptInPrompt` | `Download the on-device English model (~60 MB) to search handwriting offline.` |
+| `search.hwrOptInPrompt` | `Download the on-device English model ({size}) to search handwriting offline.` |
 | `search.inNotePlaceholder` | `Find in notebook…` |
 | `search.hitCount` | `{current} of {total}` |
 | `sync.off` | `Sync is off` |
@@ -655,8 +658,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.backupImport` | `Import` |
 | `settings.backupExport` | `Export` |
 | `settings.hwrTitle` | `English handwriting model` |
-| `settings.hwrPrivacyNote` | `~60 MB download · Runs on this iPad. Your handwriting never leaves your device.` |
-| `settings.hwrDownload` | `Download (~60 MB)` |
+| `settings.hwrPrivacyNote` | `{size} download · Runs on this iPad. Your handwriting never leaves your device.` |
+| `settings.hwrDownload` | `Download ({size})` |
 | `settings.hwrDownloading` | `Downloading English handwriting model · {done} of {total} MB` |
 | `settings.hwrRecognizing` | `Recognizing handwriting · {done} of {total} pages` |
 | `settings.hwrRemove` | `Remove handwriting model` |

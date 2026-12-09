@@ -46,6 +46,8 @@ export interface TemplatesBootDeps {
     readonly sizes?: readonly LibraryPageSizeRegistration[];
   }) => Unsubscribe;
   readonly registerThumbnailProvider?: () => Unsubscribe;
+  /** B7 (R5b): passed to the thumbnail service; see `ThumbnailServiceDeps.holdEditorInstalls`. */
+  readonly holdEditorInstalls?: () => Promise<() => void>;
 }
 
 const PROCEDURAL_ROWS: readonly (readonly [string, StringKeyWithoutParams, PaperTemplateId])[] = [
@@ -146,6 +148,7 @@ export function bootTemplates(deps: TemplatesBootDeps): Unsubscribe {
       ids: deps.ids,
       bridge: deps.bridge,
       createWorker: deps.createWorker,
+      ...(deps.holdEditorInstalls ? { holdEditorInstalls: deps.holdEditorInstalls } : {}), // B7 (R5b)
     });
   };
   setThumbnailServiceFactory(factory);

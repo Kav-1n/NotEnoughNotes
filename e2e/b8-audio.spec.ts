@@ -2,6 +2,8 @@ import {
   audioState,
   clearToasts,
   countRecChunks,
+  expectToastAbove,
+  expectToastAtDefaultBottom,
   installAudioTestMedia,
   invokeGestureTapAt,
   listRecordings,
@@ -14,6 +16,7 @@ import {
   setDocumentVisibility,
   setFailRecChunkWrites,
   setSuppressAudioData,
+  setToolbarDock,
   startToolbarRecording,
 } from './support/audio.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
@@ -153,7 +156,9 @@ test('[AUD-1] crash-safe 1s chunks, pen-down stamping, pause unstamped, undo iso
   await expect.poll(() => countRecChunks(page)).toBe(0);
   await setDocumentVisibility(page, 'visible');
 
-  await expect(page.getByTestId('nen-toast-pill')).toContainText('Recording saved at');
+  await expect(page.getByTestId('nen-toast-pill')).toContainText(
+    'of audio before you left the app.',
+  );
   await clearToasts(page);
 
   const resumeBanner = page.locator('[data-notice-id="b8.resume"]');
@@ -184,7 +189,7 @@ test('[AUD-1] crash-safe 1s chunks, pen-down stamping, pause unstamped, undo iso
   expect(saved[0]?.segments).toHaveLength(2);
 });
 
-test('[AUD-1] boot recovery (S14) seals mid-recording crash chunks and creates Recovered recording notebook without S13 banner', async ({
+test('[AUD-1] boot recovery (S14) seals mid-recording crash chunks, shows persisted reload notice (R1), and creates Recovered recording notebook for gone notebooks', async ({
   page,
 }, testInfo) => {
   await installAudioTestMedia(page);
@@ -212,11 +217,21 @@ test('[AUD-1] boot recovery (S14) seals mid-recording crash chunks and creates R
   // Post-quiet boot recovery seals all orphan recChunks and deletes them after docStore.flush()
   await expect.poll(() => countRecChunks(page), { timeout: 10000 }).toBe(0);
 
-  // Existing notebook receives its sealed recording; NO S13 background banner is raised
+  // Existing notebook receives its sealed recording AND a one-time persisted reload notice (R1 / M6)
   const recs = await listRecordings(page, notebookId);
   expect(recs).toHaveLength(1);
   expect(recs[0]?.segments).toHaveLength(1);
-  await expect(page.locator('[data-notice-id="b8.resume"]')).toHaveCount(0);
+  const reloadBanner = page.locator('[data-notice-id="b8.reloaded"]');
+  await expect(reloadBanner).toBeVisible({ timeout: 6000 });
+  await expect(reloadBanner).toContainText('Recording stopped when NotEnoughNotes reloaded');
+  await expect(
+    reloadBanner.getByRole('button', { name: 'Resume recording', exact: true }),
+  ).toBeVisible();
+  await shot(page, testInfo, 'm6-reload-banner-light');
+
+  // Dismissing clears the persisted notice permanently
+  await reloadBanner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(reloadBanner).toHaveCount(0);
 
   // Gone notebook's orphan chunk created a "Recovered recording" notebook in Library with "Recovered" badge
   await goHash(page, '#/');
@@ -327,10 +342,10 @@ test('[AUD-2] synced player bar, ink-timed replay overlay, stroke-tap seek (-2s 
     .toBeGreaterThanOrEqual(secondOffset - 2050);
   await pauseAudioPlayback(page);
 
-  // Rename recording via selector dropdown -> D6 undo isolation keeps title intact
+  // Rename recording via selector dropdown -> Dialog role="dialog" (not alertdialog) & D6 undo isolation
   await page.getByTestId('nen-audio-selector').click();
   await page.getByTestId('nen-audio-rename-open').click();
-  const renameDialog = page.getByRole('alertdialog', { name: 'Rename recording' });
+  const renameDialog = page.getByRole('dialog', { name: 'Rename recording' });
   await expect(renameDialog).toBeVisible();
   await renameDialog.getByLabel('Rename recording').fill('Lecture 1 — Thermodynamics');
   await renameDialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -368,8 +383,52 @@ test('[AUD-1][AUD-2] @layout RecordingPill and AudioPlayerBar pass R10 geometry 
   await page.getByTestId('nen-recording-stop').click();
   await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
 
+  // R5: Recordings pill appears in bottom-start corner above page pill and never overlaps it
+  const recPillBtn = page.getByTestId('nen-recordings-pill');
+  await expect(recPillBtn).toBeVisible();
+  const recPillBox = await recPillBtn.boundingBox();
+  const pagePillBox = await page.getByTestId('page-indicator-wrap').boundingBox();
+  expect(recPillBox).not.toBeNull();
+  if (recPillBox) {
+    expect(recPillBox.width).toBeGreaterThanOrEqual(44);
+    expect(recPillBox.height).toBeGreaterThanOrEqual(44);
+    if (pagePillBox) {
+      const overlaps =
+        recPillBox.x < pagePillBox.x + pagePillBox.width &&
+        recPillBox.x + recPillBox.width > pagePillBox.x &&
+        recPillBox.y < pagePillBox.y + pagePillBox.height &&
+        recPillBox.y + recPillBox.height > pagePillBox.y;
+      expect(overlaps).toBe(false);
+    }
+  }
+  await expectGeometryPass(page);
+  await shot(page, testInfo, 'recordings-pill-light');
+
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByTestId('nen-audio-player')).toBeVisible();
+  // R5: Recordings pill hides while player is open
+  await expect(recPillBtn).toHaveCount(0);
+
+  // M4: elapsed/total time visible at every layout (including 320pt slim), and wide scrubber on landscape
+  await expect(page.getByTestId('nen-audio-time')).toBeVisible();
+  const vpSize = page.viewportSize();
+  const playerBox = await page.getByTestId('nen-audio-player').boundingBox();
+  const scrubberBox = await page.getByTestId('nen-audio-scrubber').boundingBox();
+  expect(playerBox).not.toBeNull();
+  expect(scrubberBox).not.toBeNull();
+  if (vpSize && vpSize.width >= 1024 && playerBox && scrubberBox) {
+    expect(scrubberBox.width).toBeGreaterThanOrEqual(300);
+    expect(scrubberBox.width / playerBox.width).toBeGreaterThanOrEqual(0.35);
+  }
+
+  // m5: Escape in recordings menu returns focus to selector; Close returns focus off <body>
+  const selectorBtn = page.getByTestId('nen-audio-selector');
+  await selectorBtn.click();
+  await expect(page.getByRole('menu', { name: 'Recordings' })).toBeVisible();
+  await shot(page, testInfo, 'player-menu-light');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Recordings' })).toHaveCount(0);
+  await expect(selectorBtn).toBeFocused();
 
   await expectGeometryPass(page);
   await expectNoAxeViolations(page);
@@ -380,6 +439,164 @@ test('[AUD-1][AUD-2] @layout RecordingPill and AudioPlayerBar pass R10 geometry 
   await expectGeometryPass(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'layout-player-dark');
+
+  await page.getByTestId('nen-audio-close').click();
+  await expect(page.getByTestId('nen-audio-player')).toHaveCount(0);
+  const focusedTag = await page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as { document?: { activeElement?: { tagName?: string } | null } }
+    ).document;
+    return doc?.activeElement?.tagName ?? 'BODY';
+  });
+  expect(focusedTag).not.toBe('BODY');
+
+  // Rn2: opening the player from the Recordings pill and closing returns focus directly to the pill
+  await recPillBtn.focus();
+  await recPillBtn.click();
+  await expect(page.getByTestId('nen-audio-player')).toBeVisible();
+  await page.getByTestId('nen-audio-close').click();
+  await expect(page.getByTestId('nen-audio-player')).toHaveCount(0);
+  await expect(recPillBtn).toBeFocused();
+  await shot(page, testInfo, 'recordings-pill-dark');
+});
+
+test('[AUD-1][AUD-2] @layout B8 uifix: mic errors (blocked + How to fix, in use), M5 start failure, 320pt toast geometry & paused cues', async ({
+  page,
+}, testInfo) => {
+  await installAudioTestMedia(page);
+  await setColorScheme(page, 'light');
+  const { notebookId } = await openNotebook(page, 1);
+
+  // 1. M1/M3: NotAllowedError -> persistent SafetyBanner with Safari copy + How to fix sheet
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+      __origGetUserMedia?: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    const orig = nav.mediaDevices.getUserMedia;
+    nav.mediaDevices.__origGetUserMedia = orig.bind(nav.mediaDevices);
+    nav.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  });
+  await startToolbarRecording(page);
+  const micBanner = page.locator('[data-notice-id="b8.micError"]');
+  await expect(micBanner).toBeVisible();
+  await expect(micBanner).toContainText('Microphone access is blocked');
+  await expect(micBanner).toContainText('Safari');
+  await expectGeometryPass(page);
+  await shot(page, testInfo, 'mic-blocked-banner-light');
+
+  await micBanner.getByRole('button', { name: 'How to fix', exact: true }).click();
+  const helpSheet = page.getByTestId('nen-audio-mic-help-sheet');
+  await expect(helpSheet).toBeVisible();
+  await expect(helpSheet).toContainText('In Safari');
+  await expect(helpSheet).toContainText('Home Screen');
+  await shot(page, testInfo, 'mic-help-sheet-light');
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await shot(page, testInfo, 'mic-help-sheet-dark');
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+  await page.keyboard.press('Escape');
+  await expect(helpSheet).toHaveCount(0);
+  await micBanner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(micBanner).toHaveCount(0);
+  // Rm2 / Rt4: after dismissing a B8 banner, focus lands on Record audio (>= 744 pt) or canvas main[tabindex] (< 744 pt, no recordings)
+  const vpMic = page.viewportSize();
+  if (vpMic && vpMic.width >= 744) {
+    await expect(page.locator('[data-item-id="record"]')).toBeFocused();
+  } else {
+    await expect(page.locator('main[tabindex]')).toBeFocused();
+  }
+
+  // 2. M2: NotReadableError -> distinct "Microphone is in use" banner
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    nav.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException('Device busy', 'NotReadableError'));
+  });
+  await startToolbarRecording(page);
+  await expect(micBanner).toBeVisible();
+  await expect(micBanner).toContainText('Microphone is in use');
+  await shot(page, testInfo, 'mic-in-use-banner-light');
+  await micBanner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(micBanner).toHaveCount(0);
+  // Rm2 / Rt4: exact focus target after dismissing mic-in-use banner
+  if (vpMic && vpMic.width >= 744) {
+    await expect(page.locator('[data-item-id="record"]')).toBeFocused();
+  } else {
+    await expect(page.locator('main[tabindex]')).toBeFocused();
+  }
+
+  // 3. M5 + ToastPill 320pt wrapping: throwing MediaRecorder cleans up tracks, creates 0 rows, shows >= 8s toast clear of page pill
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+      __origGetUserMedia?: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    if (nav.mediaDevices.__origGetUserMedia) {
+      nav.mediaDevices.getUserMedia = nav.mediaDevices.__origGetUserMedia;
+    }
+    const g = globalThis as unknown as {
+      MediaRecorder: unknown;
+      __origMediaRecorder?: unknown;
+    };
+    g.__origMediaRecorder = g.MediaRecorder;
+    function ThrowingMediaRecorder(): never {
+      throw new DOMException('Encoder unavailable', 'NotSupportedError');
+    }
+    (ThrowingMediaRecorder as unknown as { isTypeSupported: () => boolean }).isTypeSupported = () =>
+      true;
+    g.MediaRecorder = ThrowingMediaRecorder;
+  });
+  await startToolbarRecording(page);
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Couldn’t start recording');
+  expect((await audioState(page)).kind).toBe('idle');
+  expect(await listRecordings(page, notebookId)).toHaveLength(0);
+
+  const toastBox = await toast.boundingBox();
+  const pagePill = await page.getByTestId('page-indicator-wrap').boundingBox();
+  const vp = page.viewportSize();
+  expect(toastBox).not.toBeNull();
+  if (toastBox && vp && vp.width <= 360) {
+    expect(toastBox.width).toBeGreaterThanOrEqual(240);
+  }
+  if (toastBox && pagePill) {
+    const overlaps =
+      toastBox.x < pagePill.x + pagePill.width &&
+      toastBox.x + toastBox.width > pagePill.x &&
+      toastBox.y < pagePill.y + pagePill.height &&
+      toastBox.y + toastBox.height > pagePill.y;
+    expect(overlaps).toBe(false);
+  }
+  await shot(page, testInfo, 'm5-start-failed-toast-light');
+  await clearToasts(page);
+
+  // Restore MediaRecorder and verify m2/m3 paused pill cues at every width
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      MediaRecorder: unknown;
+      __origMediaRecorder?: unknown;
+    };
+    if (g.__origMediaRecorder) {
+      g.MediaRecorder = g.__origMediaRecorder;
+    }
+  });
+  await startToolbarRecording(page);
+  await expect(page.getByTestId('nen-recording-pill')).toBeVisible();
+  await page.getByTestId('nen-recording-pause-resume').click();
+  await expect(page.getByTestId('nen-recording-paused-label')).toBeVisible();
+  await expect(page.getByText('Your writing is linked to this audio')).toHaveCount(0);
+  await shot(page, testInfo, 'rec-pill-paused-light');
+  await page.getByTestId('nen-recording-stop').click();
+  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
 });
 
 test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving pill + warning toast with recovery, and paused-at-boundary player', async ({
@@ -418,11 +635,32 @@ test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving p
   await clearToasts(page);
   await setSuppressAudioData(page, false);
 
-  // 2. M1: Quota failure surfaces persistent warning toast + "Not saving" pill caption, then recovers cleanly
+  // 2. RM1: Quota failure surfaces persistent B8 SafetyBanner + "Not saving" pill caption (no blocking toast),
+  //    and RecordingPill + Pause + Stop stay cleanly above the banner with zero overlap
   await setFailRecChunkWrites(page, true);
   await startToolbarRecording(page);
   await expect(page.getByTestId('nen-recording-not-saving')).toBeVisible({ timeout: 6000 });
-  await expect(toast).toContainText('Storage is full — audio not saving');
+  const quotaBanner = page.locator('[data-notice-id="b8.saveWarning"]');
+  await expect(quotaBanner).toBeVisible({ timeout: 6000 });
+  await expect(quotaBanner).toContainText('Storage is full — audio not saving');
+  await expect(toast).toHaveCount(0);
+
+  await expect
+    .poll(
+      async () => {
+        const [pBox, bBox] = await Promise.all([
+          page.getByTestId('nen-recording-pill').boundingBox(),
+          quotaBanner.boundingBox(),
+        ]);
+        if (!pBox || !bBox) return null;
+        return bBox.y - (pBox.y + pBox.height);
+      },
+      {
+        timeout: 4000,
+        message: 'Expected RecordingPill to sit >= 7.5 pt above quota SafetyBanner',
+      },
+    )
+    .toBeGreaterThanOrEqual(7.5);
 
   await expectGeometryPass(page);
   await shot(page, testInfo, 'not-saving-warning-light');
@@ -435,23 +673,57 @@ test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving p
 
   await setFailRecChunkWrites(page, false);
   await expect(page.getByTestId('nen-recording-not-saving')).toHaveCount(0, { timeout: 6000 });
-  await expect(toast).toHaveCount(0);
+  await expect(quotaBanner).toHaveCount(0);
   await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
 
-  // Split into 2 segments so m2 boundary handoff can be exercised
+  // Split into 2 segments so m2 boundary handoff can be exercised; also verify RM1 & RM2 on S13 banner + toast
   await setDocumentVisibility(page, 'hidden');
   await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
   await setDocumentVisibility(page, 'visible');
+  const s13Banner = page.locator('[data-notice-id="b8.resume"]');
+  await expect(s13Banner).toBeVisible();
+  // RM2: Recordings pill hides while S13 banner is showing
+  await expect(page.getByTestId('nen-recordings-pill')).toHaveCount(0);
+  // RM1 / Rt1: unconditional check that background-saved toast clears the S13 banner by >= 7.5 pt
+  await expect(toast).toBeVisible();
+  await expectToastAbove(page, s13Banner, 'S13 banner');
   await clearToasts(page);
-  await page
-    .locator('[data-notice-id="b8.resume"]')
-    .getByRole('button', { name: 'Resume recording', exact: true })
-    .click();
+  await s13Banner.getByRole('button', { name: 'Resume recording', exact: true }).click();
   await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
   await page.getByTestId('nen-recording-stop').click();
   await expect(toast).toContainText('Saved Recording');
+
+  // RM1 / Rt1: unconditional checks — Saved toast sits >= 7.5 pt above Recordings pill and above opened player
+  await expectToastAbove(page, page.getByTestId('nen-recordings-pill'), 'Recordings pill');
+  await page.getByTestId('nen-recordings-pill').click();
+  await expect(page.getByTestId('nen-audio-player')).toBeVisible();
+  await expect(toast).toBeVisible();
+  await expectToastAbove(page, page.getByTestId('nen-audio-scrubber'), 'player scrubber');
+  await expectToastAbove(page, page.getByTestId('nen-audio-play-pause'), 'player Play/Pause');
+  await shot(page, testInfo, 'toast-with-player-light');
+  await page.getByTestId('nen-audio-close').click();
   await clearToasts(page);
   await expect(toast).toHaveCount(0);
+
+  // RM1 / Rt1 (bottom-docked toolbar at >= 1024): unconditional check that toast clears toolbar by >= 7.5 pt
+  const vpSize = page.viewportSize();
+  if (vpSize && vpSize.width >= 1024) {
+    await setToolbarDock(page, 'bottom');
+    await setSuppressAudioData(page, true);
+    await startToolbarRecording(page);
+    await expect(page.getByTestId('nen-recording-pill')).toBeVisible();
+    await page.getByTestId('nen-recording-stop').click();
+    await expect(toast).toBeVisible();
+    await expectToastAbove(
+      page,
+      page.getByRole('toolbar', { name: 'Writing tools' }),
+      'bottom-docked toolbar',
+    );
+    await shot(page, testInfo, 'dock-bottom-toast-light');
+    await clearToasts(page);
+    await setSuppressAudioData(page, false);
+    await setToolbarDock(page, 'top');
+  }
 
   const recs = await listRecordings(page, notebookId);
   expect(recs).toHaveLength(1);
@@ -483,4 +755,305 @@ test('[AUD-1][AUD-2] @layout B8f fix-round: nothing-recorded toast, not-saving p
   await expectGeometryPass(page);
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'paused-at-boundary-dark');
+});
+
+test('[AUD-1][AUD-2] @layout B8g round-3 clearance matrix: unconditional toast gaps across widths, RM2 per-banner pill hiding, Rm1 effective dock, Rm2 focus target, and Library/Settings reset', async ({
+  page,
+}) => {
+  await installAudioTestMedia(page);
+  await setColorScheme(page, 'light');
+  const { notebookId } = await openNotebook(page, 1);
+
+  const toast = page.getByTestId('nen-toast-pill');
+  const recPill = page.getByTestId('nen-recording-pill');
+  const pauseBtn = page.getByTestId('nen-recording-pause-resume');
+  const stopBtn = page.getByTestId('nen-recording-stop');
+  const recordingsPill = page.getByTestId('nen-recordings-pill');
+
+  const triggerFreshToast = async (): Promise<void> => {
+    await clearToasts(page);
+    await setSuppressAudioData(page, true);
+    await startToolbarRecording(page);
+    await expect(recPill).toBeVisible();
+    await stopBtn.click();
+    await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+    await expect(toast).toBeVisible();
+    await setSuppressAudioData(page, false);
+  };
+
+  // Seed one live recording so Recordings pill renders when idle
+  await startToolbarRecording(page);
+  await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
+  await stopBtn.click();
+  await expect(recordingsPill).toBeVisible();
+  await expect(toast).toBeVisible();
+
+  // 1. Rt1: Toast >= 7.5 pt above RecordingPill, Pause, Stop at 320, 507, 820, 1024, 1180
+  await setSuppressAudioData(page, true);
+  await startToolbarRecording(page);
+  await expect(recPill).toBeVisible();
+  for (const width of [320, 507, 820, 1024, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expectToastAbove(page, recPill, `recording pill @${String(width)}`);
+    await expectToastAbove(page, pauseBtn, `Pause @${String(width)}`);
+    await expectToastAbove(page, stopBtn, `Stop @${String(width)}`);
+  }
+  // Stop emits a fresh 8 s "Nothing was recorded" toast without adding a recording
+  await stopBtn.click();
+  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+  await setSuppressAudioData(page, false);
+  await expect(toast).toBeVisible();
+
+  // 2. Rt1: Toast >= 7.5 pt above Player scrubber & Play/Pause at 320, 507, 820, 1180
+  await recordingsPill.click();
+  await expect(page.getByTestId('nen-audio-player')).toBeVisible();
+  for (const width of [320, 507, 820, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expectToastAbove(
+      page,
+      page.getByTestId('nen-audio-scrubber'),
+      `player scrubber @${String(width)}`,
+    );
+    await expectToastAbove(
+      page,
+      page.getByTestId('nen-audio-play-pause'),
+      `player Play/Pause @${String(width)}`,
+    );
+  }
+  await page.getByTestId('nen-audio-close').click();
+  await expect(recordingsPill).toBeVisible();
+
+  // 3. Rt3 (Rm1 effective dock): at 320 and 507 with dock='bottom', toolbar stays on top and recording pill stays in bottom corner without overlapping
+  await setToolbarDock(page, 'bottom');
+  await setSuppressAudioData(page, true);
+  for (const width of [320, 507]) {
+    await page.setViewportSize({ width, height: 844 });
+    await startToolbarRecording(page);
+    await expect(recPill).toBeVisible();
+    await expect
+      .poll(
+        async () => {
+          const [tBox, pBox] = await Promise.all([
+            page.getByRole('toolbar', { name: 'Writing tools' }).boundingBox(),
+            recPill.boundingBox(),
+          ]);
+          if (!tBox || !pBox) return null;
+          return {
+            toolbarOnTop: tBox.y < 844 / 2,
+            pillOnBottom: pBox.y > 844 / 2,
+            noOverlap: tBox.y + tBox.height <= pBox.y,
+          };
+        },
+        {
+          timeout: 4000,
+          message: `Expected toolbar on top and recording pill in bottom corner without overlap at ${String(width)} pt`,
+        },
+      )
+      .toEqual({ toolbarOnTop: true, pillOnBottom: true, noOverlap: true });
+    await stopBtn.click();
+    await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+  }
+  await setSuppressAudioData(page, false);
+
+  // Rt1: bottom-docked toolbar at 1180 — toast clears bottom-docked toolbar by >= 7.5 pt
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await expect(toast).toBeVisible();
+  await expectToastAbove(
+    page,
+    page.getByRole('toolbar', { name: 'Writing tools' }),
+    'bottom-docked toolbar @1180',
+  );
+  await setToolbarDock(page, 'top');
+
+  // 4. Rt1 + Rt2 + Rt4: micBlocked banner across 320/507/820/1180, RM2 pill hiding, and 320 pt focus to Recordings pill
+  await page.setViewportSize({ width: 320, height: 844 });
+  await triggerFreshToast();
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+      __origGetUserMedia?: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    nav.mediaDevices.__origGetUserMedia ??= nav.mediaDevices.getUserMedia;
+    nav.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  });
+  await startToolbarRecording(page);
+  const micBanner = page.locator('[data-notice-id="b8.micError"]');
+  await expect(micBanner).toBeVisible();
+  await expect(recordingsPill).toHaveCount(0);
+  for (const width of [320, 507, 820, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expectToastAbove(page, micBanner, `micBlocked banner @${String(width)}`);
+  }
+  await page.setViewportSize({ width: 320, height: 844 });
+  await micBanner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(micBanner).toHaveCount(0);
+  await expect(recordingsPill).toBeVisible();
+  await expect(recordingsPill).toBeFocused();
+
+  // 5. Rt1 + Rt2 + Rt4: micInUse banner across 320/507/820/1180, RM2 pill hiding, and >= 744 pt focus to Record audio
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+      __origGetUserMedia?: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    if (nav.mediaDevices.__origGetUserMedia) {
+      nav.mediaDevices.getUserMedia = nav.mediaDevices.__origGetUserMedia;
+    }
+  });
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await triggerFreshToast();
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    nav.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException('Device busy', 'NotReadableError'));
+  });
+  await startToolbarRecording(page);
+  await expect(micBanner).toBeVisible();
+  await expect(recordingsPill).toHaveCount(0);
+  for (const width of [320, 507, 820, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expectToastAbove(page, micBanner, `micInUse banner @${String(width)}`);
+  }
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await micBanner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(micBanner).toHaveCount(0);
+  await expect(recordingsPill).toBeVisible();
+  await expect(page.locator('[data-item-id="record"]')).toBeFocused();
+
+  // Restore getUserMedia
+  await page.evaluate(() => {
+    interface MediaDevicesStub {
+      getUserMedia: () => Promise<unknown>;
+      __origGetUserMedia?: () => Promise<unknown>;
+    }
+    const nav = globalThis.navigator as unknown as { mediaDevices: MediaDevicesStub };
+    if (nav.mediaDevices.__origGetUserMedia) {
+      nav.mediaDevices.getUserMedia = nav.mediaDevices.__origGetUserMedia;
+    }
+  });
+
+  // 6. Rt1: quota banner with RecordingPill above it, and toast above RecordingPill across 320/507/820/1180
+  await triggerFreshToast();
+  await setFailRecChunkWrites(page, true);
+  await startToolbarRecording(page);
+  const quotaBanner = page.locator('[data-notice-id="b8.saveWarning"]');
+  await expect(quotaBanner).toBeVisible({ timeout: 6000 });
+  await expect(recPill).toBeVisible();
+  for (const width of [320, 507, 820, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expect
+      .poll(
+        async () => {
+          const [pBox, bBox] = await Promise.all([
+            recPill.boundingBox(),
+            quotaBanner.boundingBox(),
+          ]);
+          if (!pBox || !bBox) return null;
+          return bBox.y - (pBox.y + pBox.height);
+        },
+        {
+          timeout: 4000,
+          message: `Expected RecordingPill >= 7.5 pt above quota banner @${String(width)}`,
+        },
+      )
+      .toBeGreaterThanOrEqual(7.5);
+    await expectToastAbove(page, recPill, `quota + recording pill @${String(width)}`);
+  }
+  await setFailRecChunkWrites(page, false);
+  await setSuppressAudioData(page, true);
+  await stopBtn.click();
+  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+  await setSuppressAudioData(page, false);
+
+  // 7. Rt1 + Rt2: S13 banner across 320/507/820/1180 + RM2 pill hiding/restore
+  await clearToasts(page);
+  await startToolbarRecording(page);
+  await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
+  await setDocumentVisibility(page, 'hidden');
+  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+  await setDocumentVisibility(page, 'visible');
+  const s13Banner = page.locator('[data-notice-id="b8.resume"]');
+  await expect(s13Banner).toBeVisible();
+  await expect(recordingsPill).toHaveCount(0);
+  await expect(toast).toBeVisible();
+  for (const width of [320, 507, 820, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expectToastAbove(page, s13Banner, `S13 banner @${String(width)}`);
+  }
+  await s13Banner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(s13Banner).toHaveCount(0);
+  await expect(recordingsPill).toBeVisible();
+
+  // 8. Rt1 + Rt2: reloaded banner across 320/507/820/1180 + RM2 pill hiding/restore
+  await seedOrphanChunk(page, {
+    recordingId: 'rec_round3_reload',
+    notebookId,
+    durationMs: 2500,
+  });
+  await page.reload();
+  await waitForAppReady(page);
+  const reloadedBanner = page.locator('[data-notice-id="b8.reloaded"]');
+  await expect(reloadedBanner).toBeVisible({ timeout: 6000 });
+  await expect(recordingsPill).toHaveCount(0);
+  // Trigger M5 8 s toast without dismissing the reloaded banner
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      MediaRecorder: unknown;
+      __origMediaRecorder?: unknown;
+    };
+    g.__origMediaRecorder = g.MediaRecorder;
+    function ThrowingMediaRecorder(): never {
+      throw new DOMException('Encoder unavailable', 'NotSupportedError');
+    }
+    (ThrowingMediaRecorder as unknown as { isTypeSupported: () => boolean }).isTypeSupported = () =>
+      true;
+    g.MediaRecorder = ThrowingMediaRecorder;
+  });
+  await startToolbarRecording(page);
+  await expect(toast).toBeVisible();
+  await expect(reloadedBanner).toBeVisible();
+  for (const width of [320, 507, 820, 1180]) {
+    await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await expectToastAbove(page, reloadedBanner, `reloaded banner @${String(width)}`);
+  }
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      MediaRecorder: unknown;
+      __origMediaRecorder?: unknown;
+    };
+    if (g.__origMediaRecorder) {
+      g.MediaRecorder = g.__origMediaRecorder;
+    }
+  });
+  await reloadedBanner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(reloadedBanner).toHaveCount(0);
+  await expect(recordingsPill).toBeVisible();
+
+  // 9. Rt7: Opening Settings over Editor drops editor clearance so toast sits 76 ± 1 pt from bottom
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await triggerFreshToast();
+  await expectToastAbove(page, recordingsPill, 'Recordings pill before Settings');
+  await goHash(page, '#/settings');
+  await expect(page.locator('[data-settings-presentation]')).toBeVisible();
+  await expect(toast).toBeVisible();
+  await expectToastAtDefaultBottom(page, 76);
+
+  // Return to editor and confirm Recordings pill is back
+  await goHash(page, `#/n/${notebookId}`);
+  await expect(page.locator('[data-settings-presentation]')).toHaveCount(0);
+  await expect(recordingsPill).toBeVisible();
+
+  // 10. Rt1: Leaving Editor for Library resets clearance so toast sits 76 ± 1 pt from bottom
+  await triggerFreshToast();
+  await expectToastAbove(page, recordingsPill, 'Recordings pill before Library');
+  await goHash(page, '#/');
+  await expect(recordingsPill).toHaveCount(0);
+  await expect(toast).toBeVisible();
+  await expectToastAtDefaultBottom(page, 76);
 });

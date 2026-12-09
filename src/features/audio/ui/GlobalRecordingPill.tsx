@@ -5,9 +5,15 @@ import { RecordingPill } from './RecordingPill';
 
 export interface GlobalRecordingPillProps {
   readonly audio: AudioService;
+  readonly notebookTitle?: string | null;
+  readonly onNavigateToNotebook?: ((notebookId: string) => void) | undefined;
 }
 
-export function GlobalRecordingPill({ audio }: GlobalRecordingPillProps): JSX.Element | null {
+export function GlobalRecordingPill({
+  audio,
+  notebookTitle = null,
+  onNavigateToNotebook,
+}: GlobalRecordingPillProps): JSX.Element | null {
   const state = useSyncExternalStore(
     (cb) => audio.subscribe(cb),
     () => audio.state(),
@@ -20,7 +26,12 @@ export function GlobalRecordingPill({ audio }: GlobalRecordingPillProps): JSX.El
 
   return (
     <div className={styles.globalAnchor} data-testid="nen-global-recording-pill">
-      <RecordingPill audio={audio} compact />
+      <RecordingPill
+        audio={audio}
+        compact
+        recordingNotebookTitle={notebookTitle}
+        onNavigateToNotebook={onNavigateToNotebook}
+      />
     </div>
   );
 }

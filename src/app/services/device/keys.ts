@@ -309,7 +309,37 @@ export const DEVICE_KEY_SPECS = {
   },
   // endregion B9
   // region B10
-  // B10: search / recognition device-only state
+  // B10: the installed handwriting model (`null` until a verified download finishes; SRCH-2, ADR-0005 §6).
+  'recognition.model': (() => {
+    interface RecognitionModelDeviceRecord {
+      readonly id: string;
+      readonly revision: string;
+      readonly bytes: number;
+      readonly installedAt: number;
+    }
+    const spec: DeviceKeySpec<RecognitionModelDeviceRecord | null> = {
+      defaultValue: null,
+      parse(raw: unknown): RecognitionModelDeviceRecord | null {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+        const r = raw as Record<string, unknown>;
+        if (
+          typeof r.id !== 'string' ||
+          r.id.length === 0 ||
+          typeof r.revision !== 'string' ||
+          r.revision.length === 0 ||
+          typeof r.bytes !== 'number' ||
+          !Number.isFinite(r.bytes) ||
+          r.bytes < 0 ||
+          typeof r.installedAt !== 'number' ||
+          !Number.isFinite(r.installedAt)
+        ) {
+          return null;
+        }
+        return { id: r.id, revision: r.revision, bytes: r.bytes, installedAt: r.installedAt };
+      },
+    };
+    return spec;
+  })(),
   // endregion B10
   // region B12
   // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
@@ -354,6 +384,19 @@ export const DEVICE_KEY_SPECS = {
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state
+  // 'pdf.pendingImports': the PDF import journal (fix round 1, B7-review #1). The journal itself
+  // (src/features/pdf/pendingImports.ts) validates the rows, so the library entry carries only this
+  // array check; the frozen default makes `set([])` delete the row.
+  ...(() => {
+    const none: readonly unknown[] = Object.freeze([]);
+    return {
+      'pdf.pendingImports': {
+        defaultValue: none,
+        parse: (raw: unknown): readonly unknown[] =>
+          Array.isArray(raw) && raw.length > 0 ? (raw as readonly unknown[]) : none,
+      },
+    };
+  })(),
   // endregion B7
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 

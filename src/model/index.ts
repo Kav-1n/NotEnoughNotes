@@ -72,6 +72,21 @@ export {
   type SmartViewRecord,
   type SmartViewTagMode,
   // endregion B9b
+  // region B3e
+  type CreateElementInput,
+  type ElementBounds,
+  ElementLimitError,
+  type ElementLimitKind,
+  type ElementPatch,
+  type ElementRecord,
+  type ImportElementInput,
+  type LibraryElementsApi,
+  MAX_ELEMENT_BYTES,
+  MAX_ELEMENT_NAME_LENGTH,
+  MAX_ELEMENT_STROKES,
+  MAX_LIBRARY_ELEMENT_BYTES,
+  MAX_LIBRARY_ELEMENTS,
+  // endregion B3e
 } from './library';
 export {
   CURRENT_SCHEMA,

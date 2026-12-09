@@ -1,6 +1,7 @@
 import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B8
 import { createEditorRegistries } from '@/engine/registries';
 import { composeAudioLazily } from '@/features/audio/boot'; // B8
+import { bootSearch } from '@/features/search/boot'; // B10
 import { bootTemplates } from '@/features/templates/boot'; // B4
 import type { Clock } from '@/lib/clock'; // B2w
 import type { IdFactory } from '@/lib/ids'; // B2w
@@ -42,6 +43,21 @@ import { hydrateTheme } from './theme/hydrateTheme'; // B13
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
+import { COVERS, readCover } from './library/covers'; // B10
+import { registerLibrarySearchProvider } from './library/search'; // B10
+import { bootRecognition } from '@/features/recognition/boot'; // B10
+import {
+  createInstallsLease,
+  importPdfNotebooks,
+  installPdfBoot,
+  type PdfBootDeps,
+} from '@/features/pdf/boot'; // B7
+import {
+  exportLibraryNotebooks,
+  exportPdfBackups,
+  installExportBoot,
+} from '@/features/export/boot'; // B7
+import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -125,12 +141,94 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // region B6
   // endregion B6
   // region B7
+  // PDF import, text job and host (items 1, 2, 5) and the export sheet, worker and host (items 9 to 11). `services`
+  // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it. Each host
+  // registers its 'app.overlay' fill on first use, so the library entry carries no host UI.
+  // R8: B11w's late blob download for both boots (it rejects with `BlobUnavailableError('signedOut')` while
+  // `services.sync` is absent) and its Drive writer for the PDF backups (item 11).
+  const requestBlob = createLateRequestBlob(() => services.sync);
+  const loadEditorInstalls = async (): Promise<() => void> => {
+    const { installEditor } = await import('@/app/editor/installs');
+    return installEditor(services);
+  };
+  // R5b: B4's PDF page thumbnails and covers hold the installs (the 'pdf' background) through a lingering lease.
+  const holdPdfThumbnailInstalls = createInstallsLease(loadEditorInstalls);
+  // Fix round 1 (B7-review #1): a failed, cancelled or interrupted import's notebook is deleted for good through the
+  // Trash's delete, so its purge marker reaches Drive and the other devices. Not destructured, as below: smaller entry.
+  const deleteForever: PdfBootDeps['deleteForever'] = (item) =>
+    import('@/app/library/trash').then((trash) => trash.deleteFromTrash(services, item));
+  cleanups.push(
+    installPdfBoot({
+      createPdfWorker: () =>
+        new Worker(new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url), {
+          type: 'module',
+        }),
+      idle,
+      services: () => services,
+      deleteForever,
+      showToast,
+      requestBlob,
+      registerHost: (Component) => {
+        cleanups.push(registerSlotFill('app.overlay', { id: 'b7.pdfHost', Component }));
+      },
+    }),
+    installExportBoot({
+      createWorker: () =>
+        new Worker(new URL('../workers/export.ts', import.meta.url), { type: 'module' }),
+      services: () => services,
+      loadEditorInstalls,
+      requestBlob,
+      // Only while B11w's write gate is open (B7-int issue 1) do the backups go to Drive's `Exports/`, read from the
+      // public status: an account (signed in, no binding mismatch) and neither `reconnect` (auth not verified) nor
+      // `error` (which can hide a reconnect, and in which Drive writes fail). Otherwise, and signed out or without a
+      // sync engine, they save locally. `offline` keeps the writer: a failed write is a shortfall the pill reports.
+      // Read once per notebook.
+      writeExport: () => {
+        const sync = services.sync;
+        if (sync === undefined) return null;
+        const { account, state } = sync.engine.status();
+        return account !== null && state !== 'reconnect' && state !== 'error'
+          ? sync.writeExport.bind(sync)
+          : null;
+      },
+      registerHost: (Component) => {
+        cleanups.push(registerSlotFill('app.overlay', { id: 'b7.exportHost', Component }));
+      },
+    }),
+    registerLibraryImportAction('pdf', async ({ services: current, router, folderId }) => {
+      await importPdfNotebooks(current, {
+        folderId,
+        open: (notebookId) => {
+          router.navigate({ kind: 'editor', notebookId });
+        },
+        deleteForever,
+      });
+    }),
+    registerLibraryExportAction((_context, notebookIds) => {
+      exportLibraryNotebooks(notebookIds);
+    }),
+  );
+  {
+    // R8: Settings → Sync shows `sync.exportPdfBackups` while the exporter is registered. The registry loads by
+    // `import()` (the sync chunks already hold it), so the library entry carries only the call. It reads the module
+    // without destructuring: Vite turns a destructured `import()` into a larger tree-shaking wrapper, in the entry.
+    // B14's preloadError handler makes a failed chunk resolve undefined, so the catch covers the callback too.
+    let exporterDisposed = false;
+    let offExporter: (() => void) | null = null;
+    void import('./sync/extensions')
+      .then((extensions) => {
+        if (!exporterDisposed) offExporter = extensions.registerPdfBackupExporter(exportPdfBackups);
+      })
+      .catch(() => undefined);
+    cleanups.push(() => {
+      exporterDisposed = true;
+      offExporter?.();
+    });
+  }
   // endregion B7
   // region B8
   // GlobalRecordingPillFill lazy-registers in step 6 on first active recording so Library boot stays lean.
   // endregion B8
-  // region B10
-  // endregion B10
   // Seam [B12]: step 5 — keymap (src/app/keyboard) bound to actions + closeTopOverlay
   noteHudLaunch(win.location); // B12: `?hud=1` before step 8's router normalizes the URL
   const keymap = createLazyKeymap({
@@ -194,9 +292,34 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         new Worker(new URL('../workers/thumbs.ts', import.meta.url), { type: 'module' }),
       registerLibraryTemplates,
       registerThumbnailProvider: () => registerThumbnailProvider(LibraryCoverThumbnailFill),
+      holdEditorInstalls: holdPdfThumbnailInstalls, // B7 (R5b)
     }),
   );
   // endregion B4
+  // region B10
+  // After step 7 (R1, the B4 precedent): the wires read services.library, services.device and the store. Only the
+  // boots are imported; each loads its wire (the client facade with the Library results or the Settings card) with
+  // `import()`, and the runtimes, the worker connections, minisearch and ORT load later still. Without an installed
+  // model nothing more of recognition loads; every model and ORT file comes from our origin's `BASE_URL` (R5).
+  cleanups.push(
+    bootSearch(services, {
+      createWorker: () =>
+        new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' }),
+      registerResults: registerLibrarySearchProvider,
+      coverColor: (value) => {
+        const cover = readCover(value);
+        return cover.kind === 'palette' ? COVERS[cover.id].color : null;
+      },
+    }),
+    bootRecognition(services, {
+      createWorker: () =>
+        new Worker(new URL('../workers/recognition.ts', import.meta.url), { type: 'module' }),
+      win,
+      registerCard: (Component) =>
+        registerSlotFill('settings.recognition', { id: 'b10.recognition', Component }),
+    }),
+  );
+  // endregion B10
 
   // Bind layout width classes, visualViewport CSS variables, and theme/meta tags
   cleanups.push(startLayoutObserver(win));

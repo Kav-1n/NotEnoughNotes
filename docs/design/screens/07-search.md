@@ -7,7 +7,7 @@
 ---
 
 > Amended 2026-12-08 (B10 R3, R7): folders are not indexed (notebooks are found by title and `#tags`); the model
-> download is ≈ 76 MB, shown as `{size}` from the model manifest.
+> download is ≈ 83 MB, shown as `{size}` from the model manifest.
 
 ## 1. Global Library Search (`SRCH-1`, `SRCH-2`, `LIB-3`)
 
@@ -16,7 +16,7 @@
 - **Performance & Scope:** Queries MiniSearch in the `search` worker (`≤ 150 ms`/keystroke across 10,000 pages) with prefix + fuzzy tolerance across:
   1. **Notebooks** (titles and `#tags`; folders are not indexed and stay browsable in the Library sidebar)
   2. **Typed Text & PDFs** (all typed text boxes and extracted PDF text)
-  3. **Handwriting** (recognized ink lines when the opt-in ≈ 76 MB on-device English HWR model is installed)
+  3. **Handwriting** (recognized ink lines when the opt-in ≈ 83 MB on-device English HWR model is installed)
 - **Filter Strip:** Below the search input, interactive `TagChip` and source filter pills (**All**, **Titles**, **Typed & PDF**, **Handwriting**) refine hits in one tap.
 
 ### 1.2 Grouped Results & Jump-to-Hit

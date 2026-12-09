@@ -30,8 +30,13 @@ export interface AudioBootRecoveryDeps {
 export interface RecoveredRecordingSummary {
   readonly recordingId: string;
   readonly notebookId: string;
+  readonly title: string;
   readonly createdNewNotebook: boolean;
+  readonly ownerExists: boolean;
   readonly segmentsRecovered: number;
+  readonly nextSegmentIndex: number;
+  readonly totalDurationMs: number;
+  readonly lastChunkAtMs: number;
 }
 
 function getDefaultLocks(): LockManagerLike | null {
@@ -191,6 +196,8 @@ export async function runAudioBootRecovery(
         let cumulativeStartMs =
           recEntry?.segments.reduce((end, s) => Math.max(end, s.startMs + s.durationMs), 0) ?? 0;
         let segmentsRecovered = 0;
+        let lastChunkAtMs = createdAtMs;
+        let maxSegIndex = sortedSegIndices[sortedSegIndices.length - 1] ?? 0;
 
         for (const segIdx of sortedSegIndices) {
           const chunks = segMap.get(segIdx);
@@ -198,6 +205,13 @@ export async function runAudioBootRecovery(
           const first = chunks[0];
           const last = chunks[chunks.length - 1];
           if (!first || !last) continue;
+          const chunkEndAtMs = (last.createdAtMs || createdAtMs) + Math.max(0, last.durationMs);
+          if (chunkEndAtMs > lastChunkAtMs) {
+            lastChunkAtMs = chunkEndAtMs;
+          }
+          if (segIdx > maxSegIndex) {
+            maxSegIndex = segIdx;
+          }
 
           const startMs = first.startMs > 0 ? first.startMs : cumulativeStartMs;
           const sealed = await sealSegmentFromChunks({
@@ -250,11 +264,20 @@ export async function runAudioBootRecovery(
           }
         }
 
+        const latestEntry = nbAcc.recordings.get(recordingId);
+        const resolvedTitle = latestEntry?.title ?? recEntry?.title ?? recoveredTitle;
+        const nextSegmentIndex = Math.max(maxSegIndex + 1, latestEntry?.segments.length ?? 0);
+
         return {
           recordingId,
           notebookId: targetNotebookId,
+          title: resolvedTitle,
           createdNewNotebook,
+          ownerExists,
           segmentsRecovered,
+          nextSegmentIndex,
+          totalDurationMs: cumulativeStartMs,
+          lastChunkAtMs,
         };
       } finally {
         docStore.release(nbDocId);

@@ -351,6 +351,11 @@ export async function newDevice(
     ...(use.hasTouch === undefined ? {} : { hasTouch: use.hasTouch }),
     serviceWorkers: 'block',
   });
+  // region B13 first run: as in the fixture's context, skip the Welcome seed and its auto-open.
+  await context.addInitScript(() => {
+    (globalThis as unknown as { __nenSkipFirstRun?: boolean }).__nenSkipFirstRun = true;
+  });
+  // endregion B13 first run
   await world.connect(context);
   const page = await context.newPage();
   const errors: string[] = [];

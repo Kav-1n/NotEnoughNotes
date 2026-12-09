@@ -341,6 +341,43 @@ describe('runImport', () => {
     expect(getActiveToast()?.action).toBeUndefined();
   });
 
+  // B3e (E6): R3 / RC2-2 import summary includes whole-sentence singular/plural element counts when present
+  it('formats singular and plural element counts as whole sentences without spliced punctuation (B3e R3, RC2-2)', async () => {
+    install();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 1, elementsSkipped: 1 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 1 element (1\u00A0skipped).');
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(imported(['nb-1'], { elements: 1, elementsSkipped: 0 }));
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 1 notebook and 1 element.');
+    expect(getActiveToast()?.action?.label).toBe(t('sync.openRestored'));
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 0, elementsSkipped: 1 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks. 1 element skipped.');
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 3, elementsSkipped: 2 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 3 elements (2\u00A0skipped).');
+
+    resetToasts();
+    importBackup.mockResolvedValueOnce(
+      imported(['nb-1', 'nb-2'], { elements: 0, elementsSkipped: 2 }),
+    );
+    await runImport(Promise.resolve([file()]), { origin: 'card' });
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks. 2 elements skipped.');
+  });
+
   it('reports a cancelled import, with what it finished first', async () => {
     install();
     importBackup.mockResolvedValueOnce(imported([], { cancelled: true, total: 4 }));

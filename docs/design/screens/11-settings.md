@@ -7,7 +7,7 @@
 
 ---
 
-> Amended 2026-12-08 (B10 R7): the English HWR model download is ≈ 76 MB (model plus ONNX Runtime), shown as `{size}`.
+> Amended 2026-12-08 (B10 R7): the English HWR model download is ≈ 83 MB (model plus ONNX Runtime), shown as `{size}`.
 
 ## 1. Layout per Width Class
 
@@ -64,9 +64,9 @@
 - **Library Backup (`.nenbackup`, P1, `R13`):** **`Export library backup`** and **`Import library backup…`** buttons (`SYNC-5`). *(Single notebooks use `.nen` via Export & Share.)*
 
 ### 2.6 Handwriting Recognition (`#/settings/recognition`, `SRCH-2`, `SEL-3`, `R2n`)
-- **English Handwriting Model (`≈ 76 MB`, shown as `{size}` from the model manifest):**
+- **English Handwriting Model (`≈ 83 MB`, shown as `{size}` from the model manifest):**
   - Clear privacy card: *"Runs on this iPad. Nothing downloads until you turn it on, and your handwriting never leaves your device."*
-  - States: *Not installed* (`Download ({size})`), *Downloading* (`ProgressIndicator` + `"Downloading English handwriting model · 38 of 76 MB"` + `Cancel`), *Installed* (`status.success` badge + `"Recognizing handwriting · 4 of 8 pages"` when indexing idle pages + `Remove handwriting model` button).
+  - States: *Not installed* (`Download ({size})`), *Downloading* (`ProgressIndicator` + `"Downloading English handwriting model · 38 of 83 MB"` + `Cancel`), *Installed* (`status.success` badge + `"Recognizing handwriting · 4 of 8 pages"` when indexing idle pages + `Remove handwriting model` button).
 
 ### 2.7 Help (`#/settings/help`)
 - **`Gestures & shortcuts (⌘/)`** → opens `ShortcutOverlay`.

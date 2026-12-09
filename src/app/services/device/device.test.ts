@@ -35,10 +35,12 @@ const FILLED_OWNER_BLOCKS = new Set([
   'B4',
   'B8',
   'B9',
+  'B10',
   'B12',
   'B13',
   'B14',
   'B3x',
+  'B7',
 ]);
 
 const EXPECTED_OWNER_BLOCKS = [
@@ -58,17 +60,17 @@ const EXPECTED_OWNER_BLOCKS = [
       'library.recoveredDismissed',
     ],
   },
-  { id: 'B10', mentions: ['B10'] },
+  { id: 'B10', mentions: ['recognition.model'] },
   { id: 'B12', mentions: ['palm.fingerDrawTipShown', 'diagnostics.hud'] },
   { id: 'B13', mentions: ['B13'] },
   { id: 'B14', mentions: ['pwa.installDismissed', 'pwa.installRemindAfter'] },
   { id: 'B3x', mentions: ['tape.lassoFilter', 'zoomBox.magnification', 'zoomBox.autoAdvance'] },
-  { id: 'B7', mentions: ['B7'] },
+  { id: 'B7', mentions: ['pdf.pendingImports'] },
 ] as const;
 
 describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
   it('declares the exact 13 B2w keys with ADR-0006 §2 / §10 defaults and ranges', () => {
-    // Filled owner blocks (B1b, B3, B3s, B4, B9, B12, B13, B14) append their own keys after B2w's thirteen.
+    // Filled owner blocks (B1b, B3, B3s, B4, B9, B10, B12, B13, B14) append their own keys after B2w's thirteen.
     expect(Object.keys(DEVICE_KEY_SPECS)).toEqual([
       ...EXPECTED_B2W_KEYS,
       'editor.lastView',
@@ -83,6 +85,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'library.sidebarCollapsed',
       'library.recents',
       'library.recoveredDismissed',
+      'recognition.model',
       'palm.fingerDrawTipShown',
       'diagnostics.hud',
       'appearance.theme',
@@ -97,6 +100,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'tape.lassoFilter',
       'zoomBox.magnification',
       'zoomBox.autoAdvance',
+      'pdf.pendingImports',
     ]);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');

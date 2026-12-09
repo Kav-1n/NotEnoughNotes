@@ -119,14 +119,19 @@ export function ToastPill({
         }
       }}
     >
-      <span className={TONE_CLASS[tone]} aria-hidden="true">
+      {/* B8 (fix): keep icon full-size and message wrapping cleanly at narrow widths */}
+      <span
+        className={[styles.toastIcon, TONE_CLASS[tone]].filter(Boolean).join(' ')}
+        aria-hidden="true"
+      >
         <Icon name={icon ?? TONE_ICON[tone]} size="sm" />
       </span>
-      <span>{message}</span>
+      <span className={styles.toastMessage}>{message}</span>
       {action ? (
         <Button
           variant="ghostAccent"
           pill
+          className={styles.toastAction}
           onClick={() => {
             action.onAction();
             onDismiss();

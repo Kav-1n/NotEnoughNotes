@@ -99,8 +99,9 @@ export const test = base.extend<NenFixtures>({
     });
 
     // region B13 first run
+    // On the context, so second tabs from `context.newPage()` skip the first run too.
     if (!firstRun) {
-      await page.addInitScript(() => {
+      await page.context().addInitScript(() => {
         (globalThis as unknown as { __nenSkipFirstRun?: boolean }).__nenSkipFirstRun = true;
       });
     }

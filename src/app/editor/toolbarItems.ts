@@ -64,14 +64,19 @@ const EXTRA_MORE = [
   ['tape.revealAll', 'page', 'eye'],
   ['tape.hideAll', 'page', 'eye-off'],
   // endregion B3x
+  // region B3e
+  ['elements.open', 'tools', 'sticker'],
+  // endregion B3e
   // region B6
   // endregion B6
   // region B7
+  ['pdf.insertPages', 'page', 'file-text'],
   // endregion B7
   // region B8
   ['audio.openPlayer', 'tools', 'audio-lines'],
   // endregion B8
   // region B10
+  ['find.inNotebook', 'page', 'file-search'],
   // endregion B10
   // region B14p
   ['tool.select:laser', 'tools', 'laser'],

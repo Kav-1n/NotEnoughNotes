@@ -19,6 +19,7 @@ import {
   subscribePdfTemplateImporter,
   toCustomTemplateSpec,
   MAX_CUSTOM_TEMPLATE_BYTES,
+  MAX_CUSTOM_TEMPLATE_DIM_PX, // B7 (R5a)
   type CustomTemplateDeviceStore,
   type CustomTemplateRecord,
   type ImportTemplateResult,
@@ -394,6 +395,7 @@ export {
   LINE_SPACING_PT,
   MAX_CUSTOM_SIZE_PT,
   MAX_CUSTOM_TEMPLATE_BYTES,
+  MAX_CUSTOM_TEMPLATE_DIM_PX, // B7 (R5a)
   MAX_THUMB_MEMORY_BYTES,
   MAX_THUMB_MEMORY_ENTRIES,
   MIN_CUSTOM_SIZE_PT,

@@ -1,0 +1,86 @@
+/* One frame per visible PDF page that cannot draw yet; it never takes pointer input itself. It fades in after
+   250 ms so a quick download never flashes a label (ia.md S2). */
+.frame {
+  position: fixed;
+  z-index: var(--z-canvas-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  animation: badge-in var(--motion-micro-duration) var(--motion-micro-ease) 250ms both;
+}
+
+@keyframes badge-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - (2 * var(--space-3)));
+  min-height: var(--size-touch-min);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-md);
+  color: var(--text-secondary);
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  overflow-wrap: anywhere;
+}
+
+.unlock {
+  max-width: calc(100% - (2 * var(--space-3)));
+  pointer-events: auto;
+}
+
+.linkBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.linkLabel {
+  margin: var(--space-0);
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.linkActions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+@media (prefers-contrast: more) {
+  .label {
+    background: var(--glass-hc-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 2px solid var(--glass-hc-border);
+    box-shadow: none;
+    color: var(--text-primary);
+  }
+}
+
+:root[data-contrast='more'] .label {
+  background: var(--glass-hc-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 2px solid var(--glass-hc-border);
+  box-shadow: none;
+  color: var(--text-primary);
+}

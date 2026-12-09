@@ -3,6 +3,7 @@ import { editorViewport, openEditor, strokeCount } from './support/editor.ts';
 import { setColorScheme } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
 import { hasAction, invokeAction, selectionSnapshot } from './support/selection.ts';
+import { openEditorWithShape } from './support/shape.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, type Page } from './support/test.ts';
 
@@ -75,10 +76,24 @@ test('[SEL-2] duplicates, copies, pastes and deletes through the bar and keyboar
   await expect.poll(() => strokeCount(page)).toBe(1);
 });
 
-test('[SEL-3] Convert to Text is offered only when its action is registered', async ({ page }) => {
+// B10 registers `selection.convertToText` (the coordinator allowed B10 to update these two SEL-3 cases).
+test('[SEL-3] Convert to Text is offered for selected writing ink', async ({ page }) => {
   await inkAndSelect(page);
-  expect(await hasAction(page, 'selection.convertToText')).toBe(false);
-  await expect(bar(page).getByRole('button', { name: 'Convert to text' })).toHaveCount(0);
+  expect(await hasAction(page, 'selection.convertToText')).toBe(true);
+  const convert = bar(page).getByRole('button', { name: 'Convert to text' });
+  await expect(convert).toBeVisible();
+  await expect(convert).not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test('[SEL-3] Convert to Text is disabled for a selection without writing strokes', async ({
+  page,
+}) => {
+  await openEditorWithShape(page);
+  expect(await invokeAction(page, 'edit.selectAll')).toBe(true);
+  await expect.poll(async () => (await selectionSnapshot(page)).strokeIds.length).toBe(1);
+  const convert = bar(page).getByRole('button', { name: 'Convert to text' });
+  await expect(convert).toBeVisible();
+  await expect(convert).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('[SEL-2] selection bar and its menu have no axe violations, light and dark', async ({

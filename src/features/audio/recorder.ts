@@ -47,6 +47,16 @@ export function negotiateCodec(isSupported: (mimeType: string) => boolean): Nego
 /** Browser `MediaCaptureAdapter` backed by `navigator.mediaDevices`, `MediaRecorder`, and Web Audio `AnalyserNode`. */
 export function createDefaultMediaCaptureAdapter(): MediaCaptureAdapter {
   return {
+    isRecordingSupported(): boolean {
+      if (
+        typeof MediaRecorder === 'undefined' ||
+        typeof MediaRecorder.isTypeSupported !== 'function'
+      ) {
+        return false;
+      }
+      return CODEC_CANDIDATES.some((c) => MediaRecorder.isTypeSupported(c.mimeType));
+    },
+
     isTypeSupported(mimeType: string): boolean {
       if (
         typeof MediaRecorder === 'undefined' ||
@@ -155,6 +165,7 @@ export interface ActiveRecorderSessionDeps {
   readonly onStarted: () => void;
   readonly onStateTick: () => void;
   readonly onTrackEnded: () => void;
+  readonly onError?: (ev: unknown) => void;
   readonly onWriteProblemChange?: (problem: AudioSaveProblem | null) => void;
   readonly onPendingCapReached?: () => void;
 }
@@ -398,8 +409,11 @@ export function startRecorderSession(deps: ActiveRecorderSessionDeps): ActiveRec
     stopDoneResolve?.();
   };
 
-  recorder.onerror = () => {
+  recorder.onerror = (ev) => {
     stopDoneResolve?.();
+    if (!finishing) {
+      deps.onError?.(ev);
+    }
   };
 
   recorder.start(CHUNK_TIMESLICE_MS);
