@@ -113,7 +113,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
     expect(DEVICE_KEY_SPECS.penSeen.defaultValue).toBe(false);
 
     expect(PALM_KEY_RANGES).toEqual({
-      'palm.contactSizePt': { defaultValue: 80, min: 64, max: 112 },
+      'palm.contactSizePt': { defaultValue: 88, min: 64, max: 112 },
       'palm.penLockoutMs': { defaultValue: 300, min: 100, max: 600 },
       'palm.grazingMs': { defaultValue: 50, min: 0, max: 120 },
       'palm.penArrivalMs': { defaultValue: 750, min: 300, max: 1500 },

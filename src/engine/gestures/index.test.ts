@@ -787,7 +787,7 @@ describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
 
   it('reports a palm with its reason and pointer id', () => {
     const r = rig();
-    expect(r.touch('down', 4, { x: 300, y: 300 }, at(0), 81)).toBe('reject');
+    expect(r.touch('down', 4, { x: 300, y: 300 }, at(0), 94)).toBe('reject');
     expect(r.events).toEqual([
       { kind: 'palm', at: r.clock.now(), detail: { reason: 'size', pointerId: 4 } },
     ]);

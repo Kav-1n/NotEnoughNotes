@@ -522,7 +522,7 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     await device.set('palm.contactSizePt', 112);
     await settle(pad.resetDefaults());
     expect(prefs.accessor.get('gestures')['touch.tap2']).toBe(DEFAULT_GESTURES['touch.tap2']);
-    expect(device.get('palm.contactSizePt')).toBe(80);
+    expect(device.get('palm.contactSizePt')).toBe(88);
     expect(announce).toHaveBeenCalledWith(t('settings.resetDone'));
     // The pad engine follows at once.
     multiTap(2, 1_000);
