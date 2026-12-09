@@ -273,7 +273,7 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     expect(count('redo3')).toBe(1);
     drag({ id: 21, x: 400, y: 300 }, 3_000);
     expect(count('scroll1')).toBe(1);
-    // A contact wider than `palm.contactSizePt` (80 pt) is a palm.
+    // A contact wider than `palm.contactSizePt` (88 pt) is a palm.
     at(4_000);
     fire('pointerdown', { id: 31, x: 500, y: 500, size: 100 });
     at(4_100);

@@ -315,6 +315,55 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
       ['lockout', 2],
     ]);
   });
+
+  it('rejects and rolls back reviewer probe a1 (slow palm reaching 114.6 pt at 200 ms)', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 62.5 });
+    const since = r.clock.monotonic() - 50;
+    r.shield.noteCameraClaim([1], since);
+    r.moveCamera(PAGE_B);
+    expect(r.touch('move', 1, { size: 72.9 })).toBe('pass');
+    r.clock.advance(25); // 75 ms
+    expect(r.touch('move', 1, { size: 83.4 })).toBe('pass');
+    r.clock.advance(25); // 100 ms
+    expect(r.touch('move', 1, { size: 93.8 })).toBe('pass');
+    r.clock.advance(50); // 150 ms
+    expect(r.touch('move', 1, { size: 93.8 })).toBe('pass');
+    r.clock.advance(25); // 175 ms (> 150 ms window; 104.2 <= 109 late cap)
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('pass');
+    r.clock.advance(25); // 200 ms (114.6 > 109 late cap; 200 < 750 penArrivalMs -> roll back)
+    expect(r.touch('move', 1, { size: 114.6 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.palms).toEqual([['size', 1]]);
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_A);
+  });
+
+  it('keeps an 83.4 pt finger that reaches 104.2 pt at 400 ms as a finger', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 83.4 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic() - 50);
+    r.moveCamera(PAGE_B);
+    r.clock.advance(350); // 400 ms
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('pass');
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([]);
+    expect(r.camera()).toEqual(PAGE_B);
+  });
+
+  it('ends a scroll without a camera jump when a palm passes 109 pt after > 750 ms', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 62.5 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic() - 50);
+    r.moveCamera(PAGE_B);
+    r.clock.advance(750); // 800 ms (> penArrivalMs 750)
+    expect(r.touch('move', 1, { size: 114.6 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+    expect(r.palms).toEqual([['size', 1]]);
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_B);
+  });
 });
 
 describe('[GEST-1] palm shield: rule 2, pen lockout', () => {

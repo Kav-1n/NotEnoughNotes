@@ -554,7 +554,7 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   if (!box) throw new Error('no canvas');
   const cx = Math.round(box.width / 2);
   const cy = Math.round(box.height / 2);
-  const STEPS = [IPAD_FINGERTIP_PT, 52.1, 62.5, 72.9, 83.4] as const;
+  const STEPS = [72.9, 72.9, 83.4, 83.4, 93.8] as const;
 
   const growingDrag1 = (fromY: number, toY: number): TimedTouchStep[] => {
     const out: TimedTouchStep[] = [
@@ -562,7 +562,7 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     ];
     for (let i = 1; i <= 4; i += 1) {
       const k = i / 4;
-      const w = STEPS[i] ?? 83.4;
+      const w = STEPS[i] ?? 93.8;
       out.push({
         type: 'move',
         finger: 0,
@@ -573,7 +573,7 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
         height: w,
       });
     }
-    out.push({ type: 'up', finger: 0, x: cx, y: toY, t: 70, width: 83.4, height: 83.4 });
+    out.push({ type: 'up', finger: 0, x: cx, y: toY, t: 70, width: 93.8, height: 93.8 });
     return out;
   };
 
@@ -587,15 +587,15 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     for (let i = 1; i <= 4; i += 1) {
       const k = i / 4;
       const y = fromY + (toY - fromY) * k;
-      const w = STEPS[i] ?? 83.4;
+      const w = STEPS[i] ?? 93.8;
       out.push(
         { type: 'move', finger: 0, x: x1, y, t: i * 16, width: w, height: w },
         { type: 'move', finger: 1, x: x2, y, t: i * 16 + 1, width: w, height: w },
       );
     }
     out.push(
-      { type: 'up', finger: 0, x: x1, y: toY, t: 70, width: 83.4, height: 83.4 },
-      { type: 'up', finger: 1, x: x2, y: toY, t: 71, width: 83.4, height: 83.4 },
+      { type: 'up', finger: 0, x: x1, y: toY, t: 70, width: 93.8, height: 93.8 },
+      { type: 'up', finger: 1, x: x2, y: toY, t: 71, width: 93.8, height: 93.8 },
     );
     return out;
   };
@@ -717,6 +717,94 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   );
   await expect.poll(async () => (await lastGesture(page))?.kind).toBe('palm');
   expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
+
+  // Real-time helper: runs a sequence of PointerEvents with real browser setTimeout delays inside the page so grazing
+  // buffer (50 ms), growth window (150 ms) and penArrivalMs (750 ms) run on real performance.now() without IPC jitter.
+  const runRealTimeTouch = async (
+    pointerId: number,
+    steps: readonly {
+      readonly type: 'pointerdown' | 'pointermove' | 'pointerup';
+      readonly x: number;
+      readonly y: number;
+      readonly size: number;
+      readonly waitBeforeMs?: number;
+    }[],
+  ): Promise<void> => {
+    await vp.evaluate(
+      async (
+        el,
+        p: {
+          id: number;
+          left: number;
+          top: number;
+          steps: readonly {
+            readonly type: 'pointerdown' | 'pointermove' | 'pointerup';
+            readonly x: number;
+            readonly y: number;
+            readonly size: number;
+            readonly waitBeforeMs?: number;
+          }[];
+        },
+      ) => {
+        const g = globalThis as unknown as {
+          PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
+        };
+        const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+        for (const s of p.steps) {
+          if (s.waitBeforeMs !== undefined && s.waitBeforeMs > 0) {
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, s.waitBeforeMs);
+            });
+          }
+          const pressed = s.type !== 'pointerup';
+          targetEl.dispatchEvent(
+            new g.PointerEvent(s.type, {
+              bubbles: true,
+              cancelable: true,
+              composed: true,
+              pointerId: p.id,
+              pointerType: 'touch',
+              isPrimary: true,
+              clientX: p.left + s.x,
+              clientY: p.top + s.y,
+              width: s.size,
+              height: s.size,
+              pressure: pressed ? 0.5 : 0,
+              button: s.type === 'pointermove' ? -1 : 0,
+              buttons: pressed ? 1 : 0,
+            }),
+          );
+        }
+      },
+      { id: pointerId, left: box.x, top: box.y, steps },
+    );
+  };
+
+  // 7. Real-time post-window finger: lands at 83.4 pt, survives grazing + 150 ms window, flattens to 104.2 pt -> stays finger.
+  const topBeforeLateFinger = (await view(page)).topPt;
+  await runRealTimeTouch(720, [
+    { type: 'pointerdown', x: cx, y: cy + 120, size: 83.4 },
+    { type: 'pointermove', x: cx, y: cy + 80, size: 83.4, waitBeforeMs: 75 },
+    { type: 'pointermove', x: cx, y: cy + 20, size: 93.8 },
+    { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 115 },
+    { type: 'pointerup', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 100 },
+  ]);
+  await expect.poll(async () => (await view(page)).topPt).toBeGreaterThan(topBeforeLateFinger + 40);
+  expect((await lastGesture(page))?.kind).not.toBe('palm');
+
+  // 8. Real-time slow palm: lands at 62.5 pt, releases past grazing, scrolls, then grows to 114.6 pt after 150 ms -> rejected & rolled back.
+  const topBeforeSlowPalm = (await view(page)).topPt;
+  await runRealTimeTouch(730, [
+    { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },
+    { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, waitBeforeMs: 75 },
+    { type: 'pointermove', x: cx, y: cy - 20, size: 93.8 },
+    { type: 'pointermove', x: cx, y: cy - 80, size: 114.6, waitBeforeMs: 115 },
+    { type: 'pointerup', x: cx, y: cy - 80, size: 114.6 },
+  ]);
+  await expect.poll(async () => (await lastGesture(page))?.kind).toBe('palm');
+  await expect
+    .poll(async () => Math.abs((await view(page)).topPt - topBeforeSlowPalm))
+    .toBeLessThan(2);
 });
 
 test('[GEST-1] Draw with finger draws with one finger; Nothing ignores it', async ({

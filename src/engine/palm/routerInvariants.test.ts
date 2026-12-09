@@ -781,10 +781,10 @@ describe('[GEST-1][TXT-1] the touch guard with the shield (ADR-0006 §2 rule 7, 
 const finger = fc.integer({ min: 1, max: 4 });
 const xArb = fc.oneof(fc.integer({ min: 0, max: SCREEN.width }), fc.constantFrom(4, 20, 100, 996));
 const yArb = fc.oneof(fc.integer({ min: 0, max: SCREEN.height }), fc.constantFrom(100, 790));
-/** Mostly fingers; sometimes a contact larger than `contactSizePt` (80). */
+/** Mostly fingers; sometimes a contact larger than `contactSizePt` (88). */
 const sizeArb = fc.oneof(
   { weight: 6, arbitrary: fc.constantFrom(16, 40, 80) },
-  { weight: 1, arbitrary: fc.constantFrom(81, 120) },
+  { weight: 1, arbitrary: fc.constantFrom(94, 120) },
 );
 const delta = fc.integer({ min: -60, max: 60 });
 
