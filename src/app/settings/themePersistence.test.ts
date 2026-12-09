@@ -235,14 +235,14 @@ describe('[SET-1] themePersistence, pre-JS theme-hint.js, and transition suppres
     runHintScript();
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     const darkMetas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
-    expect(darkMetas.map((m) => m.getAttribute('content'))).toEqual(['#191820', '#191820']);
+    expect(darkMetas.map((m) => m.getAttribute('content'))).toEqual(['#101011', '#101011']);
 
     // 2. Light hint
     window.localStorage.setItem(THEME_HINT_KEY, 'light');
     runHintScript();
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     const lightMetas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
-    expect(lightMetas.map((m) => m.getAttribute('content'))).toEqual(['#F8F7FC', '#F8F7FC']);
+    expect(lightMetas.map((m) => m.getAttribute('content'))).toEqual(['#F9FAFB', '#F9FAFB']);
 
     // 3. Absent hint leaves data-theme untouched
     document.documentElement.removeAttribute('data-theme');
@@ -258,5 +258,20 @@ describe('[SET-1] themePersistence, pre-JS theme-hint.js, and transition suppres
       runHintScript();
     }).not.toThrow();
     getItemSpy.mockRestore();
+  });
+
+  it('public/theme-hint.js theme-color literals match THEME_COLORS.dark.bg.app and THEME_COLORS.light.bg.app', () => {
+    const fs = getNodeFs();
+    const path = getNodePath();
+    const scriptSource = fs.readFileSync(
+      path.join(getRepoRoot(), 'public', 'theme-hint.js'),
+      'utf8',
+    );
+    const match = /hint\s*===\s*'dark'\s*\?\s*'(#[0-9a-fA-F]{6})'\s*:\s*'(#[0-9a-fA-F]{6})'/.exec(
+      scriptSource,
+    );
+    expect(match).not.toBeNull();
+    expect(match?.[1]?.toUpperCase()).toBe(THEME_COLORS.dark.bg.app.toUpperCase());
+    expect(match?.[2]?.toUpperCase()).toBe(THEME_COLORS.light.bg.app.toUpperCase());
   });
 });
