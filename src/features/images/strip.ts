@@ -138,9 +138,12 @@ export function stripJpeg(b: Uint8Array): Uint8Array | null {
   return sawScan ? concat(parts) : null;
 }
 
-/** The stripped PNG, or `null` when the chunk structure is broken or `IEND` is missing. */
+/** The eight-byte PNG file signature; all of it must match (S1 fix round 1, nit 5). */
+const PNG_SIGNATURE: readonly number[] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** The stripped PNG, or `null` when the signature or chunk structure is broken or `IEND` is missing. */
 export function stripPng(b: Uint8Array): Uint8Array | null {
-  if (b.length < 8 || b[0] !== 0x89 || b[1] !== 0x50) return null;
+  if (!startsWith(b, 0, b.length, PNG_SIGNATURE)) return null;
   const parts: Uint8Array[] = [b.subarray(0, 8)];
   let o = 8;
   let sawEnd = false;
