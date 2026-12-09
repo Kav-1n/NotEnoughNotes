@@ -818,12 +818,18 @@ export async function installDrivers(page: Page): Promise<void> {
         const visiblePages: number[] = [];
         const atRest: boolean[] = [];
         const rest = { key: camera().key, changedAt: performance.now() };
-        // The engine's visible range (`layout.rangeForRows`) includes a page that touches either edge.
+        // The engine's visible range (`layout.rangeForRows`) includes a page that touches either edge. A page's world
+        // top is its `top` plus its `translate()` y (since HF2 the engine sets `top: 0px` and places pages with the
+        // translate). Parsed from the inline style, like `camera()`, so a sample forces no layout.
         const visible = (): number => {
           const cam = camera();
           let n = 0;
           for (const page of w.document.querySelectorAll('.viewport .page')) {
-            const top = box.top + cam.ty + cam.zoom * px(page.style.top);
+            const shift = /translate\(\s*[^,)]+?px(?:\s*,\s*([^)]+?)px)?\s*\)/.exec(
+              page.style.transform,
+            );
+            const y = px(page.style.top || '0') + px(shift?.[1] ?? '0');
+            const top = box.top + cam.ty + cam.zoom * y;
             const bottom = top + cam.zoom * px(page.style.height);
             if (top <= box.top + box.height && bottom >= box.top) n += 1;
           }
