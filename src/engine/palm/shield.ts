@@ -179,6 +179,8 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   const pens = new Set<number>();
   let lastPenT = Number.NEGATIVE_INFINITY;
   let lastPenPoint: Point | null = null;
+  /** Event time of the last down-time size reject, for cancelling simultaneous multi-touch chords (HF4c rank 3). */
+  let lastSizeRejectT = Number.NEGATIVE_INFINITY;
   /** Every held group whose timer runs; a group whose members all lifted waits out its own deadline. */
   const groups = new Set<Group>();
   /** The newest group: a touch joins it while one of its members is still down. */
@@ -380,7 +382,40 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     forgetClaimId(id);
     if (inEdgeBand(e.client.x, cfg)) return reject(id, 'edge');
     if (penDownAt(e.t) || e.t - lastPenT < cfg.penLockoutMs) return reject(id, 'lockout');
-    if (Math.max(e.width, e.height) > cfg.contactSizePt) return reject(id, 'size');
+    if (Math.max(e.width, e.height) > cfg.contactSizePt) {
+      // HF4c rank 3 (HF4b review finding 5): a down-time size reject within `multiFingerArrivalMs` of a
+      // live/held sequence (with no pen busy) cancels that sequence so fewer-finger taps/scrolls never fire.
+      lastSizeRejectT = e.t;
+      if (touches.size > 0) {
+        let oldest = Number.POSITIVE_INFINITY;
+        for (const k of touches.values()) oldest = Math.min(oldest, k.startT);
+        if (e.t - oldest <= cfg.multiFingerArrivalMs) {
+          const c = claim;
+          let undo = false;
+          for (const k of [...touches.values()]) {
+            touches.delete(k.id);
+            palms.add(k.id);
+            if (k.state === 'held') {
+              dropFromGroup(k.id);
+              if (hooks?.discard !== undefined) hooks.discard(k.id);
+              else hooks?.reject(k.id);
+            } else {
+              if (c?.ids.has(k.id) === true) undo = true;
+              hooks?.reclassifyAsPalm(k.id);
+            }
+          }
+          if (undo && c !== null) {
+            claim = null;
+            rollback(c, true);
+          }
+        }
+      }
+      return reject(id, 'size');
+    }
+    if (palms.size > 0 && e.t - lastSizeRejectT <= cfg.multiFingerArrivalMs) {
+      palms.add(id);
+      return 'reject';
+    }
     // A new finger: a size rollback still easing is finished so it never fights a new pan.
     finishEase();
     // Asked now: the owner may let go on the raw up, before a held down reaches the recogniser (B5-fix ruling 3).
@@ -534,6 +569,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       touches.clear();
       palms.clear();
       claim = null;
+      lastSizeRejectT = Number.NEGATIVE_INFINITY;
       if (pens.size > 0) {
         pens.clear();
         lastPenT = Math.max(lastPenT, deps.now());
@@ -548,6 +584,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       palms.clear();
       pens.clear();
       claim = null;
+      lastSizeRejectT = Number.NEGATIVE_INFINITY;
     },
   };
 }

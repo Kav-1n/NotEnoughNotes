@@ -809,13 +809,14 @@ describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
 describe('[GEST-1] installGestures: live device settings', () => {
   it('applies palm settings at once, clamped to their ranges', () => {
     const r = rig();
+    // Probes are spaced past multiFingerArrivalMs (75 ms) so each tests its own threshold independently (HF4c rank 3).
     expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 80)).not.toBe('reject');
     r.changeDevice({ palm: { contactSizePt: 64 } });
-    expect(r.touch('down', 2, { x: 300, y: 300 }, at(10), 65)).toBe('reject');
+    expect(r.touch('down', 2, { x: 300, y: 300 }, at(100), 65)).toBe('reject');
     // 10 pt is below the 64 pt minimum: the shield uses 64.
     r.changeDevice({ palm: { contactSizePt: 10 } });
-    expect(r.touch('down', 3, { x: 300, y: 300 }, at(20), 64)).not.toBe('reject');
-    expect(r.touch('down', 4, { x: 300, y: 300 }, at(30), 64.5)).toBe('reject');
+    expect(r.touch('down', 3, { x: 300, y: 300 }, at(200), 64)).not.toBe('reject');
+    expect(r.touch('down', 4, { x: 300, y: 300 }, at(300), 64.5)).toBe('reject');
   });
 
   it('reads the 1-finger mode at each touch', () => {

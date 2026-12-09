@@ -615,3 +615,102 @@ describe('HF4c: held-group pointercancel (Rank 5)', () => {
     await r.destroy();
   });
 });
+
+describe('HF4c: size reject within multiFingerArrivalMs cancels sequence (Rank 3 / Finding 5)', () => {
+  it('3-finger tap with one 93.8 pt finger does not invert into undo2 in any landing order', async () => {
+    for (const wideIdx of [0, 1, 2]) {
+      const r = await rig({ oneFingerMode: 'scroll' });
+      const widths = [62.5, 62.5, 62.5];
+      widths[wideIdx] = 93.8;
+      r.touch('down', 1, 0, widths[0]!, { x: 220, y: 400 });
+      r.touch('down', 2, 6, widths[1]!, { x: 300, y: 400 });
+      r.touch('down', 3, 12, widths[2]!, { x: 380, y: 400 });
+      r.at(45);
+      r.touch('up', 1, 45, widths[0]!, { x: 220, y: 400 });
+      r.touch('up', 2, 47, widths[1]!, { x: 300, y: 400 });
+      r.touch('up', 3, 49, widths[2]!, { x: 380, y: 400 });
+      r.at(250);
+      expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+      expect(r.events.some((e) => e.kind === 'redo3')).toBe(false);
+      await r.destroy();
+    }
+  });
+
+  it('2-finger tap with one 93.8 pt finger does not fire tap1', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.touch('down', 2, 8, 93.8, { x: 340, y: 400 });
+    r.at(40);
+    r.touch('up', 1, 40, 62.5, { x: 260, y: 400 });
+    r.touch('up', 2, 42, 93.8, { x: 340, y: 400 });
+    r.at(250);
+    expect(r.events.some((e) => e.kind === 'tap1')).toBe(false);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+    await r.destroy();
+  });
+
+  it('2-finger pinch with one 93.8 pt thumb does not become a 1-finger scroll', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 500 });
+    r.touch('down', 2, 5, 93.8, { x: 340, y: 500 });
+    r.at(70);
+    r.touch('move', 1, 70, 62.5, { x: 260, y: 340 });
+    r.touch('move', 2, 72, 93.8, { x: 340, y: 340 });
+    r.at(120);
+    r.touch('up', 1, 120, 62.5, { x: 260, y: 340 });
+    r.touch('up', 2, 122, 93.8, { x: 340, y: 340 });
+    r.at(300);
+    expect(r.camera().topPt).toBeCloseTo(top0, 1);
+    expect(r.events.some((e) => e.kind === 'scroll1')).toBe(false);
+    await r.destroy();
+  });
+
+  it('a palm resting for more than 75 ms BEFORE a gesture never cancels that gesture', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const zoom0 = r.camera().zoom;
+    // Palm lands at t=0 and stays resting on the glass (even sending moves).
+    r.touch('down', 10, 0, 104.2, { x: 520, y: 550 });
+    r.at(40);
+    r.touch('move', 10, 40, 104.2, { x: 522, y: 552 });
+    // 100 ms later (> 75 ms), user pinches with two fingers while palm stays down.
+    r.at(100);
+    r.touch('down', 1, 100, 62.5, { x: 240, y: 400 });
+    r.touch('down', 2, 102, 62.5, { x: 360, y: 400 });
+    for (let i = 1; i <= 5; i += 1) {
+      const t = 100 + i * 20;
+      r.at(t);
+      r.touch('move', 1, t, 62.5, { x: 240 - i * 20, y: 400 });
+      r.touch('move', 2, t + 1, 62.5, { x: 360 + i * 20, y: 400 });
+    }
+    r.at(300);
+    r.touch('up', 1, 300, 62.5, { x: 140, y: 400 });
+    r.touch('up', 2, 301, 62.5, { x: 460, y: 400 });
+    r.touch('up', 10, 350, 104.2, { x: 522, y: 552 });
+    r.at(500);
+    expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
+    await r.destroy();
+  });
+
+  it('a 93.8 pt palm landing 200 ms into an active 2-finger pan does not kill the pan', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 550 });
+    r.touch('down', 2, 4, 62.5, { x: 340, y: 550 });
+    r.at(80);
+    r.touch('move', 1, 80, 62.5, { x: 260, y: 500 });
+    r.touch('move', 2, 82, 62.5, { x: 340, y: 500 });
+    r.at(200);
+    r.touch('down', 3, 200, 93.8, { x: 500, y: 600 });
+    r.at(230);
+    r.touch('move', 1, 230, 62.5, { x: 260, y: 360 });
+    r.touch('move', 2, 232, 62.5, { x: 340, y: 360 });
+    r.at(320);
+    r.touch('up', 1, 320, 62.5, { x: 260, y: 360 });
+    r.touch('up', 2, 322, 62.5, { x: 340, y: 360 });
+    r.touch('up', 3, 350, 93.8, { x: 500, y: 600 });
+    r.at(500);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 60);
+    await r.destroy();
+  });
+});
