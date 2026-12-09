@@ -213,7 +213,10 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   non-zero values are observed (Pencil Pro with the flag on).
 - **Pressure quirks.** Apple Pencil (USB-C) reports `pressure: 0` while drawing: if a pen stroke's first 3 samples
   all report 0 with buttons pressed, treat pressure as unavailable and use a constant 0.5 with a velocity taper.
-  Finger drawing (Draw mode) and mouse use a velocity-based simulated pressure.
+  Finger drawing (Draw mode) and mouse use a velocity-based simulated pressure. Amended 2026-12-09 (HF3, option D):
+  when a pen stroke's pressure is measured, a lift reading (`pointerup`) with pressure 0 takes the last measured
+  pressure, so the committed end matches the wet ink; touch, mouse, simulated and still-pending strokes keep their
+  readings.
 - **Stabiliser.** A One Euro filter on x/y with one cutoff per sample from the speed magnitude, applied to both axes
   so the filter commutes with rotation, parameterised by the user's stabiliser setting (0 = raw … 100 = strong;
   mapping in `ink/stabilizer.ts`). It runs in streaming form for wet ink and in batch form for committed rendering,
@@ -241,7 +244,12 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   triangle, rectangle (snaps axis-aligned within 10°), ellipse (circle when axis ratio > 0.9), polygon (4–8 corners, not a rectangle).
   Triggered by hold-still ≥ 450 ms with < 4 pt drift at the end of a stroke (ADR-0006) or by the Shape tool. The
   result is stored as a normal stroke with regenerated samples plus `shape` parameters, keeps the pen style and
-  stays editable.
+  stays editable. Amended 2026-12-09 (HF3): on the hold path a recognised fit replaces the stroke only when it is
+  clearly bigger than handwriting, measured on screen (page pt × camera zoom, CSS px): lines ≥ 64 px; open
+  polylines with at most 3 segments, each ≥ 64 px; closed shapes (triangle, rectangle, polygon, ellipse) whose
+  smallest enclosing rectangle is at least 60 × 34 px. The highlighter straightens only a raw stroke that is already
+  nearly straight (chord ≥ 0.9 × path, every point within max(4 px, 6 % of the chord) of the chord) and ≥ 64 px
+  long. Constants in `engine/tools/holdGate.ts` (`HOLD_SNAP_GATE`). The Shape tool is not gated.
 - **Dark paper.** Ink colours are stored as chosen on light paper (canonical hex). On dark paper, `ink/color.ts`
   implements `resolvePenInk` exactly as specified in `docs/design/tokens.md` §2.5. `ink/` may not import `design/`,
   so the curated palette, the Okabe-Ito pairs, the highlighter pairs and the adaptive-rule parameters are pure
@@ -380,3 +388,6 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
   `index.ts` and install from `installEditor`.
 - 2026-12-08 · coordinator (C6 rulings) · §6, §7 · shape fills sit between images and the highlighter; ballpoint and
   fineliner may be dashed or dotted (P2; codec flags per ADR-0003 §3).
+- 2026-12-09 · HF3 · §7 · draw-and-hold snaps only fits bigger than handwriting (on-screen size gate in
+  `engine/tools/holdGate.ts`; the Shape tool is not gated); a measured pen stroke's pressure-0 lift reading keeps
+  the last measured pressure (option D).

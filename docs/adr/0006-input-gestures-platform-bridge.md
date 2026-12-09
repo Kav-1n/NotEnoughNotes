@@ -81,6 +81,8 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
 ### 2. Palm shield (`engine/palm`)
 > Amended 2026-12-06 (A4 F10): palm reclassification releases the contact's scheduler token.
 > Amended 2026-12-06 (A4 F15): selection touches are classified like any other touch.
+> Amended 2026-12-09 (HF4b): Contact size 88 pt; on move, size is checked against limit + 12 pt for 150 ms from the
+> down, then limit + 21 pt; stored values below 64 are dropped (§11).
 
 **1-finger mode** (device-only, ADR-0003 §9): `scroll` (default) | `draw` | `nothing`. Two-finger pan and pinch and
 multi-finger taps work in every mode. On a device where no pen has ever been seen (`penSeen` false), the first
@@ -91,7 +93,7 @@ finger", with a button that switches the mode (ONB-2). The first pen event sets 
 
 | Rule | Default | Range |
 |---|---|---|
-| **Contact size:** a touch whose `max(width, height)` exceeds the limit at any moment is palm | 80 pt | 64–112 |
+| **Contact size:** palm if max(w,h) > limit on down, > limit+12 in 150 ms, > limit+21 later | 88 pt | 64–112 |
 | **Pen lockout:** touches that start while the pen is down or hovering, or within the cooldown after it lifts or leaves hover range, are palm | 300 ms | 100–600 |
 | **Grazing buffer:** a new touch stays `pending` this long; it cannot pan, draw or tap until it survives | 50 ms | 0–120 |
 | **Pen arrival:** touches still down when the pen touches down or starts hovering become palm; pan/zoom from those that started less than this long ago is rolled back (120 ms ease, instant with reduced motion) | 750 ms | 300–1500 |
@@ -103,13 +105,17 @@ finger", with a button that switches the mode (ONB-2). The first pen event sets 
 Rationale:
 - **Contact size.** The limit is a diameter. WebKit on iOS sets `PointerEvent.width` and `height` to 2 × the touch
   radius (`m_width(2 * event.radiusXAtIndex(index))`, `Source/WebCore/dom/ios/PointerEventIOS.cpp` lines 114-115),
-  and that radius is `UITouch.majorRadius` (`Source/WebKit/UIProcess/ios/WKTouchEventsGestureRecognizer.mm` line
-  267; https://github.com/WebKit/WebKit, `main`). The R3 and R4a figures (fingertips about 16–32 pt, palms and hand
-  edges 40–100+ pt) are radii, so a fingertip reports about 42–63 pt wide and a palm more than about 83 pt (UIKit
-  steps the radius by about 5.21 pt; exact values **unverified**, from developer reports). 80 pt rejects palms and
-  keeps fingertips; the first default, 40 pt, rejected every fingertip on a real iPad (HF1). H1 calibrates with the
-  Test Pad and may move the default within the range. Size is re-checked on every move because palms often land small
-  and grow.
+  and that radius is `UITouch.majorRadius` (`Source/WebKit/UIProcess/ios/WKTouchEventsGestureRecognizer.mm`
+  lines 267 and 352; https://github.com/WebKit/WebKit, `main`). Under our working step model (about 5.21 pt radius /
+  about 10.42 pt diameter steps; **unverified** on-device), fingertips arrive at 41.7–83.4 pt and flatten by 1–2 steps
+  during a drag or pinch, while palms are assumed to land at 93.8 pt and above. 88 pt sits between step 8 (83.4 pt) and
+  step 9 (93.8 pt) at the midpoint of the 64–112 range. On move, size is re-checked against `limit + 12 pt` (100 pt at
+  default) for 150 ms from down — keeping a 72.9 pt fingertip that flattens two steps to 93.8 pt while rejecting and
+  rolling back a palm that lands small (e.g. 52.1 pt) and grows to 104.2 pt — and against `limit + 21 pt` (109 pt at
+  default) thereafter so slow-settling palms reaching 114.6 pt are still caught, rolling back only while the claim is
+  younger than `penArrivalMs` (750 ms) and ending older scrolls in place (HF4b). The first default, 40 pt, rejected
+  every fingertip on a real iPad (HF1). H1 calibrates with the Test Pad and traces and may move the default within the
+  range.
 - **Pen lockout.** 300 ms (R4a) over 180 ms (R3): a palm-triggered undo is worse than a missed deliberate 2-finger
   tap right after writing, which the user simply repeats.
 - **Grazing buffer.** 50 ms is imperceptible at pan start but lets a palm grow past the limit or the pen arrive
@@ -186,10 +192,11 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
   nothing is shading). A handwriting corpus (`m`, `w`, `M`, `W`, `N`, `z`, cursive words, `t`-crosses, underlines,
   hatching) must produce zero erases.
 - **Draw-and-hold** (synced: on, 450 ms, range 300–1000): when the pen stays within 4 pt for the delay before
-  lifting, pen tools run shape recognition (ADR-0002 §7) on the stroke so far. If a shape is recognised, the stroke
-  morphs into it over 120 ms (instant with reduced motion) and the native shell fires
-  `triggerCanvasHaptic('alignment')`; moving on before lifting adjusts the shape (line end, rectangle corner,
-  ellipse corner). If nothing is recognised, nothing happens. The highlighter snaps to a straight line, locking to
+  lifting, pen tools run shape recognition (ADR-0002 §7) on the stroke so far. If a shape is recognised and passes
+  the size gate (ADR-0002 §7, amended 2026-12-09 by HF3), the stroke morphs into it over 120 ms (instant with reduced
+  motion) and the native shell fires `triggerCanvasHaptic('alignment')`; moving on before lifting adjusts the shape
+  (line end, rectangle corner, ellipse corner). If nothing is recognised, nothing happens. Letters and words never
+  snap; a stroke whose fit is too small stays as drawn. The highlighter snaps to a straight line, locking to
   0°/90° within ±5° (`INK-3`). Erasers and lasso ignore holds. Circle-to-lasso is not in v1. **History:** when a
   stroke snaps, the raw stroke commits in one `history.run`, then the shape replaces it under the same `strokeId` in
   a second `history.run` (ADR-0003 §7). Undo therefore first restores the raw stroke, then removes it (`SHP-1`).
@@ -205,7 +212,11 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
   Previous-tool button, from a 1-finger canvas long-press when `touch.longPress1 = palette.radial`, and from squeeze
   in the native shell.
 - **Haptics:** `bridge.triggerCanvasHaptic('alignment' | 'pathCompleted', point)` in the native shell (Pencil Pro
-  `UICanvasFeedbackGenerator`); on the web, a 120 ms opacity pulse at the point.
+  `UICanvasFeedbackGenerator`). Amended 2026-12-09 (HF3): where `capabilities.haptics` is false (the web), an
+  `'alignment'` haptic from a draw-and-hold snap shows a lavender ring at the tip in the screen-space overlay
+  (`engine/overlay/tipPulse.ts`): 16 → 52 px over 280 ms, `--border-accent` with a hairline, `aria-hidden`,
+  `pointer-events: none`, removed when done; under reduced motion a fixed 36 px ring that only fades. It is never
+  ink, history or a tile render.
 - **Barrel roll:** `twist` steers the fountain and highlighter nib once non-zero values are observed (the WebKit
   flag is off by default, Bug 298276). The shell does not stream per-sample native touch data in v1 (the bridge is
   too slow for 240 Hz); B15 checks whether WKWebView exposes `twist`.
@@ -371,7 +382,9 @@ interface PlatformBridge {
   saveFile(blob: Blob, name: string): Promise<void>;
   onPencilTap(cb: (e: PencilEvent) => void): Unsubscribe;                 // never fires on the web
   onPencilSqueeze(cb: (e: PencilEvent & { phase: 'began' | 'changed' | 'ended' | 'cancelled' }) => void): Unsubscribe;
-  triggerCanvasHaptic(kind: 'alignment' | 'pathCompleted', point: { x: number; y: number }): void; // web: no-op
+  triggerCanvasHaptic(kind: 'alignment' | 'pathCompleted', point: { x: number; y: number }): void; // web: no-op;
+  // HF3: the engine shows the visual tip pulse itself when caps.haptics is false; point is in page pt (the native
+  // shell converts it to view coordinates)
   setEdgeDeferral(edges: 'none' | 'bottom' | 'all'): void;                // web: no-op
   readonly nativeAuth?: {                                                  // ADR-0004 §13.2
     signIn(): Promise<{ accessToken: string; expiresAt: number; email: string; sub: string }>;
@@ -400,7 +413,9 @@ interface PlatformBridge {
   Escape order (§5).
 - VoiceOver: page containers per PRD §7.3 (`role="group"`, ink in a `role="img"` element, text beside it; amended
   2026-12-07, B5 T11); action results are announced through one polite live region. Reduced motion: no momentum,
-  springs, morphs or fades (instant). Mouse and trackpad get tool cursors (`Tool.cursor`, ADR-0002 §8).
+  springs, morphs or fades (instant). Exception (HF3, 2026-12-09): the web tip pulse keeps a fixed size and only
+  fades in and out, because it is the only sign of a snap without haptics and an opacity change is not motion. Mouse
+  and trackpad get tool cursors (`Tool.cursor`, ADR-0002 §8).
 
 ### 10. Settings ownership
 | Setting | Stored | Default |
@@ -427,7 +442,10 @@ Every number in this ADR lives once in `engine/input/config.ts` as `{ value, min
 parameters, which live once in `model/prefs.ts` (`DEFAULT_GESTURES`, `GESTURE_RANGES`). The eight `palm.*` device
 overrides are mirrored in B2w's `keys.ts` (it builds first) and tested equal to `config.ts` (B1b, B12). Device
 overrides (IDB) and synced parameters are clamped to the range on read. Tests import the same constants and cover
-both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
+both sides of every boundary (for example 240/241 ms, 12/12.01 pt). Amended 2026-12-09 (HF4b): a stored
+`palm.contactSizePt` below 64 (the pre-HF1 32–56 scale) is dropped on load, so the default applies; stored values of
+64–112 are kept. HF4b's +12 pt and +21 pt margins and its 150 ms window are constants in `engine/palm/shield.ts` for
+now; moving them into `config.ts` is a follow-up.
 
 ## Options considered
 | Option | Pros | Cons | Verdict |
@@ -514,3 +532,8 @@ both sides of every boundary (for example 240/241 ms, 12/12.01 pt).
   steps the Zoom Box frame back one line, wrapping to the previous page).
 - 2026-12-08 · coordinator (C3/C6 rulings) · §5 · added C3 `selection.arrowStart`, `selection.arrowEnd` and C6
   `selection.fill`, `selection.lineStyle:<solid|dashed|dotted>`.
+- 2026-12-09 · HF3 · §4, §8, §9 · the hold snap passes the size gate (ADR-0002 §7); on the web an alignment
+  haptic shows the tip pulse (`engine/overlay/tipPulse.ts`; fixed-size fade under reduced motion).
+- 2026-12-09 · HF4b · §2, §11 · Contact size default 88 pt (was 80); on move a touch is palm above limit + 12 pt within
+  150 ms of its down and above limit + 21 pt later; a late palm rolls back only while its claim is younger than
+  `penArrivalMs` (older scrolls end in place); a stored `palm.contactSizePt` below 64 is dropped on load.
