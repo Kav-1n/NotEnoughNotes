@@ -21,7 +21,8 @@
  *   environment's frame floor).
  * - `openTimed`: Library → editor through the hash, until the first ink tile is placed (P-OPEN).
  *
- * The camera, page and tile geometry come from inline styles (no layout reads), so the drivers add no forced layout.
+ * During gesture frames the camera and page geometry come from inline styles (no layout reads), so the drivers add no
+ * forced layout there; `coverage()` reads page and tile rectangles with `getBoundingClientRect()` only after the lift.
  *
  * The install function is serialised into the page, so it is self-contained: no imports or module values (types are
  * erased). The e2e project has no DOM lib, hence the minimal browser shapes below.
