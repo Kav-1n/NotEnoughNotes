@@ -34,18 +34,23 @@
 }
 
 /* Reserve the docked banner band while a banner is active over the Library (WCAG 2.4.11).
-   The banner's text is in rem and its actions wrap, so the band grows with the root text (R13); px floors keep
-   100 % text. The root's own scroll padding uses em: WebKit resolves rem on the root element against 16 px. */
+   StatusHost publishes the host's measured border-box height as --nen-status-height (px), so once
+   measured both --nen-status-band and :root scroll-padding-block-end track the exact banner height.
+   Before the first measurement, per-width px floors (binding below ~71–99 % root text) and rem/em
+   line terms act as a conservative fallback (em on :root because WebKit resolves rem on :root
+   against 16 px). */
 :root:has(.host):has([data-base-outlet] :global(#main-content)) {
   --nen-status-floor: 74px;
   --nen-status-lines: 6.5;
   --nen-status-band: calc(
     max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
-      max(var(--nen-status-floor), var(--nen-status-lines) * 1rem) + var(--space-4)
+      var(--nen-status-height, max(var(--nen-status-floor), var(--nen-status-lines) * 1rem)) +
+      var(--space-4)
   );
   scroll-padding-block-end: calc(
     max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
-      max(var(--nen-status-floor), var(--nen-status-lines) * 1em) + var(--space-4)
+      var(--nen-status-height, max(var(--nen-status-floor), var(--nen-status-lines) * 1em)) +
+      var(--space-4)
   );
 }
 
