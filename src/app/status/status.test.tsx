@@ -569,10 +569,22 @@ describe('src/ui/status & src/app/status', () => {
     }
 
     globalThis.ResizeObserver = StubResizeObserver;
+    let nextRafId = 1;
+    const pendingRafs = new Map<number, FrameRequestCallback>();
     const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      cb(0);
-      return 1;
+      const id = nextRafId;
+      nextRafId += 1;
+      pendingRafs.set(id, cb);
+      return id;
     });
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      pendingRafs.delete(id);
+    });
+    const flushRafs = (): void => {
+      const cbs = Array.from(pendingRafs.values());
+      pendingRafs.clear();
+      for (const cb of cbs) cb(0);
+    };
     const getBcrSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
       x: 0,
       y: 0,
@@ -613,14 +625,33 @@ describe('src/ui/status & src/app/status', () => {
           ],
           {} as ResizeObserver,
         );
+        flushRafs();
       });
       expect(document.documentElement.style.getPropertyValue('--nen-status-height')).toBe('130px');
 
+      // Queue a resize rAF and unmount before it fires; cleanup must cancel it so no late write lands.
+      act(() => {
+        observerCb?.(
+          [
+            {
+              target: host,
+              borderBoxSize: [{ blockSize: 199.1, inlineSize: 320 }],
+            } as unknown as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver,
+        );
+      });
+      expect(pendingRafs.size).toBe(1);
+
       unmount();
       expect(disconnectSpy).toHaveBeenCalledTimes(1);
+      expect(cafSpy).toHaveBeenCalledTimes(1);
+      expect(pendingRafs.size).toBe(0);
+      flushRafs();
       expect(document.documentElement.style.getPropertyValue('--nen-status-height')).toBe('');
     } finally {
       rafSpy.mockRestore();
+      cafSpy.mockRestore();
       getBcrSpy.mockRestore();
       globalThis.ResizeObserver = origResizeObserver;
       document.documentElement.style.removeProperty('--nen-status-height');
