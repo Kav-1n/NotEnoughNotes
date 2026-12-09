@@ -1123,7 +1123,7 @@ test.describe('B3e — Elements (stickers)', () => {
     await optBtn4.click();
     await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     await expect(renameInput).toBeVisible();
-    await expect(page.getByTestId('nen-toast-pill')).toHaveCount(0);
+    await expect(page.getByTestId('nen-toast-pill')).toHaveCount(0, { timeout: 2_000 });
 
     // 4. Escape owner released on unmount (Issue 6): close Sheet mid-rename, re-open, Escape closes dialog
     await dialog.getByRole('button', { name: /^Close( Elements)?$/ }).click();
