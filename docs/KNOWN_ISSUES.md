@@ -118,8 +118,9 @@ the coordinator moves them to **Resolved**.
   iPadOS Safari does not focus a tapped `<button>`, so focus may land on `<body>` after an outside tap or Escape
   (unverified; Playwright WebKit focuses tapped buttons, so E2E cannot show it). Fix: pass the trigger as an
   explicit return target (Q2); H1 checks on a real iPad.
-- (U1, D4) Text under an open menu shows faintly through the glass material (B9 re-checks 2 and 3). The D4 apply
-  and Q2's contrast pass check it.
+- (U1, D4) Text under an open menu shows faintly through the glass material (B9 re-checks 2 and 3). The D4 apply and
+  Q2's contrast pass check it. D4a (train 10) makes the glass opaque at the token layer (`--glass-bg` alpha 1,
+  `backdrop-filter: none`), so D4d can propose Resolved.
 - (B3, B5, B9b; D4a–D4d) Merged CSS uses 19 custom property names that no token defines (in
   `SmartViews.module.css`, `ToolsUi.module.css`, `FormatBar.module.css` and `text.module.css`; count from the D4
   drafter, 2026-12-08). `FormatBar.module.css:12` leaves the format bar transparent, `ToolsUi.module.css:239-243`
@@ -275,12 +276,15 @@ the coordinator moves them to **Resolved**.
   remove the exception (B12 open issue 1). B13's one-time tips now raise it in unrelated tests: in train 9's final CI a
   tip was up at the axe checks of `u2-presets.spec.ts:57` (on `chromium-landscape`) and of the [GEST-4] @layout overlay
   test (on every layout project), so `ad1a7a1` and `968a877` turn tips off there, as b10-search and the untagged
-  [GEST-4] test already do. Planned for train 10.
-- (U1, Q2) Every toast is capped at about 50vw: `.toast` in `src/ui/overlays/Overlays.module.css` uses
-  `inset-inline-start: 50%` with a translate, so shrink-to-fit halves the width. At 507 pt a tip wraps to three
-  lines and the icon shrinks; at 320 pt the pill becomes a near-circle with one word per line and no icon. Use
-  `inset-inline: var(--size-edge-band); margin-inline: auto; width: fit-content`, `flex-shrink: 0` on the icon and a
-  smaller radius once the text wraps (B12 open issue 2; R10 and axe pass, so no test catches it).
+  [GEST-4] test already do. T10a (one Notifications landmark) fixes it in train 11.
+- (B7, B11v, U1) Outside the editor, a PDF import pill or a backup pill covers the `StatusHost` toast: both pill
+  stacks use the toast's bottom offset and `--z-toast` and come later in the DOM
+  (`src/features/pdf/ui/PdfHost.module.css:4-9`, `src/features/export/ui/ExportSheet.module.css:286-291`; the toast
+  adds only `--nen-editor-bottom-clearance`, which is 0 in the library). A sighted user misses the toast while a pill
+  shows; VoiceOver still announces it. Four code comments say the pills sit one row above the toast
+  (`PdfHost.module.css:1`, `PdfHostUi.tsx:24-25`, `ExportHostUi.tsx:23`, `ExportSheet.module.css:283`). Fix: stack
+  the pills one row above the toast, or lift the toast while a pill shows, and correct the comments (T10a review
+  issue 4, PF-1).
 - (U1, Q2) `SegmentedControl` (`.segBtn` in `src/ui/primitives/Forms.module.css`) gives every segment the same width
   with a 44 px `min-width` that replaces the automatic minimum, so at tablet widths "Touch & Pencil" runs into its
   12 px inline padding (B12 fix round). Size segments by their labels.
@@ -288,11 +292,6 @@ the coordinator moves them to **Resolved**.
   shortcut overlay and could move to `editor.ts` in a later P1 slice (B12 fix round).
 - (B12) 7 older top-level `describe` titles in files B12 extended (`device.test.ts`, `services.test.tsx`,
   `src/ink/index.test.ts`) have no PRD prefix (B12 open issue 3).
-- (P1, Q2) A cold library sheet open (before the idle warm-up or the service-worker precache) whose chunk fails to
-  load leaves the panel set with nothing rendered and no toast; `LazySheet` stays mounted, so tapping the same
-  opener again does not retry (`src/app/library/lazySheets.tsx:40-58`; P1 review M1, probe B-P4). On a cold-open
-  rejection call `(props.close ?? props.onClose)?.()` and toast `library.operationFailed` (danger), so the next tap
-  remounts and retries.
 - (P1, Q2) On a cold sheet open, `TextField autoFocus` focuses the input before `Sheet` records
   `document.activeElement`, so the input becomes `returnFocusTo` and Escape lands on `<body>` instead of the menu
   opener (`OverlayHost.tsx:70`, `NewNotebookSheet.tsx:121`, `OperationSheet.tsx:81`; P1 review M2, probe B-P3).
@@ -405,9 +404,10 @@ the coordinator moves them to **Resolved**.
   handle, so B11w closes the drawer with `closeTopOverlay()` before it opens DriveConnectSheet or the sync popover.
   Focus then returns to B9's "Open sidebar" button. Fix: a close handle in the `library.sync` slot props (B9), or an
   overlay order where a sheet opened from the drawer stacks above it (U1).
-- (U1, B11w) The sync popover is 320 pt wide, not the spec's 348 pt (`08-sync-storage.md` §2): U1's `Popover` has a
-  fixed width (`src/ui/overlays/Popover.tsx:196`, `Overlays.module.css:116`) and no width prop. Add a width prop or
-  a `wide` variant.
+- (U1, B11w) The sync popover is 320 pt wide, not the spec's 348 pt (`08-sync-storage.md` §2): `Popover` defaults
+  to 320 pt (`src/ui/overlays/Overlays.module.css:116`). Since T10b (`73dfe5b`) a caller can widen it with its own
+  class and the `width` prop, as Elements does at 340 pt (`src/app/editor/elements/ElementsPopover.tsx:589`); the sync
+  popover (`src/app/sync/ui/SyncOverlays.tsx:33`) does not do this yet.
 - (B11w, H1) SP1b is still open: on a real iPad, once H1's HTTPS origin exists and the owner agrees, check sign-in,
   `prompt=none` renewal in the Home Screen app, the redirect return to a worker-controlled page, and the missing
   permission (S8) path live.
@@ -418,7 +418,7 @@ the coordinator moves them to **Resolved**.
   sync-train Vitest run (b had pulled a's purge before the restore) and passed 3 of 3 solo runs. Likely cause
   (unverified): drains move the fake clock under load, so a poll of b falls due. Fix: take b offline, or freeze the
   clock, between the trash round (line 642) and the restore (line 653), as `contact.test.ts` does.
-- (B14, U1) A lazy chunk that fails to load resolves `undefined`: B14's `vite:preloadError` listener prevents the
+- (B14, U1) A lazy chunk that fails to load online resolves `undefined`: B14's `vite:preloadError` listener prevents the
   default (`src/main.tsx:24-27`), so Vite's preload helper swallows the error and code that reads the module throws
   (the Library cover crashed this way offline, fixed in `48de910`). The editor and library screens crash the page:
   `lazy(registration.load)` (`src/app/router/screenRegistry.tsx:53`) wraps `src/app/compose.ts:239` and `:225`, no
@@ -431,9 +431,10 @@ the coordinator moves them to **Resolved**.
   text format bar, link chip and tool options (`src/app/editor/text/fills.tsx:7-9`). `loadTextEditor`
   (`src/features/text/loader.ts:22-28`) also keeps its rejection, so text editing stays broken until reload; other
   async loaders throw a `TypeError` too (whether each caller handles it is unverified).
-- (B14) Offline, a missing chunk raises B14's outdated-build banner (`src/app/pwaEvents.ts:133-136`,
-  `reportOutdated('preloadError')`) on each failed retry; whether it shows only once is unverified. An import that
-  failed while online with the server unreachable is retried only on the next mount (no `online` event comes).
+- (B14) Fixed by T9a's P1b (`6b22573`): offline, a missing chunk no longer raises B14's outdated-build banner
+  (`src/app/pwaEvents.ts`, `reportOutdated('preloadError')`) on each failed retry; it rejects to its caller. Still open
+  for loaders other than the library sheets: an import that failed while online with the server unreachable is retried
+  only on the next mount (no `online` event comes).
 - (B11, B11w) Two paths of the E4 pending-count fix have no test (sync-train review minors 1 and 2; both mutations
   survived): the `seenUpTo` guard in `loadCounts` (`src/sync/engine/factory.ts:649-656`), which keeps a doc that is
   committed during `readLocalCounts` counted, and `publish(false)` in `onCommitted` (`:1360`), which updates
@@ -545,8 +546,8 @@ the coordinator moves them to **Resolved**.
 - (B13, B14) When the `install` chunk fails to load, a theme change made in that session applies but is not saved,
   because `persistTheme` subscribes in that chunk (re-check m2). The unhandled `TypeError` itself is fixed in train 9
   (`src/app/compose.ts`, with a `firstRunCompose.test.tsx` case). It belongs with the lazy-loader resilience follow-up:
-  B14's `vite:preloadError` listener calls `preventDefault()` (`src/main.tsx:24-27`), so every failed dynamic import
-  in the app resolves `undefined` instead of rejecting.
+  B14's `vite:preloadError` listener calls `preventDefault()` (`src/main.tsx:24-27`), so every dynamic import in the app
+  that fails online resolves `undefined` instead of rejecting.
 - (B13) A rejected Help "Reopen Welcome" is unhandled and not announced: `src/app/settings/sections/Help.tsx:25` uses
   `void reopenWelcome(…).finally(…)`. Add a `catch` that announces the failure, as the Sync handlers do (m5).
 - (B13) Test gaps: the parity buttons' negative paths (a failed `history.undo` for ex2, the ex3 and ex4 negatives, and
@@ -646,6 +647,12 @@ the coordinator moves them to **Resolved**.
   over the shortcut overlay it advertises. Follow-up: skip the tip when the keypress opens the overlay. The tip toast's
   missing landmark is covered by the (U1, Q2) `StatusHost` entry. `e2e/gestures-keyboard.spec.ts` [GEST-4] turns tips
   off until then. Found by the train 9 pre-flight.
+- (B13, U1) A tip's announcement can replace the announcement of the action that triggered it. The first hardware
+  shortcut on a device (say ⌘Z) queues the one-time shortcuts tip, whose toast announces through the same single
+  polite live region (`src/ui/a11y/liveRegionBus.ts` keeps only the last message). When the tip lands after "Undid
+  stroke", a VoiceOver user may hear only the tip. This made `e2e/gestures-keyboard.spec.ts:208` time out at `:220`
+  in the D4a and D4b gates; that test now turns tips off (`39c21b5`). Follow-up: show a tip only after the live region
+  has been quiet for about a second, or queue announcements with a short minimum dwell. Found by the train 10 triage.
 - (B2, Q3) A page deleted forever on another iPad loses this iPad's unuploaded strokes on it when its notebook is then
   deleted forever too and both deletions arrive in one pull: the notebook-level recovery copy skips validly purged
   pages (`src/storage/purge.ts`, about lines 949 to 956) and the page doc is purged after it, against D8
@@ -668,16 +675,6 @@ the coordinator moves them to **Resolved**.
 - (B3e) Elements tests: the CSS token guard reads only `tokens.css`, so a module-local custom property fails it; the
   chip check runs at 1024 pt only and ignores alpha; no E2E covers Escape mid-drag, a drag from the Sheet or the
   backdrop restore (B3e re-check 3, RC3-2).
-- (B3e) When its right-edge clamp engages, the Elements popover ends flush with the window's edge, because
-  `src/ui/overlays/Popover.tsx:196` positions it as 320 pt wide while it is 340 pt (B3e re-check 3, RC3-3).
-- (B3e) At 320 pt the Elements rename field can open out of sight: WebKit does not scroll the Sheet to it (its lower
-  17 pt is cut off), and a save toast can cover it (B3e re-check 4, RC4-1).
-- (B3e) The Elements card menu keeps its place after a resize or rotation: off-screen, under the Sheet's scrim, or
-  away from its "…" button; the next tap on "…" only closes it (B3e re-check 4, RC4-2).
-- (B3e) In the Elements rename field, Escape cancels the rename but also closes the popover or Sheet, and Enter leaves
-  focus on the page body (B3e re-check 4, RC4-3).
-- (B3e) A tap elsewhere in the Elements popover does not close the card menu, and at 320 and 506 pt the open menu
-  covers Close (B3e re-check 4, RC4-4).
 - (B3e) Elements tests: the card menu's unit test pins neither the 20 pt margin nor the upward flip; the E2E's edge
   band measures the inner list (7 pt inset) and opens only the first card's menu; no test covers a tap outside the
   menu, a resize, the rename field's keys or its place in WebKit; the in-app Reduce transparency check sets the
@@ -689,25 +686,48 @@ the coordinator moves them to **Resolved**.
   re-check 1, N5).
 - (B3e) Untested: Reduced Motion, focus return, editing after a stamp and a real lasso drag; the "Element 1 in full"
   check sees horizontal overflow only (B3e re-check 1, N7).
+- (B3e) The tap that closes the Elements card menu also does what it lands on: with a card menu open, a tap on
+  another card stamps that element and closes the popover or Sheet, and Close, the colour switch and Save selection
+  act the same way (`src/app/editor/elements/ElementsPopover.tsx:302-325`). Older than T10b, which made a tap outside
+  the menu the normal way to close it; the stamp can be undone. Fix: ignore the next `click` once (a one-shot
+  capture-phase listener) when an outside `pointerdown` inside the dialog closes the menu, with an E2E step (T10b
+  review, issue 1).
+- (B3e, tests) The RC4-1 E2E (`e2e/b3e-elements.spec.ts:917-948`) still passes on WebKit without the
+  `scrollIntoView` call it guards (`ElementsPopover.tsx:246-248`). Fix: seed three elements, open Elements at
+  320x800, rename the first and the last card, hit-test the field with `elementFromPoint` against the scroller's box,
+  and check that the test fails on `webkit-landscape` without `scrollIntoView` (T10b review, issue 2).
+- (B3e, D4c) At 320 pt the Elements rename field ends flush with the scroller, so the bottom of its focus ring is cut
+  off. Fix: `scroll-margin-block: 4px` on `.renameInput` in `src/app/editor/elements/ElementsPopover.module.css`,
+  which D4c owns (T10b review, issue 3).
+- (B3e, tests) T10b test gaps: no test sees `trigger.focus()` (`ElementsPopover.tsx:317-319`) and only the E2E guards
+  the outside `pointerdown`'s `preventDefault` (add a unit assertion; drop `trigger.focus()` or say why it stays);
+  the outside tap runs at 1024 pt only, not at 320 and 506; the toast `toHaveCount(0)` check does not show that a
+  toast was up; one test covers five items; nothing covers the Escape owner's release on unmount (T10b review, issues
+  4 and 6).
+- (U1) `Popover`'s measured-width path (`src/ui/overlays/Popover.tsx:178-190` and `:206`) duplicates the `width`
+  prop that Elements passes (`ElementsPopover.tsx:589`), is untested, and reads `getBoundingClientRect()` on every
+  render of an open non-compact popover. Fix: keep one mechanism (T10b review, issue 5).
 - (D4) `src/design/tokens.css` (generated from `docs/design/tokens.json`): the `prefers-reduced-transparency` block
   (`:613-624`) and the `prefers-contrast: more` block (`:635-649`) use (0,1,0) selectors, so under a dark system
   appearance the (0,2,0) system-dark rule (`:341-342`) wins when the theme is System or Dark: the glass stays (about
   90% alpha, 22 px blur), the scrim stays translucent, and the high-contrast border, text and focus-ring overrides are
   lost. The in-app Reduce transparency setting works. Safari lacks the Reduce Transparency media feature (MDN;
   unverified on iPad) but supports `prefers-contrast` (B3e re-check 3).
-- (B8) The bottom-docked toolbar is found by its English aria-label "Writing tools", else the first `[role="toolbar"]`
-  on the page (`src/app/editor/audio/fills.tsx:125-127`), and its ResizeObserver keeps the element found when the
-  effect ran; a data attribute or a ref on the toolbar would be sturdier (B8 re-check 3, Ru1).
 - (B8) With Settings open as a sheet over an editor that shows the storage-full banner, `applyClearance` also removes
   `--nen-audio-banner-top` (`src/features/audio/ui/bottomClearance.ts:35-38`), so the inert, dimmed recording pill
   sits on the dimmed banner behind the scrim until Settings closes (B8 re-check 3, Ru2).
-- (B8, tests) B8g (`e2e/b8-audio.spec.ts`) checks one 8 s toast across 5 widths (`:791-800`) and another across 4
-  (`:807-822`); WebKit used up to 5.2 s of it on a loaded server, so a slow runner may flake. Below 744 pt
-  `startToolbarRecording` waits for "More options", which the wide layout also shows (`e2e/support/audio.ts:406-409`).
-  Fix: a fresh toast at each width, and a narrow-layout signal before opening More (B8 re-check 3, Ru3).
-- (B8, tests) R10 asserts only that focus is not on `<body>` after closing a player opened from the Saved toast's Play
-  (`e2e/b8-audio.spec.ts:445-451`); a `toBeFocused()` on the intended element, as Rn2 does at `:459`, would pin it
-  (B8 re-check 3, Ru4).
+- (B8, tests) B8g sections 4 to 8 (`e2e/b8-audio.spec.ts:865-1019`) and its bottom-dock check at 1180 (`:853-860`)
+  each check one 8 s toast at several widths; T10c gave only sections 1 and 2 a fresh toast per width (Ru3). The
+  margin was at least 5.5 s at load average 45, so the risk is a flaky run, not a false pass. Fix: a fresh toast per
+  width where the loop does not depend on one banner session, or a longer test-only toast duration (T10c review,
+  issue 3).
+- (B8) Dragging the toolbar into the bottom dock measures the capsule while it is still sliding in, so the 76 pt
+  fallback stays published until the next window resize (`src/app/editor/audio/fills.tsx:142-159`); invisible while
+  the island height is fixed at 52 pt. Fix: measure again on the toolbar's `transitionend` (T10c review, issue 4).
+- (B8, U1) Any `ToolbarCapsule` rendered without a `label` is marked `data-nen-toolbar="writing"`
+  (`src/ui/toolbar/ToolbarCapsule.tsx:431` and `:440`), and the fills helper takes the first marked element; today
+  only EditorChrome's label-less capsules carry it. Fix: an explicit prop that EditorChrome sets, when EditorChrome is
+  next in scope (T10c review, issue 6).
 - (B8) A recording start failure right after Stop waits behind the 8 s Saved toast
   (`src/features/audio/constants.ts:22`) in the shared FIFO toast queue (`src/app/status/toasts.ts:50-109`) (B8 fix
   round 3, Rn5).
@@ -717,14 +737,11 @@ the coordinator moves them to **Resolved**.
   `nice -n 10` at a load of about 50 it failed 3 of 11 runs (30.6 to 51.3 ms): 2 of 5 on B7's head and 1 of 6 on
   `c8ac422`, which has no B7 code (B7 fix round 1).
 - (B3, D4c) The custom colour square in the pen colour picker shows no gradient (inferred from the CSS rules, not yet
-  seen in a shot): its inline background (`src/app/editor/tools/ui/ColorPicker.tsx:321`) reads `--surface-canvas`,
-  which no stylesheet defines (since `f038ae5`), so the browser drops the whole declaration. The same name leaves
-  `.strokePreview` in `ToolsUi.module.css` without its background. D4c fixes both, taking the gradient's ends from the
-  colours a tap picks. Found by the coordinator from D4a's `KNOWN_UNDEFINED` list.
-- (B7, tests) `src/features/pdf/csp.test.ts` scans whatever `dist/` holds, and the CI runs the tests (stage 5) before
-  the build (stage 6), so a `dist/` left by an older tree fails it ("expected [] to have a length of 1": no export
-  worker chunk) while the code is fine. Fix: skip the scan when `dist/` is older than the sources, or keep it in
-  `check:dist` only. Found by the coordinator in the train 9 checks.
+  seen in a shot): its inline background (`src/app/editor/tools/ui/ColorPicker.tsx:321`) reads `var(--surface-canvas)`,
+  which `src/design/tokens.css` never defines (since `f038ae5`), so the whole inline `background` is invalid at
+  computed-value time. The same name leaves the stroke preview (`.strokePreview`, `ToolsUi.module.css:180`) without its
+  background. D4c fixes both (`a523b57` on `Kav-1n/d4c-editor`, lands in train 11): the square's end colours come from
+  the hue, and the preview uses `--bg-surface`. Found by the coordinator from D4a's `KNOWN_UNDEFINED` list.
 - (Tooling) The incremental `tsc` in `scripts/check-changed.sh` can report errors that the full `npm run typecheck`
   does not: on train 9 it flagged `drawImage` and `fillRect` on a `getContext('2d')` result in
   `src/features/images/codec.ts` (fixed by narrowing in `50038de`). Likely cause (inferred): overload matching on a
@@ -738,30 +755,20 @@ the coordinator moves them to **Resolved**.
   2,834.1 KiB, 2.98× the 950.7 KiB budget, and uniform-width pens are up to 8.2× their budget, because every stroke is
   a filled outline. B7f, after feature-complete, writes the constant-width pens as stroked centrelines with width `w`
   (RDP tolerance 0.3 pt) and measures; then the coordinator sets the `PDF-2` budget (owner decision 1A; B7 review
-  #4). The pencil already exports as a solid soft stroke by default (`bodyOnly`, owner decision 2A, `645adbb`).
+  #4). The pencil already exports as a solid soft stroke by default (`bodyOnly`, owner decision 2A, `645adbb`). The
+  centreline export is in progress in B7f (train 11).
 - (B7, B11w) PDF backups pick Drive or local from B11w's public status, which cannot show three windows: a stash
   recovery still pending (it reads as `syncing`), the binding check (`bindingState` `'unknown'`), and
   `auth.account.sub` differing from the bound account. In those windows compose hands out the Drive writer. B11w's
   `writeExport` waits for `recoverySettled` and `ensureBinding()`, then throws "Sync is off" when its gate is shut, so
   Drive is never written early, but such a notebook counts as a failed backup rather than a local save. Follow-up: a
   gate query on B11w's public API, and disabling "Export PDF backups" during Reconnect (B11w).
-- (B7, B8) Compose step 6 keeps B8's own `createLateRequestBlob(() => services.sync)` for audio's `requestBlob`. It
-  could reuse region B7's `requestBlob`; it was left alone because it is B8's line (B7-int issue 2).
-- (B7, U1) The interrupted-import notice inherits the (U1, Q2) toast issues: it sits outside a landmark, and at 320 pt
-  it is capped at about 50vw, so a long file name crosses the pill's rounded edge.
+- (B7, U1) The interrupted-import notice sits outside a landmark, like every toast (see the (U1, Q2) `StatusHost`
+  entry).
 - (B7) Smaller follow-ups from the B7 review's audit: PDF drag-and-drop import (B7 or B9; `PDF-1` does not need it);
   faint tile seams every 1024 px and an unresolved `darkPaperHex` on dark PDF pages (Engine); `pageOrders(prev, next,
   n)` belongs in `@/model`, and PDF pages carry a redundant default `template` (Model); the WebKit anchor-download Save
   on iPad Safari is unverified (`src/platform/web.ts:396-410`, H1) (B7 review, item 8; B7 re-check 1).
-- (T9a, B14, B11w) Train 9's final CI (`50038de`, 2026-12-09): `e2e/b11w-sync-status.spec.ts:350` (a corrupt file is
-  quarantined) timed out once on `webkit-portrait`: the "NotEnoughNotes was updated in another tab" banner blocked the
-  device page's click on the sync chip for 12 min. It passed on `webkit-landscape` and in an earlier portrait run. The
-  spec blocks service workers, so it is not a service-worker update; a lazy chunk failing while the device is offline
-  (`vite:preloadError`) is the leading guess (unverified). T9a (`ctx_ca595e14842d`) triages it.
-- (B3, D4c) The colour picker's custom-colour square shows no gradient: `ColorPicker.tsx:321` builds it from
-  `var(--surface-canvas)`, which `src/design/tokens.css` never defines (since `f038ae5`), so the whole inline
-  `background` is invalid at computed-value time; the stroke preview (`ToolsUi.module.css:180`) loses its background the
-  same way. A small train 10 fix (decide the light and dark end colours), or D4c.
 - (Q3, B11v) Q3-F5: `copyNotebookFromScratch` (`src/storage/purge.ts`) writes the copy's page docs first, then its
   `nb:` doc, a flush and the `lib` entry last, so a failure that is not retried between those steps (a hard read error
   when it opens a later page doc or the `nb:` doc) leaves the page docs already written stored under fresh ids that no
@@ -773,6 +780,68 @@ the coordinator moves them to **Resolved**.
   `src/test/faults/audio-and-archives.test.ts` (import `e0b1aab`, version restore `10d4c78`). Fix direction: a new
   non-purge delete reason in `src/storage/deleteHelpers.ts` that drops the written docs on failure, plus closing them
   in `src/storage/docStore.ts`; it needs its own spec and review (after train 10).
+- (Q3, test harness) `newDevice` (`e2e/sync/app.ts:341-366`) does not set `__nenSkipFirstRun`, which the fixture sets
+  (`e2e/support/test.ts:104`), so a second device opens the first-run Welcome notebook. `e2e/q3-faults.spec.ts` works
+  around it with `skipFirstRun`.
+- (Q3, test harness) FakeDrive has no delay fault, so no E2E test can hold a Drive request open across a new pen
+  contact; E4's Drive client gate (`src/sync/engine/factory.ts:320`) and apply quiet (`src/sync/engine/pull.ts:379`)
+  have no browser guard.
+- (Q3, test tooling) Playwright's WebKit build returns from `page.close({ runBeforeUnload: true })` at once but keeps
+  the page alive until the context closes, so `pagehide` never runs and Web Locks stay held. Close a tab with
+  `page.goto('about:blank')`, then `page.close()` (`closeTab` in `e2e/q3-faults.spec.ts`). No other spec uses
+  `runBeforeUnload` today.
+- (D4a, D4d) `e2e/d4a-tokens.spec.ts:221–263` checks only the computed `font-family`, so it passes if the Inter face
+  fails to load; assert the FontFace `status` after `document.fonts.ready` (not `document.fonts.check`) (D4a review
+  §12).
+- (D4a, D4d) `e2e/d4a-tokens.spec.ts:265–329` reads only the first wordmark lockup; the hero mark (20px, `--shadow-md`,
+  accent container) and the compact mark have no E2E guard (a 20px → 10px hero mutant stays green) (D4a review §12).
+- (D4a, D4d) `src/design/cssVars.test.ts` counts a declaration anywhere in `src/**/*.css` and skips TS/TSX inline
+  `var()` and `index.html`; add a TS/TSX `var()` scan and, if wanted, a per-module check for module-local names (D4a
+  review §12).
+- (D4a, D4c or Q2) Dark `text.tertiary` on `bg.pressed` is 4.13:1 on `.menuShortcut` in a pressed menu item
+  (`src/ui/overlays/Overlays.module.css:315–319`, :232–233; fine pointer only, transient); use `--text-secondary` there,
+  as `.menuItemActive` does (:323–324) (D4a review §12).
+- (D4a, Q2) Dark `border.control` on `bg.pressed` is 2.70:1 inside pressed secondary buttons and steppers
+  (`src/ui/primitives/Button.module.css:32–34`, `Forms.module.css:185`); the outer boundary stays ≥ 3.23:1, so Q2
+  confirms the 1.4.11 reading (D4a review §12).
+- (D4a, D4c) `src/ui/toolbar/Toolbar.module.css:514` names the old `#2c273c` / `#322f3f` / `#4b4561`; the idle preset
+  ring (`--glass-rt-border`, :516–529) is now `#32323C` on `#202025`, 1.28:1 (base 1.59:1) (D4a review §12).
+- (D4a, Q2 or D4c) Light `text.tertiary` on `bg.selected` is 4.43:1 on the active TagChip count
+  (`src/ui/primitives/Indicators.module.css:63–64`, :91–94); older than D4a, which raised it from 4.30 (D4a review §12).
+- (D4a, D4c or a G task) `scripts/icon-sheet.ts` `THEMES` (:272–299) and the sheet page (:737) hard-code the pre-D4
+  chrome (`#f8f7fc` / `#191820` app, `#ffffff` / `#222129` surface, `#d6d2e3` / `#322f3f` borders); nothing runs it, so
+  the next icon sheet would show glyphs on the old chrome. Take the values from `THEME_COLORS` (D4a review §12, nit 12).
+- (D4a, D4d) `e2e/d4-shots.spec.ts:105–107` seeds cards that tie on "Last edited", so the card order changes between
+  runs and between shot sets (again in the CP-19 sets); seed distinct timestamps (D4a review §12, nit 9).
+- (D4a, D4b) `docs/design/screens/01-library.md:20–21` gives a 24 pt main gutter (312 / 292 pt), but `.main` pads with
+  `--size-edge-band` 20px (`src/app/library/Library.module.css:22`) (D4a review §12, nit 10).
+- (D4a, H1) Inter replaces SF Pro as the UI face on iPad: check the cold-boot font swap and label widths at 320 pt and
+  in Split View, for example the Pen options segmented labels of the (G1, D4c) 320 pt entry (D4a review §12).
+- (T9a, B14) P1c, not taken for train 10: B14's `vite:preloadError` listener still calls `preventDefault()` online
+  (`src/main.tsx`), so a chunk that fails to load online resolves `undefined`. Never preventing it, online included, and
+  gating only the banner would leave no `undefined` anywhere; it is a wider B14 change, and the
+  `e2e/pwa-shell.spec.ts:519` assertion (`[true, true]`) flips to `[false, false]` (T9a note, P1).
+- (T9a, B14) P1d: raise "updated in another tab" only after confirming that a new build is live, for example by fetching
+  `index.html` with `cache: 'no-store'` and comparing the entry script hash (a URL check is not portable: WebKit's error
+  carries no URL). It closes what P1b leaves open: behind a captive portal or on Wi-Fi without internet
+  `navigator.onLine` stays true, so the false banner can still appear; so can a load that fails in the instant before
+  `onLine` turns true, or one in the immediate `online` re-warm of the library sheets. More code and a design decision
+  (T9a note, P1 and open points).
+- (T9a, U1) No root error boundary: one render error blanks the app. Add an error boundary or
+  `createRoot(…, { onUncaughtError })` in `src/main.tsx:88`; the fallback UI needs design and copy (T9a note, P4).
+- (T9a, B10, B7) Search (`src/features/search/client.ts:46-70`, `runtime.ts:67`) and the PDF text job
+  (`src/features/pdf/lateBoot.ts:148`) need handling for a failed lazy load, including the `undefined` that an online
+  failure resolves, so that they retry later (T9a note, P4).
+- (T9a, D4b) In portrait the status host (fixed at 84 px, centred) covers the library header's sync chip, Open sidebar
+  and Library options, and the `anotherTab` banner has no dismiss, so all three stay unreachable while it shows. The R10
+  gate (`e2e/support/geometry.ts`) does not check banners covering controls. D4b moves the host, for example below the
+  library header: layout only, no copy (T9a note, P3; coordinator ruling).
+- (T9a, tests) Optional: a global `actionTimeout` in `playwright.config.ts`, so that a control covered by a banner fails
+  fast in every spec instead of at the test timeout (test #350 waited 12 min). A global change, so T9a only flagged it
+  (T9a note, P4).
+- (T9a, tests) `EXPECTED_OFFLINE_ERRORS` (`e2e/sync/app.ts:80`) does not allow the keymap's `[keymap] load failed`
+  console line (`src/app/keyboard/lazyKeymap.ts:174`), so a B11w device that goes offline before its keymap chunk loads
+  fails the error guard. Not seen; it was the same before T9a, with a different message (T9a note).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -780,6 +849,49 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (U1, Q2) Every toast was capped at about 50vw: `.toast` in `src/ui/overlays/Overlays.module.css` used
+  `inset-inline-start: 50%` with a translate, so shrink-to-fit halved the width, and at 320 pt the pill became a
+  near-circle with one word per line (B12 open issue 2). B8's fix gives it `inset-inline: var(--size-edge-band)`,
+  `margin-inline: auto` and `inline-size: max-content` under the `min(440px, …)` cap, a smaller radius (`--radius-lg`),
+  and an icon and action that do not shrink (`031c967`, merged `81f4fa9`; merge train 9 `3e87139`, CP-19).
+- (T9a, B14, B11w) Train 9's final CI (`50038de`): `e2e/b11w-sync-status.spec.ts:350` (a corrupt file is quarantined)
+  timed out once on `webkit-portrait` behind the "NotEnoughNotes was updated in another tab" banner. Cause: the library
+  sheets' idle warm-up failed inside the test's offline window, and B14's `vite:preloadError` listener reported the
+  failed chunk as an update. Fixed in T9a: offline, a failed chunk raises no banner and rejects to its caller (P1b); a
+  lazy sheet that fails to load closes, toasts and retries (P2); the B11w tests fail fast on the banner (T3) (`6b22573`,
+  `809dad5`, `c6e77b9`; T9a, train 10).
+- (P1, Q2) A cold library sheet open whose chunk failed to load left the panel set with nothing rendered and no toast,
+  and tapping the same opener again did not retry (P1 review M1, probe B-P4). T9a's P2 treats a rejected load or a
+  module without a component as a failure: the panel closes, `library.operationFailed` is toasted, the next tap remounts
+  and retries, and the sheets warm again on `online` (`src/app/library/lazySheets.tsx`, `lazySheets.test.tsx`;
+  `809dad5`; T9a, train 10).
+- (B3e) When its right-edge clamp engaged, the Elements popover ended flush with the window's edge: `Popover` positioned
+  it as 320 pt wide while it is 340 pt (B3e re-check 3, RC3-3). `Popover` now takes a custom or measured width, and the
+  340 pt Elements popover keeps the 20 pt edge band (`73dfe5b`, E2E `5ac2d51`; T10b, train 10).
+- (B3e) At 320 pt the Elements rename field could open out of sight (WebKit did not scroll the Sheet to it), and a save
+  toast could cover it (B3e re-check 4, RC4-1). Opening the field now scrolls it into view and dismisses pending save
+  toasts (`6dd6c7f`, E2E `5ac2d51`; T10b, train 10).
+- (B3e) The Elements card menu kept its place after a resize or rotation (B3e re-check 4, RC4-2). It now closes on a
+  viewport resize and on a Popover ↔ Sheet switch (`bc78824`, E2E `5ac2d51`; T10b, train 10).
+- (B3e) In the Elements rename field, Escape also closed the popover or Sheet, and Enter left focus on the page body
+  (B3e re-check 4, RC4-3). The field registers an Escape owner while renaming, and Enter and Escape return focus to the
+  card's "…" button (`7ef1bfb`, E2E `5ac2d51`; T10b, train 10).
+- (B3e) A tap elsewhere in the Elements popover did not close the card menu, which covered Close at 320 and 506 pt (B3e
+  re-check 4, RC4-4). An outside `pointerdown` now closes it and returns focus to its "…" button (`ec0da4b`, E2E
+  `5ac2d51`; T10b, train 10).
+- (B8) The bottom-docked toolbar was found by its English aria-label "Writing tools" (else the first
+  `[role="toolbar"]`), and its ResizeObserver kept the element found first (B8 re-check 3, Ru1). It is now found by a
+  `data-nen-toolbar` attribute and observed again after a remount (`d9e6d66`; T10c, train 10).
+- (B8, tests) B8g rode one 8 s toast across 5 widths and another across 4, and below 744 pt `startToolbarRecording`
+  waited for "More options", which the wide layout also shows (B8 re-check 3, Ru3). B8g now takes a fresh toast at each
+  width, and the helper waits for the narrow row (`885cd0c`; T10c, train 10).
+- (B8, tests) R10 asserted only that focus was not on `<body>` after closing a player opened from the Saved toast's Play
+  (B8 re-check 3, Ru4). It now pins focus on the Recordings pill with `toBeFocused()` (`00fbdd4`; T10c, train 10).
+- (B7, tests) `src/features/pdf/csp.test.ts` scanned whatever `dist/` held, and the CI runs the tests (stage 5) before
+  the build (stage 6), so a `dist/` left by an older tree failed it while the code was fine. The scan is removed;
+  `check:dist` covers the built output (`2ccdd5a`; T10c, train 10).
+- (B7, B8) Compose step 6 kept B8's own `createLateRequestBlob(() => services.sync)` for audio's `requestBlob` (B7-int
+  issue 2). It now reuses region B7's `requestBlob` (`c902098`; T10c, train 10).
 - (B3x, B3) Return at the bottom of a page never wrapped to the next page at high zoom: `camera.restore` snaps the
   frame to device pixels, which left `frame.y` up to about 0.2 pt short of the edge that `stepFrameNewLine` tested with
   a 1e-3 tolerance. The edge tolerance in `src/engine/zoomBox/math.ts` (Return and the previous-line step) is now
