@@ -209,6 +209,7 @@ export function ToolbarItemButton({
       icon={item.icon}
       label={item.label}
       selected={item.pressed}
+      tile={item.id.startsWith('tool.select:')}
       expanded={item.expanded}
       hasPopover={item.hasPopover}
       disabled={item.disabled}

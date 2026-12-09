@@ -144,6 +144,10 @@
   border-color: var(--border-accent);
 }
 
+.accentSubtle {
+  color: var(--icon-accent-active);
+}
+
 .toolSelected {
   background: var(--accent-solid);
   color: var(--icon-on-accent);
@@ -159,10 +163,6 @@
 .toolSelected .inkBar,
 .toolSelected .badgeDot {
   box-shadow: 0 0 0 1.5px var(--icon-on-accent);
-}
-
-.accentSubtle {
-  color: var(--icon-accent-active);
 }
 
 .iconBtn:disabled,

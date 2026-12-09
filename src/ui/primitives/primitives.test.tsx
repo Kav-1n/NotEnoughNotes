@@ -72,6 +72,7 @@ describe('src/ui/primitives', () => {
         <ToolButton icon="fountain-pen" label="Pen selected" selected />
         <ToolButton icon="highlighter" label="Highlighter unselected" selected={false} />
         <ToolButton icon="eraser" label="Eraser unset" />
+        <ToolButton icon="mic" label="Record toggle" selected tile={false} />
         <IconButton icon="settings" label="Pressed toggle" pressed />
       </>,
     );
@@ -90,6 +91,11 @@ describe('src/ui/primitives', () => {
     expect(eraser.getAttribute('aria-pressed')).toBeNull();
     expect(eraser.className).not.toContain(buttonStyles.selected);
     expect(eraser.className).not.toContain(buttonStyles.toolSelected);
+
+    const record = screen.getByRole('button', { name: 'Record toggle' });
+    expect(record.getAttribute('aria-pressed')).toBe('true');
+    expect(record.className).toContain(buttonStyles.selected);
+    expect(record.className).not.toContain(buttonStyles.toolSelected);
 
     const toggle = screen.getByRole('button', { name: 'Pressed toggle' });
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
