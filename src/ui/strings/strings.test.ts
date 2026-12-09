@@ -29,10 +29,17 @@ export function parseIaStringTable(iaMarkdown: string): Map<string, string> {
   return table;
 }
 
+/**
+ * Regions temporarily exempt from bidirectional `ia.md` §8 presence (still checked for `// src:`).
+ * Phase B of V1 folds `Q2`'s keys into `ia.md` §8 and empties this list.
+ */
+export const UNFOLDED_REGIONS: readonly string[] = ['Q2'];
+
 export function checkCatalogParity(
   iaTable: ReadonlyMap<string, string>,
   catalog: Readonly<Record<string, string>>,
   enSource: string,
+  unfoldedRegions: readonly string[] = UNFOLDED_REGIONS,
 ): string[] {
   const errors: string[] = [];
 
@@ -46,20 +53,44 @@ export function checkCatalogParity(
     }
   }
 
-  // Every key in en.ts that is NOT in ia.md §8 must carry a `// src:` provenance comment on the line above.
+  // Bidirectional parity: every catalog key must appear in ia.md §8 unless it lives inside an
+  // explicitly exempted region (currently Q2), in which case it must carry a `// src:` comment.
   const lines = enSource.split(/\r?\n/);
   const keyLineIndex = new Map<string, number>();
+  const keyRegion = new Map<string, string>();
   const keyDeclRe = /^\s*["']([^"']+)["']\s*:/;
+  const regionStartRe = /^\s*\/\/\s*region\s+(\S+)/;
+  const regionEndRe = /^\s*\/\/\s*endregion\b/;
+  let currentRegion: string | null = null;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    const startMatch = regionStartRe.exec(line);
+    if (startMatch?.[1]) {
+      currentRegion = startMatch[1];
+      continue;
+    }
+    if (regionEndRe.test(line)) {
+      currentRegion = null;
+      continue;
+    }
     const m = keyDeclRe.exec(line);
     if (m?.[1]) {
       keyLineIndex.set(m[1], i);
+      if (currentRegion !== null) {
+        keyRegion.set(m[1], currentRegion);
+      }
     }
   }
 
+  const exemptSet = new Set(unfoldedRegions);
   for (const key of Object.keys(catalog)) {
     if (iaTable.has(key)) continue;
+    const region = keyRegion.get(key);
+    if (region === undefined || !exemptSet.has(region)) {
+      errors.push(`Missing catalog key in docs/design/ia.md §8: "${key}"`);
+      continue;
+    }
     const idx = keyLineIndex.get(key);
     if (idx === undefined || idx === 0) {
       errors.push(
@@ -76,6 +107,25 @@ export function checkCatalogParity(
   }
 
   return errors;
+}
+
+/**
+ * Whole-word, case-insensitive placeholder scan over catalog values only (V1 D3 item 3, R7).
+ * Hyphenated words like "To-do" do not match `\btodo\b`, and keys/comments are never scanned.
+ */
+export const PLACEHOLDER_VALUE_RE = /\b(?:lorem|ipsum|coming soon|todo|tbd|placeholder)\b/i;
+
+export function findPlaceholderValues(
+  catalog: Readonly<Record<string, string>>,
+): { key: string; value: string; match: string }[] {
+  const hits: { key: string; value: string; match: string }[] = [];
+  for (const [key, value] of Object.entries(catalog)) {
+    const m = PLACEHOLDER_VALUE_RE.exec(value);
+    if (m) {
+      hits.push({ key, value, match: m[0] });
+    }
+  }
+  return hits;
 }
 
 const EXPECTED_OWNER_BLOCKS = [
@@ -113,7 +163,7 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
     );
     const iaTable = parseIaStringTable(iaMd);
 
-    expect(iaTable.size).toBeGreaterThanOrEqual(421);
+    expect(iaTable.size).toBeGreaterThanOrEqual(1104);
     const errors = checkCatalogParity(
       iaTable,
       { ...en, ...editorStrings },
@@ -122,21 +172,59 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
     expect(errors).toEqual([]);
   });
 
-  it('detects missing keys, drifted text, and undocumented extra keys', () => {
+  it('detects missing keys in either direction, drifted text, and enforces the Q2 exemption', () => {
     const miniIa = new Map<string, string>([
       ['brand.name', 'NotEnoughNotes'],
       ['brand.subtitle', 'Made by Kav1n'],
     ]);
     const badCatalog = {
       'brand.name': 'WrongName',
-      'custom.extra': 'Undocumented',
+      'custom.extra': 'Undocumented outside exempt region',
+      'q2.exemptWithSrc': 'Allowed while Q2 is unfolded',
+      'q2.exemptNoSrc': 'Missing provenance inside Q2',
     };
-    const badSource = `export const en = {\n  "brand.name": "WrongName",\n  "custom.extra": "Undocumented",\n} as const;`;
+    const badSource = [
+      'export const en = {',
+      '  "brand.name": "WrongName",',
+      '  // src: docs/design/ia.md §8',
+      '  "custom.extra": "Undocumented outside exempt region",',
+      '  // region Q2',
+      '  "q2.exemptNoSrc": "Missing provenance inside Q2",',
+      '  // src: docs/task-specs/Q2.md §1',
+      '  "q2.exemptWithSrc": "Allowed while Q2 is unfolded",',
+      '  // endregion Q2',
+      '} as const;',
+    ].join('\n');
     const errors = checkCatalogParity(miniIa, badCatalog, badSource);
-    expect(errors.length).toBe(3);
+    expect(errors.length).toBe(4);
     expect(errors.some((e) => e.includes('Text mismatch'))).toBe(true);
     expect(errors.some((e) => e.includes('Missing ia.md §8 key'))).toBe(true);
-    expect(errors.some((e) => e.includes('must have a "// src:'))).toBe(true);
+    expect(
+      errors.some((e) => e.includes('Missing catalog key in docs/design/ia.md §8: "custom.extra"')),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes('Extra key "q2.exemptNoSrc" must have a "// src:'))).toBe(
+      true,
+    );
+    expect(errors.some((e) => e.includes('q2.exemptWithSrc'))).toBe(false);
+  });
+
+  it('contains zero placeholder or lorem copy in en.ts and editor.ts values (V1 D3 item 3, R7)', () => {
+    expect(findPlaceholderValues({ ...en, ...editorStrings })).toEqual([]);
+    // Verify R7 rules: hyphenated "To-do" and placeholder-named keys pass, whole-word tokens fail.
+    expect(
+      findPlaceholderValues({
+        'library.searchPlaceholder': 'To-do list',
+        'todo.label': 'Tasks',
+      }),
+    ).toEqual([]);
+    const hits = findPlaceholderValues({
+      a: 'Lorem ipsum dolor',
+      b: 'Coming soon',
+      c: 'TODO fill this',
+      d: 'TBD',
+      e: 'A placeholder label',
+    });
+    expect(hits.map((h) => h.key)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
   it('includes all 19 amended empty per-task owner blocks in en.ts', () => {

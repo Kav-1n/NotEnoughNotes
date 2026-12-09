@@ -41,7 +41,7 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
    - Circular moves are rejected with an inline toast (*"A folder can't be moved inside itself"*).
 5. **Native `#Tags` Section (`LIB-3`):** Scrollable wrap of `TagChip` filters (`#calculus`, `#exam-prep`, `#biology`, `#meetings`). Selecting a tag navigates to `#/tag/<id>`.
 6. **Pinned Footer:**
-   - Interactive **`SyncStatusIndicator`** following ADR-0004 §14 (`Synced` / `Syncing…` / `Offline · {count} changes saved on this iPad` / `Reconnect Google Drive` / `Sync needs attention`; omitted when `off`, offering *"Turn on sync"* in Settings). Accessible name begins with visible text (e.g. `"Synced, sync details"`).
+   - Interactive **`SyncStatusIndicator`** following ADR-0004 §14 (`Synced` / `Syncing…` / `Offline · {count} changes saved on this iPad` / `Reconnect Google Drive` / `Sync needs attention`; when `off`, the top-bar chip is omitted, the sidebar footer renders the **`Turn on sync`** (`sync.turnOn`) row, and Settings → Sync shows `"Sync is off"` (`sync.off`) + **`Turn on sync`**). Accessible name begins with visible text (e.g. `"Synced, sync details"`).
    - **`Settings`** button (`settings`, `44×44 pt`) navigating to `#/settings/general`.
 
 ---
@@ -69,7 +69,7 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
 - **Notebook Cards (`3:4` concentric preview):**
   - Renders miniature live page 1 or custom colored cover with subtle spine crease (`radius.sm` inside `radius.lg` card with `8 pt` padding). All icons use the standardized `iconography.md` stroke weight (`1.75` at 20px, `2.0` at 16px).
   - **Per-Notebook Status Badges (`icon + text`, full opacity `1.0`, never color alone — `R2c`):**
-    1. **Read-only newer schema** (`lock` + `"Update to edit"` in `status.info`): tooltip/banner `"Update NotEnoughNotes to edit this notebook"`.
+    1. **Read-only newer schema** (`lock` + `"Update to edit"` in `status.info`): per-notebook banner `"Update NotEnoughNotes to edit this notebook"` (`state.readOnlyBanner`); library-level read-only banner `"Update NotEnoughNotes to edit your library"` (`library.readOnlyLibrary`).
     2. **Newer sync format** (`refresh-cw` + `"Update to sync"` in `status.warning`): tooltip/row `"Update NotEnoughNotes to sync this notebook"`.
     3. **Quarantined file** (`triangle-exclamation-point` + `"Sync issue"` in `status.danger`): popover displays `Part of "{title}" couldn't sync cleanly` and `Nothing on this iPad was lost. NotEnoughNotes will retry automatically.` with **`Retry now`**.
     4. **Recovered item (`R2h`):** Library items named **`"Recovered {title}"`**, **`"Recovered notebook"`**, or **`"Recovered recording – {date}"`** display a one-time `Recovered` badge (`cloud-backup` + `"Recovered"`, `status.info`) and a single dismiss action **`Keep`** (plus `Move to folder…`).

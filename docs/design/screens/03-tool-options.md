@@ -83,7 +83,6 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
    - **More (`ellipsis`) → Radial Palette** (1 tap, always visible).
    - **Keyboard shortcut `R`** (proposed in `D2.md` for `GEST-4`) toggles the Radial Palette at viewport center with full Arrow/Tab navigation and `Escape` dismiss.
    - **Focus Mode Exit Puck:** Long-press (or keyboard `Shift+F10`) opens the Radial Palette directly without exiting Focus Mode.
-   - **Optional pinned button:** Users can pin a dedicated Radial Palette button directly onto the main `ToolbarCapsule` via Settings → Toolbar & Presets.
    - **Native Capacitor Shell (`GEST-5`, P1):** Apple Pencil Pro squeeze opens the exact same `RadialQuickMenu` anchored at `squeeze.hoverPose.location`.
 
 ---

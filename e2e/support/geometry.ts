@@ -402,3 +402,147 @@ export async function expectGeometryPass(
   expect(result.errors, result.errors.join('\n')).toEqual([]);
   return result;
 }
+
+// region V1
+/**
+ * The 15 viewport widths swept by the V1 PRD §10 Visual Craft gate (Deliverable 3 item 2).
+ */
+export const V1_SWEEP_WIDTHS = [
+  320, 375, 414, 506, 507, 590, 744, 820, 834, 911, 912, 1024, 1112, 1180, 1366,
+] as const;
+
+export type V1CanvasShareMode = 'resting' | 'focus';
+
+export interface V1CanvasShareReport {
+  readonly vw: number;
+  readonly vh: number;
+  readonly mode: V1CanvasShareMode;
+  readonly canvasPct: number;
+  readonly minCanvasPct: number;
+  readonly passed: boolean;
+  readonly audit: GeometryAuditResult;
+}
+
+/**
+ * PRD §10 / V1 R8 minimum canvas share: >= 95% in Focus Mode, >= 90% at 744–1366 pt resting,
+ * and >= 85% below 744 pt resting.
+ */
+export function v1MinCanvasPctFor(vw: number, mode: V1CanvasShareMode = 'resting'): number {
+  if (mode === 'focus') return 95;
+  return vw >= 744 ? 90 : 85;
+}
+
+/**
+ * Measures honest canvas share for V1 D3 item 1 by delegating to `auditPageGeometry`.
+ */
+export async function measureCanvasShare(
+  page: Page,
+  mode: V1CanvasShareMode = 'resting',
+): Promise<V1CanvasShareReport> {
+  const vp = page.viewportSize();
+  const initialMin = vp ? v1MinCanvasPctFor(vp.width, mode) : 0;
+  const audit = await auditPageGeometry(page, { minCanvasPct: initialMin });
+  const minCanvasPct = v1MinCanvasPctFor(audit.vw, mode);
+  const canvasPct = audit.canvasPct ?? 0;
+  return {
+    vw: audit.vw,
+    vh: audit.vh,
+    mode,
+    canvasPct,
+    minCanvasPct,
+    passed: canvasPct >= minCanvasPct,
+    audit,
+  };
+}
+
+export interface V1TruncationRecord {
+  readonly label: string;
+  readonly tag: string;
+  readonly role: string | null;
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+  readonly overflowPx: number;
+}
+
+/**
+ * Finds visible non-ellipsis buttons, pills, tabs and segmented controls whose text overflows
+ * horizontally (`scrollWidth > clientWidth + 1`) for V1 D3 item 2.
+ */
+export async function findTruncatedControls(page: Page): Promise<readonly V1TruncationRecord[]> {
+  return page.evaluate(() => {
+    interface DomRectLike {
+      width: number;
+      height: number;
+    }
+
+    interface DomStyleLike {
+      display: string;
+      visibility: string;
+      opacity: string;
+      textOverflow: string;
+      overflowX: string;
+    }
+
+    interface DomElementLike {
+      nodeType: number;
+      tagName: string;
+      textContent: string | null;
+      scrollWidth: number;
+      clientWidth: number;
+      parentElement: DomElementLike | null;
+      getAttribute: (name: string) => string | null;
+      getBoundingClientRect: () => DomRectLike;
+    }
+
+    const g = globalThis as unknown as {
+      document: {
+        querySelectorAll: (sel: string) => Iterable<DomElementLike>;
+      };
+      getComputedStyle: (el: DomElementLike) => DomStyleLike;
+    };
+
+    const isVisible = (el: DomElementLike): boolean => {
+      let cur: DomElementLike | null = el;
+      while (cur?.nodeType === 1) {
+        const st = g.getComputedStyle(cur);
+        if (
+          st.display === 'none' ||
+          st.visibility === 'hidden' ||
+          Number.parseFloat(st.opacity) === 0
+        ) {
+          return false;
+        }
+        cur = cur.parentElement;
+      }
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const CONTROL_SEL = ['button', "[role='button']", "[role='tab']", "[role='radio']"].join(',');
+    const truncated: V1TruncationRecord[] = [];
+
+    for (const el of g.document.querySelectorAll(CONTROL_SEL)) {
+      if (!isVisible(el)) continue;
+      const st = g.getComputedStyle(el);
+      if (st.textOverflow === 'ellipsis') continue;
+      if (el.clientWidth <= 0) continue;
+      if (el.scrollWidth > el.clientWidth + 1) {
+        const label = (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
+          .trim()
+          .replace(/\s+/g, ' ')
+          .slice(0, 64);
+        truncated.push({
+          label,
+          tag: el.tagName,
+          role: el.getAttribute('role'),
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          overflowPx: el.scrollWidth - el.clientWidth,
+        });
+      }
+    }
+
+    return truncated;
+  });
+}
+// endregion V1
