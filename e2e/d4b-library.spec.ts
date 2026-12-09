@@ -1,10 +1,11 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { expectGeometryPass } from './support/geometry.ts';
-import { seedLibraryEntries, settleAnimations } from './support/library.ts';
+import { seedLibraryEntries, settleAnimations, trashEntry } from './support/library.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 interface ComputedBoxAndStyle {
+  readonly left: number;
   readonly top: number;
   readonly height: number;
   readonly width: number;
@@ -17,13 +18,40 @@ interface ComputedBoxAndStyle {
   readonly borderRightColor: string;
   readonly backgroundColor: string;
   readonly backdropFilter: string;
+  readonly navPaddingTop: string;
+}
+
+interface DomRectLike {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+interface DomElementLike {
+  tagName: string;
+  textContent: string | null;
+  parentElement: DomElementLike | null;
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  getAttribute: (name: string) => string | null;
+  getBoundingClientRect: () => DomRectLike;
+  closest: (sel: string) => DomElementLike | null;
+  contains: (other: unknown) => boolean;
+  querySelectorAll: (sel: string) => Iterable<DomElementLike>;
 }
 
 interface GlobalDomLike {
   innerWidth: number;
   innerHeight: number;
+  scrollTo: (x: number, y: number) => void;
   document: {
+    activeElement: DomElementLike | null;
     documentElement: {
+      scrollHeight: number;
       setAttribute: (k: string, v: string) => void;
       removeAttribute: (k: string) => void;
     };
@@ -32,35 +60,18 @@ interface GlobalDomLike {
       removeChild: (el: unknown) => void;
     };
     createElement: (tag: string) => {
-      style: { color: string; fontSize: string; borderRadius: string };
-    };
-    querySelector: (sel: string) => {
-      parentElement: unknown;
-      closest: (s: string) => unknown;
-      getBoundingClientRect: () => { top: number; height: number; width: number };
-    } | null;
-    querySelectorAll: (sel: string) => Iterable<{
-      tagName: string;
-      textContent: string | null;
-      getAttribute: (name: string) => string | null;
-      getBoundingClientRect: () => {
-        left: number;
-        top: number;
-        right: number;
-        bottom: number;
-        width: number;
-        height: number;
+      style: {
+        color: string;
+        fontSize: string;
+        fontWeight: string;
+        transitionDuration: string;
+        borderRight: string;
+        boxShadow: string;
       };
-      contains: (other: unknown) => boolean;
-    }>;
-    elementFromPoint: (
-      x: number,
-      y: number,
-    ) => {
-      tagName: string;
-      getAttribute: (name: string) => string | null;
-      closest: (sel: string) => unknown;
-    } | null;
+    };
+    querySelector: (sel: string) => DomElementLike | null;
+    querySelectorAll: (sel: string) => Iterable<DomElementLike>;
+    elementFromPoint: (x: number, y: number) => DomElementLike | null;
   };
   getComputedStyle: (el: unknown) => {
     borderRadius: string;
@@ -71,6 +82,8 @@ interface GlobalDomLike {
     borderTopColor: string;
     backgroundColor: string;
     backdropFilter: string;
+    paddingTop: string;
+    paddingBottom: string;
     color: string;
     fontSize: string;
     fontWeight: string;
@@ -81,23 +94,31 @@ interface GlobalDomLike {
     getPropertyValue: (prop: string) => string;
   };
   __nen?: {
-    pwa?: { needRefresh: () => void };
+    pwa?: {
+      needRefresh: () => void;
+      mountCoachMark: () => void;
+    };
     services?: {
       services: {
         docStore: { flush: () => Promise<void> };
         library: {
           doc: { transact: (fn: () => void, origin: string) => void };
           accessor: {
+            folders: {
+              create: (input: { name: string; parentId: string | null }) => { id: string };
+              trash: (id: string, now: number, origin: string) => void;
+            };
             tags: {
               list: () => readonly { id: string; name: string }[];
               create: (input: { name: string }) => { id: string };
             };
             notebooks: {
               create: (
-                input: { title: string; starred: boolean },
+                input: { title: string; starred?: boolean; folderId?: string | null },
                 origin: string,
               ) => { id: string };
               addTag: (nbId: string, tagId: string) => void;
+              trash: (id: string, now: number, origin: string) => void;
             };
           };
         };
@@ -106,28 +127,27 @@ interface GlobalDomLike {
   };
 }
 
-async function resolveCssColor(page: Page, varExpr: string): Promise<string> {
-  return page.evaluate((expr) => {
-    const g = globalThis as unknown as GlobalDomLike;
-    const probe = g.document.createElement('span');
-    probe.style.color = expr;
-    g.document.body.appendChild(probe);
-    const value = g.getComputedStyle(probe).color;
-    g.document.body.removeChild(probe);
-    return value;
-  }, varExpr);
-}
-
-async function resolveCssFontSize(page: Page, varExpr: string): Promise<string> {
-  return page.evaluate((expr) => {
-    const g = globalThis as unknown as GlobalDomLike;
-    const probe = g.document.createElement('span');
-    probe.style.fontSize = expr;
-    g.document.body.appendChild(probe);
-    const value = g.getComputedStyle(probe).fontSize;
-    g.document.body.removeChild(probe);
-    return value;
-  }, varExpr);
+async function resolveCssProp(
+  page: Page,
+  prop: 'color' | 'fontSize' | 'fontWeight' | 'transitionDuration' | 'borderRight' | 'boxShadow',
+  varExpr: string,
+): Promise<string> {
+  return page.evaluate(
+    ({ p, expr }) => {
+      const g = globalThis as unknown as GlobalDomLike;
+      const probe = g.document.createElement('span');
+      probe.style[p] = expr;
+      g.document.body.appendChild(probe);
+      const st = g.getComputedStyle(probe);
+      const value =
+        p === 'borderRight'
+          ? `${st.borderRightWidth} ${st.borderRightStyle} ${st.borderRightColor}`
+          : st[p];
+      g.document.body.removeChild(probe);
+      return value;
+    },
+    { p: prop, expr: varExpr },
+  );
 }
 
 async function inspectPinnedSidebar(page: Page): Promise<ComputedBoxAndStyle | null> {
@@ -136,11 +156,11 @@ async function inspectPinnedSidebar(page: Page): Promise<ComputedBoxAndStyle | n
     const nav = g.document.querySelector('nav[aria-label="Library navigation"]');
     const panel = nav?.parentElement;
     if (!panel) return null;
-    const rect = (
-      panel as { getBoundingClientRect: () => { top: number; height: number; width: number } }
-    ).getBoundingClientRect();
+    const rect = panel.getBoundingClientRect();
     const st = g.getComputedStyle(panel);
+    const navSt = g.getComputedStyle(nav);
     return {
+      left: rect.left,
       top: rect.top,
       height: rect.height,
       width: rect.width,
@@ -153,6 +173,7 @@ async function inspectPinnedSidebar(page: Page): Promise<ComputedBoxAndStyle | n
       borderRightColor: st.borderRightColor,
       backgroundColor: st.backgroundColor,
       backdropFilter: st.backdropFilter,
+      navPaddingTop: navSt.paddingTop,
     };
   });
 }
@@ -177,6 +198,48 @@ async function inspectOpenMenuPanel(
       borderRadius: st.borderRadius,
     };
   }, menuLabel);
+}
+
+async function checkControlsClearOfStatusHost(
+  page: Page,
+  containerSelector: string,
+): Promise<
+  readonly {
+    readonly label: string;
+    readonly hitSelf: boolean;
+    readonly hitStatusHost: boolean;
+  }[]
+> {
+  return page.evaluate((sel) => {
+    const g = globalThis as unknown as GlobalDomLike;
+    const root = g.document.querySelector(sel);
+    if (!root) return [];
+    const controls = [...root.querySelectorAll('button, a[href], [role="button"]')];
+    const results: {
+      readonly label: string;
+      readonly hitSelf: boolean;
+      readonly hitStatusHost: boolean;
+    }[] = [];
+    for (const el of controls) {
+      const st = g.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.bottom <= 0 || r.top >= g.innerHeight) continue;
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const topEl = g.document.elementFromPoint(cx, cy);
+      const hitSelf =
+        topEl !== null && ((topEl as unknown) === (el as unknown) || el.contains(topEl));
+      const hitStatusHost = topEl?.closest('[data-testid="nen-status-host"]') !== null;
+      results.push({
+        label: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName,
+        hitSelf,
+        hitStatusHost,
+      });
+    }
+    return results;
+  }, containerSelector);
 }
 
 test.describe('D4b Library shell and flush sidebar', () => {
@@ -204,13 +267,14 @@ test.describe('D4b Library shell and flush sidebar', () => {
         expect(info).not.toBeNull();
         expect(info?.borderRadius).toBe('0px');
         expect(info?.boxShadow).toBe('none');
+        expect(Math.abs(info?.left ?? -1)).toBeLessThanOrEqual(1);
         expect(Math.abs(info?.top ?? -1)).toBeLessThanOrEqual(1);
         expect(Math.abs((info?.height ?? 0) - vp.height)).toBeLessThanOrEqual(1);
+        expect(info?.navPaddingTop).toBe('52px');
         expect(info?.borderRightWidth).toBe('1px');
         expect(info?.borderRightStyle).toBe('solid');
-        const expectedDivider = await resolveCssColor(page, 'var(--border-subtle)');
+        const expectedDivider = await resolveCssProp(page, 'color', 'var(--border-subtle)');
         expect(info?.borderRightColor).toBe(expectedDivider);
-        // Opaque rgb(...) without alpha channel
         expect(info?.backgroundColor).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
         expect(info?.backdropFilter).toBe('none');
 
@@ -240,11 +304,24 @@ test.describe('D4b Library shell and flush sidebar', () => {
       const drawer = page.getByRole('dialog', { name: 'Library navigation' });
       await expect(drawer).toBeVisible();
 
-      const radius = await drawer.evaluate((el) => {
+      const drawerStyle = await drawer.evaluate((el) => {
         const g = globalThis as unknown as GlobalDomLike;
-        return g.getComputedStyle(el).borderRadius;
+        const st = g.getComputedStyle(el);
+        return {
+          borderRadius: st.borderRadius,
+          backgroundColor: st.backgroundColor,
+          borderRight: `${st.borderRightWidth} ${st.borderRightStyle} ${st.borderRightColor}`,
+          boxShadow: st.boxShadow,
+        };
       });
-      expect(radius).toBe('0px');
+      const expectedBg = await resolveCssProp(page, 'color', 'var(--bg-surface-elevated)');
+      const expectedBorder = await resolveCssProp(page, 'borderRight', 'var(--glass-border)');
+      const expectedShadow = await resolveCssProp(page, 'boxShadow', 'var(--shadow-lg)');
+
+      expect(drawerStyle.borderRadius).toBe('0px');
+      expect(drawerStyle.backgroundColor).toBe(expectedBg);
+      expect(drawerStyle.borderRight).toBe(expectedBorder);
+      expect(drawerStyle.boxShadow).toBe(expectedShadow);
 
       await expectGeometryPass(page);
       await page.keyboard.press('Escape');
@@ -266,7 +343,6 @@ test.describe('D4b Library shell and flush sidebar', () => {
       await settleTransitions(page);
       await settleAnimations(page);
 
-      // Library options menu
       await page.getByRole('button', { name: 'Library options' }).click();
       await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
       const libMenu = await inspectOpenMenuPanel(page, 'Library options');
@@ -277,7 +353,6 @@ test.describe('D4b Library shell and flush sidebar', () => {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu', { name: 'Library options' })).toHaveCount(0);
 
-      // Notebook card options menu
       await page.getByRole('button', { name: 'Options for Calculus Notes' }).click();
       await expect(page.getByRole('menu', { name: 'Options for Calculus Notes' })).toBeVisible();
       const cardMenu = await inspectOpenMenuPanel(page, 'Options for Calculus Notes');
@@ -316,6 +391,26 @@ test.describe('D4b Library shell and flush sidebar', () => {
     await page.getByRole('button', { name: 'New smart view' }).click();
     const dialog = page.getByRole('dialog', { name: 'New smart view' });
     await expect(dialog).toBeVisible();
+
+    const expectedBorder = await resolveCssProp(page, 'color', 'var(--border-control)');
+    const expectedFootnote = await resolveCssProp(page, 'fontSize', 'var(--text-footnote-size)');
+    const expectedSubhead = await resolveCssProp(page, 'fontSize', 'var(--text-subhead-size)');
+    const expectedMedium = await resolveCssProp(page, 'fontWeight', 'var(--font-weight-medium)');
+    const expectedMicroDur = await resolveCssProp(
+      page,
+      'transitionDuration',
+      'var(--motion-micro-duration)',
+    );
+
+    // .hint is visible before any filter predicate is chosen
+    const hintEl = dialog.locator('[class*="hint"]').first();
+    await expect(hintEl).toBeVisible();
+    const hintSize = await hintEl.evaluate((el) => {
+      const g = globalThis as unknown as GlobalDomLike;
+      return g.getComputedStyle(el).fontSize;
+    });
+    expect(hintSize).toBe(expectedFootnote);
+
     await dialog.getByLabel('Name').fill('Recent Calc');
     await dialog.getByRole('button', { name: 'calculus' }).click();
     await dialog.getByRole('radio', { name: 'Last edited' }).click();
@@ -323,10 +418,6 @@ test.describe('D4b Library shell and flush sidebar', () => {
 
     const dateInput = dialog.locator('input[type="date"]').first();
     await expect(dateInput).toBeVisible();
-
-    const expectedBorder = await resolveCssColor(page, 'var(--border-control)');
-    const expectedFootnote = await resolveCssFontSize(page, 'var(--text-footnote-size)');
-    const expectedSubhead = await resolveCssFontSize(page, 'var(--text-subhead-size)');
 
     const dateBorder = await dateInput.evaluate((el) => {
       const g = globalThis as unknown as GlobalDomLike;
@@ -346,9 +437,20 @@ test.describe('D4b Library shell and flush sidebar', () => {
       return { fontSize: st.fontSize, fontWeight: st.fontWeight };
     });
     expect(groupLabelStyle.fontSize).toBe(expectedSubhead);
-    expect(groupLabelStyle.fontWeight).toBe('500');
+    expect(groupLabelStyle.fontWeight).toBe(expectedMedium);
 
-    // Fill dates and save so we can verify the filter pill and sidebar smart-view row
+    // Reversed custom date range triggers .error
+    await dialog.locator('input[type="date"]').nth(0).fill('2026-12-31');
+    await dialog.locator('input[type="date"]').nth(1).fill('2026-01-01');
+    const errorEl = dialog.locator('[class*="error"]').first();
+    await expect(errorEl).toBeVisible();
+    const errorSize = await errorEl.evaluate((el) => {
+      const g = globalThis as unknown as GlobalDomLike;
+      return g.getComputedStyle(el).fontSize;
+    });
+    expect(errorSize).toBe(expectedFootnote);
+
+    // Valid dates to save and check filter pill + sidebar smart-view row
     await dialog.locator('input[type="date"]').nth(0).fill('2026-01-01');
     await dialog.locator('input[type="date"]').nth(1).fill('2026-12-31');
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -371,7 +473,7 @@ test.describe('D4b Library shell and flush sidebar', () => {
         const g = globalThis as unknown as GlobalDomLike;
         return g.getComputedStyle(el).transitionDuration;
       });
-    expect(rowTransition).toBe('0.175s');
+    expect(rowTransition).toBe(expectedMicroDur);
   });
 
   test('[SET-1] high contrast and reduced transparency keep the flush divider and opaque menus', async ({
@@ -385,13 +487,13 @@ test.describe('D4b Library shell and flush sidebar', () => {
       await setColorScheme(page, scheme);
       await settleTransitions(page);
 
-      // High contrast
+      // High contrast via data-contrast attribute
       await page.evaluate(() => {
         const g = globalThis as unknown as GlobalDomLike;
         g.document.documentElement.setAttribute('data-contrast', 'more');
       });
       const hcSidebar = await inspectPinnedSidebar(page);
-      const expectedHcBorder = await resolveCssColor(page, 'var(--glass-hc-border)');
+      const expectedHcBorder = await resolveCssProp(page, 'color', 'var(--glass-hc-border)');
       expect(hcSidebar?.borderRightWidth).toBe('2px');
       expect(hcSidebar?.borderRightColor).toBe(expectedHcBorder);
 
@@ -406,13 +508,20 @@ test.describe('D4b Library shell and flush sidebar', () => {
         g.document.documentElement.removeAttribute('data-contrast');
       });
 
+      // High contrast via prefers-contrast: more media query (live iPadOS branch)
+      await page.emulateMedia({ contrast: 'more' });
+      const hcMediaSidebar = await inspectPinnedSidebar(page);
+      expect(hcMediaSidebar?.borderRightWidth).toBe('2px');
+      expect(hcMediaSidebar?.borderRightColor).toBe(expectedHcBorder);
+      await page.emulateMedia({ contrast: 'no-preference' });
+
       // Reduced transparency
       await page.evaluate(() => {
         const g = globalThis as unknown as GlobalDomLike;
         g.document.documentElement.setAttribute('data-reduce-transparency', 'true');
       });
       const rtSidebar = await inspectPinnedSidebar(page);
-      const expectedRtBg = await resolveCssColor(page, 'var(--glass-rt-bg)');
+      const expectedRtBg = await resolveCssProp(page, 'color', 'var(--glass-rt-bg)');
       expect(rtSidebar?.backgroundColor).toBe(expectedRtBg);
       expect(rtSidebar?.backdropFilter).toBe('none');
 
@@ -429,7 +538,7 @@ test.describe('D4b Library shell and flush sidebar', () => {
     }
   });
 
-  test('[APP-1][SET-2] Library, sheet, menus and sync settings pass axe WCAG 2.2 AA in light and dark at 1180×820 and 820×1180', async ({
+  test('[APP-1][SET-2] Library, sheet, menus and sync settings pass axe in light and dark', async ({
     page,
   }) => {
     await page.goto('./#/');
@@ -448,25 +557,21 @@ test.describe('D4b Library shell and flush sidebar', () => {
         await settleTransitions(page);
         await settleAnimations(page);
 
-        // 1. Library main view
         await page.goto('./#/');
         await expect(page.getByRole('heading', { level: 1, name: 'All notebooks' })).toBeVisible();
         await expectNoAxeViolations(page);
 
-        // 2. Library options menu
         await page.getByRole('button', { name: 'Library options' }).click();
         await expect(page.getByRole('menu', { name: 'Library options' })).toBeVisible();
         await expectNoAxeViolations(page);
         await page.keyboard.press('Escape');
 
-        // 3. New notebook sheet
         await page.getByRole('button', { name: 'New', exact: true }).click();
         await page.getByRole('menuitem', { name: 'New notebook' }).click();
         await expect(page.getByRole('heading', { name: 'New notebook' })).toBeVisible();
         await expectNoAxeViolations(page);
         await page.getByRole('button', { name: 'Cancel' }).click();
 
-        // 4. Sync settings
         await page.goto('./#/settings/sync');
         await expect(page.getByTestId('settings-local-storage')).toBeVisible();
         await expectNoAxeViolations(page);
@@ -474,7 +579,7 @@ test.describe('D4b Library shell and flush sidebar', () => {
     }
   });
 
-  test('[APP-1] safety banner in status host never covers Library header controls at 820x1180 and 1180x820', async ({
+  test('[APP-1] docked banner clears header, pinned sidebar, drawer and sits at bottom offset', async ({
     page,
   }) => {
     await page.goto('./#/');
@@ -484,59 +589,363 @@ test.describe('D4b Library shell and flush sidebar', () => {
       const g = globalThis as unknown as GlobalDomLike;
       g.__nen?.pwa?.needRefresh();
     });
-    await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible();
+    const host = page.getByTestId('nen-status-host');
+    await expect(host.getByText('Update ready')).toBeVisible();
 
+    for (const vp of [
+      { width: 820, height: 1180 },
+      { width: 1180, height: 820 },
+      { width: 1024, height: 768 },
+      { width: 1366, height: 1024 },
+    ] as const) {
+      await page.setViewportSize(vp);
+      await settleAnimations(page);
+
+      const hostBox = await host.boundingBox();
+      expect(hostBox).not.toBeNull();
+      // Host bottom gap equals --size-bottom-safe-min (24px)
+      expect(Math.round(vp.height - ((hostBox?.y ?? 0) + (hostBox?.height ?? 0)))).toBe(24);
+
+      const headerHits = await checkControlsClearOfStatusHost(page, '[data-base-outlet] header');
+      expect(headerHits.length).toBeGreaterThan(0);
+      for (const h of headerHits) {
+        expect(h.hitStatusHost, `header control "${h.label}" covered at ${String(vp.width)}`).toBe(
+          false,
+        );
+        expect(h.hitSelf, `header control "${h.label}" unreachable at ${String(vp.width)}`).toBe(
+          true,
+        );
+      }
+
+      if (vp.width >= 1024) {
+        // Scroll sidebar nav to bottom so footer ("Turn on sync", "Settings") is checked against banner
+        await page.evaluate(() => {
+          const g = globalThis as unknown as GlobalDomLike;
+          const nav = g.document.querySelector('nav[aria-label="Library navigation"]');
+          if (nav) nav.scrollTop = nav.scrollHeight;
+        });
+        const sidebarHits = await checkControlsClearOfStatusHost(
+          page,
+          'nav[aria-label="Library navigation"]',
+        );
+        expect(sidebarHits.length).toBeGreaterThan(0);
+        for (const h of sidebarHits) {
+          expect(
+            h.hitStatusHost,
+            `sidebar control "${h.label}" covered at ${String(vp.width)}`,
+          ).toBe(false);
+        }
+      } else {
+        // Open drawer at 820 and verify no drawer control has the status host topmost
+        await page.getByRole('button', { name: 'Open sidebar' }).click();
+        await expect(page.getByRole('dialog', { name: 'Library navigation' })).toBeVisible();
+        const drawerHits = await checkControlsClearOfStatusHost(
+          page,
+          '[role="dialog"][aria-label="Library navigation"]',
+        );
+        expect(drawerHits.length).toBeGreaterThan(0);
+        for (const h of drawerHits) {
+          expect(
+            h.hitStatusHost,
+            `drawer control "${h.label}" covered at ${String(vp.width)}`,
+          ).toBe(false);
+        }
+        await page.keyboard.press('Escape');
+      }
+
+      await expectGeometryPass(page);
+    }
+  });
+
+  test('[APP-1] docked banner reserves band so focus and last row stay clear in grid, Trash and Settings', async ({
+    page,
+  }) => {
+    await page.goto('./#/');
+    await waitForAppReady(page);
+
+    // Seed enough notebooks for scrolling in grid and Trash
+    const gridSeeds = Array.from({ length: 18 }, (_, i) => ({
+      title: `Grid Note ${String(i + 1).padStart(2, '0')}`,
+    }));
+    await seedLibraryEntries(page, gridSeeds);
+    const trashIds = await seedLibraryEntries(
+      page,
+      Array.from({ length: 10 }, (_, i) => ({
+        title: `Trash Note ${String(i + 1).padStart(2, '0')}`,
+      })),
+    );
+    for (const id of trashIds) {
+      await trashEntry(page, { kind: 'notebook', id });
+    }
+
+    await page.evaluate(() => {
+      const g = globalThis as unknown as GlobalDomLike;
+      g.__nen?.pwa?.needRefresh();
+    });
+    const host = page.getByTestId('nen-status-host');
+    await expect(host.getByText('Update ready')).toBeVisible();
+
+    for (const vp of [
+      { width: 320, height: 800 },
+      { width: 820, height: 1180 },
+      { width: 1180, height: 820 },
+    ] as const) {
+      await page.setViewportSize(vp);
+
+      for (const route of ['./#/', './#/trash'] as const) {
+        await page.goto(route);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(host.getByText('Update ready')).toBeVisible();
+
+        const hostBox = await host.boundingBox();
+        expect(hostBox).not.toBeNull();
+        const bannerTop = hostBox?.y ?? 0;
+
+        // Scroll to maximum and check the last list item clears the banner
+        await page.evaluate(() => {
+          const g = globalThis as unknown as GlobalDomLike;
+          g.scrollTo(0, g.document.documentElement.scrollHeight);
+        });
+        await settleAnimations(page);
+
+        const lastRowCheck = await page.evaluate((bTop) => {
+          const g = globalThis as unknown as GlobalDomLike;
+          const items = [...g.document.querySelectorAll('#main-content li')];
+          const last = items[items.length - 1];
+          if (!last) return null;
+          const r = last.getBoundingClientRect();
+          const btn = last.querySelectorAll('button, a[href]');
+          const firstBtn = [...btn][0] ?? last;
+          const br = firstBtn.getBoundingClientRect();
+          const topEl = g.document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+          return {
+            bottom: r.bottom,
+            bannerTop: bTop,
+            hitStatusHost: topEl?.closest('[data-testid="nen-status-host"]') !== null,
+          };
+        }, bannerTop);
+
+        expect(lastRowCheck).not.toBeNull();
+        expect(
+          lastRowCheck?.bottom ?? Infinity,
+          `last row covered on ${route} at ${String(vp.width)}`,
+        ).toBeLessThanOrEqual(bannerTop + 1);
+        expect(lastRowCheck?.hitStatusHost).toBe(false);
+
+        // Tab through controls from top of main and confirm no focused control hides under the banner
+        await page.evaluate(() => {
+          const g = globalThis as unknown as GlobalDomLike;
+          g.scrollTo(0, 0);
+          const main = g.document.querySelector('#main-content') as
+            (DomElementLike & { focus: () => void }) | null;
+          main?.focus();
+        });
+        for (let step = 0; step < 16; step++) {
+          await page.keyboard.press('Tab');
+          const focusCheck = await page.evaluate((bTop) => {
+            const g = globalThis as unknown as GlobalDomLike;
+            const active = g.document.activeElement;
+            if (!active?.closest('#main-content')) return null;
+            const r = active.getBoundingClientRect();
+            const topEl = g.document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return {
+              bottom: r.bottom,
+              bannerTop: bTop,
+              hitStatusHost: topEl?.closest('[data-testid="nen-status-host"]') !== null,
+            };
+          }, bannerTop);
+          if (focusCheck) {
+            expect(
+              focusCheck.bottom,
+              `focused control under banner on ${route} at ${String(vp.width)}`,
+            ).toBeLessThanOrEqual(bannerTop + 1);
+            expect(focusCheck.hitStatusHost).toBe(false);
+          }
+        }
+      }
+    }
+
+    // Settings sheet over Library (Issue 8): .detailBody reserves the band at 820x1180 and 1180x820
     for (const vp of [
       { width: 820, height: 1180 },
       { width: 1180, height: 820 },
     ] as const) {
       await page.setViewportSize(vp);
-      await settleAnimations(page);
+      await page.goto('./#/settings/sync');
+      await expect(page.getByTestId('settings-local-storage')).toBeVisible();
+      await expect(host.getByText('Update ready')).toBeVisible();
 
-      const hits = await page.evaluate(() => {
+      const hostBox = await host.boundingBox();
+      const bannerTop = hostBox?.y ?? 0;
+
+      const settingsCheck = await page.evaluate((bTop) => {
         const g = globalThis as unknown as GlobalDomLike;
-        const header = g.document.querySelector('[data-base-outlet] header');
-        if (!header) return null;
-        const controls = [
-          ...(
-            header as unknown as {
-              querySelectorAll: GlobalDomLike['document']['querySelectorAll'];
-            }
-          ).querySelectorAll('button, a[href], [role="button"]'),
-        ];
-        const results: {
-          readonly label: string;
-          readonly hitSelf: boolean;
-          readonly hitStatusHost: boolean;
-        }[] = [];
-        for (const el of controls) {
-          const st = g.getComputedStyle(el);
-          if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
-          const r = el.getBoundingClientRect();
-          if (r.width === 0 || r.height === 0) continue;
-          const cx = r.left + r.width / 2;
-          const cy = r.top + r.height / 2;
-          const topEl = g.document.elementFromPoint(cx, cy);
-          const hitSelf =
-            topEl !== null && ((topEl as unknown) === (el as unknown) || el.contains(topEl));
-          const hitStatusHost = topEl?.closest('[data-testid="nen-status-host"]') !== null;
-          results.push({
-            label: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName,
-            hitSelf,
-            hitStatusHost,
+        const body = g.document.querySelector('[class*="detailBody"]');
+        if (!body) return null;
+        const padBottom = Number.parseFloat(g.getComputedStyle(body).paddingBottom);
+        body.scrollTop = body.scrollHeight;
+        const targets = ['Check for updates', 'Request protection'];
+        const buttons = [...body.querySelectorAll('button')];
+        const checked: { label: string; bottom: number; hitStatusHost: boolean }[] = [];
+        for (const btn of buttons) {
+          const text = btn.textContent?.trim() ?? '';
+          if (!targets.some((t) => text.includes(t))) continue;
+          const r = btn.getBoundingClientRect();
+          const topEl = g.document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          checked.push({
+            label: text,
+            bottom: r.bottom,
+            hitStatusHost: topEl?.closest('[data-testid="nen-status-host"]') !== null,
           });
         }
-        return results;
-      });
+        return { padBottom, bannerTop: bTop, checked };
+      }, bannerTop);
 
-      expect(hits).not.toBeNull();
-      expect(hits?.length ?? 0).toBeGreaterThan(0);
-      for (const h of hits ?? []) {
-        expect(h.hitStatusHost, `header control "${h.label}" covered by status host`).toBe(false);
-        expect(h.hitSelf, `header control "${h.label}" not reachable at center`).toBe(true);
+      expect(settingsCheck).not.toBeNull();
+      expect(settingsCheck?.padBottom ?? 0).toBeGreaterThan(80);
+      expect(settingsCheck?.checked.length ?? 0).toBeGreaterThan(0);
+      for (const c of settingsCheck?.checked ?? []) {
+        expect(
+          c.bottom,
+          `Settings "${c.label}" covered at ${String(vp.width)}`,
+        ).toBeLessThanOrEqual(bannerTop + 1);
+        expect(c.hitStatusHost).toBe(false);
       }
+    }
+  });
 
-      await expectGeometryPass(page);
+  test('[APP-1] Trash-restore toast stacks above the docked banner at 320, 820 and 1180 pt', async ({
+    page,
+  }) => {
+    await page.goto('./#/');
+    await waitForAppReady(page);
+
+    await page.evaluate(() => {
+      const g = globalThis as unknown as GlobalDomLike;
+      g.__nen?.pwa?.needRefresh();
+    });
+    const host = page.getByTestId('nen-status-host');
+    await expect(host.getByText('Update ready')).toBeVisible();
+
+    for (const vp of [
+      { width: 320, height: 800 },
+      { width: 820, height: 1180 },
+      { width: 1180, height: 820 },
+    ] as const) {
+      await page.setViewportSize(vp);
+      const label = `Restore Target ${String(vp.width)}`;
+      await page.evaluate(async (title) => {
+        const g = globalThis as unknown as GlobalDomLike;
+        const services = g.__nen?.services?.services;
+        if (!services) return;
+        services.library.doc.transact(() => {
+          const f = services.library.accessor.folders.create({
+            name: `Deleted ${title}`,
+            parentId: null,
+          });
+          const nb = services.library.accessor.notebooks.create({ title, folderId: f.id }, 'local');
+          services.library.accessor.notebooks.trash(nb.id, Date.now(), 'local');
+          services.library.accessor.folders.trash(f.id, Date.now(), 'local');
+        }, 'local');
+        await services.docStore.flush();
+      }, label);
+
+      await page.goto('./#/trash');
+      await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+      await page.getByRole('button', { name: `Restore ${label}`, exact: true }).click();
+
+      const toast = page.getByTestId('nen-toast-pill');
+      await expect(toast).toBeVisible();
+      const toastBox = await toast.boundingBox();
+      const hostBox = await host.boundingBox();
+      expect(toastBox).not.toBeNull();
+      expect(hostBox).not.toBeNull();
+      expect(
+        (toastBox?.y ?? 0) + (toastBox?.height ?? 0),
+        `toast overlaps banner at ${String(vp.width)}`,
+      ).toBeLessThanOrEqual((hostBox?.y ?? 0) + 1);
+    }
+  });
+
+  test('[APP-1] install hint shadow uses --shadow-lg and pressed menu shortcut uses --text-secondary', async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await page.goto('./#/');
+    await waitForAppReady(page);
+
+    // Pressed menu shortcut contrast check (Chromium CDP forcePseudoState)
+    if (browserName === 'chromium') {
+      const [nbId] = await seedLibraryEntries(page, [{ title: 'Shortcut Check' }]);
+      await page.goto(`./#/n/${nbId ?? ''}`);
+      await expect(page.locator('main')).toBeVisible();
+      await page.getByRole('button', { name: 'More' }).click();
+      const radialItem = page.getByRole('menuitem', { name: /Open radial palette/ });
+      await expect(radialItem).toBeVisible();
+
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('DOM.enable');
+      await cdp.send('CSS.enable');
+
+      for (const scheme of ['light', 'dark'] as const) {
+        await setColorScheme(page, scheme);
+        await settleTransitions(page);
+        const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+        await radialItem.evaluate((el) => {
+          (el as unknown as { setAttribute: (k: string, v: string) => void }).setAttribute(
+            'data-d4b-pressed-probe',
+            'true',
+          );
+        });
+        const { nodeId } = await cdp.send('DOM.querySelector', {
+          nodeId: root.nodeId,
+          selector: '[data-d4b-pressed-probe="true"]',
+        });
+        expect(nodeId).toBeGreaterThan(0);
+        await cdp.send('CSS.forcePseudoState', {
+          nodeId,
+          forcedPseudoClasses: ['active'],
+        });
+
+        const expectedColor = await resolveCssProp(page, 'color', 'var(--text-secondary)');
+        const actualColor = await radialItem.evaluate((el) => {
+          const g = globalThis as unknown as GlobalDomLike;
+          const shortcut = (
+            el as unknown as { querySelector: (sel: string) => unknown }
+          ).querySelector('[class*="menuShortcut"]');
+          return shortcut ? g.getComputedStyle(shortcut).color : null;
+        });
+        expect(actualColor).toBe(expectedColor);
+
+        await cdp.send('CSS.forcePseudoState', {
+          nodeId,
+          forcedPseudoClasses: [],
+        });
+      }
+      await cdp.detach();
+      await page.goto('./#/');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    }
+
+    // Install hint shadow check (both engines, light and dark)
+    await page.evaluate(() => {
+      const g = globalThis as unknown as GlobalDomLike;
+      g.__nen?.pwa?.mountCoachMark();
+    });
+    const coach = page.getByTestId('nen-install-coach');
+    await expect(coach).toBeVisible();
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await setColorScheme(page, scheme);
+      await settleTransitions(page);
+      const expectedShadow = await resolveCssProp(page, 'boxShadow', 'var(--shadow-lg)');
+      const actualShadow = await coach.evaluate((el) => {
+        const g = globalThis as unknown as GlobalDomLike;
+        return g.getComputedStyle(el).boxShadow;
+      });
+      expect(actualShadow).toBe(expectedShadow);
     }
   });
 });
