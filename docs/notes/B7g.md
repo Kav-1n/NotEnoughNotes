@@ -38,8 +38,9 @@ coordinator's own PRD §5.8 amendment, so I did not edit the PRD. The centreline
   to 0.19 pt. That was inside the tolerance, but a dash read as a lens at 400 %. A new rule (rule X) writes the straight
   runs of a closed contour as exact lines, and dashes are now straight bars. It costs 4 to 5 % on the word rows and
   nothing on Q1's mixes.
-- **Failure proofs:** I ran 36 mutations. 35 make at least one test fail. One (M15, an internal shortcut in the
-  fitter's check) survives, for a reason given in section 6.
+- **Failure proofs:** I ran 38 mutations. 37 make at least one test fail. One (M15, an internal shortcut in the
+  fitter's check) survives, for a reason given in section 6. Two of the 38 (M31, M32) come from the review: a looser
+  refit tolerance passed every test until the fix round pinned it at 0.2 pt (section 11).
 - **Left open:** the PRD §5.8 amendment (the coordinator's) and the small items in section 10.
 
 ## 1. What changed
@@ -284,8 +285,9 @@ side dipped about 0.19 pt.
 
 ## 6. Tests and failure proofs
 
-**New and changed tests** (`vitest run src/features/export/pdf`: 13 files and 177 tests, all passing; the 13 include
-`src/features/export/pdfExport.test.ts`, which the filter also matches):
+**New and changed tests** (`vitest run src/features/export/pdf`: 13 files and 177 tests, all passing at `538bbfa`, and
+178 with the fix round's tolerance pin; the 13 include `src/features/export/pdfExport.test.ts`, which the filter also
+matches):
 
 - `fit.test.ts`, 17 new closed-mode tests:
   - too few points, or a path written at one point;
@@ -297,8 +299,9 @@ side dipped about 0.19 pt.
   - 12-gons of radius 5 and 20 pt, and a circle of radius 50 pt with no lines;
   - thin caps as lines, a thin stadium as six lines, and a wide stadium with straight sides within 0.05 pt;
   - flat caps ignored, the tolerance option, and determinism after other fits.
-- `refit.test.ts` (new, 30 tests):
+- `refit.test.ts` (new, 31 tests):
   - the bound's sum;
+  - the refit's tolerance pinned at 0.2 pt (added in the fix round, section 11);
   - 15 shapes and pens within ε of the spine and the parity bound, each in fewer bytes than the shipped writer;
   - the two wide fallback pens;
   - the pencil's grain holes byte for byte, wound against the body;
@@ -317,11 +320,12 @@ side dipped about 0.19 pt.
 - `budget.test.ts`: the per-pen rows re-measured, and Q1's two mixes added.
 
 **Failure proofs.** Each mutation was applied alone to a `/tmp` copy of the final sources, and the same 177 tests were
-run with the same filter. A mutation is caught when at least one test fails.
+run with the same filter. A mutation is caught when at least one test fails. M31 and M32 were run in the fix round,
+on a copy with the tolerance pin (178 tests).
 
 | ID   | Mutation                                                    | Tests failed | Caught by                                                                                  |
 | ---- | ----------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------ |
-| base | none                                                        | 0            | (all 177 pass)                                                                             |
+| base | none                                                        | 0            | (all 177 pass; 178 with the fix round's pin)                                               |
 | M1   | closed contours fitted as open polylines                    | 14           | 13 closed-mode tests; the refit dot                                                        |
 | M2   | no corners found on closed contours                         | 10           | square, thin cap, thin stadium; the refit dot; five corpus ratios; the fountain budget row |
 | M3   | no shared tangent across the start                          | 2            | sparse circle; 12-gon                                                                      |
@@ -351,6 +355,8 @@ run with the same filter. A mutation is caught when at least one test fails.
 | M28  | a closed contour of two points fitted                       | 1            | too few points                                                                             |
 | M29  | unrolled spine one stale point longer                       | 42           | 16 closed-mode tests; `inkParity`; 25 refit tests                                          |
 | M30  | tolerance 0.05 instead of 0.2                               | 13           | five pen budget rows and both mixes; the pencil word; five corpus ratios                   |
+| M31  | tolerance 0.3 (the unused reserve) instead of 0.2           | 1            | the tolerance pin (fix round; before it, none: the review's issue 1)                       |
+| M32  | tolerance 1.0 instead of 0.2 (the review's M3a)             | 1            | the tolerance pin (fix round; before it, none)                                             |
 | R1   | no straight runs (as before rule X)                         | 10           | seven closed-mode tests; both dashes; the fineliner corpus ratio                           |
 | R2a  | a run's line merges into the line before it                 | 1            | thin cap                                                                                   |
 | R2b  | the line after a run merges into the run's line             | 1            | straight side then a short bend (added for it)                                             |
@@ -392,7 +398,11 @@ What I saw:
 
 - The curves are round, with no facets, and the corners of the fountain V are sharp.
 - The dash is a straight bar.
-- The pencil's grain matches the shipped render.
+- **pencil-word** shows the pencil's body outline only, on both writers, because the export leaves out the grain by
+  default (R9). It says nothing about the grain holes. Those are checked by `refit.test.ts:424-457` (the holes keep the
+  shipped writer's bytes and wind against the body) and shown at 400 % in the review's
+  `.shots/B7g-review/400pct-pencil-grain-holes.png`, written with the grain (`bodyOnly: false`), where pdf.js renders
+  the holes as holes, as the engine does.
 - **fountain-v on light paper (10.19 pt² engine-only):** one half-covered pixel row along the top edge of the 40 pt
   horizontal leg falls under the diff's coverage threshold. pdf.js shows the same light row. On dark paper the same
   geometry gives 1.44 pt², and the shipped writer has similar rows.
@@ -416,6 +426,9 @@ Every shell first ran `. scripts/env.sh`.
 | `ci-slot.sh -p 5898 -r "$PWD" -c 'timeout 2400 bash /tmp/b7g-bench/run.sh run1'`                | ticket 46, exit 0 (section 4)                                                                                    |
 | `ci-slot.sh -p 5898 -r "$PWD" -c 'timeout 2400 bash /tmp/b7g-bench/run.sh run2'`                | ticket 56, exit 0 (section 4)                                                                                    |
 | Mutation script (36 mutations, `/tmp` copy)                                                     | 35 caught (section 6)                                                                                            |
+| Fix round: M31, M32 on a `/tmp` copy, `vitest run src/features/export/pdf --maxWorkers=2`       | each: 1 failed (the pin), 177 passed, of 178                                                                     |
+| Fix round: `nice -n 10 npx vitest run src/features/export/pdf/refit.test.ts --maxWorkers=2`     | PASS: 31 tests                                                                                                   |
+| Fix round: `scripts/check-changed.sh -V` (absolute path), after the pin and after this note     | PASS (Prettier, ESLint and tsc on the changed files)                                                             |
 
 I used 2 of my 3 queued runs and ran no full CI, as the dispatch said (train 12's CI is the merge gate).
 
@@ -426,7 +439,7 @@ I used 2 of my 3 queued runs and ran no full CI, as the dispatch said (train 12'
 | `src/features/export/pdf/fit.ts`                | closed mode, tiny pieces, merged lines, rule X, speed pass          |
 | `src/features/export/pdf/paths.ts`              | the refit pipeline, fallbacks, small rule, `keepsArea`, constants   |
 | `src/features/export/pdf/fit.test.ts`           | 17 closed-mode tests                                                |
-| `src/features/export/pdf/refit.test.ts`         | new: 30 tests of the refit through `writeOutlinePath`               |
+| `src/features/export/pdf/refit.test.ts`         | new: 31 tests of the refit through `writeOutlinePath`               |
 | `src/features/export/pdf/refitFallback.test.ts` | new: forced fallbacks and `keepsArea`                               |
 | `src/features/export/pdf/budget.test.ts`        | per-pen rows re-measured; Q1's two mixes added                      |
 | `src/features/export/pdf/budget.ts`             | doc comment only: the notebook's share after B7g; factors unchanged |
@@ -440,7 +453,10 @@ Commits:
 - `2b91f3b` fix(export): write straight runs of outline contours as lines (B7g)
 - `b29705b` test(export): keep a straight run's line exact when a short line follows it (B7g)
 - `538bbfa` docs(export): budget headroom after the refit (B7g)
-- this note's commit
+- `cc09714` docs(notes): B7g outline refit note
+- `786b829` docs(notes): B7g review (the reviewer's commit)
+- `25a2034` test(export): pin the outline refit's tolerance at 0.2 pt (B7g review)
+- the fix round's note commit (section 11)
 
 Nothing was pushed. No UI, string, token, engine, PRD or `e2e/b7-pdf.spec.ts` change.
 
@@ -454,7 +470,7 @@ Nothing was pushed. No UI, string, token, engine, PRD or `e2e/b7-pdf.spec.ts` ch
    - The highlighter rows cannot catch a revert at all, because their strokes are mostly centrelines.
    - The two mixes, the word-corpus ratios and the dash tests catch it with a wide margin.
 4. **The 0.3 pt reserve is unused.** If a later corpus needs it, it saves about 10 % more bytes, at a deviation of at
-   most 0.32 pt (B7f follow-up 2).
+   most 0.32 pt (B7f follow-up 2). Taking it means changing the tolerance pin in `refit.test.ts` (section 11).
 5. **Short dashes:** dashes under 3 pt have no straight run, so they can still bow, within the bounds. The cap-corner
    split costs about 12 B per ballpoint dash (section 5).
 6. **The shipped writer's fallback contours keep its 0.45 pt bound**, not 0.4: the B7f writer, unchanged.
@@ -464,3 +480,21 @@ Nothing was pushed. No UI, string, token, engine, PRD or `e2e/b7-pdf.spec.ts` ch
    tolerance and ε). A tighter line test there would cost bytes.
 9. **Lines on 16 pt fallback strokes:** the straight sides of a wide fallback stroke now come out as lines (rule X).
    The fallback shots show no bow, but the corners where those sides meet the caps were not studied beyond the shots.
+
+## 11. Fix round (the review's two lows)
+
+Task `task_7d8c04aff9bb`, dispatch `ctx_ad10e4514622`, 2026-12-09 15:52 to 15:58 UTC, from `786b829`. The review
+(`docs/notes/B7g-review.md`) found 0 blockers, 0 majors and 2 lows. This round changed one test file and this note, and
+no source.
+
+1. **Issue 1: no test pinned `OUTLINE_REFIT_TOLERANCE_PT`.** The fitter clamps the tolerance to ε (`fit.ts`), and a
+   looser fit only saves bytes, so 0.3 (the reserve) or 1.0 passed every test (the review's M3a). A new test in
+   `refit.test.ts`, beside the bound's sum, pins the tolerance at 0.2 pt and no looser than ε. On a `/tmp` copy
+   (`node_modules` linked with `cp -al`), 0.3 and 1.0 each fail that test and no other: 1 failed and 177 passed of 178
+   (M31 and M32 in section 6).
+2. **Issue 2: the pencil shot.** Section 7 said the pencil's grain matched the shipped render, but `pencil-word.png`
+   shows the body outline only, because the export leaves out the grain (R9). The line now says so and points to the
+   grain holes' test (`refit.test.ts:424-457`) and the review's 400 % shot of them.
+
+Checks: `check-changed.sh -V` PASS, and `refit.test.ts` 31 of 31 PASS. Commits: `25a2034` (the test) and the note's
+commit that adds this section.
