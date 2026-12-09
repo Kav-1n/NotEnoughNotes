@@ -876,4 +876,74 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
     closeElementsPopover();
     ext.destroy();
   });
+
+  it('portals the card options menu inside the Sheet dialog below 507 pt, clamps with the 20 pt edge band, flips upward, and returns focus on Escape (RC3-1)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Compact Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="compact" hand="right" />
+        </ServicesProvider>,
+      );
+
+      const dialog = screen.getByRole('dialog', { name: 'Elements' });
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+
+      const optBtn = screen.getByRole('button', { name: 'Options for Compact Card' });
+      vi.spyOn(optBtn, 'getBoundingClientRect').mockReturnValue({
+        x: 240,
+        y: 590,
+        left: 240,
+        top: 590,
+        right: 284,
+        bottom: 634,
+        width: 44,
+        height: 44,
+        toJSON: () => ({}),
+      });
+      optBtn.focus();
+      fireEvent.click(optBtn);
+
+      const menu = screen.getByRole('menu', { name: 'Options for Compact Card' });
+      // Must live inside the Sheet's aria-modal dialog (above the scrim, reachable by touch & VoiceOver)
+      expect(dialog.contains(menu)).toBe(true);
+
+      const menuFloat = menu.closest<HTMLElement>('[style]');
+      expect(menuFloat).not.toBeNull();
+      const left = Number.parseFloat(menuFloat?.style.insetInlineStart ?? 'NaN');
+      const top = Number.parseFloat(menuFloat?.style.insetBlockStart ?? 'NaN');
+      // 20 pt edge band on 320 pt viewport (with 256 px default/measured width -> left <= 44, >= 20)
+      expect(left).toBeGreaterThanOrEqual(20);
+      expect(left).toBeLessThanOrEqual(320 - 20);
+      // Trigger is near bottom (top 590, bottom 634 on 667 height), so menu flips above the trigger
+      expect(top).toBeLessThan(590);
+      expect(top).toBeGreaterThanOrEqual(20);
+
+      // Escape closes the menu (not the Sheet) and returns focus to the options trigger
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('menu', { name: 'Options for Compact Card' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(document.activeElement).toBe(optBtn);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origW });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origH });
+      ext.destroy();
+    }
+  });
 });

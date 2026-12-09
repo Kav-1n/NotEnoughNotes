@@ -7,6 +7,7 @@
  */
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,6 +16,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { SIZE_PX } from '@/design/tokens';
 import type { Engine } from '@/engine';
 import type { ActionContext } from '@/engine/actions/types';
 import type { PaperMode } from '@/ink';
@@ -43,6 +45,37 @@ import {
 } from './store';
 import { elementsText, showElementsToast } from './strings';
 import { renderElementThumbnailCanvas } from './thumbnail';
+
+interface CardMenuAnchor {
+  readonly left: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+function computeCardMenuPosition(
+  anchor: CardMenuAnchor,
+  menuSize: { readonly width: number; readonly height: number },
+  viewport: { readonly width: number; readonly height: number },
+  margin = SIZE_PX.edgeBand,
+): { readonly left: number; readonly top: number } {
+  const gap = 4;
+  const maxLeft = Math.max(margin, viewport.width - margin - menuSize.width);
+  const left = Math.max(margin, Math.min(maxLeft, anchor.left));
+  const belowTop = anchor.bottom + gap;
+  const maxTop = Math.max(margin, viewport.height - margin - menuSize.height);
+  let top: number;
+  if (belowTop + menuSize.height <= viewport.height - margin) {
+    top = Math.max(margin, belowTop);
+  } else {
+    const aboveTop = anchor.top - gap - menuSize.height;
+    if (aboveTop >= margin) {
+      top = aboveTop;
+    } else {
+      top = Math.max(margin, Math.min(maxTop, belowTop));
+    }
+  }
+  return { left, top };
+}
 
 const POPOVER_CTX: ActionContext = { screen: 'editor', source: 'palette' };
 
@@ -158,9 +191,12 @@ export function ElementsPopover({
   );
   const [menuState, setMenuState] = useState<{
     readonly id: string;
+    readonly anchor: CardMenuAnchor;
     readonly left: number;
     readonly top: number;
+    readonly portalTarget: HTMLElement | null;
   } | null>(null);
+  const menuFloatRef = useRef<HTMLDivElement>(null);
   const [draftName, setDraftName] = useState('');
   const [prevRenamingId, setPrevRenamingId] = useState<string | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -219,6 +255,27 @@ export function ElementsPopover({
       restoreDragBackdrop();
     };
   }, []);
+
+  // RC3-1: measure the rendered card menu and clamp with the 20 pt edge band, flipping upward if needed.
+  useLayoutEffect(() => {
+    if (menuState === null) return;
+    const el = menuFloatRef.current;
+    if (el === null) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const next = computeCardMenuPosition(
+      menuState.anchor,
+      { width: rect.width, height: rect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    if (Math.abs(next.left - menuState.left) > 0.5 || Math.abs(next.top - menuState.top) > 0.5) {
+      setMenuState((prev) =>
+        prev !== null && prev.id === menuState.id
+          ? { ...prev, left: next.left, top: next.top }
+          : prev,
+      );
+    }
+  }, [menuState]);
 
   if (!ui.open) {
     return null;
@@ -538,16 +595,28 @@ export function ElementsPopover({
                       aria-expanded={menuState?.id === el.id}
                       onClick={(ev) => {
                         const rect = ev.currentTarget.getBoundingClientRect();
+                        const anchor: CardMenuAnchor = {
+                          left: rect.left,
+                          top: rect.top,
+                          bottom: rect.bottom,
+                        };
+                        const dialogEl = ev.currentTarget.closest<HTMLElement>('[role="dialog"]');
+                        const portalTarget =
+                          dialogEl?.getAttribute('aria-modal') === 'true' ? dialogEl : null;
+                        const initial = computeCardMenuPosition(
+                          anchor,
+                          { width: 256, height: 240 },
+                          { width: window.innerWidth, height: window.innerHeight },
+                        );
                         setMenuState((prev) =>
                           prev?.id === el.id
                             ? null
                             : {
                                 id: el.id,
-                                left: Math.max(16, Math.min(window.innerWidth - 220, rect.left)),
-                                top: Math.max(
-                                  16,
-                                  Math.min(window.innerHeight - 240, rect.bottom + 4),
-                                ),
+                                anchor,
+                                left: initial.left,
+                                top: initial.top,
+                                portalTarget,
                               },
                         );
                       }}
@@ -595,6 +664,7 @@ export function ElementsPopover({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={menuFloatRef}
             className={styles.menuFloat}
             style={{
               insetInlineStart: `${String(menuState.left)}px`,
@@ -610,7 +680,7 @@ export function ElementsPopover({
               groups={[{ id: 'element-actions', items: menuItems }]}
             />
           </div>,
-          document.body,
+          menuState.portalTarget?.isConnected ? menuState.portalTarget : document.body,
         )}
     </Popover>
   );
