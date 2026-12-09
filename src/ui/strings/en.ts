@@ -361,6 +361,7 @@ export const en = {
   'a11y.documentControls': 'Document controls',
   // src: docs/design/ia.md §5
   'a11y.notebookCanvas': 'Notebook canvas',
+  // src: docs/design/ia.md §8
   'a11y.notifications': 'Notifications',
   // src: docs/design/components.md §3.5
   'a11y.clearSearch': 'Clear search',

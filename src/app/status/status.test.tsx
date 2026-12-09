@@ -13,7 +13,7 @@ import {
 } from '@/features/export/backupStore';
 // eslint-disable-next-line nen/import-boundaries -- test-only integration check of StatusHost with PdfHostUi and ExportHostUi sharing one Notifications landmark
 import { ExportHostUi } from '@/features/export/ui/ExportHostUi';
-import { LiveRegion, resetLiveRegion } from '@/ui/a11y';
+import { getLiveRegionSnapshot, LiveRegion, resetLiveRegion } from '@/ui/a11y';
 import { resetNotificationsRegion, resetOverlayStack } from '@/ui/overlays';
 import {
   announceSyncTransition,
@@ -400,7 +400,7 @@ describe('src/ui/status & src/app/status', () => {
   });
 
   it('T10a: StatusHost, PdfHostUi, and ExportHostUi share one Notifications landmark, preserve DOM order, and keep focus across arrivals', () => {
-    render(
+    const { container } = render(
       <>
         <LiveRegion />
         <StatusHost />
@@ -448,13 +448,20 @@ describe('src/ui/status & src/app/status', () => {
       within(region).getByText('Restored to Library because its folder was deleted'),
     ).toBeTruthy();
 
-    // DOM order: .host precedes portaled pills even though pdf-host-pills mounted first
-    expect(
-      statusHost.compareDocumentPosition(pdfPills) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      statusHost.compareDocumentPosition(exportPills) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    // Section wraps .host (never inside .host), with both pill stacks outside .host and following it
+    expect(statusHost.className).toContain('host');
+    expect(statusHost.parentElement).toBe(region);
+    expect(region.parentElement).toBe(container);
+    expect(statusHost.contains(pdfPills)).toBe(false);
+    expect(statusHost.contains(exportPills)).toBe(false);
+
+    const pdfPos = statusHost.compareDocumentPosition(pdfPills);
+    expect(pdfPos & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pdfPos & Node.DOCUMENT_POSITION_CONTAINED_BY).toBe(0);
+
+    const exportPos = statusHost.compareDocumentPosition(exportPills);
+    expect(exportPos & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(exportPos & Node.DOCUMENT_POSITION_CONTAINED_BY).toBe(0);
 
     // Focus stayed on PDF Cancel button across all arrivals (no remount)
     expect(document.activeElement).toBe(pdfCancel);
@@ -471,6 +478,71 @@ describe('src/ui/status & src/app/status', () => {
     act(() => {
       progress.end();
       dismissBackups();
+    });
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+  });
+
+  it('T10a: StatusHost banner and toast never remount and each message announces exactly once as pills come and go', () => {
+    render(
+      <>
+        <LiveRegion />
+        <StatusHost />
+        <PdfHostUi />
+        <ExportHostUi />
+      </>,
+    );
+
+    const seq0 = getLiveRegionSnapshot().seq;
+
+    act(() => {
+      statusStore.getState().setUpdateReady(true);
+    });
+    expect(getLiveRegionSnapshot().seq).toBe(seq0 + 1);
+
+    let dismissToastFn!: () => void;
+    act(() => {
+      dismissToastFn = showToast({ key: 'library.restoredToLibrary', tone: 'success' });
+    });
+    expect(getLiveRegionSnapshot().seq).toBe(seq0 + 2);
+
+    const toastEl = screen.getByTestId('nen-toast-pill');
+    const laterBtn = screen.getByRole('button', { name: 'Later' });
+    laterBtn.focus();
+    expect(document.activeElement).toBe(laterBtn);
+
+    let progress!: ReturnType<typeof pdfHostStore.startProgress>;
+    act(() => {
+      progress = pdfHostStore.startProgress(4, vi.fn());
+    });
+    expect(getLiveRegionSnapshot().seq).toBe(seq0 + 3);
+    expect(screen.getAllByTestId('nen-toast-pill')[0]).toBe(toastEl);
+    expect(document.activeElement).toBe(laterBtn);
+
+    act(() => {
+      startBackupRun(2);
+    });
+    expect(getLiveRegionSnapshot().seq).toBe(seq0 + 4);
+    expect(screen.getAllByTestId('nen-toast-pill')[0]).toBe(toastEl);
+    expect(document.activeElement).toBe(laterBtn);
+
+    act(() => {
+      finishBackupRun('done');
+    });
+    expect(getLiveRegionSnapshot().seq).toBe(seq0 + 5);
+    expect(screen.getAllByTestId('nen-toast-pill')[0]).toBe(toastEl);
+    expect(document.activeElement).toBe(laterBtn);
+
+    act(() => {
+      progress.end();
+      dismissBackups();
+    });
+    expect(getLiveRegionSnapshot().seq).toBe(seq0 + 5);
+    expect(screen.getByTestId('nen-toast-pill')).toBe(toastEl);
+    expect(document.activeElement).toBe(laterBtn);
+
+    act(() => {
+      statusStore.getState().setUpdateReady(false);
+      dismissToastFn();
     });
     expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
   });
