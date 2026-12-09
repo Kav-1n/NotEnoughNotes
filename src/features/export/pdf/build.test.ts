@@ -239,9 +239,10 @@ describe('buildPdf', () => {
     const group = highlighterGroup(read);
     expect(group.blend).toBe('/Multiply');
     expect(group.ca).toBeCloseTo(0.48, 3);
-    // Both highlighters fill opaque inside the group (two fills: LINE turns too much for a 12 pt chisel's centreline,
-    // so they keep their outlines); the pen draws outside it.
-    expect(count(group.content, /^f$/gm)).toBe(2);
+    // Both highlighters paint opaque inside the group, as stroked centrelines (LINE's gentle turns stay within the
+    // bound, since the centreline follows the engine's smooth centre); the pen draws outside it.
+    expect(count(group.content, /^S$/gm)).toBe(2);
+    expect(count(group.content, /^f$/gm)).toBe(0);
     expect(group.content).not.toContain(' gs');
     // The page itself fills only the pen stroke (its surface is a `re f` on one line).
     expect(count(read.content, /^f$/gm)).toBe(1);
@@ -269,9 +270,9 @@ describe('buildPdf', () => {
     );
     expect(print.blend).toBe('/Multiply');
     expect(print.ca).toBeCloseTo(0.48, 3);
-    // The stored light-paper ink (#FFE066 → 1 0.878 0.4) is used in print.
-    expect(print.content).toContain('1 0.878 0.4 rg');
-    expect(shown.content).not.toContain('1 0.878 0.4 rg');
+    // The stored light-paper ink (#FFE066 → 1 0.878 0.4, a stroke colour for the centreline) is used in print.
+    expect(print.content).toMatch(/^1 0\.878 0\.4 (?:rg|RG)$/m);
+    expect(shown.content).not.toMatch(/^1 0\.878 0\.4 (?:rg|RG)$/m);
   });
 
   it('leaves the group out when the page has no highlighter', async () => {
@@ -289,9 +290,12 @@ describe('buildPdf', () => {
     ]);
     const read = await readPage(done(await buildPdf(plan([page({ strokes })]))).pdf);
     // The highlighter: its centreline across the chisel at width 16 with round joins and the default flat caps (no
-    // `J`), its first and last segments whole; one `S` and no fill in the group.
+    // `J`), the engine's centre along its first and last segments to their middles kept whole; one `S` and no fill in
+    // the group.
     const group = highlighterGroup(read);
-    expect(group.content).toMatch(/^16 w\n1 j\n40 100 m\n45 100 l\n235 100 l\n240 100 l\nS$/m);
+    expect(group.content).toMatch(
+      /^16 w\n1 j\n40 100 m\n42\.5 100 l\n237\.5 100 l\n240 100 l\nS$/m,
+    );
     expect(count(group.content, /^S$/gm)).toBe(1);
     expect(group.content).not.toMatch(/ J$|^f$/m);
     // The fineliner: its centreline at width 2 with round caps and joins; the ballpoint keeps its filled outline.

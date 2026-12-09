@@ -15,6 +15,7 @@ import {
   type ToolCode,
 } from '@/ink';
 import {
+  CENTRELINE_CHECK_SPACING_PT,
   CENTRELINE_PARITY_PT,
   centrelineCandidate,
   centrelineDistance,
@@ -250,13 +251,31 @@ describe('strokeCentreline', () => {
     expect(content).not.toMatch(/^f$/m);
   });
 
+  it('strokes a curved fineliner as a few smooth cubics within the bound', () => {
+    // A half circle of radius 20, sampled about 1.5 pt apart: the engine draws it smooth, and so does the PDF.
+    const arc = Array.from({ length: 43 }, (_, i): Point => {
+      const a = Math.PI * (i / 42);
+      return [200 + 20 * Math.cos(a), 200 - 20 * Math.sin(a)];
+    });
+    const s = stroke(TOOL.fineliner, 1.5, arc);
+    const line = accepted(s);
+    expect(line.parts[0]).toBe('220 200 m');
+    expect(line.parts.at(-1)).toMatch(/ 180 200 c$/);
+    expect(line.parts.slice(1).every((part) => part.endsWith(' c'))).toBe(true);
+    expect(line.parts.length).toBeLessThanOrEqual(4);
+    expect(distance(s, line)).toBeLessThanOrEqual(CENTRELINE_PARITY_PT);
+    expect(pens([s])).toMatch(/^1\.5 w\n1 J\n1 j\n220 200 m\n.+ c\n/m);
+  });
+
   it('strokes a flat highlighter across its chisel with flat caps and round joins, inside the group', () => {
     const s = stroke(TOOL.highlighter, 16, FLAT, { color: '#FFE066FF' });
     const line = accepted(s);
     expect(line.lineWidth).toBe(16);
     expect(line.cap).toBe(0);
-    // The flat caps face the first and the last segment, which stay whole.
-    expect(line.points).toEqual(Float64Array.of(100, 300, 102, 300, 198, 300, 200, 300));
+    // The flat caps face the first and the last kept segment, which the engine's centre runs along to its middle:
+    // those half segments stay whole, written at 0.01 pt.
+    expect(line.points).toEqual(Float64Array.of(100, 300, 101, 300, 199, 300, 200, 300));
+    expect(line.parts).toEqual(['100 300 m', '101 300 l', '199 300 l', '200 300 l']);
     // The engine's flat caps sit at the end points, as `0 J` does; the chisel reaches about 8 pt either side.
     const [start, end] = extent(s, 1, 0, [0, 0]);
     expect(start).toBeCloseTo(100, 3);
@@ -322,15 +341,17 @@ describe('strokeCentreline', () => {
   );
 
   it('keeps the filled outline where the engine chamfers a turn wider than the bound allows', () => {
-    for (const width of [1.5, 4]) {
+    // The engine caps only turns of more than 90°: it chamfers the outside of a right angle, which the round join of a
+    // stroked centreline overshoots by more than the export's check allows from about 1 pt (about 0.44 pt at 1.5 pt)
+    // and by more than the bound from about 3 pt (about 0.86 pt at 3 pt, 1.05 pt at 4 pt).
+    for (const width of [1.5, 3, 4]) {
       const s = stroke(TOOL.fineliner, width, turn(90));
       const candidate = centrelineCandidate(s);
       expect(candidate).not.toBeNull();
       if (candidate === null) continue;
-      // The round join bulges past the engine's chamfered corner by about 0.29 of the half-width.
-      expect(distanceNear(s, candidate, turnEnds(90).corner, 4)).toBeGreaterThan(
-        CENTRELINE_PARITY_PT,
-      );
+      const allowed =
+        width < 3 ? CENTRELINE_PARITY_PT - CENTRELINE_CHECK_SPACING_PT / 2 : CENTRELINE_PARITY_PT;
+      expect(distanceNear(s, candidate, turnEnds(90).corner, 4)).toBeGreaterThan(allowed);
       expect(distanceNear(s, candidate, [100, 200], 4)).toBeLessThan(0.1);
       expect(strokeCentreline(s)).toBeNull();
       const content = pens([s]);

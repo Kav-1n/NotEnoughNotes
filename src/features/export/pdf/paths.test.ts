@@ -1,44 +1,11 @@
 /**
  * Path writing (B7 item 9, B7f): outline contours simplified within ε = 0.3 pt (owner decision PDF-2) with the points
- * the canonical path needs kept, and the open centrelines' simplification and writing at 0.1 pt.
+ * the canonical path needs kept. The centrelines' fit has its own tests (fit.test.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { TOOL, outlineStroke, type Outline } from '@/ink';
 import { PolygonRegion, outlinePolygons, regionDistance } from './parity';
-import { OUTLINE_EPSILON_PT, simplifyOutline, simplifyPolyline, writePolylinePath } from './paths';
-
-function distToSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-function distToPolyline(px: number, py: number, line: Float64Array): number {
-  let best = Infinity;
-  for (let i = 0; i + 1 < line.length / 2; i++) {
-    best = Math.min(
-      best,
-      distToSegment(
-        px,
-        py,
-        line[2 * i] ?? 0,
-        line[2 * i + 1] ?? 0,
-        line[2 * i + 2] ?? 0,
-        line[2 * i + 3] ?? 0,
-      ),
-    );
-  }
-  return best;
-}
+import { OUTLINE_EPSILON_PT, simplifyOutline } from './paths';
 
 /** A closed contour: the rectangle 0..100 × 0..20, its top edge sampled every 2 pt with a bump of `bump` at x = 50. */
 function bumpedRectangle(bump: number): Outline {
@@ -59,75 +26,9 @@ function lBand(): Outline {
   return { points: Float64Array.from(pts), contours: Uint32Array.of(0) };
 }
 
-describe('simplifyPolyline', () => {
-  it('drops collinear points and keeps a bump beyond ε (0.3 pt by default), not one within it', () => {
-    expect(OUTLINE_EPSILON_PT).toBe(0.3);
-    expect([...simplifyPolyline(Float64Array.of(0, 0, 1, 0, 2, 0, 3, 0))]).toEqual([0, 0, 3, 0]);
-    expect(simplifyPolyline(Float64Array.of(0, 0, 5, 0.31, 10, 0)).length).toBe(6);
-    expect(simplifyPolyline(Float64Array.of(0, 0, 5, 0.29, 10, 0)).length).toBe(4);
-    expect(simplifyPolyline(Float64Array.of(0, 0, 5, 0.12, 10, 0), 0.1).length).toBe(6);
-  });
-
-  it('keeps pinned points, ignores pins outside the line, and copies short lines', () => {
-    const line = Float64Array.of(0, 0, 1, 0, 2, 0, 3, 0);
-    expect([...simplifyPolyline(line, 0.3, [1, 2])]).toEqual([...line]);
-    expect([...simplifyPolyline(line, 0.3, [-1, 0, 3, 7])]).toEqual([0, 0, 3, 0]);
-    const two = Float64Array.of(1, 2, 3, 4);
-    const copy = simplifyPolyline(two);
-    expect(copy).not.toBe(two);
-    expect([...copy]).toEqual([1, 2, 3, 4]);
-  });
-
-  it('leaves every dropped point within ε of the kept polyline', () => {
-    let seed = 99;
-    const random = (): number => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed / 2147483648;
-    };
-    const pts: number[] = [];
-    let x = 0;
-    let y = 0;
-    let a = 0;
-    for (let i = 0; i < 400; i++) {
-      a += (random() - 0.5) * 0.6;
-      x += Math.cos(a) * (0.3 + random());
-      y += Math.sin(a) * (0.3 + random());
-      pts.push(x, y);
-    }
-    const line = Float64Array.from(pts);
-    const kept = simplifyPolyline(line);
-    expect(kept.length).toBeLessThan(line.length);
-    for (let i = 0; i < line.length / 2; i++) {
-      expect(distToPolyline(line[2 * i] ?? 0, line[2 * i + 1] ?? 0, kept)).toBeLessThanOrEqual(
-        OUTLINE_EPSILON_PT + 1e-9,
-      );
-    }
-  });
-});
-
-describe('writePolylinePath', () => {
-  it('writes m then l at 0.1 pt, leaves out repeated rounded points, and returns what it wrote', () => {
-    const parts: string[] = [];
-    const written = writePolylinePath(
-      Float64Array.of(10.04, 20.06, 10.01, 20.09, 30.17, 40.24, -0.04, 7),
-      parts,
-    );
-    expect(parts).toEqual(['10 20.1 m', '30.2 40.2 l', '0 7 l']);
-    expect([...written]).toEqual([10, 20.1, 30.2, 40.2, 0, 7]);
-  });
-
-  it('writes the points `digitsAt` asks for at their own precision', () => {
-    const parts: string[] = [];
-    const written = writePolylinePath(Float64Array.of(1.234, 5.678, 9.876, 5.432), parts, (i) =>
-      i === 0 ? 2 : 1,
-    );
-    expect(parts).toEqual(['1.23 5.68 m', '9.9 5.4 l']);
-    expect([...written]).toEqual([1.23, 5.68, 9.9, 5.4]);
-  });
-});
-
 describe('simplifyOutline', () => {
   it('drops a 0.2 pt bump at the default ε of 0.3 pt and keeps it at 0.15 pt', () => {
+    expect(OUTLINE_EPSILON_PT).toBe(0.3);
     const outline = bumpedRectangle(0.2);
     const coarse = simplifyOutline(outline);
     const fine = simplifyOutline(outline, 0.15);

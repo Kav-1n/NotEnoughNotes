@@ -5,8 +5,12 @@
  * of filling its outline. The highlighter (tool 4) has no pressure, speed or taper term either, but its chisel's
  * half-width follows the stroke's direction (`w/2` across a horizontal swipe with the default nib, up to 0.527 w at
  * 18° from it and `w/6` along the nib), so it is stroked at the middle of its half-widths with flat caps and round
- * joins (`0 J 1 j`). The centreline is the engine's kept spine without the points its end-noise rule skips, simplified
- * within `OUTLINE_EPSILON_PT` and written at 0.1 pt (the points that set a flat cap's direction at 0.01 pt).
+ * joins (`0 J 1 j`). The centreline is the centre the engine draws through its kept points (without the points its
+ * end-noise rule skips): quadratics through the midpoints of the kept segments, and corners where the engine caps a
+ * turn of more than 90°. It is written as smooth cubic Béziers (`fit.ts`) within `OUTLINE_EPSILON_PT` of that centre,
+ * with sharp corners kept, at 0.1 pt (the points that set a flat cap's direction at 0.01 pt). The engine's centre,
+ * not the polyline through the kept points: the drawn stroke cuts each kept point's corner by up to a few tenths of a
+ * point, so a curve through the points would stray outside the drawing by that much.
  *
  * Every centreline is checked against the engine's outline before it is used: when the two regions lie more than
  * `CENTRELINE_PARITY_PT` apart anywhere (a curved or turning highlighter, a very wide fineliner's tight loop or sharp
@@ -16,7 +20,8 @@
  */
 import { TOOL, outlineStroke, penProfile, strokeSpine, type Outline, type StrokeData } from '@/ink';
 import { num } from './content';
-import { OUTLINE_EPSILON_PT, simplifyPolyline, writePolylinePath } from './paths';
+import { engineCentre, fitCentreline } from './fit';
+import { OUTLINE_EPSILON_PT } from './paths';
 import {
   PolygonRegion,
   StrokeRegion,
@@ -26,9 +31,9 @@ import {
 } from './parity';
 
 /**
- * The farthest (pt) an exported centreline's ink may lie from the engine's filled outline: the simplification
- * tolerance plus two coordinate steps (0.3 pt + 2 × 0.1 pt), the same order as the filled outline's own
- * simplification error, and about a quarter of the thinnest default ink line.
+ * The farthest (pt) an exported centreline's ink may lie from the engine's filled outline: the fit's bound plus two
+ * coordinate steps (0.3 pt + 2 × 0.1 pt), the same order as the filled outline's own simplification error, and about
+ * a quarter of the thinnest default ink line.
  */
 export const CENTRELINE_PARITY_PT = 0.5;
 
@@ -37,9 +42,9 @@ export const CENTRELINE_CHECK_SPACING_PT = 0.2;
 
 /** A stroke written as a stroked centreline. */
 export interface Centreline {
-  /** Path operators (`m`, then `l`), without a paint operator. */
+  /** Path operators (`m`, then `l` and `c`), without a paint operator. */
   readonly parts: readonly string[];
-  /** The written points (x, y pairs): what the PDF strokes. */
+  /** The written path flattened within `FIT_FLATNESS_PT` (x, y pairs): what the PDF strokes. */
   readonly points: Float64Array;
   /** Line width (pt) as written (`w`), rounded to 0.01. */
   readonly lineWidth: number;
@@ -123,19 +128,14 @@ export function centrelineCandidate(stroke: StrokeData): Centreline | null {
     points[2 * i + 1] = spine.y[k] ?? 0;
   });
 
-  // Flat caps sit across the first and the last kept segment: keep both segments whole and write their points finer.
-  const n = index.length;
+  // Flat caps sit across the first and the last kept segment, which the engine's centre leaves and joins along: the fit
+  // keeps both of its end segments whole and writes their points finer.
   const flat = cap === 'butt';
-  const simplified = simplifyPolyline(points, OUTLINE_EPSILON_PT, flat ? [1, n - 2] : []);
-  const m = simplified.length / 2;
-  const parts: string[] = [];
-  const written = writePolylinePath(simplified, parts, (i) =>
-    flat && (i <= 1 || i >= m - 2) ? 2 : 1,
-  );
-  if (written.length < 4) return null;
+  const fitted = fitCentreline(engineCentre(points), { eps: OUTLINE_EPSILON_PT, flat });
+  if (fitted === null) return null;
   const lineWidth = Number(num(minR + maxR, 2));
   if (!(lineWidth > 0)) return null;
-  return { parts, points: written, lineWidth, cap: flat ? 0 : 1 };
+  return { parts: fitted.parts, points: fitted.points, lineWidth, cap: flat ? 0 : 1 };
 }
 
 /**

@@ -2,7 +2,7 @@
  * Stroke paths as PDF path operators (B7 item 9, ADR-0005 §3, B7f). Outlines: each contour's control polygon is
  * simplified with ε = 0.3 pt (Ramer–Douglas–Peucker, closed), `traceOutline` emits the canonical quadratic path,
  * quadratics that stay within ε of their chord become lines and the rest become cubics, and coordinates are rounded to
- * 0.1 pt. Centrelines (B7f): an open polyline simplified with the same ε, written as `m` and `l`. Worker code.
+ * 0.1 pt. The constant-width pens' centrelines (B7f) are fitted in `fit.ts`, within the same ε. Worker code.
  */
 import { traceOutline, type Outline, type PathSink } from '@/ink';
 import { num } from './content';
@@ -384,54 +384,4 @@ export function writeOutlinePath(
   traceOutline(simplifyOutline(outline), new PdfPathSink(parts), {
     bodyOnly: options.bodyOnly === true,
   });
-}
-
-/**
- * The open polyline `points` (x, y pairs) simplified within `eps` (Ramer–Douglas–Peucker): the first and last points,
- * the indices in `pinned`, and every point RDP needs. Every dropped point lies within `eps` of the kept polyline.
- */
-export function simplifyPolyline(
-  points: Float64Array,
-  eps = OUTLINE_EPSILON_PT,
-  pinned: readonly number[] = [],
-): Float64Array {
-  const n = points.length / 2;
-  if (n <= 2) return points.slice();
-  const keep = new Uint8Array(n);
-  const anchors = [0, n - 1, ...pinned.filter((i) => i > 0 && i < n - 1)].sort((a, b) => a - b);
-  for (const i of anchors) keep[i] = 1;
-  for (let k = 0; k + 1 < anchors.length; k++) {
-    rdp(points, 0, n, anchors[k] ?? 0, anchors[k + 1] ?? 0, eps, keep);
-  }
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if (keep[i] === 1) out.push(points[2 * i] ?? 0, points[2 * i + 1] ?? 0);
-  }
-  return Float64Array.from(out);
-}
-
-/**
- * Appends an open polyline's path operators to `parts`: `m`, then one `l` per point, the coordinates of point `i`
- * rounded to `digitsAt(i)` decimals (default 1, that is 0.1 pt), repeated rounded points left out. Returns the written
- * points (the rounded coordinates, x, y pairs), which is what the PDF strokes.
- */
-export function writePolylinePath(
-  points: Float64Array,
-  parts: string[],
-  digitsAt: (i: number) => number = () => 1,
-): Float64Array {
-  const written: number[] = [];
-  let lastKey = '';
-  const n = points.length / 2;
-  for (let i = 0; i < n; i++) {
-    const d = digitsAt(i);
-    const xs = num(points[2 * i] ?? 0, d);
-    const ys = num(points[2 * i + 1] ?? 0, d);
-    const key = `${xs} ${ys}`;
-    if (key === lastKey) continue;
-    parts.push(`${key} ${written.length === 0 ? 'm' : 'l'}`);
-    written.push(Number(xs), Number(ys));
-    lastKey = key;
-  }
-  return Float64Array.from(written);
 }
