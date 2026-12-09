@@ -94,6 +94,7 @@ interface StyledElement {
     readonly width: string;
     readonly height: string;
   };
+  getBoundingClientRect(): ClientBox;
   querySelectorAll(selector: string): Iterable<StyledCanvas>;
 }
 
@@ -470,33 +471,31 @@ export async function installDrivers(page: Page): Promise<void> {
     };
 
     /**
-     * On-screen tiles whose scale is not the settled one (`round(zoom × 64) / 64 × dpr`, ZOOM_QUANTUM), and the visible
-     * page area (CSS px²) that no tile at the settled scale covers. A tile canvas's scale is its backing width over its
-     * CSS width (`tiles.ts` `tileView`, `dom.ts` `place`); pages and tiles are placed by inline styles in world units.
-     * Off-screen tiles (prefetch) do not count: the settle is about what the user sees.
+     * On-screen tiles whose render scale is not the settled one (`camera.zoom × dpr`), and the visible page area
+     * (CSS px²) that no current tile covers. Page and tile rectangles come from `getBoundingClientRect()` (which
+     * includes `.world`, `.page` and `canvas.tile` CSS transforms); a tile is current when
+     * `tile.width / (rect.width × dpr)` is within 1 % of 1. Off-screen tiles (prefetch) do not count: the settle is
+     * about what the user sees.
      */
     const coverage = (box: ClientBox): { staleTiles: number; uncoveredPx: number } => {
-      const cam = camera();
-      const target = (Math.round(cam.zoom * 64) / 64) * w.devicePixelRatio;
+      const dpr = w.devicePixelRatio || 1;
       let staleTiles = 0;
       let uncoveredPx = 0;
       for (const page of w.document.querySelectorAll('.viewport .page')) {
-        const left = box.left + cam.tx + cam.zoom * px(page.style.left);
-        const top = box.top + cam.ty + cam.zoom * px(page.style.top);
-        const x0 = Math.max(left, box.left);
-        const y0 = Math.max(top, box.top);
-        const x1 = Math.min(left + cam.zoom * px(page.style.width), box.left + box.width);
-        const y1 = Math.min(top + cam.zoom * px(page.style.height), box.top + box.height);
+        const pr = page.getBoundingClientRect();
+        const x0 = Math.max(pr.left, box.left);
+        const y0 = Math.max(pr.top, box.top);
+        const x1 = Math.min(pr.left + pr.width, box.left + box.width);
+        const y1 = Math.min(pr.top + pr.height, box.top + box.height);
         if (!(x1 > x0 && y1 > y0)) continue;
         let covered = 0;
         for (const tile of page.querySelectorAll('canvas.tile.base')) {
-          const cssWidth = px(tile.style.width);
-          const tx0 = left + cam.zoom * px(tile.style.left);
-          const ty0 = top + cam.zoom * px(tile.style.top);
-          const ix = Math.min(tx0 + cam.zoom * cssWidth, x1) - Math.max(tx0, x0);
-          const iy = Math.min(ty0 + cam.zoom * px(tile.style.height), y1) - Math.max(ty0, y0);
+          const tr = tile.getBoundingClientRect();
+          const ix = Math.min(tr.left + tr.width, x1) - Math.max(tr.left, x0);
+          const iy = Math.min(tr.top + tr.height, y1) - Math.max(tr.top, y0);
           if (!(ix > 0 && iy > 0)) continue;
-          if (Math.abs(tile.width / cssWidth / target - 1) <= 0.01) covered += ix * iy;
+          const devWidth = tr.width * dpr;
+          if (devWidth > 0 && Math.abs(tile.width / devWidth - 1) <= 0.01) covered += ix * iy;
           else staleTiles += 1;
         }
         const area = (x1 - x0) * (y1 - y0);
