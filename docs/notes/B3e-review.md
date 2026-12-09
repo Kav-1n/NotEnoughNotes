@@ -1061,3 +1061,382 @@ RC2-1's line.
 - VoiceOver reading of the import summary and the Undo toast.
 - Reduced Motion at run time.
 - The import toast in dark mode at 1024 pt: it had gone before the screenshot.
+
+## Re-check 3 (2026-12-09)
+
+VERDICT: FIX NEEDED
+
+- **Reviewer:** Antigravity on Claude Opus 5.5. The fixer was gemini-4-neon, so this is a different model family.
+- **Change re-checked:** fix round 3 on `Kav-1n/b3e-elements` at `dbecb6e`, that is `git log --first-parent
+  76dfe0b..dbecb6e`: eight commits and no merges. They are `45b38ed` (RC2-1), `44572e8` (RC2-2), `83f189e` (RC2-3,
+  RC2-4, N6 and RC2-5), `918b2f3` (E2E), `f234bc0` (the guard reads files through `@/test/nodeFs`), `1e4afe4`
+  (typing), `0ae4311` (lint) and `dbecb6e` (the fixer's note); 10 files, +571/−91. Outside B3e's own files the round
+  changes `src/app/sync/versions/backupJobs.ts`, `backupJobs.test.ts` and `strings.ts`, inside the E6 exception and
+  its `// B3e (E6)` markers, and `src/model/accessors.test.ts` (N6's marker).
+- **Counts (new findings):** 0 blocker, 1 major, 0 minor, 4 nit. Still open from re-check 1: N3, N5 and N7, which
+  this round did not touch. What is left of RC2-4 is part of RC3-2.
+
+RC2-1, RC2-2 and RC2-3 are fixed, each with a test that fails on the old source, and RC2-5 and N6 are fixed in the
+note and the markers. The popover now uses defined tokens: the "…" chip is an opaque circle with a ring, and the
+glyph has 13.54:1 against it in light and 11.63:1 in dark over dense ink; the cards, wells, dividers, title and names
+have their designed fills, borders and type. The import summary is now made of whole sentences with one and many
+forms, and a drop beside the page is no longer accepted. RC2-4 is mostly fixed: the E2E checks the drop point within
+4 px, the unit test pins the capture phase, and two E2E checks read computed styles. Escape, the Sheet and the
+backdrop restore are still covered only by my probes, and the dark Reduce Transparency assertion accepts the glass it
+is meant to rule out (RC3-2). I found no regressions: real drags from the Popover and from the 320 pt Sheet stamp
+exactly at the drop point in Chromium and WebKit, the backdrop comes back after `dragend`, after Escape and on
+unmount, tap-to-stamp at the viewport centre and at the menu point is exact, Delete's Undo restores exactly, and the
+merge with train 9 is clean. One new major: below 507 pt the card's options menu opens behind the Sheet, so Rename,
+Move earlier, Move later and Delete cannot be reached by touch (RC3-1). It has been there since B3e's first commit,
+and my first review and re-checks 1 and 2 missed it. RC3-1 needs code before the merge. The nits can go to
+KNOWN_ISSUES with the lines at the end of this section, together with a D4 line for a token quirk outside B3e.
+
+### Items
+
+"Confirmed" means I put back the `76dfe0b` version of the source the test covers (`git show 76dfe0b:<file> > <file>`),
+ran the test, saw it fail with the message shown, and restored the file with `git checkout -- <file>`. Line numbers
+are at `dbecb6e`. `elements.test.tsx` and `cssTokens.test.ts` are in `src/app/editor/elements/`, and "the E2E" is
+`e2e/b3e-elements.spec.ts`.
+
+| # | Item | Status | Test | Failure confirmed |
+|---|---|---|---|---|
+| RC2-1 | Major: 13 undefined design tokens in the popover's CSS | Fixed | `cssTokens.test.ts:24` ("declares every fallback-free var(--x) in src/app/editor/elements/**/*.css in tokens.css") and `:58` ("does not override prefers-reduced-transparency locally (global tokens.css handles it)"). The E2E reads the chip's computed style at 1024 pt (`:449-509`) and the popover's under emulated Reduce Transparency (`:514-570`). | Yes, with `76dfe0b`'s `ElementsPopover.module.css`: `:55` fails with `expected [ …(13) ] to deeply equal []`, listing the 13 tokens, and `:65` fails on the local media query. Mutations below. |
+| RC2-2 | Minor: the import summary's element clause | Fixed | `src/app/sync/versions/backupJobs.test.ts:345` ("formats singular and plural element counts as whole sentences without spliced punctuation (B3e R3, RC2-2)") and the E2E toast test (`:612`), which expects "Imported 1 notebook and 1 element (1 skipped)." at `:667` | Yes, with `76dfe0b`'s `backupJobs.ts` and `strings.ts`: at `:351` it expected "Imported 2 notebooks and 1 element (1 skipped)." and received "Imported 2 notebooks. · 1 elements imported, 1 skipped". |
+| RC2-3 | Nit: a drop beside the page is accepted and does nothing | Fixed | `elements.test.tsx:640` ("stamps on capture-phase viewport drop targeting .world (sibling of .overlay) and rejects dragover off-page (R1, RC2-3, RC2-4)"), whose first part (`:660-668`) sends a `dragover` with no page under it | Yes, with `76dfe0b`'s `extension.ts`: `expected true to be false` at `:667`. Deleting only the new `pageAt` check (`extension.ts:328-333`) fails the same way. In probe G4 neither engine fires `drop` beside the page. |
+| RC2-4 | Nit: test gaps around the drag | Mostly fixed; the rest is in RC3-2 | The E2E's drop-point check (`:321-346`) asserts the stamp's centre within 4 px of the drop point (`:344-345`). `elements.test.tsx:647-652` stops bubbling at `.world`, so `:677` passes only with capture-phase listeners. Computed styles: as for RC2-1. | The capture pin, by mutation: `false` for `true` at `extension.ts:355-356` fails `:677` with `expected false to be true`. I did not mutate the 4 px check; probe G3 measures the same point (dx 0.0, dy 0.0). |
+| RC2-5 | Nit: the fixer's note was inaccurate in places | Fixed | n/a (note) | Read: the fix round 2 part (`docs/notes/B3e.md:207-219`) now matches the code. This round's part has two new inaccuracies (RC3-4). |
+| N6 | Scope markers | Fixed | n/a | Read: `src/model/accessors.test.ts:6-8` is `// region B3e`, the `fcRuns` import and `// endregion B3e`. |
+
+**Mutations for RC2-1.** Each ran only `cssTokens.test.ts` and was restored; `git status` was clean afterwards.
+`ElementsPopover.module.css` is the only CSS file in `src/app/editor/elements` today.
+
+- One undeclared token, `.zzProbe { color: var(--nen-undeclared-x); }` appended to `ElementsPopover.module.css`,
+  fails `:55` with "ElementsPopover.module.css: --nen-undeclared-x".
+- The same kind of rule in a new nested file, `src/app/editor/elements/zz/probe.module.css`, fails `:55`, so the scan
+  is recursive. An `@media (prefers-reduced-transparency: reduce)` block in that file fails `:65`.
+- `var(--nen-undeclared-z, red)` passes, by design: the pattern at `:46` matches only a `var()` without a fallback.
+- A custom property declared and used in the same file (`--local-gap: 4px; padding: var(--local-gap);`) fails,
+  because the guard collects declarations from `src/design/tokens.css` only (`:29-35`). That is a false positive
+  (RC3-2).
+- Outside the folder, `src/app/editor/tools/ui/ToolsUi.module.css` and
+  `src/app/library/smartViews/SmartViews.module.css` still use undeclared tokens, and the guard passes: it reaches
+  nothing outside `src/app/editor/elements`.
+
+### Drag pass-through (brief item 3)
+
+Probe G ran on the Popover at 1180×820 in Chromium and WebKit, with the same results in both unless stated. Probe S
+ran on the Sheet at 320×800 in both. Both were temporary specs, deleted afterwards.
+
+| Case | Result |
+|---|---|
+| Mid-drag | The backdrop has `pointer-events: none`, inline and computed, and `html` has `data-elements-dragging="true"`. |
+| G1: drop back on the dialog | Nothing stamped (1 stroke before and after), and the popover stays open. After `dragend` the inline style is empty, the computed value is `auto` and the attribute is gone. None of the 7 `dragover` events that reached the window had been accepted. |
+| G2: Escape mid-drag | Everything is restored, nothing stamps on release, and the popover stays open. G2b: a backdrop tap then closes it, with no stamp. |
+| G3: drop on the page at (420, 470) | One stamp, centred on the drop point (dx 0.0, dy 0.0, zoom 1.834), and the popover closes. The unmount cleanup leaves no attribute behind. G3b: reopened, a backdrop tap closes it, with no stamp. |
+| G4: drop on the grey area beside the page, at (22, 492) | Neither engine fires `drop` there now, and no `dragover` there is accepted (RC2-3 fixed). Nothing stamps, the backdrop is restored, and the popover stays open. |
+| G5: cancelled drag in dark mode | Restored |
+| S: the Sheet at 320×800 | Mid-drag the scrim has `pointer-events: none`. A drop stamps exactly at (160, 326) (dx 0, dy 0, zoom 0.497) and the Sheet closes. A cancelled drag in dark mode stamps nothing, restores the scrim and leaves the Sheet open, and a scrim tap closes it. |
+
+On `drop`, WebKit reports `dropEffect` `none` where Chromium reports `copy`. The stamp lands in both, so I accept it.
+
+### New findings
+
+#### RC3-1. Major: below 507 pt the card's options menu opens behind the Sheet
+
+- **Files:** `src/app/editor/elements/ElementsPopover.tsx:539-552` (the menu's position, set on click) and `:593-614`
+  (the menu, portalled to `document.body`), and `ElementsPopover.module.css:209-212` (`.menuFloat`:
+  `position: fixed; z-index: var(--z-popover)`). The Sheet's scrim has `z-index: var(--z-sheet)`
+  (`src/ui/overlays/Overlays.module.css:1-7`), and `src/design/tokens.css:219-220` sets `--z-popover: 50` and
+  `--z-sheet: 60`. The menu code is from B3e's first commit (`9062eef`; `git log -S menuFloat` finds no other).
+- **What is wrong:** below 507 pt (`src/ui/overlays/Popover.tsx:55`) the Elements popover is a Sheet inside a scrim
+  at z 60, and the card's menu is a fixed layer at z 50, so the menu opens behind the scrim. From 507 pt up the
+  popover is itself at z 50 and the menu comes later in the DOM, so it shows.
+  - Rename…, Move earlier, Move later and Delete cannot be reached by touch or mouse at 320, 375 and 506 pt: narrow
+    Split View and Slide Over, which AGENTS.md requires. Stamp still works by tapping or dragging the card.
+  - The menu stays open but cannot be seen, so the tap seems to do nothing.
+  - The keyboard path works: focus moves into the menu, so a hardware keyboard reaches every item. The menu is outside
+    the Sheet, which has `aria-modal="true"`, so VoiceOver may skip it or read items that are not on screen
+    (**unverified**).
+  - The clamp at `:546` assumes a 220 px menu and a 16 px margin, but the menu is 242 px wide. Once it shows, it would
+    span x 107–349 at 320 pt and x 146–388 at 375 pt, past the right edge.
+- **Evidence:** probe M, Chromium, two elements, light theme.
+  - At 320×800, 375×800 and 506×900 the Sheet has `aria-modal="true"`, and `elementFromPoint` at the centre of each
+    of the 5 items returns something else. At 320 pt: Stamp hits the Sheet's controls row, Rename… its `_controls`
+    block, Move earlier the "Options for Element 2" button, Move later Element 2's thumbnail, and Delete a card
+    footer.
+  - At 507 and 1024 pt (the Popover) every item hits itself.
+  - A real tap at Rename…'s centre (228, 633) at 320 pt opens no rename field. The menu stays open and hidden, the
+    Sheet stays open, and the colour radios are unchanged.
+  - Keyboard: focus starts on Stamp, ArrowDown moves to Rename…, and Enter opens the rename field, focused.
+  - Probe U's rename step at 320 pt timed out after 420 s, with Playwright reporting that
+    `<div class="_controls_yz4la_32">` intercepts pointer events.
+  - Screenshots in `.shots/b3e-recheck3/`: `probe-chromium-M-320-menu-open.png`, `-375-menu-open.png` and
+    `-506-menu-open.png` show the Sheet as if no menu were open, with only a dimmed sliver of the menu past the
+    Sheet's edge, under the scrim. `probe-chromium-M-507-menu-open.png` shows the menu over the Popover, as designed.
+    `probe-chromium-M-320-after-tap-rename.png` shows the Sheet unchanged after the tap.
+- **Why major:** four of the card's five actions cannot be reached by touch in a layout the product requires, and
+  nothing tells the user why. It is not a blocker: no data is at risk, Stamp and drag work, and a keyboard reaches
+  every item.
+- **My part in it:** my first review and re-checks 1 and 2 missed it. The E2E opens the card menu only at the default
+  1180 pt (`:393-401`), and axe cannot see stacking.
+- **Suggested fix:**
+  - Render the menu inside the dialog element (the Sheet or the Popover), which also keeps it inside the
+    `aria-modal` dialog. Failing that, give it a layer above `--z-sheet` and below `--z-toast` (70); the z scale is
+    generated from `docs/design/tokens.json`.
+  - Clamp with the menu's measured size and the 20 pt edge band (`edgeBand`, `src/design/tokens.ts:453`) instead of
+    220 and 16.
+  - Add an E2E at 320 pt that opens the menu, uses real clicks on Rename… and Delete, and checks that the menu is
+    inside the viewport.
+
+#### Nits
+
+- **RC3-2. Test gaps.**
+  - The dark Reduce Transparency assertion (`:555-559`) passes when `bgAlpha === 1 || bgImage !== 'none'`, so it
+    accepts the translucent glass it is meant to rule out, and it passes today with the glass (D4, below). No E2E
+    turns on the in-app Reduce transparency setting.
+  - The chip check runs at 1024 pt only, takes the glyph colour from `btn.color`, and ignores alpha in the contrast.
+  - The token guard reads declarations from `src/design/tokens.css` only, so a custom property declared in the module
+    fails it (a false positive), and it skips a `var()` with a fallback, by design.
+  - `elements.test.tsx:668` checks the mock's starting `dropEffect`, `none`; it adds little to `:667`.
+  - No E2E presses Escape mid-drag, drags from the Sheet, or checks that the backdrop's `pointer-events` come back;
+    probes G and S cover them by hand.
+  - No test opens the card menu below 507 pt (RC3-1).
+- **RC3-3. The popover can end flush with the window's right edge.** `src/ui/overlays/Popover.tsx:196` passes a width
+  of 320 to `computePopoverPosition`, but the Elements popover is 340 pt wide (`ElementsPopover.module.css:4`), so when
+  the right-edge clamp (`Popover.tsx:93`) engages, it leaves 0 pt instead of the 20 pt edge band. I saw it after the
+  window narrowed with the popover open, as the E2E does (1180, then 320, then 507 pt): x 167–507 in
+  `chromium-landscape-507-popover-dark.png`. Opened from More options at 507 to 1366 pt, the right gutter was 27 to
+  65 pt (probe W). Pass the measured width, or make the two widths agree.
+- **RC3-4. Two claims in the fixer's note are wrong.** `docs/notes/B3e.md:278` says the E2E verified an
+  "opaque/non-see-through background" under Reduce Transparency in both themes, and `:310` calls the dark one
+  "solid/opaque dark glass". In dark mode under the system setting the popover keeps the 90% and 87% alpha gradient
+  with a 22 px blur (probe RT, case B; the fixer's own `chromium-landscape-1024-reduced-transparency-dark.png` looks
+  the same as plain dark). `:273` describes it correctly, as 90% opaque glass, and points to D4a.
+- **RC3-5. UI polish.**
+  - The import toast can break inside the parenthesis: "(1" ends one line and "skipped)." starts the next in
+    `chromium-landscape-rc2-import-toast-light.png`. A no-break space in the twelve strings would keep "(1 skipped)"
+    together.
+  - The rename field is 32 pt high (`.renameInput`, `min-block-size: 2rem`, `ElementsPopover.module.css:190-197`). It
+    is focused when it opens, so nobody has to hit it, but tapping back into it is a 32 pt target, under the project's
+    44 pt minimum (it meets WCAG 2.2 SC 2.5.8's 24 px).
+
+**Accepted, not counted.**
+
+- The chip's fill equals the well's, so its edge has 1.44:1 (light) and 1.1:1 (dark) against the well. The glyph,
+  which is what identifies the button, has 13.54:1 and 11.63:1, and the ring and shadow mark the chip.
+- WebKit's `dropEffect` `none` on `drop` (above), and the dialog's inline `pointer-events: auto` (re-check 2).
+
+**Outside B3e, not counted (D4).** `src/design/tokens.css` is generated from `docs/design/tokens.json`
+(`npm run tokens`). Its `prefers-reduced-transparency` block (`:613-624`) and its `prefers-contrast: more` block
+(`:635-649`) select `:root`, `[data-theme='light']` and `[data-theme='dark']`, all at specificity (0,1,0). The system
+dark rule, `@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) … }` (`:341-342`), is (0,2,0), so it
+wins whenever the system appearance is dark and the theme is System (no `data-theme`,
+`src/app/theme/applyTheme.ts:16-17`) or Dark.
+
+- Reduce Transparency (probe RT, Chromium, emulated through CDP): the popover keeps the dark glass (`--glass-bg` at
+  `:394`, 0.9 and 0.87 alpha with `blur(22px) saturate(170%)`), and `--bg-scrim` stays `rgba(8, 7, 13, 0.65)` (`:352`)
+  instead of the opaque RT scrim. With a light system appearance the swap works (solid `#f2effa`).
+- Increase Contrast: under the same conditions `--border-subtle`, `--text-secondary` and `--focus-ring` keep their
+  dark values (`#322f3f`, `#beb8cf` and `#bca5f2`) instead of the high-contrast ones. The overlays' own rule
+  (`src/ui/overlays/Overlays.module.css:528`) still makes the popover's surface solid. With a light system appearance
+  the high-contrast tokens apply, also with the theme Dark (case J).
+- The in-app Reduce transparency setting (`:626`, specificity (0,3,0)) wins in every case I tried.
+  `:root[data-contrast='more']` (`:651`) would win too, but only B15's bridge sets it; `applyTheme` does not.
+- Reach on iPad: MDN lists no Safari support for `prefers-reduced-transparency`
+  (https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency), so the first half may not
+  reach iPad users, while Safari supports `prefers-contrast`
+  (https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-contrast), so the second half likely does. Both
+  are **unverified** on a device.
+- The fixer flagged the first half for D4a (`docs/notes/B3e.md:273`, and the comment at
+  `e2e/b3e-elements.spec.ts:555-556`). A fix belongs in the token generator: give both blocks at least (0,2,0), for
+  example by adding `:root:not([data-theme='light'])` to their selector lists (they come later in the file, so they
+  then win), and regenerate.
+
+**Older than B3e, not counted.**
+
+- At 320 pt the app-wide save toast covers the Sheet's cards (`chromium-landscape-320-sheet-light.png`), as in
+  re-check 2.
+- At 320 pt the toast pill is 160 pt wide, so the one-element import summary takes four lines (160×86 pt), with a
+  tiny success icon (probe T).
+- The one-at-a-time toast queue (re-check 2).
+
+### Regressions (brief item 3)
+
+Probes R, G and S, temporary specs on `chromium-landscape` (G and S also on `webkit-landscape`), deleted afterwards.
+The E2E's five tests pass on both engines, and `e2e/b11v-versions-backup.spec.ts` passes on Chromium.
+
+- R1: a tap on a card, with page 2 under the viewport centre, stamps on page 2, centred at (590, 410): dx 0.0 and
+  dy 0.0 against the viewport centre.
+- R2: a stamp from the canvas context menu, pressed at (320, 360), is centred on that point: dx 0.0 and dy 0.0.
+- R3: Delete then Undo restores the records exactly: `[["Element 1","a0"],["Element 2","a1"],["Element 3","a2"]]`,
+  deep-equal before and after.
+- Drags (G and S, above): exact drop points from the Popover and from the 320 pt Sheet in both engines; the backdrop
+  or scrim comes back after `dragend`, after Escape and on unmount; a drop beside the page stamps nothing.
+
+### UI (brief item 2)
+
+- **Targets:** probe U measured every button and radio in the dialog at 1366×1024, 1024×1366, 1024×768, 768×1024,
+  507×1024 and 320×800, light and dark: all are 44×44 pt or more (6 to 8 per view). The options chip is a `::before`
+  with `pointer-events: none`, so the options button keeps its 44×44 pt hit area. The rename field, shown only while
+  renaming, is 32 pt high (RC3-5).
+- **Axe:** 0 violations in every probe view (U, US, T, and RT cases A, B, H and in-app) and in the E2E. The Popover
+  views report one incomplete colour-contrast result each, which I checked by measuring the colours (below); the Sheet
+  views report none.
+- **Portrait and landscape:** probe U covers 1366×1024 and 1024×768 landscape, 1024×1366 and 768×1024 portrait, and
+  the 507 and 320 pt Split View and Slide Over widths, in light and dark, with dense ink. The dialog is in view with no
+  horizontal overflow in each: the Popover is 340×338 pt (at x 523, 352, 352, 224 and 94; at 507 pt opened through the
+  `elements.open` action, without an anchor), and the Sheet at 320 pt is 280×360 pt at y 416. Probe US repeats
+  1024×768 and 320×800 with sparse ink. The E2E's sweep keeps the dialog inside the viewport at 11 widths from 320 to
+  1366 pt (`:595-605`).
+
+Surfaces over dense ink (probe U, 1024 pt unless stated; contrast ratios are WCAG):
+
+| Surface | Light | Dark |
+|---|---|---|
+| Options chip | `rgb(252, 251, 254)`, opaque, 1 px solid `rgb(214, 210, 227)` border, full radius, 28×28 pt | `rgb(43, 41, 54)`, opaque, 1 px `rgb(50, 47, 63)` border |
+| "…" against the chip | 13.54:1 | 11.63:1 |
+| Card | `rgb(240, 238, 247)`, `rgb(214, 210, 227)` border | `rgb(29, 28, 36)` |
+| Thumbnail well | `rgb(252, 251, 254)` | `rgb(43, 41, 54)` |
+| Dividers | `rgb(214, 210, 227)` | `rgb(50, 47, 63)` |
+| Card names | 12/15.6 px, weight 500, 0.12 px tracking (the caption tokens), not clipped; 15.32:1 against the card | Same type; 15.34:1 |
+| Title | 17/22.95 px, weight 600 (the headline tokens); the Sheet's own title is 20/26 px | Same |
+| Card hover | `rgb(147, 115, 209)` border, 3.26:1 against the card; border and background ease over 0.175 s (the micro tokens) | `rgb(188, 165, 242)`, 7.88:1 |
+| Rename field | 85×32 pt, focused, 1 px `rgb(147, 115, 209)` border (3.63:1 against the field), text 17.08:1, 2 px solid `rgb(113, 81, 184)` focus outline | Text 12.95:1, border 6.65:1 |
+
+Reduce Transparency and Increase Contrast (probe RT, Chromium, at 1024 pt; the media features emulated through CDP):
+
+| Case | Setup | Popover |
+|---|---|---|
+| A | Reduce Transparency, light | Solid `#f2effa`, no blur |
+| B | Reduce Transparency, dark system appearance, theme System | Glass: the 0.9 and 0.87 alpha gradient with `blur(22px) saturate(170%)` (D4) |
+| C | Reduce Transparency, dark system appearance, theme Dark | Glass (D4) |
+| F, G | No emulation, dark and light | Glass, as designed |
+| H | Increase Contrast, dark system appearance | Solid `rgb(25, 24, 32)` surface, but `--border-subtle`, `--text-secondary` and `--focus-ring` keep their dark values (D4) |
+| I | Increase Contrast, light | The high-contrast tokens apply: `#191820` borders and text, focus ring `#5e40a3`, white surface |
+| J | Increase Contrast, light system appearance, theme Dark | The high-contrast dark tokens apply: `#191820` surface, `#f5f3fa` text, focus ring `#d4c4fa` |
+| In-app | Settings, Reduce transparency switched on (`settings-row-reduce-transparency`) | Solid: `#f2effa` in light, `#2a2736` in dark and with the theme Dark under a light system appearance |
+
+Cases D and E only repeated A and B, because `applyTheme` removed the `data-theme` I had set by hand.
+
+Import toast (probe T, Chromium; axe on the toast found no violations in any case, and the library held 3 elements
+after the import):
+
+| Case | Text | Layout |
+|---|---|---|
+| Several elements, 1180 pt (the default; the file names say 1024), light and dark | "Imported 2 notebooks and 2 elements (1 skipped)." | One line, a 391×44 pt pill, `aria-live="polite"` |
+| One element, 320 pt, light and dark | "Imported 2 notebooks and 1 element (2 skipped)." | Four lines in a 160×86 pt pill (older than B3e) |
+| Skips only, 320 pt, light | "Imported 2 notebooks. 3 elements skipped." | — |
+
+Screenshots: `.shots/b3e-recheck3/` holds 71, 13 from the main spec (`SHOTS=1 NEN_TASK=b3e-recheck3`) and 58 from my
+probes (G3–G5 and S1–S3 in both engines; M; RT A–J and in-app; T; U at six sizes plus hover and rename; US; W). The
+ones I did not view are covered by the measurements above. I viewed:
+
+- From the main spec: `chromium-landscape-1366-popover-light.png`, `chromium-landscape-507-popover-dark.png`,
+  `chromium-landscape-320-sheet-light.png` and `chromium-landscape-rc2-import-toast-light.png`.
+- From my probes: `probe-chromium-G5-mid-drag-dark.png`; `probe-chromium-M-320-menu-open.png`, `-375-menu-open.png`,
+  `-506-menu-open.png`, `-507-menu-open.png` and `-320-after-tap-rename.png`; `probe-chromium-RT-B-rt-dark-noattr.png`
+  and `probe-chromium-RT-inapp-dark.png`; `probe-chromium-T-one-320-light.png`; `probe-chromium-U-320x800-dark.png`
+  and `probe-chromium-U-rename-1024-dark.png`; `probe-chromium-US-1024x768-L-light.png`.
+- From the fixer's 17 in `.shots/b3e-fix3/`: the 1024 pt Popover in light and dark, the Reduce Transparency dark
+  shot, the 320 pt Sheet and the import toast.
+
+What they show:
+
+- The popover now matches the design in both themes: framed cards on the tinted surface, white or dark wells,
+  dividers, the caption-sized names and the headline title. Over the dense hatch the "…" sits on its own circle and
+  stays legible, in light and dark and at 320 pt; over a single stroke the chip is a quiet circle with a ring.
+- In dark mode the thumbnails draw black ink light on the dark well, while the page stays white.
+- Mid-drag in dark mode the popover stays open over the page; the native drag image does not show in screenshots.
+- Under emulated Reduce Transparency in dark mode (theme System) the popover still shows the glass, like plain dark
+  (D4); with the in-app setting it is a solid dark surface.
+- Below 507 pt the card menu is hidden behind the Sheet (RC3-1); at 507 pt it shows over the Popover.
+- At 507 pt, after the window narrowed with the popover open, the popover touches the right edge (RC3-3).
+- The import toast breaks inside "(1 skipped)" (RC3-5); at 320 pt the one-element toast is a narrow four-line pill,
+  and the app-wide save toast covers the Sheet's cards (both older than B3e).
+
+### Probes
+
+All probes were temporary specs, deleted after their runs; `git status` was clean afterwards.
+
+| # | Probe | Result |
+|---|---|---|
+| G | Popover drag in Chromium and WebKit: mid-drag, a drop back on the dialog, Escape, a drop on the page, a drop beside the page, dark mode | Exact drop point, a clean restore in every case, nothing accepted beside the page, and a backdrop tap still closes. OK |
+| S | Sheet drag at 320×800, Chromium and WebKit | Exact drop point; a cancelled drag stamps nothing and restores the scrim. OK |
+| R1–R3 | Centre and context-menu stamps, Delete and Undo | Exact positions and an exact restore. OK |
+| T | `.nenbackup` import with several elements, one element and skips only, light and dark | Whole sentences with one and many forms. OK, plus RC3-5 |
+| U | Dense ink at six sizes, light and dark: geometry, targets, surfaces, type, hover, the rename field, axe | As designed, every target at 44 pt or more; the rename step at 320 pt timed out (RC3-1). OK, plus RC3-1 and RC3-5 |
+| US | Sparse ink at 1024×768 and 320×800, light and dark | The chip is a quiet circle with a ring and a shadow. OK |
+| RT | Reduce Transparency and Increase Contrast, emulated and in-app, light and dark, theme System and Dark | The in-app setting works; the media queries lose to the system dark rule. D4, outside B3e |
+| W | The popover opened from More options at 507, 600, 768, 1024 and 1366 pt | Right gutter on open: 65 pt at 507, 62 at 600, and 27 at 768, 1024 and 1366; 0 only after a resize. RC3-3 |
+| M | The card's options menu at 320, 375, 506, 507 and 1024 pt: hit tests, a real tap, the keyboard | Behind the Sheet below 507 pt. DEFECT (RC3-1) |
+
+### Check results at `dbecb6e`
+
+No full CI, by the brief. The load average was about 34 to 51 on 8 cores, and 15 GB of disk was free. Logs are in
+`/tmp/nen-b3er/rc3-*.log` and are not committed.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, max-warnings 0 |
+| Targeted Vitest, `--maxWorkers=2`: `src/model`, `src/engine/elements`, `src/app/editor/elements`, `src/app/editor/selection`, `src/features/export/backup`, `src/app/sync/versions`, `src/ui/strings` | 32 files, 313/313 passed (re-check 2: 31 files and 311 tests; the new file is `cssTokens.test.ts`) |
+| `npm run build` | exit 0 |
+| `npm run check:bundle` | PASS. Library entry 190.5 KB gz and editor chunk 187.0 KB gz, both unchanged from `e0543a5`; precache 6.16 MB (320 files) |
+| `npm run check:dist` | PASS, 324 files, CSP verified |
+| `npm run build:e2e` | exit 0 |
+| `e2e/b3e-elements.spec.ts`, `chromium-landscape`, `--workers=2`, `SHOTS=1 NEN_TASK=b3e-recheck3` | 5/5 passed, 41.5 s |
+| The same spec, `webkit-landscape`, under `nice -n 10` | 5/5 passed, 2.3 min |
+| `e2e/b11v-versions-backup.spec.ts`, `chromium-landscape` | 2 passed and 1 skipped (its `@layout` test runs only on `webkit-slim`), 16.2 s |
+| `git merge-tree --write-tree Kav1n/train-9-stage dbecb6e` | Clean, exit 0. The train 9 head is now `c8ac422` (it was `d38dd7e` when I started, also clean). Since the merge base `8264ff1` train 9 changes 8 files (+636/−7): seven E2E files and one note, none under `src/`. |
+
+**Strings and TS2590.** The round replaces the three element-clause keys with twelve whole-sentence keys in the lazy
+`versionsStrings` map (`src/app/sync/versions/strings.ts:63-96`, net +9), and adds none to `en.ts`, `editor.ts` or the
+`StringKey` union (`git diff 76dfe0b dbecb6e -- src/ui/strings` is empty). Train 9 changes nothing under `src/`. So
+the composition does not grow the union behind TS2590. Typecheck the merged train once anyway.
+
+### For KNOWN_ISSUES (ready to paste)
+
+RC3-1 needs code before the merge. Paste its line only if the coordinator decides to merge without the fix. The other
+lines need no code before the merge. Re-check 2's RC2-1 to RC2-5 lines and re-check 1's N6 line are no longer needed.
+The D4 line is for the tokens owner and does not block B3e.
+
+```markdown
+- (B3e) Below 507 pt the Elements card's options menu opens behind the Sheet (`.menuFloat` at `--z-popover` 50, the
+  Sheet's scrim at `--z-sheet` 60), so Rename, Move earlier, Move later and Delete cannot be reached by touch in
+  narrow Split View or Slide Over; a hardware keyboard still reaches them, and the menu's clamp assumes 220 px for a
+  242 px menu (B3e re-check 3, RC3-1).
+- (B3e) Elements tests: the dark Reduce Transparency E2E assertion accepts the glass, and no E2E turns on the in-app
+  setting; the chip check runs at 1024 pt only and ignores alpha; the CSS token guard reads only `tokens.css`, so a
+  module-local custom property fails it; no E2E covers Escape mid-drag, a drag from the Sheet, the backdrop restore or
+  the card menu below 507 pt (B3e re-check 3, RC3-2).
+- (B3e) When its right-edge clamp engages, the Elements popover ends flush with the window's edge, because
+  `src/ui/overlays/Popover.tsx:196` positions it as 320 pt wide while it is 340 pt (B3e re-check 3, RC3-3).
+- (B3e) `docs/notes/B3e.md:278` and `:310` call the dark Reduce Transparency popover opaque; it keeps the 90% and 87%
+  alpha glass with a 22 px blur (B3e re-check 3, RC3-4).
+- (B3e) The import summary toast can break inside "(1 skipped)", and the Elements rename field is 32 pt high, under
+  the 44 pt minimum (B3e re-check 3, RC3-5).
+- (B3e) The `.nenbackup` Elements tests have no 0-stroke skip case and no 4 MiB case, and `elementsSkipped` does not
+  separate id collisions from 0-stroke records (B3e re-check 1, N3).
+- (B3e) The Elements popover's read-only state checks the current page, while a stamp targets the page under the
+  viewport centre or the menu point; when only one of them is read-only, the cards and the result disagree (B3e
+  re-check 1, N5).
+- (B3e) Untested: Reduced Motion, focus return, editing after a stamp and a real lasso drag; the "Element 1 in full"
+  check sees horizontal overflow only (B3e re-check 1, N7).
+- (D4) `src/design/tokens.css` (generated from `docs/design/tokens.json`): the `prefers-reduced-transparency` block
+  (`:613-624`) and the `prefers-contrast: more` block (`:635-649`) use (0,1,0) selectors, so under a dark system
+  appearance the (0,2,0) system-dark rule (`:341-342`) wins when the theme is System or Dark: the glass stays (about
+  90% alpha, 22 px blur), the scrim stays translucent, and the high-contrast border, text and focus-ring overrides are
+  lost. The in-app Reduce transparency setting works. Safari lacks the Reduce Transparency media feature (MDN;
+  unverified on iPad) but supports `prefers-contrast` (B3e re-check 3).
+```
+
+### Unverified
+
+- Drag and drop on a real iPad: whether a finger or the Pencil starts a card drag, and whether the stamp lands where
+  it lifts.
+- Escape-cancel in real Safari. Playwright's WebKit cancels; on an iPad only a hardware keyboard sends Escape.
+- `prefers-reduced-transparency` and `prefers-contrast` in iPadOS Safari, which decide whether D4 reaches iPad users.
+- VoiceOver on the import summary, the Undo toast and the card menu outside the `aria-modal` Sheet.
+- Reduced Motion at run time.
+- Renaming at 320 pt by touch, which RC3-1 blocks.
+- Probe M ran in Chromium only; z-index stacking should be the same in WebKit, but I did not run it there.
