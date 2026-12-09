@@ -32,7 +32,14 @@ import {
   type PdfTones,
   type RequestBlob,
 } from './plan';
-import { TEXT_HIGHLIGHT_ALPHA, type ExportColor, type ExportOptions } from './protocol';
+import {
+  ExportCapError,
+  MAX_SELECTION_EXPORT_BYTES,
+  TEXT_HIGHLIGHT_ALPHA,
+  type ExportColor,
+  type ExportOptions,
+  type ExportSelection,
+} from './protocol';
 
 const session = vi.hoisted(() => ({ passwords: new Map<string, string>() }));
 
@@ -640,6 +647,147 @@ describe('buildExportPlan', () => {
       notebookDocId(nb.id),
       pageDocId(first.id),
     ]);
+  });
+});
+
+describe('buildExportPlan for a selection (C2)', () => {
+  const NO_LINES: ExportOptions = { style: 'asShown', includeLines: false };
+  const BOUNDS = { x: 40, y: 60, w: 200, h: 40 };
+  const ids = (n: number, prefix: string): string[] =>
+    Array.from({ length: n }, (_, i) => `${prefix}${String(i)}`);
+
+  it('plans only the selection’s page, strokes and items, cropped to the bounds plus 12 pt', async () => {
+    const png = await putBlob(PNG, 'image/png');
+    const exportPart = vi.fn<ItemKind['exportPart']>(() => Promise.resolve(imagePart(png)));
+    handle.services.items.register(itemKind('t-img', exportPart));
+    const nb = await book();
+    const other = nb.addPage();
+    const page = nb.addPage();
+    await nb.fill(page, (p) => {
+      p.setStroke('s1', Uint8Array.of(1, 1), 'local');
+      p.setStroke('s2', Uint8Array.of(2, 2, 2), 'local');
+      p.setStroke('s3', Uint8Array.of(3), 'local');
+      p.createItem({ id: 'i1', kind: 't-img', frame: FRAME }, 'local');
+      p.createItem({ id: 'i2', kind: 't-img', frame: FRAME }, 'local');
+    });
+    const selection: ExportSelection = {
+      pageId: page.id,
+      strokeIds: ['s3', 's1', 'gone'],
+      itemIds: ['i2'],
+      bounds: BOUNDS,
+    };
+    const { plan } = await buildExportPlan(planDeps(), {
+      notebookId: nb.id,
+      // A selection plans its own page whatever the range says.
+      pageIds: [other.id],
+      options: NO_LINES,
+      createdAtMs: 0,
+      selection,
+    });
+    expect(plan.pages.map((p) => p.pageId)).toEqual([page.id]);
+    const only = plan.pages[0];
+    expect(only?.crop).toEqual({ x: 28, y: 48, w: 224, h: 64 });
+    // The selected strokes in id order (s1, then s3); s2 and the unknown id are left out.
+    expect(only?.strokes.offsets).toEqual(Uint32Array.of(0, 2, 3));
+    expect([...(only?.strokes.bytes ?? [])]).toEqual([1, 1, 3]);
+    expect(exportPart.mock.calls.map(([item]) => item.id)).toEqual(['i2']);
+    expect(only?.images.map((i) => i.sha256)).toEqual([png]);
+    expect([only?.template, only?.divider, only?.customImage]).toEqual([null, null, null]);
+
+    // Whole-notebook plans carry no crop box: their pages stay as B7 wrote them.
+    const whole = await buildExportPlan(planDeps(), {
+      notebookId: nb.id,
+      pageIds: null,
+      options: AS_SHOWN,
+      createdAtMs: 0,
+    });
+    expect(whole.plan.pages.map((p) => 'crop' in p)).toEqual([false, false]);
+  });
+
+  it('leaves a source PDF page out of a selection without paper lines, and keeps it with them', async () => {
+    const hash = await putBlob(ascii('%PDF-1.7 page'), PDF);
+    const nb = await book();
+    const page = nb.addPage(pdfPage(hash));
+    await nb.fill(page, (p) => {
+      p.setStroke('s1', Uint8Array.of(1), 'local');
+    });
+    const selection: ExportSelection = {
+      pageId: page.id,
+      strokeIds: ['s1'],
+      itemIds: [],
+      bounds: BOUNDS,
+    };
+    const pdfTones = vi.fn<PdfTones>(lightTones);
+    const request = { notebookId: nb.id, pageIds: null, createdAtMs: 0, selection };
+
+    const bare = await buildExportPlan(planDeps({ pdfTones }), { ...request, options: NO_LINES });
+    expect(bare.plan.sources).toEqual([]);
+    expect(bare.plan.pages[0]?.pdf).toBeNull();
+    expect(bare.plan.pages[0]?.skippedItems).toBe(0);
+    expect(pdfTones).not.toHaveBeenCalled();
+
+    const lined = await buildExportPlan(planDeps({ pdfTones }), { ...request, options: AS_SHOWN });
+    expect(lined.plan.sources.map((s) => s.hash)).toEqual([hash]);
+    expect(lined.plan.pages[0]?.pdf?.hash).toBe(hash);
+    expect(lined.plan.pages[0]?.crop).toEqual({ x: 28, y: 48, w: 224, h: 64 });
+  });
+
+  it('stops over the stroke and item caps before it opens the notebook', async () => {
+    const nb = await book();
+    const page = nb.addPage();
+    const open = vi.spyOn(handle.services.docStore, 'open');
+    const plan = (strokeIds: readonly string[], itemIds: readonly string[]) =>
+      buildExportPlan(planDeps(), {
+        notebookId: nb.id,
+        pageIds: null,
+        options: NO_LINES,
+        createdAtMs: 0,
+        selection: { pageId: page.id, strokeIds, itemIds, bounds: BOUNDS },
+      });
+
+    await expect(plan(ids(5_001, 's'), [])).rejects.toMatchObject({
+      name: 'ExportCapError',
+      cap: 'strokes',
+    });
+    await expect(plan([], ids(101, 'i'))).rejects.toBeInstanceOf(ExportCapError);
+    await expect(plan([], ids(101, 'i'))).rejects.toMatchObject({ cap: 'items' });
+    expect(open).not.toHaveBeenCalled();
+    // At the caps exactly, the plan goes ahead.
+    const { plan: atCaps } = await plan(ids(5_000, 's'), ids(100, 'i'));
+    expect(atCaps.pages.map((p) => p.pageId)).toEqual([page.id]);
+  });
+
+  it('stops over the byte cap before it reads the bytes past it; whole notebooks are not capped', async () => {
+    const huge = 'e'.repeat(64);
+    handle.services.items.register(itemKind('t-huge', () => Promise.resolve(imagePart(huge))));
+    const arrayBuffer = vi.fn(() => Promise.resolve(new ArrayBuffer(0)));
+    const big = { size: MAX_SELECTION_EXPORT_BYTES + 1, type: 'image/png', arrayBuffer };
+    const requestBlob = vi.fn<RequestBlob>(() => Promise.resolve(big as unknown as Blob));
+    const nb = await book();
+    const page = nb.addPage();
+    await nb.fill(page, (p) => {
+      p.createItem({ id: 'big', kind: 't-huge', frame: FRAME }, 'local');
+    });
+    const deps = planDeps({ requestBlob, toPng: () => Promise.reject(new Error('no canvas')) });
+
+    await expect(
+      buildExportPlan(deps, {
+        notebookId: nb.id,
+        pageIds: null,
+        options: NO_LINES,
+        createdAtMs: 0,
+        selection: { pageId: page.id, strokeIds: [], itemIds: ['big'], bounds: BOUNDS },
+      }),
+    ).rejects.toMatchObject({ name: 'ExportCapError', cap: 'bytes' });
+    expect(arrayBuffer).not.toHaveBeenCalled();
+
+    await buildExportPlan(deps, {
+      notebookId: nb.id,
+      pageIds: null,
+      options: AS_SHOWN,
+      createdAtMs: 0,
+    });
+    expect(arrayBuffer).toHaveBeenCalledTimes(1);
   });
 });
 

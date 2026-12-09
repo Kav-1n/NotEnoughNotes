@@ -10,6 +10,7 @@ import type { LibraryAccessor, ModelContext } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore } from '@/storage';
 import type { RequestBlob } from './plan';
+import type { ExportSelection } from './protocol';
 import type { ExportHostUi } from './ui/ExportHostUi';
 
 /** What opens the export sheet (B7 item 10): the editor's actions or the Library's export row. */
@@ -20,6 +21,14 @@ export interface ExportRequest {
   /** The page the editor shows, for "Current page"; null from the Library. */
   readonly currentPageId: string | null;
   readonly source: 'editor' | 'library';
+  /**
+   * The editor's selection (`selection.shareImage`, C2): the sheet then exports it as one PNG, SVG or PDF file
+   * cropped to its bounds plus the margin, from the single notebook in `notebookIds`.
+   */
+  readonly selection?: ExportSelection | null | undefined;
+  /** `SelectionApi.renderSelection` for the selection's PNG. */
+  readonly renderSelection?:
+    ((ids: readonly string[], scale: number) => Promise<Blob>) | null | undefined;
 }
 
 /** An open request; `id` changes with every `openExport`, so the sheet remounts with fresh state. */

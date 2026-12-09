@@ -18,10 +18,12 @@ import { applyMat, frameMat, matOp, num, type ContentWriter, type Mat } from './
 import { drawableText, type ExportFonts } from './fonts';
 import type { PageResources } from './resources';
 
-const SAFE_LINK = /^(https?:|mailto:|tel:)/i;
+export const SAFE_LINK = /^(https?:|mailto:|tel:)/i;
 
-interface RunPlacement {
+export interface RunPlacement {
   readonly font: PDFFont;
+  /** The font file key the run is written in (its face, else Inter). */
+  readonly key: string;
   readonly parts: readonly string[];
 }
 
@@ -29,6 +31,8 @@ export interface TextContext {
   readonly doc: PDFDocument;
   readonly page: PDFPage;
   readonly pageHeight: number;
+  /** C2: the crop box's left edge in note pt (link rectangles move with it); 0 for whole pages. */
+  readonly cropOriginX?: number;
   readonly fonts: ExportFonts;
   readonly rasters: ReadonlyMap<string, ExportRaster>;
   readonly resources: PageResources;
@@ -36,7 +40,11 @@ export interface TextContext {
   readonly needs: ExportRunRef[];
 }
 
-async function placeRun(run: ExportTextRun, ctx: TextContext): Promise<RunPlacement | null> {
+/** The run in its face, else Inter, split over its boxes; null when neither covers it. Shared with C2's SVG. */
+export async function placeRun(
+  run: ExportTextRun,
+  ctx: Pick<TextContext, 'fonts'>,
+): Promise<RunPlacement | null> {
   const text = drawableText(run.text);
   const coverage = text + drawableText(run.markerText ?? '');
   for (const key of [run.fontKey, run.fallbackKey]) {
@@ -45,7 +53,7 @@ async function placeRun(run: ExportTextRun, ctx: TextContext): Promise<RunPlacem
     const pdfFont = await font.embed();
     const widths = run.boxes.map((b) => b.w);
     const parts = splitRunText(text, widths, (s) => pdfFont.widthOfTextAtSize(s, run.sizePt));
-    return { font: pdfFont, parts };
+    return { font: pdfFont, key, parts };
   }
   return null;
 }
@@ -80,7 +88,7 @@ function addLink(href: string, box: ExportRect, m: Mat, ctx: TextContext): void 
     applyMat(m, box.x, box.y + box.h),
     applyMat(m, box.x + box.w, box.y + box.h),
   ];
-  const xs = corners.map((c) => c[0]);
+  const xs = corners.map((c) => c[0] - (ctx.cropOriginX ?? 0));
   const ys = corners.map((c) => ctx.pageHeight - c[1]);
   const context = ctx.doc.context;
   const annot = context.obj({

@@ -15,7 +15,7 @@ import { formatBytes, t, tPlural } from '@/ui/strings';
 import '@/ui/strings/registerEditor';
 import { isAbortError } from '../client';
 import { hasEncryptedSource, notebookTitle, readNotebook } from '../plan';
-import type { ExportStyle } from '../protocol';
+import { ExportCapError, type ExportStyle } from '../protocol';
 import { formatRange } from '../ranges';
 import type {
   ExportIdleBlocker,
@@ -23,11 +23,12 @@ import type {
   ExportRuntimeDeps,
   ExportServices,
 } from '../runtime';
-import { exportNotebookPdf, PDF_MIME_TYPE } from '../session';
+import { exportNotebookPdf, exportSelection, PDF_MIME_TYPE } from '../session';
 import {
   initialSheetState,
   reduceSheet,
   selectedPageIds,
+  SELECTION_CHOICES,
   type ExportChoices,
   type ExportFormat,
   type RangeMode,
@@ -94,7 +95,9 @@ function sum(values: readonly number[]): number {
  * The export sheet (B7 item 10, `09-export.md`): step 1 chooses the format, the appearance, paper lines and the page
  * range; Prepare runs the plan and the `export` worker with a determinate progress; step 2 offers Share (in that
  * tap's activation, only where `navigator.canShare` accepts the files) and Save to Files. Cancel or Close while
- * preparing terminates the worker and returns to step 1 with every choice kept.
+ * preparing terminates the worker and returns to step 1 with every choice kept. With `request.selection` (C2, *Share
+ * as image*) it exports the selection as one cropped PNG (preselected; always the print look), SVG or PDF file: no
+ * page range, paper lines off at first, and Appearance for SVG and PDF only.
  */
 export function ExportSheet({
   request,
@@ -107,16 +110,21 @@ export function ExportSheet({
   const [encryptedSource, setEncryptedSource] = useState(false);
   const [shareRefused, setShareRefused] = useState(false);
   const [readyPages, setReadyPages] = useState(0);
-  const [state, dispatch] = useReducer(reduceSheet, undefined, () => initialSheetState());
+  const [state, dispatch] = useReducer(reduceSheet, undefined, () =>
+    initialSheetState(request.selection != null ? SELECTION_CHOICES : {}),
+  );
   const abortRef = useRef<AbortController | null>(null);
   const { choices, phase } = state;
   const services = deps.services;
+  const selectionTarget = request.selection ?? null;
+  const selectionMode = selectionTarget !== null;
 
   // Reads the notebook (title, pages) once; several notebooks use their library entries only.
   useEffect(() => {
     let live = true;
     // A function, not the variable: the cleanup can run during the awaits below.
     const isLive = (): boolean => live;
+    const selectionPageId = request.selection?.pageId ?? null;
     const load = async (): Promise<void> => {
       const current = services();
       const [only] = request.notebookIds;
@@ -135,7 +143,11 @@ export function ExportSheet({
             });
           }
         }
-        const encrypted = await hasEncryptedSource(current, pages);
+        // A selection exports one page: only that page's source PDF matters.
+        const encrypted = await hasEncryptedSource(
+          current,
+          selectionPageId === null ? pages : pages.filter((page) => page.id === selectionPageId),
+        );
         if (isLive()) setEncryptedSource(encrypted);
         return;
       }
@@ -177,10 +189,17 @@ export function ExportSheet({
 
   const isPdf = choices.format === 'pdf';
   const single = info !== null && info.pageIds !== null;
+  // A selection's SVG and PDF are vector (Appearance, selectable text); its PNG is the print look only.
+  const vector = choices.format === 'pdf' || choices.format === 'svg';
+  const showAppearance = selectionMode ? vector : isPdf;
+  const showOptions = selectionMode || isPdf;
+  const showEncrypted = isPdf && encryptedSource && (!selectionMode || choices.includeLines);
   const canPrepare =
     info !== null &&
     info.notebooks.length > 0 &&
-    (!isPdf || !single || (selection !== null && selection.length > 0));
+    (selectionMode
+      ? info.notebooks.length === 1 && (choices.format !== 'png' || request.renderSelection != null)
+      : !isPdf || !single || (selection !== null && selection.length > 0));
   const preparing = phase.kind === 'preparing';
 
   const choose = (patch: Partial<ExportChoices>): void => {
@@ -211,6 +230,36 @@ export function ExportSheet({
     const offBlocker = current.idle.registerBlocker(blocker);
     const notebooks = info.notebooks;
     const run = async (): Promise<void> => {
+      if (selectionTarget !== null) {
+        const [notebook] = notebooks;
+        const format = choices.format;
+        if (notebook === undefined || format === 'nen') return;
+        const render = request.renderSelection ?? null;
+        dispatch({ type: 'start', total: 1 });
+        await installsReady();
+        // A cancel during the wait reaches `exportSelection` through `signal` (it rejects with an AbortError).
+        const result = await exportSelection(
+          { services: current, createWorker: deps.createWorker, requestBlob: deps.requestBlob },
+          {
+            notebookId: notebook.id,
+            selection: selectionTarget,
+            format,
+            options: { style: choices.style, includeLines: choices.includeLines },
+            // Only the PNG draws through the editor (`canPrepare` needs it there).
+            renderSelection:
+              render ?? (() => Promise.reject(new Error('The editor cannot draw this selection'))),
+            signal,
+            onProgress: (done, total) => {
+              dispatch({ type: 'progress', done, total });
+            },
+          },
+        );
+        if (signal.aborted) return;
+        setReadyPages(1);
+        setShareRefused(false);
+        dispatch({ type: 'ready', files: [result.file], skipped: result.skipped });
+        return;
+      }
       if (choices.format === 'nen') {
         dispatch({ type: 'start', total: notebooks.length });
         let done = 0;
@@ -261,6 +310,10 @@ export function ExportSheet({
     run()
       .catch((error: unknown) => {
         if (signal.aborted || isAbortError(error)) return;
+        if (error instanceof ExportCapError) {
+          dispatch({ type: 'failed', tooLarge: true });
+          return;
+        }
         console.warn('[b7.export] the export failed', error);
         dispatch({ type: 'failed' });
       })
@@ -313,6 +366,7 @@ export function ExportSheet({
   };
 
   const subtitle = (() => {
+    if (selectionMode) return t('export.selectionSubtitle');
     if (info === null) return null;
     const [only] = info.notebooks;
     if (info.notebooks.length === 1 && only !== undefined) {
@@ -374,7 +428,12 @@ export function ExportSheet({
 
   return (
     <Sheet open onClose={close} title={t('export.title')} detent="large" footer={footer}>
-      <div className={styles.body} data-testid="export-sheet" data-phase={phase.kind}>
+      <div
+        className={styles.body}
+        data-testid="export-sheet"
+        data-phase={phase.kind}
+        data-export-scope={selectionMode ? 'selection' : undefined}
+      >
         {subtitle !== null ? <p className={styles.subtitle}>{subtitle}</p> : null}
         <fieldset className={styles.choices} disabled={preparing}>
           <section className={styles.section}>
@@ -387,13 +446,22 @@ export function ExportSheet({
               onChange={(format) => {
                 choose({ format });
               }}
-              options={[
-                { value: 'pdf', label: t('export.formatPdf'), icon: 'file-text' },
-                { value: 'nen', label: t('export.formatNen'), icon: 'file-archive' },
-              ]}
+              options={
+                selectionMode
+                  ? [
+                      // Text only: the icon set has no image or vector glyph to tell PNG from SVG.
+                      { value: 'png', label: t('export.formatPng') },
+                      { value: 'svg', label: t('export.formatSvg') },
+                      { value: 'pdf', label: t('export.formatPdf') },
+                    ]
+                  : [
+                      { value: 'pdf', label: t('export.formatPdf'), icon: 'file-text' },
+                      { value: 'nen', label: t('export.formatNen'), icon: 'file-archive' },
+                    ]
+              }
             />
           </section>
-          {isPdf ? (
+          {showAppearance ? (
             <section className={styles.section}>
               <h3 className={styles.overline} id={`${ids}-appearance`}>
                 {t('export.appearanceLabel')}
@@ -407,9 +475,9 @@ export function ExportSheet({
               />
             </section>
           ) : null}
-          {isPdf ? (
+          {showOptions ? (
             <div className={styles.card}>
-              {single ? (
+              {single && !selectionMode ? (
                 <div className={styles.rangeRow}>
                   <span className={styles.rowTitle} id={`${ids}-range`}>
                     {t('export.rangeLabel')}
@@ -465,16 +533,18 @@ export function ExportSheet({
             </div>
           ) : null}
         </fieldset>
-        {isPdf && encryptedSource ? (
+        {showEncrypted ? (
           <p className={styles.note}>
             <Icon name="lock" size={16} className={styles.noteIcon ?? ''} />
             <span>{t('export.encryptedNote')}</span>
           </p>
         ) : null}
-        {isPdf ? <p className={styles.caption}>{t('export.noWatermarkNote')}</p> : null}
+        {(selectionMode ? vector : isPdf) ? (
+          <p className={styles.caption}>{t('export.noWatermarkNote')}</p>
+        ) : null}
         {phase.kind === 'preparing' ? (
           <div className={styles.progress} role="status">
-            {isPdf ? (
+            {isPdf || selectionMode ? (
               <ProgressIndicator
                 showLabel
                 label={t('export.progress', {
@@ -493,11 +563,16 @@ export function ExportSheet({
           </div>
         ) : null}
         {phase.kind === 'ready' ? (
-          <ReadyCard files={phase.files} pages={readyPages} skipped={phase.skipped} />
+          <ReadyCard
+            files={phase.files}
+            pages={readyPages}
+            skipped={phase.skipped}
+            selection={selectionMode}
+          />
         ) : null}
         {phase.kind === 'failed' ? (
           <p className={styles.error} role="alert">
-            {t('export.failed')}
+            {phase.tooLarge === true ? t('export.selectionTooLarge') : t('export.failed')}
           </p>
         ) : null}
       </div>
@@ -595,10 +670,13 @@ function ReadyCard({
   files,
   pages,
   skipped,
+  selection,
 }: {
   readonly files: readonly ReadyFile[];
   readonly pages: number;
   readonly skipped: number;
+  /** A selection's one file: its size alone (it is not a run of pages). */
+  readonly selection: boolean;
 }): JSX.Element {
   const bytes = sum(files.map((file) => file.blob.size));
   const [only] = files;
@@ -607,11 +685,13 @@ function ReadyCard({
       <Icon name="circle-check" size={20} className={styles.readyIcon ?? ''} />
       <div className={styles.readyText}>
         <strong className={styles.readyTitle}>
-          {tPlural(
-            pages,
-            { one: 'export.readySummaryOne', other: 'export.readySummary' },
-            { size: formatBytes(bytes) },
-          )}
+          {selection
+            ? formatBytes(bytes)
+            : tPlural(
+                pages,
+                { one: 'export.readySummaryOne', other: 'export.readySummary' },
+                { size: formatBytes(bytes) },
+              )}
         </strong>
         <span className={styles.readyFile}>
           {files.length === 1 && only !== undefined

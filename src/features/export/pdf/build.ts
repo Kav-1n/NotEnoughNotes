@@ -101,7 +101,7 @@ async function embedSources(
 }
 
 /** Runs that neither their face nor Inter covers and that have no rasters yet. */
-function uncoveredRuns(
+export function uncoveredRuns(
   plan: ExportPlan,
   fonts: ExportFonts,
   rasters: ReadonlyMap<string, ExportRaster>,
@@ -123,7 +123,7 @@ function uncoveredRuns(
   return needs;
 }
 
-function validCrop(crop: ExportRect | null): ExportRect {
+export function validCrop(crop: ExportRect | null): ExportRect {
   if (
     crop === null ||
     !(crop.w > 0) ||
@@ -214,16 +214,19 @@ async function writePage(
   const page = plan.pages[pageNo];
   if (page === undefined) return { strokes: 0, items: 0 };
   const style = plan.options.style;
-  const pdfPage = doc.addPage([page.width, page.height]);
+  // C2: a selection page is its crop box: the page size, the transform, a clip and the surface follow the box.
+  const box: ExportRect = page.crop ?? { x: 0, y: 0, w: page.width, h: page.height };
+  const pdfPage = doc.addPage([box.w, box.h]);
   const res = new PageResources(pdfPage, shared);
   const w = new ContentWriter();
   let items = page.skippedItems;
 
   w.save();
-  w.op(`1 0 0 -1 0 ${num(page.height, 2)} cm`);
+  w.op(`1 0 0 -1 ${num(-box.x, 2)} ${num(box.y + box.h, 2)} cm`);
+  if (page.crop != null) w.op(`${rect(box)} re W n`);
   // Everything before the pens draws at full opacity: every ExtGState change until then sits inside q … Q.
   w.fill(page.surface);
-  w.op(`0 0 ${num(page.width)} ${num(page.height)} re f`);
+  w.op(`${rect(box)} re f`);
   items += writeBackground(w, page, res, sources, rasters);
   if (page.divider !== null) writeTemplate(w, page.divider, res);
   for (const image of page.images) if (!writeImageItem(w, image, res)) items++;
@@ -235,7 +238,7 @@ async function writePage(
       Type: 'XObject',
       Subtype: 'Form',
       FormType: 1,
-      BBox: [0, 0, page.width, page.height],
+      BBox: [box.x, box.y, box.x + box.w, box.y + box.h],
       Group: { Type: 'Group', S: 'Transparency', I: true, K: false },
       Resources: {},
     });
@@ -251,7 +254,8 @@ async function writePage(
   const ctx: TextContext = {
     doc,
     page: pdfPage,
-    pageHeight: page.height,
+    pageHeight: box.y + box.h,
+    cropOriginX: box.x,
     fonts,
     rasters,
     resources: res,

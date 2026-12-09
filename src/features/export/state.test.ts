@@ -6,6 +6,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CHOICES,
+  SELECTION_CHOICES,
   initialSheetState,
   reduceSheet,
   selectedPageIds,
@@ -194,6 +195,38 @@ describe('reduceSheet', () => {
         }
       }),
     );
+  });
+});
+
+describe('selection export state (C2)', () => {
+  it('starts a selection on PNG with paper lines off, keeping the other defaults', () => {
+    expect(initialSheetState(SELECTION_CHOICES).choices).toEqual({
+      ...DEFAULT_CHOICES,
+      format: 'png',
+      includeLines: false,
+    });
+    // The notebook sheet keeps its own defaults (PDF, lines on).
+    expect(initialSheetState().choices).toMatchObject({ format: 'pdf', includeLines: true });
+    expect(Object.isFrozen(SELECTION_CHOICES)).toBe(true);
+  });
+
+  it('marks a failure over a size cap as too large, and only while preparing', () => {
+    const preparing = run([{ type: 'start', total: 1 }], initialSheetState(SELECTION_CHOICES));
+    expect(reduceSheet(preparing, { type: 'failed', tooLarge: true }).phase).toEqual({
+      kind: 'failed',
+      tooLarge: true,
+    });
+    expect(reduceSheet(preparing, { type: 'failed', tooLarge: false }).phase).toEqual({
+      kind: 'failed',
+    });
+    const choose = initialSheetState(SELECTION_CHOICES);
+    expect(reduceSheet(choose, { type: 'failed', tooLarge: true })).toBe(choose);
+    // The next choice clears it, like any failure.
+    const tooLarge = reduceSheet(preparing, { type: 'failed', tooLarge: true });
+    expect(reduceSheet(tooLarge, { type: 'choose', patch: { format: 'svg' } })).toEqual({
+      choices: { ...DEFAULT_CHOICES, format: 'svg', includeLines: false },
+      phase: { kind: 'choose' },
+    });
   });
 });
 

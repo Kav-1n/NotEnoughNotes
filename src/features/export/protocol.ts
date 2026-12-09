@@ -6,6 +6,24 @@
 export const EXPORT_PLAN_VERSION = 1;
 /** Request type of one export build (`WorkerRequestEnvelope.type`). */
 export const EXPORT_BUILD_REQUEST = 'export.build';
+/** C2: the same plan written as one SVG document (selection export only). */
+export const EXPORT_BUILD_SVG_REQUEST = 'export.buildSvg';
+
+/** C2 ruling 6: blank space kept around the selection bounds on every side, in pt. */
+export const SELECTION_EXPORT_MARGIN_PT = 12;
+/** C2 ruling 10: one selection export stops with `ExportCapError` past these. */
+export const MAX_SELECTION_EXPORT_STROKES = 5_000;
+export const MAX_SELECTION_EXPORT_ITEMS = 100;
+export const MAX_SELECTION_EXPORT_BYTES = 50 * 1024 * 1024;
+export const SELECTION_EXPORT_TIMEOUT_MS = 30_000;
+
+/** A selection export over one of the C2 caps (the sheet shows `export.selectionTooLarge`). */
+export class ExportCapError extends Error {
+  constructor(readonly cap: 'strokes' | 'items' | 'bytes') {
+    super(`The selection is over the ${cap} cap`);
+    this.name = 'ExportCapError';
+  }
+}
 
 /** Opacity of a text highlight whose stored colour has no alpha digits (resolved on the main thread). */
 export const TEXT_HIGHLIGHT_ALPHA = 0.4;
@@ -145,6 +163,41 @@ export interface ExportPagePlan {
   readonly texts: readonly ExportTextItem[];
   /** Items skipped on the main thread (unknown kind, failed `exportPart`, missing blob). */
   readonly skippedItems: number;
+  /**
+   * C2: the selection export's output box in page pt (selection bounds plus the margin). The PDF page and the SVG
+   * viewBox take its size and only what lies inside it is visible. Absent or null for whole pages.
+   */
+  readonly crop?: ExportRect | null;
+}
+
+/**
+ * C2: the selection bounds grown by `marginPt` on every side, clamped to the page when that leaves a box (else the
+ * grown box), rounded to 0.1 pt, and at least 1 pt wide and high.
+ */
+export function cropBox(
+  bounds: ExportRect,
+  pageSize: { readonly w: number; readonly h: number },
+  marginPt = SELECTION_EXPORT_MARGIN_PT,
+): ExportRect {
+  let x0 = bounds.x - marginPt;
+  let y0 = bounds.y - marginPt;
+  let x1 = bounds.x + bounds.w + marginPt;
+  let y1 = bounds.y + bounds.h + marginPt;
+  const cx0 = Math.max(0, x0);
+  const cy0 = Math.max(0, y0);
+  const cx1 = Math.min(pageSize.w, x1);
+  const cy1 = Math.min(pageSize.h, y1);
+  if (cx1 > cx0 && cy1 > cy0) [x0, y0, x1, y1] = [cx0, cy0, cx1, cy1];
+  const r = (v: number): number => Math.round(v * 10) / 10;
+  return { x: r(x0), y: r(y0), w: Math.max(1, r(x1 - x0)), h: Math.max(1, r(y1 - y0)) };
+}
+
+/** C2: what *Share as image* exports: the selection's page, ids and page-pt bounds (`SelectionSnapshot`). */
+export interface ExportSelection {
+  readonly pageId: string;
+  readonly strokeIds: readonly string[];
+  readonly itemIds: readonly string[];
+  readonly bounds: ExportRect;
 }
 
 export interface ExportSource {
@@ -225,6 +278,12 @@ export type ExportWorkerResult =
   | {
       readonly type: 'done';
       readonly pdf: Uint8Array<ArrayBuffer>;
+      readonly skipped: ExportSkipped;
+    }
+  | {
+      /** C2: the answer to `EXPORT_BUILD_SVG_REQUEST`: one UTF-8 SVG document. */
+      readonly type: 'done';
+      readonly svg: Uint8Array<ArrayBuffer>;
       readonly skipped: ExportSkipped;
     };
 

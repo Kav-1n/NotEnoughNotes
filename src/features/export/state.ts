@@ -1,12 +1,13 @@
 /**
  * The export sheet's state (B7 item 10, `09-export.md`): step 1 chooses (format, appearance, lines, range), Prepare
  * moves to a determinate progress, then to the ready card or a failure. Cancel (or Close) while preparing returns to
- * step 1 with every choice kept. Pure: the sheet dispatches events and renders the state.
+ * step 1 with every choice kept. Pure: the sheet dispatches events and renders the state. A selection (C2) offers
+ * PNG, SVG and PDF instead of PDF and `.nen`.
  */
 import type { ExportStyle } from './protocol';
 import { parseRange } from './ranges';
 
-export type ExportFormat = 'pdf' | 'nen';
+export type ExportFormat = 'pdf' | 'nen' | 'png' | 'svg';
 export type RangeMode = 'all' | 'current' | 'custom';
 
 export interface ExportChoices {
@@ -26,6 +27,12 @@ export const DEFAULT_CHOICES: ExportChoices = Object.freeze({
   customText: '',
 });
 
+/** A selection's first choices (C2 rulings 3 and 5): PNG preselected, paper lines off; the notebook keeps its own. */
+export const SELECTION_CHOICES: Partial<ExportChoices> = Object.freeze({
+  format: 'png',
+  includeLines: false,
+});
+
 export interface ReadyFile {
   readonly name: string;
   readonly blob: Blob;
@@ -40,7 +47,11 @@ export type ExportPhase =
       /** Strokes and items left out (unreadable or missing), for the ready card. */
       readonly skipped: number;
     }
-  | { readonly kind: 'failed' };
+  | {
+      readonly kind: 'failed';
+      /** A selection over a size cap (`ExportCapError`): `export.selectionTooLarge` instead of `export.failed`. */
+      readonly tooLarge?: true;
+    };
 
 export interface ExportSheetState {
   readonly choices: ExportChoices;
@@ -52,7 +63,7 @@ export type ExportSheetEvent =
   | { readonly type: 'start'; readonly total: number }
   | { readonly type: 'progress'; readonly done: number; readonly total: number }
   | { readonly type: 'ready'; readonly files: readonly ReadyFile[]; readonly skipped: number }
-  | { readonly type: 'failed' }
+  | { readonly type: 'failed'; readonly tooLarge?: boolean | undefined }
   | { readonly type: 'cancel' };
 
 export function initialSheetState(choices: Partial<ExportChoices> = {}): ExportSheetState {
@@ -82,7 +93,10 @@ export function reduceSheet(state: ExportSheetState, event: ExportSheetEvent): E
       return { ...state, phase: { kind: 'ready', files: event.files, skipped: event.skipped } };
     case 'failed':
       if (phase.kind !== 'preparing') return state;
-      return { ...state, phase: { kind: 'failed' } };
+      return {
+        ...state,
+        phase: event.tooLarge === true ? { kind: 'failed', tooLarge: true } : { kind: 'failed' },
+      };
     case 'cancel':
       return { ...state, phase: { kind: 'choose' } };
   }

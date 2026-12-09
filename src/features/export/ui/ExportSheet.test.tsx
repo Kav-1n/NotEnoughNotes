@@ -10,13 +10,21 @@ import { resetOverlayStack } from '@/ui/overlays';
 import { formatBytes, t } from '@/ui/strings';
 import '@/ui/strings/registerEditor';
 import { hasEncryptedSource, notebookTitle, readNotebook, type NotebookPages } from '../plan';
+import { ExportCapError, type ExportSelection } from '../protocol';
 import type {
   ExportIdleBlocker,
   ExportRequestState,
   ExportRuntimeDeps,
   ExportServices,
 } from '../runtime';
-import { exportNotebookPdf, type NotebookPdf, type NotebookPdfRequest } from '../session';
+import {
+  exportNotebookPdf,
+  exportSelection,
+  type NotebookPdf,
+  type NotebookPdfRequest,
+  type SelectionExport,
+  type SelectionExportRequest,
+} from '../session';
 import { canShareFiles, EXPORT_BLOCKER_ID, ExportSheet } from './ExportSheet';
 
 vi.mock('../plan', () => ({
@@ -27,6 +35,7 @@ vi.mock('../plan', () => ({
 vi.mock('../session', () => ({
   PDF_MIME_TYPE: 'application/pdf',
   exportNotebookPdf: vi.fn(),
+  exportSelection: vi.fn(),
 }));
 vi.mock('../client', () => ({
   isAbortError: (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
@@ -717,5 +726,256 @@ describe('ExportSheet preparing', () => {
     expect(h.exportNotebook.mock.calls).toEqual([['nb-1']]);
     expect(h.onClose).not.toHaveBeenCalled();
     expect(sheet().dataset.phase).toBe('choose');
+  });
+});
+
+describe('ExportSheet for a selection (C2)', () => {
+  const SELECTION: ExportSelection = {
+    pageId: 'p2',
+    strokeIds: ['s1', 's2'],
+    itemIds: ['i1'],
+    bounds: { x: 90, y: 110, w: 300, h: 250 },
+  };
+  const PNG_BODY = 'png-bytes';
+
+  function selectionFile(
+    format: 'png' | 'svg' | 'pdf',
+    over: Partial<SelectionExport> = {},
+  ): SelectionExport {
+    const type = { png: 'image/png', svg: 'image/svg+xml', pdf: 'application/pdf' }[format];
+    return {
+      title: 'Geometry',
+      file: { name: `Geometry – 2026-12-09.${format}`, blob: new Blob([PNG_BODY], { type }) },
+      skipped: 0,
+      ...over,
+    };
+  }
+
+  function lastSelectionRequest(): SelectionExportRequest {
+    const call = vi.mocked(exportSelection).mock.calls.at(-1);
+    if (call === undefined) throw new Error('exportSelection was not called');
+    return call[1];
+  }
+
+  function renderSelectionSheet(h: Harness, over: Partial<ExportRequestState> = {}) {
+    const renderSelection = vi.fn<(ids: readonly string[], scale: number) => Promise<Blob>>(() =>
+      Promise.resolve(new Blob()),
+    );
+    const view = renderSheet(h, {
+      currentPageId: 'p2',
+      selection: SELECTION,
+      renderSelection,
+      ...over,
+    });
+    return { view, renderSelection };
+  }
+
+  async function ready(): Promise<void> {
+    await waitFor(() => {
+      expect(prepareButton().disabled).toBe(false);
+    });
+  }
+
+  beforeEach(() => {
+    vi.mocked(exportSelection).mockImplementation((_deps, request) => {
+      request.onProgress?.(1, 1);
+      return Promise.resolve(selectionFile(request.format));
+    });
+  });
+
+  it('offers PNG, SVG and PDF with PNG preselected, no page range and paper lines off', async () => {
+    const h = harness();
+    renderSelectionSheet(h);
+    expect(screen.getByText(t('export.selectionSubtitle'))).toBeTruthy();
+    expect(screen.queryByText(GEOMETRY_SUBTITLE)).toBeNull();
+    expect(sheet().dataset.exportScope).toBe('selection');
+    await ready();
+
+    const png = screen.getByRole('radio', { name: t('export.formatPng') });
+    const svg = screen.getByRole('radio', { name: t('export.formatSvg') });
+    const pdf = screen.getByRole('radio', { name: t('export.formatPdf') });
+    expect([checked(png), checked(svg), checked(pdf)]).toEqual(['true', 'false', 'false']);
+    expect(screen.queryByRole('radio', { name: t('export.formatNen') })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: t('export.rangeLabel') })).toBeNull();
+    expect(screen.queryByRole('radio', { name: /^Current/ })).toBeNull();
+    // PNG is always the print look (ruling 4): no Appearance, and no vector caption.
+    expect(screen.queryByRole('radiogroup', { name: t('export.appearanceLabel') })).toBeNull();
+    expect(screen.queryByText(t('export.noWatermarkNote'))).toBeNull();
+    expect(checked(screen.getByRole('switch', { name: t('export.includeLines') }))).toBe('false');
+
+    fireEvent.click(svg);
+    expect(checked(svg)).toBe('true');
+    expect(checked(screen.getByRole('radio', { name: /^As shown/ }))).toBe('true');
+    expect(screen.getByText(t('export.noWatermarkNote'))).toBeTruthy();
+    fireEvent.click(pdf);
+    expect(screen.getByRole('radiogroup', { name: t('export.appearanceLabel') })).toBeTruthy();
+    expect(checked(screen.getByRole('switch', { name: t('export.includeLines') }))).toBe('false');
+    expect(screen.queryByRole('radiogroup', { name: t('export.rangeLabel') })).toBeNull();
+  });
+
+  it('keeps the whole-notebook sheet unmarked', async () => {
+    const h = harness();
+    renderSheet(h);
+    await screen.findByText(GEOMETRY_SUBTITLE);
+    expect(sheet().hasAttribute('data-export-scope')).toBe(false);
+    expect(screen.queryByRole('radio', { name: t('export.formatPng') })).toBeNull();
+  });
+
+  it('needs the editor renderer for a PNG only', async () => {
+    const h = harness();
+    renderSelectionSheet(h, { renderSelection: null });
+    await waitFor(() => {
+      expect(readNotebook).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(hasEncryptedSource).toHaveBeenCalledTimes(1);
+    });
+    expect(prepareButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: t('export.formatSvg') }));
+    expect(prepareButton().disabled).toBe(false);
+  });
+
+  it('notes an encrypted source of the selected page only for a PDF with paper lines', async () => {
+    const h = harness();
+    vi.mocked(hasEncryptedSource).mockResolvedValue(true);
+    renderSelectionSheet(h);
+    await ready();
+    await waitFor(() => {
+      expect(hasEncryptedSource).toHaveBeenCalledWith(h.services, [{ id: 'p2' }]);
+    });
+    expect(screen.queryByText(t('export.encryptedNote'))).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: t('export.formatPdf') }));
+    expect(screen.queryByText(t('export.encryptedNote'))).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: t('export.includeLines') }));
+    expect(screen.getByText(t('export.encryptedNote'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: t('export.formatSvg') }));
+    expect(screen.queryByText(t('export.encryptedNote'))).toBeNull();
+  });
+
+  it('prepares the selected items as one PNG with a determinate progress and offers the file', async () => {
+    const h = harness();
+    stubCanShare(() => true);
+    const pending = deferred<SelectionExport>();
+    vi.mocked(exportSelection).mockImplementation(() => pending.promise);
+    const { renderSelection } = renderSelectionSheet(h);
+    await ready();
+    fireEvent.click(prepareButton());
+    await waitFor(() => {
+      expect(exportSelection).toHaveBeenCalledTimes(1);
+    });
+    expect(h.installsReady).toHaveBeenCalledTimes(1);
+    expect(exportNotebookPdf).not.toHaveBeenCalled();
+    expect(vi.mocked(exportSelection).mock.calls[0]?.[0]).toMatchObject({
+      services: h.services,
+      createWorker: h.createWorker,
+    });
+    const request = lastSelectionRequest();
+    expect(request).toMatchObject({
+      notebookId: 'nb-1',
+      selection: SELECTION,
+      format: 'png',
+      options: { style: 'asShown', includeLines: false },
+    });
+    expect(request.renderSelection).toBe(renderSelection);
+    expect(sheet().dataset.phase).toBe('preparing');
+    expect(sheet().querySelector('fieldset')?.disabled).toBe(true);
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('0');
+    expect(h.blockers[0]?.isBusy()).toBe(true);
+
+    act(() => {
+      request.onProgress?.(1, 1);
+    });
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100');
+    await act(async () => {
+      pending.resolve(selectionFile('png'));
+      await pending.promise;
+    });
+    const card = await screen.findByTestId('export-ready');
+    expect(card.textContent).toContain('Geometry – 2026-12-09.png');
+    expect(card.textContent).toContain(formatBytes(PNG_BODY.length));
+    expect(card.textContent).not.toContain(
+      t('export.readySummaryOne', { size: formatBytes(PNG_BODY.length) }),
+    );
+    expect(h.blockers[0]?.isBusy()).toBe(false);
+    expect(h.offBlocker).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(button(t('export.saveCta')));
+    await waitFor(() => {
+      expect(h.saveFile).toHaveBeenCalledTimes(1);
+    });
+    expect(h.saveFile.mock.calls[0]?.[1]).toBe('Geometry – 2026-12-09.png');
+    fireEvent.click(button(t('export.shareCta')));
+    const data = h.share.mock.calls[0]?.[0];
+    expect(data?.title).toBe('Geometry');
+    expect(data?.files?.map((file) => [file.name, file.type])).toEqual([
+      ['Geometry – 2026-12-09.png', 'image/png'],
+    ]);
+  });
+
+  it('sends the SVG and PDF choices with the chosen appearance and lines', async () => {
+    const h = harness();
+    renderSelectionSheet(h);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: t('export.formatSvg') }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Print-friendly/ }));
+    fireEvent.click(screen.getByRole('switch', { name: t('export.includeLines') }));
+    const card = await prepareToReady();
+    expect(card.textContent).toContain('Geometry – 2026-12-09.svg');
+    expect(lastSelectionRequest()).toMatchObject({
+      format: 'svg',
+      options: { style: 'print', includeLines: true },
+    });
+  });
+
+  it('shows the too-large message for a selection over a cap, and the failure message otherwise', async () => {
+    const h = harness();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(exportSelection).mockRejectedValueOnce(new ExportCapError('strokes'));
+    renderSelectionSheet(h);
+    await ready();
+    fireEvent.click(prepareButton());
+    expect((await screen.findByRole('alert')).textContent).toBe(t('export.selectionTooLarge'));
+    expect(sheet().dataset.phase).toBe('failed');
+    expect(warn).not.toHaveBeenCalled();
+    expect(h.offBlocker).toHaveBeenCalledTimes(1);
+
+    vi.mocked(exportSelection).mockRejectedValueOnce(
+      new Error('The selection export ran out of time'),
+    );
+    fireEvent.click(prepareButton());
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(t('export.failed'));
+    });
+    expect(warn).toHaveBeenCalledWith('[b7.export] the export failed', expect.any(Error));
+
+    await prepareToReady();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(exportSelection).toHaveBeenCalledTimes(3);
+  });
+
+  it('Cancel stops the selection export and returns to step 1 with the choices kept', async () => {
+    const h = harness();
+    const pending = deferred<SelectionExport>();
+    vi.mocked(exportSelection).mockImplementation(() => pending.promise);
+    renderSelectionSheet(h);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: t('export.formatPdf') }));
+    fireEvent.click(prepareButton());
+    await waitFor(() => {
+      expect(exportSelection).toHaveBeenCalledTimes(1);
+    });
+    const request = lastSelectionRequest();
+    fireEvent.click(button(t('common.cancel')));
+    expect(request.signal?.aborted).toBe(true);
+    expect(sheet().dataset.phase).toBe('choose');
+    expect(checked(screen.getByRole('radio', { name: t('export.formatPdf') }))).toBe('true');
+
+    await act(async () => {
+      pending.reject(new DOMException('Export cancelled', 'AbortError'));
+      await pending.promise.catch(() => undefined);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('export-ready')).toBeNull();
+    expect(h.offBlocker).toHaveBeenCalledTimes(1);
   });
 });

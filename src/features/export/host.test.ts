@@ -86,6 +86,55 @@ describe('export requests', () => {
     expect(onRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('copies a selection request and keeps its renderer (C2)', () => {
+    const renderSelection = vi.fn(() => Promise.resolve(new Blob()));
+    const strokeIds = ['s1'];
+    const itemIds = ['i1'];
+    const bounds = { x: 1, y: 2, w: 3, h: 4 };
+
+    openExportRequest({
+      ...editorRequest,
+      selection: { pageId: 'p-2', strokeIds, itemIds, bounds },
+      renderSelection,
+    });
+    // The editor's selection changes while the sheet is open; the request keeps what was selected.
+    strokeIds.push('s9');
+    itemIds.length = 0;
+    bounds.w = 99;
+
+    expect(exportRequest()).toEqual({
+      id: 1,
+      ...editorRequest,
+      selection: {
+        pageId: 'p-2',
+        strokeIds: ['s1'],
+        itemIds: ['i1'],
+        bounds: { x: 1, y: 2, w: 3, h: 4 },
+      },
+      renderSelection,
+    });
+    expect(exportRequest()?.renderSelection).toBe(renderSelection);
+  });
+
+  it('stores a selection request without a renderer as null and a plain request without either key', () => {
+    openExportRequest({
+      ...editorRequest,
+      selection: {
+        pageId: 'p-2',
+        strokeIds: [],
+        itemIds: ['i1'],
+        bounds: { x: 0, y: 0, w: 10, h: 10 },
+      },
+    });
+    expect(exportRequest()?.renderSelection).toBeNull();
+
+    openExportRequest(editorRequest);
+    const plain = exportRequest();
+    expect(plain).not.toBeNull();
+    expect(Object.keys(plain ?? {})).not.toContain('selection');
+    expect(Object.keys(plain ?? {})).not.toContain('renderSelection');
+  });
+
   it('replaces an open request with a new id and keeps a null page list', () => {
     openExportRequest(editorRequest);
     openExportRequest({

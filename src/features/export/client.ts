@@ -8,6 +8,7 @@ import { renderPdfPagesForExport } from '@/features/pdf';
 import { cssFontOf } from './fontFiles';
 import {
   EXPORT_BUILD_REQUEST,
+  EXPORT_BUILD_SVG_REQUEST,
   planTransferables,
   runRasterKey,
   sourceRasterKey,
@@ -66,7 +67,14 @@ export interface PdfExportResult {
   readonly skipped: ExportSkipped;
 }
 
+/** C2: a selection's SVG document (UTF-8). */
+export interface SvgExportResult {
+  readonly svg: Uint8Array<ArrayBuffer>;
+  readonly skipped: ExportSkipped;
+}
+
 type Answer = Exclude<ExportWorkerResult, { readonly type: 'progress' }>;
+type Done = Extract<Answer, { readonly type: 'done' }>;
 
 function abortError(): DOMException {
   return new DOMException('Export cancelled', 'AbortError');
@@ -88,6 +96,7 @@ function isResponse(
 /** One build request: resolves with the worker's `needs` or `done` answer. */
 function buildOnce(
   worker: ExportWorkerPort,
+  type: string,
   id: string,
   plan: ExportPlan,
   signal: AbortSignal | undefined,
@@ -127,7 +136,7 @@ function buildOnce(
       return;
     }
     signal?.addEventListener('abort', onAbort, { once: true });
-    worker.postMessage({ id, type: EXPORT_BUILD_REQUEST, payload: plan }, planTransferables(plan));
+    worker.postMessage({ id, type, payload: plan }, planTransferables(plan));
   });
 }
 
@@ -330,11 +339,8 @@ async function answerNeeds(
   return { ...plan, pages, rasters: [...plan.rasters, ...rasters] };
 }
 
-/**
- * Builds the PDF of `plan` in a fresh worker. Rejects with an `AbortError` when `signal` aborts and with an `Error`
- * when the worker fails; the worker is terminated either way.
- */
-export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExportResult> {
+/** One export in a fresh worker: builds, answers `needs` and resolves with the worker's `done` answer. */
+async function runExport(options: RunPdfExportOptions, type: string): Promise<Done> {
   const { signal } = options;
   if (signal?.aborted === true) throw abortError();
   const deps: NeedsDeps = {
@@ -349,16 +355,34 @@ export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExp
     for (let round = 0; ; round++) {
       const answer = await buildOnce(
         worker,
+        type,
         `export-${String(round)}`,
         plan,
         signal,
         options.onProgress,
       );
-      if (answer.type === 'done') return { pdf: answer.pdf, skipped: answer.skipped };
+      if (answer.type === 'done') return answer;
       if (round >= MAX_NEEDS_ROUNDS) throw new Error('The export worker kept asking for rasters');
       plan = await answerNeeds(answer.plan, answer.sources, answer.runs, deps);
     }
   } finally {
     worker.terminate();
   }
+}
+
+/**
+ * Builds the PDF of `plan` in a fresh worker. Rejects with an `AbortError` when `signal` aborts and with an `Error`
+ * when the worker fails; the worker is terminated either way.
+ */
+export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExportResult> {
+  const answer = await runExport(options, EXPORT_BUILD_REQUEST);
+  if (!('pdf' in answer)) throw new Error('The export worker did not answer with a PDF');
+  return { pdf: answer.pdf, skipped: answer.skipped };
+}
+
+/** C2: builds the SVG of a one-page selection `plan` in a fresh worker, like `runPdfExport`. */
+export async function runSvgExport(options: RunPdfExportOptions): Promise<SvgExportResult> {
+  const answer = await runExport(options, EXPORT_BUILD_SVG_REQUEST);
+  if (!('svg' in answer)) throw new Error('The export worker did not answer with an SVG');
+  return { svg: answer.svg, skipped: answer.skipped };
 }

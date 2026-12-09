@@ -5,15 +5,17 @@
  * chunk (ADR-0005 §3).
  */
 import { buildPdf } from './pdf/build';
+import { buildSvg } from './svg/build';
 import {
   EXPORT_BUILD_REQUEST,
+  EXPORT_BUILD_SVG_REQUEST,
   EXPORT_PLAN_VERSION,
   planTransferables,
   type ExportPlan,
   type ExportWorkerResult,
 } from './protocol';
 
-export { EXPORT_BUILD_REQUEST };
+export { EXPORT_BUILD_REQUEST, EXPORT_BUILD_SVG_REQUEST };
 export type { ExportPlan, ExportWorkerResult };
 
 export type ExportPost = (result: ExportWorkerResult, transfer: Transferable[]) => void;
@@ -33,13 +35,30 @@ function isExportPlan(value: unknown): value is ExportPlan {
   );
 }
 
-/** Runs one build; throws on a malformed plan or a pdf-lib failure (the entry posts it as an error). */
-export async function handleExportRequest(payload: unknown, post: ExportPost): Promise<void> {
+/**
+ * Runs one build: the PDF, or with `type` `EXPORT_BUILD_SVG_REQUEST` the SVG of a selection plan (C2). Throws on a
+ * malformed plan or a writer failure (the entry posts it as an error).
+ */
+export async function handleExportRequest(
+  payload: unknown,
+  post: ExportPost,
+  type: string = EXPORT_BUILD_REQUEST,
+): Promise<void> {
   if (!isExportPlan(payload)) throw new Error('Malformed export plan');
   const plan = payload;
-  const result = await buildPdf(plan, (done, total) => {
+  const onProgress = (done: number, total: number): void => {
     post({ type: 'progress', done, total }, []);
-  });
+  };
+  if (type === EXPORT_BUILD_SVG_REQUEST) {
+    const svg = await buildSvg(plan, onProgress);
+    if (svg.type === 'done') {
+      post({ type: 'done', svg: svg.svg, skipped: svg.skipped }, [svg.svg.buffer]);
+      return;
+    }
+    post({ type: 'needs', sources: svg.sources, runs: svg.runs, plan }, planTransferables(plan));
+    return;
+  }
+  const result = await buildPdf(plan, onProgress);
   if (result.type === 'needs') {
     post(
       { type: 'needs', sources: result.sources, runs: result.runs, plan },

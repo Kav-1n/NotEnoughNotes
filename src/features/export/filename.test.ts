@@ -8,6 +8,9 @@ describe('export file names (B7 item 9)', () => {
     expect(isoDay(ms)).toBe('2026-12-08');
     expect(exportFileName('Trip notes', ms, 'Untitled')).toBe('Trip notes – 2026-12-08.pdf');
     expect(exportFileName('Trip notes', ms, 'Untitled', 'nen')).toBe('Trip notes – 2026-12-08.nen');
+    // C2: a selection exports as PNG, SVG or PDF under the same name.
+    expect(exportFileName('Trip notes', ms, 'Untitled', 'png')).toBe('Trip notes – 2026-12-08.png');
+    expect(exportFileName('Trip notes', ms, 'Untitled', 'svg')).toBe('Trip notes – 2026-12-08.svg');
     expect(isoDay(Number.NaN)).toBe(isoDay(0));
   });
 
