@@ -164,7 +164,7 @@ Re-captured on `chromium-landscape` after adding `waitForSharpInkTiles` to `e2e/
   1. **Ruling 3 (Pinned brand mark):** The brand mark keeps its pre-D4 radii (`12px` / `8px` / `20px`) and colours (`bg.brandMarkSheet`, `bg.brandMarkFold`, `border.brandMark`, `border.brandMarkContainer`); brand identity does not follow a chrome restyle without a real-size sheet for Kavin.
   2. **Ruling 13 (Sidebar lockup offset):** The pinned sidebar nav shares the drawer's `52px` top padding so the lockup clears the 72×44 window controls (R10), sitting about 35 pt lower than in the approved shot.
   3. **Deterministic card order (`e2e/d4-shots.spec.ts`):** Distinct seeded timestamps eliminate "Last edited" ties, so card order in the Library shots differs from the `before` set.
-- **Kavin's answer:** *Pending — waiting at stop point.*
+- **Kavin's answer:** *Pending — coordinator stopped at 13:58 UTC before relaying Kavin's review of `.shots/D4/after2/` (`msg_a08f0eda2b1e`); no approval assumed (Ruling 10 holds). Ready for Kavin's sign-off or change request.*
 
 | Shot | Before (`d4a-tokens`) | Approved (`ui-directions`) | After (`d4d-handoff`) | Visual Verification |
 |---|---|---|---|---|
