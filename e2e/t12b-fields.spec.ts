@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { en } from '../src/ui/strings/en.ts';
 import { createFolder, settleAnimations } from './support/library.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
 import { expect, test, waitForAppReady, type Locator, type Page } from './support/test.ts';
@@ -11,6 +12,8 @@ import { expect, test, waitForAppReady, type Locator, type Page } from './suppor
  * 2. a focused text field shows one ring, the field box's, and never a second, square one on the input, in light and
  *    dark, standard and high contrast (`prefers-contrast: more` and `data-contrast='more'`) and forced colours;
  * 3. a search hint too long for its field ends with an ellipsis, and a long typed query still scrolls to the caret;
+ *    and the search hint fits every search field with no cut, at six iPad sizes (the engines clip a focused field's
+ *    hint instead of drawing its ellipsis, so a hint must fit its narrowest field);
  * 4. a folder holding one notebook reads "1 notebook".
  *
  * `T12B_SHOTS=<label>` (letters, digits, '-' or '_') turns on the shots test, which writes `.shots/T12b/<label>/` and
@@ -22,13 +25,23 @@ const SPEC_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SPEC_DIR, '..');
 
 const SEARCH_LABEL = 'Search notebooks';
-const SEARCH_HINT = 'Search notebooks, handwriting, PDFs…';
+/** The catalogue's hint. The fields are found by their label, never by this text. */
+const SEARCH_HINT = en['library.searchPlaceholder'];
 /** Wider than every search field from 320 to 1366 px, so it always overflows. */
 const LONG_QUERY =
   'Organic chemistry lecture notes from the second week of the fall semester, with reaction ' +
   'mechanisms, stereochemistry, worked examples and the problem set due before the midterm review';
 /** WCAG 2.2 SC 1.4.11: a focus indicator needs 3:1 against the colours next to it. */
 const MIN_RING_CONTRAST = 3;
+/** The six iPad sizes the hint's room was measured at: the pinned sidebar's field, then the drawer's. */
+const HINT_SIZES = [
+  { width: 1180, height: 820 },
+  { width: 1024, height: 768 },
+  { width: 1366, height: 1024 },
+  { width: 820, height: 1180 },
+  { width: 507, height: 1180 },
+  { width: 320, height: 800 },
+] as const;
 
 type Rgb = readonly [number, number, number];
 type Scheme = 'light' | 'dark';
@@ -85,6 +98,22 @@ interface HintProbe {
   /** Width of the hint in the input's font, and the width the input gives its text. */
   readonly hintWidth: number;
   readonly textBoxWidth: number;
+}
+
+/** The search hint in the input's own font against the room the field gives its text. */
+interface HintFit {
+  readonly placeholder: string;
+  readonly font: string;
+  readonly focused: boolean;
+  readonly clientWidth: number;
+  readonly padding: number;
+  /** What the field keeps beside its text: the native search button's reserved space. */
+  readonly searchButton: number;
+  /** The client width less the padding and the search button: the width the hint is drawn in. */
+  readonly textRoom: number;
+  readonly hintWidth: number;
+  /** The engine's own check: laid out as the field's value, the hint is wider than the field. */
+  readonly overflowsAsValue: boolean;
 }
 
 function shotLabel(): string | null {
@@ -333,6 +362,88 @@ async function probeHint(input: Locator): Promise<HintProbe> {
   });
 }
 
+async function fontsReady(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const g = globalThis as unknown as { document: { fonts?: { ready: Promise<unknown> } } };
+    if (g.document.fonts) {
+      await g.document.fonts.ready;
+    }
+  });
+}
+
+/**
+ * Measures the hint in the input's computed font against the field's text room: the client width less the padding
+ * and the native search button's reserved space. A long value shows that space, because an engine reports a text
+ * field's `scrollWidth` as its text's width plus everything the field keeps beside the text. Values are set through
+ * the native setter, so React sees no change, and the field's own value is restored before the probe returns.
+ */
+async function probeHintFit(input: Locator, focused: boolean): Promise<HintFit> {
+  if (focused) {
+    await input.focus();
+  } else {
+    await input.blur();
+  }
+  return input.evaluate((el, long) => {
+    interface StyleLike {
+      getPropertyValue(name: string): string;
+    }
+    interface InputLike {
+      readonly placeholder: string;
+      readonly value: string;
+      readonly clientWidth: number;
+      readonly scrollWidth: number;
+    }
+    const g = globalThis as unknown as {
+      readonly document: {
+        readonly activeElement: unknown;
+        createElement(tag: 'canvas'): {
+          getContext(
+            kind: '2d',
+          ): { font: string; measureText(text: string): { width: number } } | null;
+        };
+      };
+      readonly HTMLInputElement: { readonly prototype: object };
+      getComputedStyle(target: InputLike): StyleLike;
+    };
+    const field = el as unknown as InputLike;
+    const style = g.getComputedStyle(field);
+    const ctx = g.document.createElement('canvas').getContext('2d');
+    if (ctx === null) {
+      throw new Error('No 2D canvas context.');
+    }
+    ctx.font = [
+      style.getPropertyValue('font-style'),
+      style.getPropertyValue('font-weight'),
+      style.getPropertyValue('font-size'),
+      style.getPropertyValue('font-family'),
+    ].join(' ');
+    const padding =
+      (Number.parseFloat(style.getPropertyValue('padding-left')) || 0) +
+      (Number.parseFloat(style.getPropertyValue('padding-right')) || 0);
+    const value = Object.getOwnPropertyDescriptor(g.HTMLInputElement.prototype, 'value');
+    if (value?.set === undefined) {
+      throw new Error('No value setter on HTMLInputElement.');
+    }
+    const original = field.value;
+    value.set.call(field, long);
+    const searchButton = field.scrollWidth - padding - ctx.measureText(long).width;
+    value.set.call(field, field.placeholder);
+    const overflowsAsValue = field.scrollWidth > field.clientWidth;
+    value.set.call(field, original);
+    return {
+      placeholder: field.placeholder,
+      font: ctx.font,
+      focused: g.document.activeElement === el,
+      clientWidth: field.clientWidth,
+      padding,
+      searchButton,
+      textRoom: field.clientWidth - padding - searchButton,
+      hintWidth: ctx.measureText(field.placeholder).width,
+      overflowsAsValue,
+    };
+  }, LONG_QUERY);
+}
+
 /** Asserts one ring per field and the ring's contrast, softly, so a run records every mode before it fails. */
 function checkFocus(probe: FocusProbe, where: string, mode: ContrastMode): Record<string, unknown> {
   expect.soft(probe.focusVisible, `${where}: the input matches :focus-visible`).toBe(true);
@@ -420,7 +531,7 @@ test.describe('T12b, Library sheet and field polish', () => {
     );
   });
 
-  test('[LIB-2] [LIB-3] a focused text field shows one ring in every theme and contrast mode', async ({
+  test('[LIB-1] [LIB-2] [LIB-3] a focused text field shows one ring in every theme and contrast mode', async ({
     page,
   }, testInfo) => {
     const rows: Record<string, unknown>[] = [];
@@ -548,7 +659,7 @@ test.describe('T12b, Library sheet and field polish', () => {
     expect(probe.boxOutlineWidth).toBeGreaterThanOrEqual(2);
   });
 
-  test('[LIB-3] a search hint too long for its field ends with an ellipsis @layout', async ({
+  test('[LIB-3] a search hint or query too long for its field ends with an ellipsis, and a long query scrolls @layout', async ({
     page,
   }, testInfo) => {
     await openLibrary(page);
@@ -557,9 +668,11 @@ test.describe('T12b, Library sheet and field polish', () => {
       await expect(input).toBeVisible();
       const hint = await probeHint(input);
       hints[where] = hint;
-      // No wording change: the field keeps the full hint, and the engine draws the ellipsis where it is cut.
+      // The field shows the catalogue's hint, and a hint or value too wide for the field ends with an ellipsis.
       expect(hint.placeholder).toBe(SEARCH_HINT);
       expect(hint.textOverflow).toBe('ellipsis');
+      // Unfocused, the hint takes the input's ellipsis. (Focused, the engines clip it: see the fit test.)
+      expect(hint.placeholderTextOverflow).toBe('ellipsis');
       expect(hint.textBoxWidth).toBeGreaterThan(0);
     };
 
@@ -612,7 +725,70 @@ test.describe('T12b, Library sheet and field polish', () => {
     expect(typed.scrollLeft).toBeGreaterThan(0);
   });
 
-  test('[LIB-2] a folder holding one notebook reads "1 notebook"', async ({ page }) => {
+  test('[LIB-3] the search hint fits every search field with no cut, at six iPad sizes', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'chromium-landscape' &&
+        testInfo.project.name !== 'webkit-landscape',
+      'The test sets its own six sizes, so one project per engine runs it.',
+    );
+    const fits: (HintFit & { readonly where: string })[] = [];
+    // Focused or not: an engine draws a focused field's hint clipped, never with an ellipsis, so it must fit.
+    const checkFit = async (where: string, input: Locator): Promise<void> => {
+      await expect(input).toBeVisible();
+      for (const focused of [false, true]) {
+        const fit = await probeHintFit(input, focused);
+        const at = `${where}${focused ? ', focused' : ''}`;
+        fits.push({ where: at, ...fit });
+        expect.soft(fit.focused, `${at}: focus`).toBe(focused);
+        expect.soft(fit.textRoom, `${at}: the field has room for text`).toBeGreaterThan(0);
+        expect
+          .soft(
+            fit.hintWidth,
+            `${at}: "${fit.placeholder}" (${fit.hintWidth.toFixed(1)}px) fits the field's ${fit.textRoom.toFixed(1)}px`,
+          )
+          .toBeLessThanOrEqual(fit.textRoom);
+        expect
+          .soft(fit.overflowsAsValue, `${at}: laid out in the field, the hint does not overflow it`)
+          .toBe(false);
+      }
+    };
+
+    await openLibrary(page);
+    for (const size of HINT_SIZES) {
+      await page.setViewportSize(size);
+      await page.reload();
+      await waitForAppReady(page);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await fontsReady(page);
+      await settleTransitions(page);
+      const at = `${String(size.width)}x${String(size.height)}`;
+      await checkFit(`${at} search`, visibleSearch(page));
+      const openSidebar = page.getByRole('button', { name: 'Open sidebar' });
+      if (await openSidebar.isVisible()) {
+        await openSidebar.click();
+        const drawer = page.getByRole('dialog', { name: 'Library navigation' });
+        await expect(drawer).toBeVisible();
+        await settleAnimations(page);
+        await checkFit(
+          `${at} drawer search`,
+          drawer.getByRole('searchbox', { name: SEARCH_LABEL }),
+        );
+        await page.keyboard.press('Escape');
+        await expect(drawer).toBeHidden();
+      }
+    }
+
+    const body = `${JSON.stringify(fits, null, 2)}\n`;
+    await testInfo.attach('hint-fit.json', { body, contentType: 'application/json' });
+    const label = shotLabel();
+    if (label !== null) {
+      fs.writeFileSync(path.join(shotDir(label), `hint-fit-${testInfo.project.name}.json`), body);
+    }
+  });
+
+  test('[LIB-1] a folder holding one notebook reads "1 notebook"', async ({ page }) => {
     await openLibrary(page);
     const fall = await createFolder(page, 'Fall 2026');
     await seedNotebooks(page, [{ title: 'Seminar Readings', folder: fall }]);
@@ -622,7 +798,7 @@ test.describe('T12b, Library sheet and field polish', () => {
     await expect(count).toHaveText('2 notebooks');
   });
 
-  test('[LIB-2] T12b shots @layout', async ({ page, browserName }, testInfo) => {
+  test('[LIB-1] [LIB-2] [LIB-3] T12b shots @layout', async ({ page, browserName }, testInfo) => {
     const label = shotLabel();
     test.skip(label === null, 'Set T12B_SHOTS=<label> to capture the T12b shots.');
     if (label === null) {
@@ -632,12 +808,7 @@ test.describe('T12b, Library sheet and field polish', () => {
     const viewport = page.viewportSize() ?? { width: 0, height: 0 };
     const prefix = `${testInfo.project.name}-${String(viewport.width)}x${String(viewport.height)}`;
     const settle = async (): Promise<void> => {
-      await page.evaluate(async () => {
-        const g = globalThis as unknown as { document: { fonts?: { ready: Promise<unknown> } } };
-        if (g.document.fonts) {
-          await g.document.fonts.ready;
-        }
-      });
+      await fontsReady(page);
       await settleTransitions(page);
       await settleAnimations(page);
     };
