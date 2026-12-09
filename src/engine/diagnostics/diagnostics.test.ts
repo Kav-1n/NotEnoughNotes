@@ -188,6 +188,32 @@ describe('diagnostics', () => {
     expect(slow.d.snapshot().cadence).toBe('60Hz');
   });
 
+  /** A snapshot after frame times cycling through `pattern` fill the 120-frame window. */
+  function fill(pattern: readonly number[]) {
+    const m = manual();
+    m.d.setEnabled(true);
+    let at = 0;
+    m.frame(at);
+    for (let i = 0; i < FRAME_WINDOW; i += 1) m.frame((at += pattern[i % pattern.length] ?? 0));
+    return m.d.snapshot();
+  }
+
+  it('[INK-9] names a janky 60 Hz display 60 Hz, though the frames after its stalls come early', () => {
+    // Each 50 ms stall is followed by two early catch-up frames (4 and 8 ms): a third of all frame times are under
+    // 12.5 ms, so a low percentile such as the p10 reads 120 Hz. The median stays at 16.7 ms.
+    const snap = fill([16.7, 16.7, 50, 4, 8, 16.7]);
+    expect(snap.frameCount).toBe(FRAME_WINDOW);
+    expect(snap.frameMsP50).toBeCloseTo(16.7);
+    expect(snap.cadence).toBe('60Hz');
+  });
+
+  it('[INK-9] names a 120 Hz display 120 Hz while fewer than half its frames run long, and 60 Hz past that', () => {
+    // 3 frames in 10 dropped (16.7 ms, about 92 fps): still 120 Hz.
+    expect(fill([8.3, 8.3, 16.7, 8.3, 8.3, 16.7, 8.3, 8.3, 16.7, 8.3]).cadence).toBe('120Hz');
+    // 6 in 10 dropped (about 75 fps): most frames take 16.7 ms, and the cadence says 60 Hz.
+    expect(fill([8.3, 16.7, 16.7, 8.3, 16.7, 16.7, 8.3, 16.7, 16.7, 8.3]).cadence).toBe('60Hz');
+  });
+
   it('[INK-9] starts a fresh histogram each time it is enabled', () => {
     const m = manual();
     m.d.setEnabled(true);

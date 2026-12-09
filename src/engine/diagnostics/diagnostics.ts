@@ -15,8 +15,11 @@ export const FRAME_WINDOW = 120;
 export const FRAME_BUDGET_MS = 20;
 
 /**
- * Frame-time p10 under which the display is named 120 Hz (8.3 ms frames) rather than 60 Hz (16.7 ms). The p10 is the
- * display's own cadence: a dropped frame only ever lengthens a frame time.
+ * Median frame time under which the display is named 120 Hz (8.3 ms frames) rather than 60 Hz (16.7 ms). Not a low
+ * percentile: after a stall the next frames can come early, so a janky 60 Hz display has frame times under 12.5 ms
+ * (the Q1 review saw a p10 name 120 Hz at 3 to 32 fps), but those move the median only once they are half of all
+ * frames. In return, a 120 Hz display reads 60 Hz while more than half its frame times run long (under about 80 fps),
+ * the cadence its frames then mostly run at.
  */
 export const CADENCE_120HZ_MS = 12.5;
 
@@ -142,16 +145,16 @@ export function frameStats(buf: Float64Array, n: number): FrameStats {
     };
   }
   const sorted = Array.from(buf.subarray(0, n)).sort((a, b) => a - b);
+  const p50 = rank(sorted, 0.5);
   let over = 0;
   for (const ms of sorted) if (ms > FRAME_BUDGET_MS) over += 1;
   return {
-    frameMsP50: rank(sorted, 0.5),
+    frameMsP50: p50,
     frameMsP95: rank(sorted, 0.95),
     frameMsMax: sorted[n - 1] ?? 0,
     over20MsCount: over,
     frameCount: n,
-    cadence:
-      n < CADENCE_MIN_FRAMES ? null : rank(sorted, 0.1) < CADENCE_120HZ_MS ? '120Hz' : '60Hz',
+    cadence: n < CADENCE_MIN_FRAMES ? null : p50 < CADENCE_120HZ_MS ? '120Hz' : '60Hz',
   };
 }
 

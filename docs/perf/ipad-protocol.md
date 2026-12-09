@@ -60,7 +60,7 @@ Home Screen). The Home Screen app has no address bar, so use the Settings switch
 | Label | What it is | Flagged (red, semibold) when |
 |---|---|---|
 | Frame rate | Animation frames per second | — |
-| Display cadence | 120 Hz or 60 Hz, named from the frame times once enough frames are in | — |
+| Display cadence | 120 Hz or 60 Hz: 120 Hz when the median frame time over the last 120 frames is under 12.5 ms (named once 10 frames are in), so a 120 Hz screen reads 60 Hz while more than half its frames run long | — |
 | Frame time p50 / p95 / max | Over the last 120 frames, ms | p95 over 20 ms |
 | Frames over 20 ms | Count over the frames in that window | p95 over 20 ms |
 | Pointer moves | Pen moves since the HUD opened | — |
