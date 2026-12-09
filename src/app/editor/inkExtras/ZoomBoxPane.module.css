@@ -53,6 +53,7 @@
   border: 2px solid var(--border-accent);
   border-radius: var(--radius-xs, 2px);
   background: color-mix(in srgb, var(--accent-brand) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg-surface) 75%, transparent);
   box-sizing: border-box;
   pointer-events: none;
 }
@@ -96,12 +97,13 @@
 
 @media (max-width: 506px) {
   .pane {
+    padding-block-end: var(--space-1);
     padding-inline: var(--space-2);
     gap: var(--space-1);
   }
 
   .overviewWrap {
-    height: 84px;
+    height: 64px;
   }
 
   .controls {
@@ -111,8 +113,16 @@
 
 @media (max-height: 600px) {
   .overviewWrap {
-    height: 76px;
+    height: 64px;
   }
+}
+
+:global([data-reduce-transparency='true']) .pane {
+  background: var(--bg-surface);
+}
+
+:global([data-reduce-transparency='true']) .targetFrame {
+  background: transparent;
 }
 
 @media (prefers-reduced-transparency: reduce) {

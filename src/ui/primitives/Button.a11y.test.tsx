@@ -34,4 +34,14 @@ describe('[TOOL-1] Q2 CSS accessibility markers (binding R3 proof: e2e/q2-a11y-a
     expect(css).toContain('flex: 1 1 auto');
     expect(css).toContain('white-space: normal');
   });
+
+  it('Toolbar.module.css gives low-contrast preset ink bars a hairline border in light and dark (Q2 review nit 15)', () => {
+    const css = readRepoFile('src/ui/toolbar/Toolbar.module.css');
+    expect(css).toMatch(
+      /\.presetFace\[data-low-contrast-light='true'\]\s+\.presetInkBar\s*\{[^}]*box-shadow:\s*0 0 0 1px var\(--border-control\);/,
+    );
+    expect(css).toMatch(
+      /\.presetFace\[data-low-contrast-dark='true'\]\s+\.presetInkBar\s*\{[^}]*box-shadow:\s*0 0 0 1px var\(--border-control\);/,
+    );
+  });
 });

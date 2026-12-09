@@ -531,6 +531,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `editor.marginShrinkWarn` | `Turning off the expanded margin hides notes drawn in the margin area until you turn it back on.` |
 | `editor.pageIndicator` | `{current} of {total}` |
 | `editor.pageIndicatorA11y` | `{current} of {total}, page navigator` |
+| `editor.pageIndicatorZoomA11y` | `{current} of {total} · {zoom}%, page navigator` |
 | `editor.backToPage` | `Back to page {page}` |
 | `editor.addPageEndCard` | `Add new page` |
 | `editor.chooseTemplate` | `Choose template…` |

@@ -310,7 +310,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     id: 'tool.select:fineliner',
     group: 'tools',
     title: s.fineliner,
-    icon: 'pen',
+    icon: 'pen-tool',
     enabled: isEnabled,
     checked: () => currentActiveId() === FINELINER_ID,
     run: () => {
@@ -412,7 +412,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     if (id === 'highlighter') return 'highlighter';
     if (id === 'ballpoint') return 'ballpoint-pen';
     if (id === 'pencil') return 'pencil-line';
-    return 'pen';
+    return 'pen-tool';
   }
 
   for (let n = 1; n <= 9; n++) {

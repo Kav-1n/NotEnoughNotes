@@ -1,7 +1,8 @@
+import { useState, type JSX } from 'react';
 import * as fc from 'fast-check';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TOOL } from '@/ink';
+import { TOOL, oklchToHexClamped } from '@/ink';
 import { DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE, parseToolbarPrefs } from '@/engine/tools/prefs';
 import {
   BALLPOINT_ID,
@@ -464,6 +465,200 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
     expect(onChange).toHaveBeenCalledWith('#00FF0080');
   });
 
+  it('D4c issue 10: ColorPicker square pick model matches rendered gradient at bottom-center, top-right, top-left, and center', () => {
+    const parseRgb = (hex: string): [number, number, number] => [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+    ];
+    const maxChannelDiff = (a: string, b: string): number => {
+      const [ar, ag, ab] = parseRgb(a);
+      const [br, bg, bb] = parseRgb(b);
+      return Math.max(Math.abs(ar - br), Math.abs(ag - bg), Math.abs(ab - bb));
+    };
+
+    const onChange = vi.fn();
+    render(
+      <ColorPicker
+        mode="pen"
+        value="#7151B8FF"
+        customColors={[]}
+        onChange={onChange}
+        onAddCustomColor={() => undefined}
+        onDeleteCustomColor={() => undefined}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+    // Set hue to 30° (the hue from D4c-review.md issue 10)
+    const hueSlider = screen.getByRole('slider', { name: 'Hue' });
+    fireEvent.change(hueSlider, { target: { value: '30' } });
+    onChange.mockClear();
+
+    const square = screen.getByRole('group', { name: 'Lightness and chroma' });
+    vi.spyOn(square, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+      right: 200,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const bottomHex = oklchToHexClamped(0.15, 0, 30);
+    const topLeftHex = oklchToHexClamped(0.93, 0, 30);
+    const topRightHex = oklchToHexClamped(0.65, 0.24, 30);
+
+    // Bottom-center (u = 0.5, v = 0): neutral near-black, not chromatic dark red
+    fireEvent.pointerDown(square, { clientX: 100, clientY: 100, buttons: 1, pointerId: 1 });
+    const bottomCenterPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    expect(maxChannelDiff(bottomCenterPicked, bottomHex)).toBeLessThanOrEqual(1);
+
+    // Top-right (u = 1, v = 1): saturated top-right gradient stop, not pale washed-out tint
+    fireEvent.pointerDown(square, { clientX: 200, clientY: 0, buttons: 1, pointerId: 1 });
+    const topRightPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    expect(maxChannelDiff(topRightPicked, topRightHex)).toBeLessThanOrEqual(1);
+
+    // Top-left (u = 0, v = 1): neutral near-white
+    fireEvent.pointerDown(square, { clientX: 0, clientY: 0, buttons: 1, pointerId: 1 });
+    const topLeftPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    expect(maxChannelDiff(topLeftPicked, topLeftHex)).toBeLessThanOrEqual(1);
+
+    // Center (u = 0.5, v = 0.5): bilinear sRGB composite of the two CSS gradients, and thumb sits at (50%, 50%)
+    fireEvent.pointerDown(square, { clientX: 100, clientY: 50, buttons: 1, pointerId: 1 });
+    const centerPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    const [bR, bG, bB] = parseRgb(bottomHex);
+    const [tlR, tlG, tlB] = parseRgb(topLeftHex);
+    const [trR, trG, trB] = parseRgb(topRightHex);
+    const expectedCenter = `#${[
+      Math.round(0.5 * bR + 0.5 * (0.5 * tlR + 0.5 * trR)),
+      Math.round(0.5 * bG + 0.5 * (0.5 * tlG + 0.5 * trG)),
+      Math.round(0.5 * bB + 0.5 * (0.5 * tlB + 0.5 * trB)),
+    ]
+      .map((c) => c.toString(16).padStart(2, '0').toUpperCase())
+      .join('')}`;
+    expect(maxChannelDiff(centerPicked, expectedCenter)).toBeLessThanOrEqual(1);
+
+    const thumb = square.querySelector('span');
+    expect(thumb?.style.left).toBe('50%');
+    expect(thumb?.style.top).toBe('50%');
+  });
+
+  it('V1 issue 7 & nit 6: ColorPicker syncs hue, square thumb, and hex input on swatch tap, typed hex, and bright-white clamp', () => {
+    function ControlledPicker(): JSX.Element {
+      const [color, setColor] = useState('#7151B8FF');
+      return (
+        <ColorPicker
+          mode="pen"
+          value={color}
+          customColors={[]}
+          onChange={setColor}
+          onAddCustomColor={() => undefined}
+          onDeleteCustomColor={() => undefined}
+        />
+      );
+    }
+
+    render(<ControlledPicker />);
+
+    // 1. Tap a curated swatch with a very different hue (Deep Teal)
+    fireEvent.click(screen.getByRole('radio', { name: 'Deep Teal' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+    const hueSlider = screen.getByRole<HTMLInputElement>('slider', { name: 'Hue' });
+    const tealHue = Number(hueSlider.value);
+    expect(tealHue).toBeGreaterThan(150);
+    expect(tealHue).toBeLessThan(215);
+
+    const square = screen.getByRole('group', { name: 'Lightness and chroma' });
+    const thumb = square.querySelector('span');
+    expect(thumb).toBeTruthy();
+    const tealLeft = Number.parseFloat(thumb?.style.left ?? '0');
+    expect(tealLeft).toBeGreaterThan(10);
+
+    // 2. Type a new hex value (#D95F02, orange, hue ~55°)
+    const hexInput = screen.getByLabelText<HTMLInputElement>('Hex color');
+    fireEvent.change(hexInput, { target: { value: '#D95F02' } });
+    const orangeHue = Number(hueSlider.value);
+    expect(orangeHue).toBeGreaterThan(35);
+    expect(orangeHue).toBeLessThan(75);
+    expect(hexInput.value).toBe('#D95F02');
+
+    // 3. Nit 6: pure white (#FFFFFF, where p + q > 1) projects cleanly to top-left (u = 0, v = 1)
+    fireEvent.change(hexInput, { target: { value: '#FFFFFF' } });
+    expect(Number.parseFloat(thumb?.style.left ?? '99')).toBeLessThan(1);
+    expect(Number.parseFloat(thumb?.style.top ?? '99')).toBeLessThan(1);
+    // Achromatic white preserves the previous hue rather than jumping to 260
+    expect(Number(hueSlider.value)).toBe(orangeHue);
+  });
+
+  it('V1 fix round 3 (R3 RV-A & RV-B): controlled ColorPicker square drag keeps thumb/hue and half-typed hex drafts are preserved', () => {
+    function ControlledPicker(): JSX.Element {
+      const [color, setColor] = useState('#7151B8FF');
+      return (
+        <ColorPicker
+          mode="pen"
+          value={color}
+          customColors={[]}
+          onChange={setColor}
+          onAddCustomColor={() => undefined}
+          onDeleteCustomColor={() => undefined}
+        />
+      );
+    }
+
+    render(<ControlledPicker />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+    const hueSlider = screen.getByRole<HTMLInputElement>('slider', { name: 'Hue' });
+    fireEvent.change(hueSlider, { target: { value: '200' } });
+    expect(hueSlider.value).toBe('200');
+
+    const square = screen.getByRole('group', { name: 'Lightness and chroma' });
+    vi.spyOn(square, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+      right: 200,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // RV-A: dragging the square in a controlled picker must not fight the sync effect
+    // (on M-ref where lastSquareHex6Ref is not set, re-projecting rounded sRGB shifts hue & thumb)
+    fireEvent.pointerDown(square, { clientX: 60, clientY: 70, buttons: 1, pointerId: 1 });
+    const thumb = square.querySelector('span');
+    expect(thumb?.style.left).toBe('30%');
+    expect(thumb?.style.top).toBe('70%');
+    expect(hueSlider.value).toBe('200');
+
+    fireEvent.pointerMove(square, { clientX: 150, clientY: 25, buttons: 1, pointerId: 1 });
+    expect(thumb?.style.left).toBe('75%');
+    expect(thumb?.style.top).toBe('25%');
+    expect(hueSlider.value).toBe('200');
+
+    // RV-B: half-typed hex drafts stay intact while typing; a full 6-digit hex moves thumb & hue
+    const hexInput = screen.getByLabelText<HTMLInputElement>('Hex color');
+    for (const partial of ['#', '#9', '#93', '#937', '#9373', '#9373D']) {
+      fireEvent.change(hexInput, { target: { value: partial } });
+      expect(hexInput.value).toBe(partial);
+      expect(hueSlider.value).toBe('200');
+    }
+    fireEvent.change(hexInput, { target: { value: '#2E7D32' } });
+    expect(hexInput.value).toBe('#2E7D32');
+    const greenHue = Number(hueSlider.value);
+    expect(greenHue).toBeGreaterThan(125);
+    expect(greenHue).toBeLessThan(165);
+    expect(thumb?.style.left).not.toBe('75%');
+  });
+
   it('ruling 13 nit 27: DockPopover puck-corner control at 320pt renders accessible 44pt grid buttons', () => {
     Object.defineProperty(window, 'innerWidth', { value: 320, configurable: true });
     const onPuckCornerChange = vi.fn();
@@ -918,7 +1113,7 @@ describe('B3-fix ToolsUiOverlay & RadialOverlay (rulings 4, 6, 8)', () => {
     });
 
     const { container: bpExpected } = render(<Icon name="ballpoint-pen" size={24} />);
-    const { container: flExpected } = render(<Icon name="pen" size={24} />);
+    const { container: flExpected } = render(<Icon name="pen-tool" size={24} />);
     const bpInner = bpExpected.querySelector('svg')?.innerHTML;
     const flInner = flExpected.querySelector('svg')?.innerHTML;
     expect(bpInner).toBeTruthy();

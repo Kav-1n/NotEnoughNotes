@@ -138,7 +138,7 @@ export function ToolOptionsPopover({
       icon: 'ballpoint-pen' as const,
     },
     { value: 'fountain' as const, label: t('editor.toolFountain'), icon: 'fountain-pen' as const },
-    { value: 'fineliner' as const, label: t('editor.toolFineliner'), icon: 'pen' as const },
+    { value: 'fineliner' as const, label: t('editor.toolFineliner'), icon: 'pen-tool' as const },
     // region B3x
     // B3x named exception 2: fourth Pen Type segment (Pencil) goes here.
     { value: 'pencil' as const, label: t('editor.toolPencil'), icon: 'pencil-line' as const },
@@ -164,7 +164,7 @@ export function ToolOptionsPopover({
                 value={penType}
                 onChange={onPenTypeChange}
                 options={penTypeOptions}
-                {...(compact ? { className: styles.penTypeCompact } : {})}
+                className={styles.penTypeControl ?? ''}
               />
               {snapshot.usbcPressureSeen && (
                 <p className={styles.caption}>{t('toolOptions.usbcPressure')}</p>
