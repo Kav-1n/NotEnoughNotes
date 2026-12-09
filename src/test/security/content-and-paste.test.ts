@@ -3,9 +3,10 @@
  * S1 security review (PRD §10 Security gate; docs/task-specs/S1.md surfaces 2, 3, 4, 6 and 12). Adversarial tests
  * that drive the shipped text renderer, schema check, live-editor paste and link guards; the PDF loader, link
  * extraction, password store and export file names; the image header reader, metadata strip, import filters and
- * template import; the canvas clipboard marker; and the colour validators, all with hostile input. A
- * `window.__nenXssCanary` trap (proved live by a positive control) and spies on every HTML parser entry point show
- * that nothing hostile runs or is parsed. Fuzz loops use a seeded PRNG, so every run checks the same inputs.
+ * template import; the canvas clipboard marker; and the colour validators and the theme hint script, all with hostile
+ * input. A `window.__nenXssCanary` trap (proved live by a positive control) and spies on every HTML parser entry
+ * point show that nothing hostile runs or is parsed. Fuzz loops use a seeded PRNG, so every run checks the same
+ * inputs.
  */
 import fc from 'fast-check';
 import {
@@ -20,7 +21,9 @@ import {
   type Mock,
 } from 'vitest';
 import * as Y from 'yjs';
-/* eslint-disable nen/import-boundaries -- S1 security tests drive feature internals directly (test-only, never shipped; D1) */
+/* eslint-disable nen/import-boundaries -- S1 security tests drive feature and app internals directly (test-only, never shipped; D1) */
+import { DEVICE_KEY_SPECS } from '@/app/services/device/keys';
+import { THEME_HINT_KEY, writeThemeHint, type StorageLike } from '@/app/theme/hydrateTheme';
 import {
   CLIP_MARKER_PATTERN,
   clipMarker,
@@ -1904,7 +1907,7 @@ describe('surface 4: custom paper templates refuse SVG and re-encode every image
 });
 
 // =============================================================================================================
-// Surface 12: colours, titles, tags and the theme hint (titles, tags and the hint are driven in e2e/s1-security)
+// Surface 12: colours, titles, tags and the theme hint (titles and tags are driven in e2e/s1-security)
 // =============================================================================================================
 
 const HOSTILE_COLOUR_STRINGS = [
@@ -2102,5 +2105,288 @@ describe('surface 12: colour validators', () => {
       }),
       { seed: 0x12c0, numRuns: 400 },
     );
+  });
+});
+
+// =============================================================================================================
+// Surface 12: the theme hint (public/theme-hint.js reads localStorage['nen.themeHint'] before the app boots)
+// =============================================================================================================
+
+const THEME_HINT_SOURCE = readSource('public/theme-hint.js');
+/** The page's storage, taken once: a test below makes the window's `localStorage` getter throw. */
+const HINT_STORAGE: Storage = localStorage;
+/** Stand-ins for the two `theme-color` metas of `index.html`. */
+const THEME_COLOR_METAS = [
+  ['(prefers-color-scheme: light)', '#000001'],
+  ['(prefers-color-scheme: dark)', '#000002'],
+] as const;
+const HOSTILE_THEME_HINTS: readonly (string | null)[] = [
+  null,
+  '',
+  'system',
+  'Dark',
+  'LIGHT',
+  ' dark',
+  'dark ',
+  'dark\n',
+  'dark\u0000',
+  '\u202edark',
+  '\uff44\uff41\uff52\uff4b',
+  'dark;',
+  'light; background:url(//evil.example/h)',
+  'dark" onload="window.__nenXssCanary=31',
+  '<script>window.__nenXssCanary=32</script>',
+  '"dark"',
+  '["dark"]',
+  '{"theme":"dark"}',
+  '__proto__',
+  'constructor',
+  'toString',
+  'null',
+  'undefined',
+  'javascript:window.__nenXssCanary=33',
+];
+
+interface ThemeHintRun {
+  /** Every DOM change in order: `tag attribute=value` for an attribute write, otherwise the node change. */
+  readonly changes: readonly string[];
+  /** Uncaught errors (each is reported as an `error` event on the window that ran the script). */
+  readonly errors: number;
+}
+
+/**
+ * Runs `source` (the shipped `public/theme-hint.js` by default) as the page does, as a classic script in the head
+ * next to the two `theme-color` metas, with `localStorage['nen.themeHint']` set to `stored` (`null`: absent). A
+ * MutationObserver on the whole document records every change; the head, `data-theme` and the key are put back.
+ */
+function runThemeHint(stored: string | null, source: string = THEME_HINT_SOURCE): ThemeHintRun {
+  const html = document.documentElement;
+  const savedHead = [...document.head.childNodes];
+  const savedTheme = html.getAttribute('data-theme');
+  document.head.replaceChildren(
+    ...THEME_COLOR_METAS.map(([media, content]) => {
+      const meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      meta.setAttribute('media', media);
+      meta.setAttribute('content', content);
+      return meta;
+    }),
+  );
+  html.removeAttribute('data-theme');
+  if (stored === null) HINT_STORAGE.removeItem(THEME_HINT_KEY);
+  else HINT_STORAGE.setItem(THEME_HINT_KEY, stored);
+  let errors = 0;
+  const onError = (event: Event): void => {
+    errors += 1;
+    event.preventDefault(); // handled, so jsdom does not print it as well
+  };
+  const targets = scriptWindows() as EventTarget[];
+  for (const target of targets) target.addEventListener('error', onError);
+  const observer = new MutationObserver(() => undefined);
+  observer.observe(document, {
+    attributes: true,
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  const script = document.createElement('script');
+  script.textContent = source;
+  try {
+    document.head.prepend(script); // jsdom runs an inline script on insertion, synchronously
+    script.remove();
+    const changes: string[] = [];
+    for (const record of observer.takeRecords()) {
+      const tag = record.target.nodeName.toLowerCase();
+      if (record.type === 'attributes') {
+        const name = record.attributeName ?? '';
+        changes.push(`${tag} ${name}=${String((record.target as Element).getAttribute(name))}`);
+      } else if (record.type === 'childList') {
+        const nodes = [...record.addedNodes, ...record.removedNodes];
+        if (nodes.some((node) => node !== script))
+          changes.push(`children of ${tag}: ${nodes.map((node) => node.nodeName).join(' ')}`);
+      } else {
+        changes.push(`text of ${String(record.target.parentNode?.nodeName)}`);
+      }
+    }
+    return { changes, errors };
+  } finally {
+    observer.disconnect();
+    for (const target of targets) target.removeEventListener('error', onError);
+    script.remove();
+    HINT_STORAGE.removeItem(THEME_HINT_KEY);
+    document.head.replaceChildren(...savedHead);
+    if (savedTheme === null) html.removeAttribute('data-theme');
+    else html.setAttribute('data-theme', savedTheme);
+  }
+}
+
+describe('surface 12: theme hint (public/theme-hint.js, nen.themeHint and appearance.theme)', () => {
+  it('the harness is live: it records attribute writes, new nodes and uncaught errors', () => {
+    const control = runThemeHint(
+      'dark',
+      "document.documentElement.setAttribute('data-x', 'control'); document.head.append(document.createElement('meta')); throw new Error('control');",
+    );
+    document.documentElement.removeAttribute('data-x');
+    expect(control).toEqual({
+      changes: ['html data-x=control', 'children of head: META'],
+      errors: 1,
+    });
+  });
+
+  it('a stored hint changes nothing unless it is exactly "light" or "dark", also over 600 fuzzed values', () => {
+    for (const stored of HOSTILE_THEME_HINTS) {
+      expect([label(stored), runThemeHint(stored)]).toEqual([
+        label(stored),
+        { changes: [], errors: 0 },
+      ]);
+    }
+    // One-character mutations of the two valid values: only an exact "light" or "dark" may apply.
+    const random = prng(0x7e3d);
+    const pool = Array.from('darklightDKL \n\u0000";\u200b\uff44');
+    const mismatches: string[] = [];
+    for (let i = 0; i < 300; i += 1) {
+      const chars = Array.from(random() < 0.5 ? 'dark' : 'light');
+      const at = Math.floor(random() * (chars.length + 1));
+      const ch = pool[Math.floor(random() * pool.length)] ?? 'x';
+      const op = random();
+      if (op < 0.5) chars[Math.min(at, chars.length - 1)] = ch;
+      else if (op < 0.8) chars.splice(at, 0, ch);
+      else chars.splice(at, 1);
+      const stored = chars.join('');
+      const run = runThemeHint(stored);
+      const valid = stored === 'light' || stored === 'dark';
+      if (run.errors !== 0 || run.changes.length !== (valid ? 3 : 0))
+        mismatches.push(label(stored));
+    }
+    expect(mismatches).toEqual([]);
+    const hintish = fc.string({
+      unit: fc.constantFrom(...Array.from('darklight DKL\n\u0000";')),
+      maxLength: 6,
+    });
+    fc.assert(
+      fc.property(fc.oneof(fc.string(), hintish), (stored) => {
+        const run = runThemeHint(stored);
+        const valid = stored === 'light' || stored === 'dark';
+        return run.errors === 0 && run.changes.length === (valid ? 3 : 0);
+      }),
+      { seed: 0x7e3e, numRuns: 300 },
+    );
+    expect(canary()).toBeUndefined();
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+  });
+
+  it('"light" and "dark" set data-theme and both theme-color metas, each to one fixed #RRGGBB', () => {
+    const colours: string[] = [];
+    for (const hint of ['light', 'dark'] as const) {
+      const run = runThemeHint(hint);
+      expect(run.errors).toBe(0);
+      expect(run.changes[0]).toBe(`html data-theme=${hint}`);
+      const metaColours = run.changes
+        .slice(1)
+        .map((change) => /^meta content=(.*)$/s.exec(change)?.[1]);
+      expect(metaColours).toHaveLength(2);
+      const [first, second] = metaColours;
+      expect([hint, isStrictHex(first, 6) && first === second]).toEqual([hint, true]);
+      colours.push(String(first));
+    }
+    // The values themselves are design tokens (D4a changes them), so only their shape is pinned here.
+    expect(new Set(colours).size).toBe(2);
+  });
+
+  it('blocked storage (a throwing getItem or localStorage getter) changes nothing and raises nothing', () => {
+    const blocked = (): never => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    const getItem = vi
+      .spyOn(Object.getPrototypeOf(HINT_STORAGE) as Storage, 'getItem')
+      .mockImplementation(blocked);
+    try {
+      expect(runThemeHint('dark')).toEqual({ changes: [], errors: 0 });
+      expect(getItem).toHaveBeenCalled();
+    } finally {
+      getItem.mockRestore();
+    }
+    const scriptWindow = scriptWindows().at(-1) as Window;
+    const getter = vi.spyOn(scriptWindow, 'localStorage', 'get').mockImplementation(blocked);
+    try {
+      expect(runThemeHint('light')).toEqual({ changes: [], errors: 0 });
+      expect(getter).toHaveBeenCalled();
+    } finally {
+      getter.mockRestore();
+    }
+    expect(runThemeHint('dark').changes[0]).toBe('html data-theme=dark');
+  });
+
+  it('appearance.theme parses to system, light or dark only, and only those reach the hint', () => {
+    const spec = DEVICE_KEY_SPECS['appearance.theme'];
+    const hostile: readonly unknown[] = [
+      ...HOSTILE_THEME_HINTS,
+      undefined,
+      0,
+      1,
+      true,
+      {},
+      ['dark'],
+      { toString: () => 'dark' },
+      Object('dark'),
+    ];
+    expect(hostile.filter((raw) => spec.parse(raw) !== 'system').map(label)).toEqual([]);
+    expect(['system', 'light', 'dark'].map((raw) => spec.parse(raw))).toEqual([
+      'system',
+      'light',
+      'dark',
+    ]);
+    fc.assert(
+      fc.property(fc.anything(), (raw) => {
+        const out = spec.parse(raw);
+        return out === (raw === 'light' || raw === 'dark' ? raw : 'system');
+      }),
+      { seed: 0x7e3f, numRuns: 500 },
+    );
+    const calls: string[] = [];
+    const recording: StorageLike = {
+      getItem: () => null,
+      setItem: (key, value) => {
+        calls.push(`set ${key}=${value}`);
+      },
+      removeItem: (key) => {
+        calls.push(`remove ${key}`);
+      },
+    };
+    for (const theme of ['light', 'dark', 'system'] as const) writeThemeHint(theme, recording);
+    expect(calls).toEqual([
+      'set nen.themeHint=light',
+      'set nen.themeHint=dark',
+      'remove nen.themeHint',
+    ]);
+    const full: StorageLike = {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException('Storage is full.', 'QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    };
+    expect(() => {
+      writeThemeHint('dark', full);
+      writeThemeHint('system', full);
+    }).not.toThrow();
+  });
+
+  it('the script reads one storage key and writes only through setAttribute, with no other sink', () => {
+    const code = THEME_HINT_SOURCE.replace(/\/\/.*$/gm, '');
+    expect(code.match(/\blocalStorage\b[^;]*/g)).toEqual([
+      `localStorage.getItem('${THEME_HINT_KEY}')`,
+    ]);
+    expect(code.match(/\.setAttribute\([^,]*/g)).toEqual([
+      ".setAttribute('data-theme'",
+      ".setAttribute('content'",
+    ]);
+    expect(
+      code.match(
+        /innerHTML|outerHTML|insertAdjacent|\.write(?:ln)?\(|\beval\b|\bFunction\b|setTimeout|setInterval|\.style\b|cssText|createElement|\blocation\b|\bimport\b|fetch|XMLHttpRequest|sendBeacon|\.src\b|href|cookie|postMessage|\bopen\(/g,
+      ),
+    ).toBeNull();
   });
 });
