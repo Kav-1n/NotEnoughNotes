@@ -477,6 +477,10 @@
   min-width: 0;
 }
 
+.sidebarBrand {
+  overflow-wrap: anywhere;
+}
+
 .navViews,
 .tree {
   display: flex;
