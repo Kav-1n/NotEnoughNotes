@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, openNotebook } from './support/editor.ts';
 import { expectFocusNotObscured, expectGeometryPass } from './support/geometry.ts';
@@ -470,12 +472,21 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     });
     const addWell = page.locator('[data-preset-kind="add"] > span').first();
     if (await addWell.isVisible().catch(() => false)) {
+      const saveShots = process.env.Q2_SHOTS === '1';
+      const shotsDir = path.join(process.cwd(), '.shots', 'Q2');
+      if (saveShots) fs.mkdirSync(shotsDir, { recursive: true });
       await setColorScheme(page, 'light');
       await settleTransitions(page);
       await expect(addWell).toHaveCSS('border-top-color', 'rgb(132, 138, 147)');
+      if (saveShots) {
+        await page.screenshot({ path: path.join(shotsDir, 'preset-ring-light.png') });
+      }
       await setColorScheme(page, 'dark');
       await settleTransitions(page);
       await expect(addWell).toHaveCSS('border-top-color', 'rgb(116, 120, 133)');
+      if (saveShots) {
+        await page.screenshot({ path: path.join(shotsDir, 'preset-ring-dark.png') });
+      }
       await setColorScheme(page, 'light');
       await settleTransitions(page);
     }
