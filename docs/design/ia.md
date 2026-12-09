@@ -285,7 +285,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `nav.settings` | `Settings` |
 | `nav.backToLibrary` | `Back to Library` |
 | `nav.backToAllNotebooks` | `All notebooks` |
-| `library.searchPlaceholder` | `Search notebooks, handwriting, PDFs…` |
+| `library.searchPlaceholder` | `Notes, ink, PDFs…` |
 | `library.newButton` | `New` |
 | `library.newNotebook` | `New notebook` |
 | `library.quickNote` | `Quick note` |
