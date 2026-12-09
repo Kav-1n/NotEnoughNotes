@@ -24,13 +24,13 @@
  * printed too. It counts V8's helper threads (concurrent GC, compilers) as well: an upper bound. One warm-up export
  * runs first (cold font files and document loads, printed); the budget is asserted on the median of the next five.
  *
- * Size (printed, not asserted: how realistic strokes fit PDF-2 is the coordinator's call). The last export is split
- * into image streams, font objects, pencil (the notebook exported again without its pencil strokes, which R9 puts
- * outside the budget) and the rest, which PDF-2 counts against 2 × the source PDF + 180 B per variable-width stroke
- * (ballpoint, fountain) + 60 B per uniform-width stroke (fineliner, highlighter). Then each pen writes 1,000 strokes on
- * four blank pages, as words (48 samples) and as letters (16 samples, one loop; the highlighter: long and short
- * swipes): its bytes per stroke are that file's size minus the same four pages' without strokes, and its path segments
- * per stroke are counted in the decoded content streams.
+ * Size (asserted against `PDF_SIZE_BUDGET`, PDF-2 as B7f measured it). The last export is split into image streams,
+ * font objects, pencil (the notebook exported again without its pencil strokes, which R9 puts outside the budget) and
+ * the rest, which PDF-2 counts against 2 × the source PDF + a budget per variable-width stroke (ballpoint, fountain)
+ * and per uniform-width stroke (fineliner, highlighter). Then each pen writes 1,000 strokes on four blank pages, as
+ * words (48 samples) and as letters (16 samples, one loop; the highlighter: long and short swipes): its bytes per
+ * stroke are that file's size minus the same four pages' without strokes, and its path segments per stroke are
+ * counted in the decoded content streams. The fineliner is probed at the notebook's 1.5 pt and at its default 2 pt.
  */
 import {
   PDFArray,
@@ -61,6 +61,7 @@ import {
 import { createTestServices, type TestServicesHandle } from '@/test/services';
 import { runPdfExport, type ExportWorkerPort, type RasterRunBox } from './client';
 import { createFontFiles, type FontFiles } from './fontFiles';
+import { PDF_SIZE_BUDGET, pdfSizeBudget } from './pdf/budget';
 import { buildExportPlan } from './plan';
 import type { ExportOptions } from './protocol';
 import { exportNotebookPdf, type NotebookPdf, type NotebookPdfDeps } from './session';
@@ -79,9 +80,6 @@ const RUN = {
 } as const;
 const EXPORT_OPTIONS: ExportOptions = { style: 'asShown', includeLines: true };
 
-/** PRD PDF-2 (A4 F9): 180 KB per 1,000 variable-width strokes and 60 KB per 1,000 uniform-width ones (1 KB = 1,000 B). */
-const VARIABLE_STROKE_BYTES = 180;
-const UNIFORM_STROKE_BYTES = 60;
 /** The per-pen size probes: 1,000 strokes of one pen on 4 blank pages. */
 const PROBE_STROKES = 1000;
 const PROBE_PAGES = 4;
@@ -267,6 +265,8 @@ const FOUNTAIN: Pen = { tool: TOOL.fountain, color: '#2b3a8cff', width: 2.5 };
 const FINELINER: Pen = { tool: TOOL.fineliner, color: '#1f6f50ff', width: 1.5 };
 const PENCIL: Pen = { tool: TOOL.pencil, color: '#4a4a4aff', width: 2 };
 const HIGHLIGHTER: Pen = { tool: TOOL.highlighter, color: '#ffe066ff', width: 16 };
+/** The fineliner at the pens' default width (the engine's `DEFAULT_PEN_STYLE`), a size probe only. */
+const FINELINER_DEFAULT: Pen = { ...FINELINER, width: 2 };
 /** The pen of a line of handwriting, with its share. */
 const LINE_PENS: readonly (readonly [number, Pen])[] = [
   [0.55, BALLPOINT],
@@ -275,26 +275,38 @@ const LINE_PENS: readonly (readonly [number, Pen])[] = [
   [0.05, PENCIL],
   [0.05, HIGHLIGHTER],
 ];
-/** The pens of the size probes, by name. */
-const PROBE_PENS: readonly { readonly name: string; readonly pen: Pen }[] = [
+/** The notebook's pens, by name. */
+const NAMED_PENS: readonly { readonly name: string; readonly pen: Pen }[] = [
   { name: 'ballpoint', pen: BALLPOINT },
   { name: 'fountain', pen: FOUNTAIN },
   { name: 'fineliner', pen: FINELINER },
   { name: 'highlighter', pen: HIGHLIGHTER },
   { name: 'pencil', pen: PENCIL },
 ];
+/** The pens of the size probes: the notebook's, and the fineliner at its default width. */
+const PROBE_PENS: readonly { readonly name: string; readonly pen: Pen }[] = [
+  ...NAMED_PENS,
+  { name: 'fineliner 2 pt', pen: FINELINER_DEFAULT },
+];
 const TOOL_NAMES: ReadonlyMap<ToolCode, string> = new Map(
-  PROBE_PENS.map(({ name, pen }) => [pen.tool, name]),
+  NAMED_PENS.map(({ name, pen }) => [pen.tool, name]),
 );
 
 /**
- * PDF-2's bytes per stroke of a tool: variable width (the ballpoint's pressure, the fountain's nib angle), uniform
- * width (the fineliner; the highlighter's chisel, which pressure never widens), or null for the pencil (R9: outside
- * the budget).
+ * A tool's PDF-2 family: variable width (the ballpoint's pressure, the fountain's nib angle), uniform width (the
+ * fineliner; the highlighter's chisel, which pressure never widens), or null for the pencil (R9: outside the budget).
  */
+function strokeFamily(tool: ToolCode): 'variable' | 'uniform' | null {
+  if (tool === TOOL.ballpoint || tool === TOOL.fountain) return 'variable';
+  if (tool === TOOL.fineliner || tool === TOOL.highlighter) return 'uniform';
+  return null;
+}
+
+/** PDF-2's bytes per stroke of a tool (`PDF_SIZE_BUDGET`), or null outside the budget. */
 function strokeBudget(tool: ToolCode): number | null {
-  if (tool === TOOL.ballpoint || tool === TOOL.fountain) return VARIABLE_STROKE_BYTES;
-  if (tool === TOOL.fineliner || tool === TOOL.highlighter) return UNIFORM_STROKE_BYTES;
+  const family = strokeFamily(tool);
+  if (family === 'variable') return PDF_SIZE_BUDGET.variableStrokeBytes;
+  if (family === 'uniform') return PDF_SIZE_BUDGET.uniformStrokeBytes;
   return null;
 }
 
@@ -940,13 +952,27 @@ function count(value: number): string {
   return value.toLocaleString('en-US');
 }
 
+/** A size probe's bytes per stroke, with its budget (null: outside it). */
+interface ProbeSize {
+  readonly label: string;
+  readonly bytes: number;
+  readonly budget: number | null;
+}
+
+/** What `printSize` measured: the export's counted part and its budget, and the per-pen probes. */
+interface SizeReport {
+  readonly counted: number;
+  readonly budget: number;
+  readonly probes: readonly ProbeSize[];
+}
+
 /** Prints the export's PDF-2 split and the per-pen probes (the notebook loses its pencil strokes). */
 async function printSize(
   services: Services,
   fonts: FontFiles,
   seeded: Seeded,
   bytes: Uint8Array,
-): Promise<void> {
+): Promise<SizeReport> {
   const parts = await composition(bytes);
   for (const { page, strokeId: id } of seeded.pencil) page.deleteStroke(id, 'local');
   const withoutPencil = await pdfBytes(await exportPdf(services, fonts, seeded.notebookId));
@@ -955,18 +981,18 @@ async function printSize(
   let variable = 0;
   let uniform = 0;
   for (const [tool, strokes] of seeded.tools) {
-    const perStroke = strokeBudget(tool);
-    if (perStroke === VARIABLE_STROKE_BYTES) variable += strokes;
-    else if (perStroke === UNIFORM_STROKE_BYTES) uniform += strokes;
+    const family = strokeFamily(tool);
+    if (family === 'variable') variable += strokes;
+    else if (family === 'uniform') uniform += strokes;
   }
-  const budget =
-    2 * seeded.sourceBytes + VARIABLE_STROKE_BYTES * variable + UNIFORM_STROKE_BYTES * uniform;
+  const budget = pdfSizeBudget(seeded.sourceBytes, variable, uniform);
   console.info(
     `[bench] PDF-2 size: file ${kib(bytes.byteLength)} = images ${kib(parts.images)} + font objects ` +
       `${kib(parts.fonts)} + pencil ${kib(pencil)} (${count(seeded.pencil.length)} strokes, outside the budget) + ` +
-      `counted ${kib(counted)}; budget ${kib(budget)} = 2 × source ${kib(seeded.sourceBytes)} + ` +
-      `${String(VARIABLE_STROKE_BYTES)} B × ${count(variable)} variable-width + ${String(UNIFORM_STROKE_BYTES)} B × ` +
-      `${count(uniform)} uniform-width strokes; counted = ${(counted / budget).toFixed(2)} × budget`,
+      `counted ${kib(counted)}; budget ${kib(budget)} = ${String(PDF_SIZE_BUDGET.sourceFactor)} × source ` +
+      `${kib(seeded.sourceBytes)} + ${String(PDF_SIZE_BUDGET.variableStrokeBytes)} B × ${count(variable)} ` +
+      `variable-width + ${String(PDF_SIZE_BUDGET.uniformStrokeBytes)} B × ${count(uniform)} uniform-width strokes; ` +
+      `counted = ${(counted / budget).toFixed(2)} × budget`,
   );
 
   const random = mulberry32(0x5eed);
@@ -980,6 +1006,7 @@ async function printSize(
       'pages without strokes, per stroke: bytes in the file (raw: in the content streams before Flate), path ' +
       'segments and subpaths',
   );
+  const probes: ProbeSize[] = [];
   for (const { name, pen } of PROBE_PENS) {
     const perStroke = strokeBudget(pen.tool);
     const cells: string[] = [];
@@ -995,6 +1022,7 @@ async function printSize(
       const stroke = per(probe.byteLength - blank.byteLength);
       const label =
         pen.tool === TOOL.highlighter ? `${shape.swipe.toFixed(0)} pt swipes` : shape.name;
+      probes.push({ label: `${name} ${label}`, bytes: stroke, budget: perStroke });
       cells.push(
         `${label} (${String(shape.samples)} samples) ${stroke.toFixed(0)} B` +
           (perStroke === null ? '' : ` = ${(stroke / perStroke).toFixed(2)} × budget`) +
@@ -1007,6 +1035,7 @@ async function printSize(
       perStroke === null ? 'outside the budget, R9' : `budget ${String(perStroke)} B`;
     console.info(`[bench]   ${name} (${budgetLabel}): ${cells.join('; ')}`);
   }
+  return { counted, budget, probes };
 }
 
 interface Sample {
@@ -1071,13 +1100,16 @@ describe('PDF export (PRD §7.1, PDF-2)', () => {
         );
         const reopened = await PDFDocument.load(bytes);
         const pageCount = reopened.getPageCount();
-        await printSize(services, fonts, seeded, bytes);
+        const size = await printSize(services, fonts, seeded, bytes);
 
         expect(result.latency.mean).toBeGreaterThan(0);
         expect(measured).toHaveLength(ITERATIONS);
         expect(last?.skipped).toBe(0);
         expect(pageCount).toBe(SOURCE_PAGES + TEMPLATE_PAGES);
         expect(cpuMedian).toBeLessThanOrEqual(EXPORT_BUDGET_MS);
+        expect(size.counted).toBeLessThanOrEqual(size.budget);
+        const overBudget = size.probes.filter((p) => p.budget !== null && p.bytes > p.budget);
+        expect(overBudget).toEqual([]);
       } finally {
         await handle.dispose();
       }

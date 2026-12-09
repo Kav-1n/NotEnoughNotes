@@ -10,6 +10,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { HTTP_SECURITY_HEADERS } from '../scripts/csp.ts';
+import { pdfSizeBudget } from '../src/features/export/pdf/budget.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openNotebook, strokeCount } from './support/editor.ts';
 import { fingerSequence, fingerTap } from './support/fingers.ts';
@@ -1127,11 +1128,11 @@ test.describe('[PDF-2] export', () => {
     expect(summary.pages[0]?.images).toBe(0);
     expect(summary.pages[0]?.paths ?? 0).toBeGreaterThanOrEqual(6);
 
-    // PRD PDF-2: at most 2 × the source + 180 B per variable-width stroke + 60 B per uniform-width stroke (180 KB and
-    // 60 KB per 1,000), font subsets and images excluded.
+    // PRD PDF-2 (`PDF_SIZE_BUDGET`, B7f): at most 2 × the source + the budget of six variable-width strokes (the
+    // ballpoint) and one uniform-width stroke (the highlighter), font subsets and images excluded.
     const source = pdfFixtureBytes('links.pdf').length;
     const counted = first.bytes.length - summary.fontObjectBytes - summary.imageBytes;
-    const budget = 2 * source + 6 * 180 + 1 * 60;
+    const budget = pdfSizeBudget(source, 6, 1);
     process.stdout.write(
       `[B7] export size: total ${String(first.bytes.length)} B, fonts ${String(summary.fontObjectBytes)} B, images ${String(summary.imageBytes)} B, counted ${String(counted)} B, budget ${String(budget)} B (source ${String(source)} B)\n`,
     );
