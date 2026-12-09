@@ -9,6 +9,14 @@ import { expect, test, type Page, type TestInfo } from './support/test.ts';
 
 const UNLOAD_STASH_PREFIX = 'nen.unloadStash.v1.';
 
+/**
+ * What a fetch the browser starts while the context is offline logs: Chromium's network error, or WebKit's (a lazy
+ * chunk such as the thumbnails one, which the first visit loads from the network before the service worker controls
+ * the page; webkit-portrait, 2026-12-09).
+ */
+const OFFLINE_LOAD_ERROR =
+  /^Failed to load resource: (?:net::ERR_INTERNET_DISCONNECTED|WebKit encountered an internal error)$/;
+
 interface BrowserPwaInstrumentation {
   readonly skipWaitingSent: number;
   readonly reloads: number;
@@ -174,8 +182,10 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
   test('[SYNC-1][SYNC-2] offline/online flip and IDB fault recovery preserve committed strokes', async ({
     context,
     page,
+    errorGuard,
   }, testInfo) => {
     q3ProjectsOnly(testInfo);
+    errorGuard.allowConsoleError(OFFLINE_LOAD_ERROR);
     await openEditor(page);
     const viewport = page.locator('.viewport');
 
