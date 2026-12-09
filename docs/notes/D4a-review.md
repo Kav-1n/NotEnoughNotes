@@ -1,4 +1,4 @@
-VERDICT: PASS (re-check 1)
+VERDICT: PASS (re-check 2)
 
 # D4a review: D4 apply part A, tokens, Inter and design docs
 
@@ -443,6 +443,9 @@ the spec itself expects (its likely follow-ups); they are not guards that cannot
 Updated by re-check 1 (2026-12-09): the `theme-hint.js` line and the ratio line are removed (fixed in `a0d2474` and
 `0e692c6`); the `icon-sheet.ts` line (nit 12) is new.
 
+Updated by re-check 2 (2026-12-09): the two CP-19 follow-up lines are removed (done this round); the Find bar line
+(#13) is new, and the nit 9 line notes that the order changed again in the CP-19 shot sets.
+
 - (D4a) `e2e/d4a-tokens.spec.ts:221–263` checks only the computed `font-family`, so it passes if the Inter face fails
   to load; assert the FontFace `status` after `document.fonts.ready` (not `document.fonts.check`). D4d.
 - (D4a) `e2e/d4a-tokens.spec.ts:265–329` reads only the first wordmark lockup; the hero mark (20px, `--shadow-md`,
@@ -463,14 +466,12 @@ Updated by re-check 1 (2026-12-09): the `theme-hint.js` line and the ratio line 
   (`#f8f7fc` / `#191820` app, `#ffffff` / `#222129` surface, `#d6d2e3` / `#322f3f` borders); nothing runs it, so
   the next icon sheet would show glyphs on the old chrome. Take the values from `THEME_COLORS`. D4c or a G task.
 - (D4a) `e2e/d4-shots.spec.ts:105–107` seeds cards that tie on "Last edited", so the card order changes between runs
-  and between shot sets; seed distinct timestamps. D4d.
+  and between shot sets (again in the CP-19 sets); seed distinct timestamps. D4d.
 - (D4a) `docs/design/screens/01-library.md:20–21` gives a 24 pt main gutter (312 / 292 pt), but `.main` pads with
   `--size-edge-band` 20px (`src/app/library/Library.module.css:22`). D4b.
-- (D4a) After CP-19, B8's `--nen-audio-banner-top` and `--nen-editor-bottom-clearance` (set in
-  `src/features/audio/ui/bottomClearance.ts:34,46`) go into `RUNTIME_SET_VARS`, not `KNOWN_UNDEFINED`, and the
-  `docs/design/ia.md` S12 / S13 / S13b conflict with B8 is resolved by keeping both sides. D4a merge-main follow-up.
-- (D4a) After CP-19, check that `src/design/frozenPalette.fixture.json` still matches the feature-complete tree
-  unchanged, and re-take the before set. D4a merge-main follow-up.
+- (D4a) `e2e/b10-search.spec.ts:1094–1103` checks only `backdrop-filter: none` with Reduce Transparency on, which
+  holds in every state since D4a, so a theme change that drops RT passes (#13); assert `data-reduce-transparency`
+  after `setReduceTransparency(page, true)` and after `settleTransitions` in the loop (fix checked). D4d or B10.
 - (D4a) Inter replaces SF Pro as the UI face on iPad: check the cold-boot font swap and label widths at 320 pt and in
   Split View (for example the Pen options segmented labels, `docs/KNOWN_ISSUES.md:334`). H1.
 
@@ -747,3 +748,308 @@ One command at a time, under `nice -n 10` and `timeout`, with `E2E_PORT=5910` an
   the commit.
 - At the end I delete `/tmp/nen-d4arc1` (logs, the grep scripts and their outputs, the start-state files) and nothing
   else.
+
+## Re-check 2 (2026-12-09)
+
+Re-checker: Antigravity, Claude Opus 5.5 (the original reviewer). Fixer: gemini-4-neon. Head `9a13438` (tree
+`5c9fcad`) on `Kav-1n/d4a-tokens`; this round is `git log --first-parent 83533b2..9a13438`, the post-CP-19
+follow-up. Worktree `d4a-tokens`, port 5910, 06:30 to about 07:15 UTC, server load 52 to 69. Brief: the
+coordinator's re-check 2 dispatch, checked against "Post-CP-19 Follow-Up" in `docs/notes/D4a.md` (:209–287).
+
+**Verdict: PASS (re-check 2).** 0 blockers, 0 majors, 1 minor (new, #13), 0 nits.
+
+- The CP-19 merge is resolved correctly, B8's two runtime vars are listed and guarded, and Ruling 12 holds on the
+  merged tree: no assertion in `e2e/` or `src/` pins a replaced chrome value, so train 10's full CI has no D4a
+  leftover to trip over.
+- Of the four gate failures, three are fixed and one is a load flake; all four pass on the head. The 11 shot pairs
+  show D4a's neutral chrome with ink and paper pixel-identical, and the branch merges cleanly with main and the open
+  train 10 branches.
+- New minor #13 (R2.10): since D4a, the Reduce Transparency (RT) half of b10's Find bar test cannot fail. The bar
+  looks the same with RT on and off, so a mutant that drops RT on a system theme change passes every test on the
+  head, while on the pre-D4a base it fails b10. The fix is two assertion lines, and I checked it (R2.9 rows 22–24).
+- Nit 9 (card order) recurs in the CP-19 shot sets. §12 is updated.
+
+### R2.1 Head, range and start state
+
+- `git status --short` at the start: empty. The round has six commits and two merges (times UTC, 2026-12-09):
+
+| Commit | Time | Subject | Note step |
+|---|---|---|---|
+| `b844aab` | 03:23:27 | merge: CP-19 candidate (3e87139) into D4a | 1 |
+| `953dc6d` | 03:25:35 | test(design): add B8 runtime CSS vars and confirm KNOWN_UNDEFINED at 3e87139 (+3 / −1) | 2 |
+| `fd15041` | 03:26:10 | test(e2e): update dark body --bg-app assertion in b7-pdf.spec.ts for D4a (+1 / −1) | 4 |
+| `d7ba0fc` | 03:49:07 | wip(d4a): pause for VM shutdown with post-CP-19 wind-down state (note only, +45) | – |
+| `a49d1ef` | 06:08:54 | test(e2e): update FindBar opaque backdrop-filter assertion in b10-search.spec.ts for D4a (+4 / −1) | 4, 7 |
+| `7de2698` | 06:12:05 | test(e2e): target empty-state heading for No matches assertions in b10-search.spec.ts (+2 / −2) | 4, 7 |
+| `a2797f6` | 06:22:30 | merge: integrate CP-19 recorded main (6091088) into d4a-tokens | 8 |
+| `9a13438` | 06:28:20 | docs(notes): record D4a post-CP-19 gate, main merge, and verification results (note only, +56 / −17) | 7, 8 |
+
+- Outside the two merges, the round changes only `src/design/cssVars.test.ts`, `e2e/b7-pdf.spec.ts`,
+  `e2e/b10-search.spec.ts` and `docs/notes/D4a.md`. `git diff --stat 83533b2 9a13438` on `src/design`,
+  `src/app/theme`, `public/theme-hint.js`, `src/ui/brand` and the design token docs shows only `cssVars.test.ts`;
+  `tokens.css`, `tokens.ts` and the fixture did not move.
+
+### R2.2 Check 1: the CP-19 merge (`b844aab`)
+
+- `git show --remerge-diff b844aab` touches only `docs/design/ia.md`, where it removes the 5 conflict-marker and
+  duplicate lines. No other file in the merge has a hand edit.
+- The resolution keeps D4a's S12 row ("Quiet opaque chrome `SafetyBanner`"), B8's S13 row ("persisted on this
+  device only…") and B8's new S13b row. It drops B8's S12 row and D4a's S13 row, both equal to the base. A row-level
+  script over the base `63cc156`, ours `83533b2`, theirs `3e87139`, the merge and the head (20 rows: S1–S19 and
+  S13b) confirms it: diff(ours → merge) equals diff(base → theirs), and diff(theirs → merge) equals
+  diff(base → ours). So each side's change is kept once and nothing else moved. `ia.md` is unchanged after the merge.
+- `THIRD_PARTY_LICENSES.md` and `vite.config.ts` merged right: `git diff 3e87139 b844aab` on each equals D4a's own
+  `63cc156..83533b2` change. The licences keep Inter as the primary UI face (:47) and B10's minisearch 7.2.0 (:37),
+  onnxruntime-web 1.31.1 (:38) and TrOCR / ORT Web (:5, :84, :85, :87). `vite.config.ts` keeps D4a's `#F9FAFB`
+  manifest colours (:220–221) and B10's `defaultClientConditions`, `onnxruntime-web-use-extern-wasm` and
+  `cacheWillUpdate`. Neither file changes after the merge.
+- The second merge, `a2797f6` (main `6091088`), is clean: its `--remerge-diff` is empty. Main's commits since
+  `3e87139` (`f50f847`, `ad1a7a1`, `968a877`, `6091088`) touch four E2E specs (b13 settings, b3e, gestures-keyboard
+  and u2-presets; +37 / −6) and coordinator docs, and no `src/` file, as the note says (`docs/notes/D4a.md:258`).
+
+### R2.3 Check 2: B8's runtime vars (`953dc6d`)
+
+- B8 sets two custom properties from TypeScript, both in `src/features/audio/ui/bottomClearance.ts`:
+  `--nen-audio-banner-top` (set at :42, removed at :36 and :44) and `--nen-editor-bottom-clearance` (set at :54,
+  removed at :37 and :56). Their readers fall back to `0px` (`Audio.module.css:20`, `:29`;
+  `Overlays.module.css:384`).
+- `953dc6d` adds both to `RUNTIME_SET_VARS` (`src/design/cssVars.test.ts:16–17`), which now holds 12 names. They
+  are exactly the names that `src/` sets at runtime (`style.setProperty`, the `colorVars` / `colorAttr` helpers and
+  the `Popover.tsx:128`, `:137` style object): none is missing and none is extra.
+- Mutants: deleting `:16`, then `:17`, each fails the test at `cssVars.test.ts:109:24`, which names the reader
+  (`Audio.module.css: --nen-audio-banner-top`, `Overlays.module.css: --nen-editor-bottom-clearance`; R2.9 row 15).
+- `KNOWN_UNDEFINED` (:24) still lists 6 files and 22 names, and its comment now cites the CP-19 base `3e87139`
+  (:21). B8's names are not in it, as §12 asked.
+- `src/design/frozenPalette.test.ts` passes on the head with the fixture unedited (R2.9 row 3), as Step 3 says.
+
+### R2.4 Check 3: Ruling 12 on the merged tree
+
+- **Old values:** the R1.3 parse of `src/design/tokens.css`, `63cc156` against the head: 114 declarations changed
+  value, 12 were added and none were removed. Their old values give 54 colour literals (R1.3 counted 40; this run
+  also counts the changed alpha forms) and nine non-colour changes: `--font-ui` (Inter first), `--glass-backdrop`
+  (blur to `none`, in the light block and both dark blocks) and five radii (`2xl` 26 → 10, `xl` 20 → 10, `lg`
+  16 → 10, `md` 12 → 8, `sm` 8 → 6 px).
+- **Search:** the R1.3 paths on the head, 1295 tracked files: 189 hits in 54 files. 157 hits in 45 files are lines
+  that R1.3 already classified (the same text at `5b28d67`). The 32 new hits all arrived with train 9, and all are
+  page content:
+
+| Class | Where | Verdict |
+|---|---|---|
+| Ink `#191820` / `#191820ff` (16) | `e2e/support/handwriting.ts:121`; `src/app/editor/elements/elements.test.tsx:26`, `:310`, `:512`; `src/engine/elements/elements.test.ts:68`, `:188`, `:204`, `:318–320`; `src/features/export/backup/elementsBackup.test.ts:49`, `:285`; `src/features/export/pdfExport.test.ts:187`, `:199`, `:208`; `pdfExport.bench.ts:264` | frozen ink, OK |
+| Text and ink runs in export plans (11) | `src/features/export/client.test.ts:90`, `:592` (`rgba(25, 24, 32, 0.5)`, the same ink at half alpha); `plan.test.ts:220`, `:242`, `:265`, `:293`, `:574`; `pdfExport.test.ts:151`, `:682`; `pdfExport.bench.ts:534`, `:549` | content on paper, OK |
+| Dark paper `#222129` (5) | `src/features/export/client.test.ts:56`; `src/features/export/pdf/build.test.ts:99`, `:253`, `:312`, `:443` | frozen paper, OK |
+
+- **Train 9's added lines** (`63cc156..3e87139`): 33 hits, the 32 above and `e2e/b7-pdf.spec.ts:825`, the only
+  chrome assertion. `fd15041` sets it to `rgb(16, 16, 17)`, dark `--bg-app` `#101011` (`tokens.css:347`, `:425`),
+  and it passes on the head (R2.9 row 10).
+- **Non-colour values:** every `backdrop-filter` assertion in `e2e/` expects `none` (b3e `:553`, `:600`; u1 `:178`;
+  b10 `:1098`, `:1102`, `:1107`), `e2e/pwa-shell.spec.ts:96–114` already uses D4a's values, and the radius and font
+  checks in `b5-text` (:313–319) and `b6-images` (:309–337) do not read D4a tokens.
+- **Result: no leftover** apart from frozen ink and paper. No assertion on the head pins a replaced chrome value, so
+  train 10's full CI has none to trip over. The comment at `e2e/b3e-elements.spec.ts:518` still cites
+  `tokens.css:614`, which is now :619 (cosmetic; not counted).
+
+### R2.5 Check 4: the Find bar and the heading locators (`a49d1ef`, `7de2698`)
+
+- **Opaque in both states, per D4a's docs:** `docs/design/tokens.md` §3 (:167–176: `--glass-bg` `#FCFCFC` /
+  `#202025` at alpha 1 with and without RT, `--glass-backdrop` `none` everywhere) and §3.1 (:182, :189),
+  `docs/task-specs/D4a.md:85` and `docs/design/components.md:34–43`. FindBar draws with those tokens
+  (`src/features/search/ui/FindBar.module.css:24–28`; RT rules at :72–87). In `tokens.css`, `--glass-rt-bg` equals
+  `--glass-bg` and `--glass-rt-border` equals the `--glass-border` colour (light :105–110, dark :400–405 and
+  :478–483). So the bar's computed style is the same with RT on and off, and only `<html data-reduce-transparency>`
+  tells the states apart. RT still changes other surfaces: it removes the inner highlight and switches
+  `--border-glass` and the scrim (`tokens.css:632–639`).
+- **The new assertion:** `a49d1ef` replaces `not.toHaveCSS('backdrop-filter', 'none')`, which D4a made false, with
+  three checks after RT is turned off: the attribute is gone (`b10-search.spec.ts:1105`), `backdrop-filter` is
+  `none` (:1107) and the background is `rgb(252, 252, 252)` (:1108, light `--glass-bg` `#fcfcfc`). All three match
+  the docs. Mutant M1, in which RT cannot be turned off (`applyTheme.ts:25`), fails it at `1105:42` (row 16).
+- **RT not reaching the page:** the new assertion does not catch this. Mutant M2, in which the attribute is never
+  set (`applyTheme.ts:22`), passes b10's Find bar test. b13 (`e2e/b13/settings.spec.ts:145:40`) and two unit tests
+  (`src/app/shell.test.tsx:59:81`, `src/app/settings/themePersistence.test.ts:73:83`) catch it (row 17). So the
+  suite still guards this path, but b10 no longer does.
+- **RT surviving a system theme change:** nothing guards it on the head. Mutant M3 makes `onMediaChange`
+  (`applyTheme.ts:94–98`) re-apply the theme with RT `false`. It passes Vitest, b10 and b13 (row 18). On the base
+  `3e87139`, whose `applyTheme.ts` is identical, the control passes and M3 fails b10 at `1102:33` with
+  `Received: "blur(22px) saturate(1.7)"` (rows 19 and 20). D4a's opaque panel therefore made the RT-on loop
+  (:1097–1103) vacuous: it checks only `backdrop-filter: none`, which now holds in every state. `a49d1ef` fixed only
+  the RT-off half. This is new minor #13 (R2.10).
+- **Did a glass surface lose its only test?** For its look, no: the Find bar's material is pinned at :1107–1108,
+  `e2e/d4a-tokens.spec.ts` checks the material tokens with the RT attribute set directly (:145, :207), and the
+  other backdrop checks (b3e, u1) still expect `none` under RT. The one behaviour that lost its only test is RT
+  surviving a theme change (#13).
+- **Heading locators (`7de2698`):** the gate's `:1264` failure (now `:1267`) was a strict-mode violation:
+  `getByText('No matches for "world"')` matched both the empty-state `<h2>` and the `role="status"` live region.
+  `getByRole('heading', { name })` matches only the `<h2>`, with the same text (`library.emptySearchTitle`,
+  `'No matches for "{query}"'`, `src/ui/strings/en.ts:62`). The `:1212` locator ("qzxjv") passed at the gate and
+  is changed the same way. Both tests pass on the head (row 11). Neither sets `exact: true`, so the name match is a
+  case-insensitive substring, the same rule `getByText` used before. I do not count this.
+
+### R2.6 Check 5: the gate log
+
+- `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4a-tokens-20261209-044546.log` (3273 lines): ticket 5,
+  in slot 2 from 05:36:36, last written at 06:07. The command was a `&&` chain under `timeout 10800 sh -c`, not
+  `npm run ci`. It ran on `d7ba0fc`, whose code equals `fd15041`; I infer this from the timing and from the two
+  b10 failures, which match the lines before `a49d1ef`.
+- It ran every `npm run ci` stage (`scripts/ci.ts:36–69`), in a slightly different order. Each stage before E2E
+  passed: format, lint, typecheck (4 projects), tokens 320/320 (:382), `test:coverage` 368 files and 4359 tests
+  (:1089–1090), build 388 entries (:2315), `check:dist` 387 files (:2323), `check:bundle` 192.8 KB / 223.4 KB /
+  9.89 MB, `check:deps` 597 packages (105 runtime), audit with 0 production vulnerabilities (4 moderate, dev only),
+  and `build:e2e` 408 entries (:2796).
+- E2E ran on chromium-landscape only, while `npm run ci` runs `playwright test` on all 8 projects: 332 tests,
+  "4 failed, 16 skipped, 312 passed (13.2m)" (:3267–3273). The four failures match the note
+  (`docs/notes/D4a.md:252–256`):
+
+| Gate failure | At | Disposition | On the head |
+|---|---|---|---|
+| `e2e/b10-search.spec.ts:1026` [SRCH-1] Find bar | `1105:35`, `not.toHaveCSS('backdrop-filter', 'none')` | Ruling 12, `a49d1ef` | passes (row 11); see #13 |
+| `e2e/b10-search.spec.ts:1251` [SRCH-2] [SEL-3] | `1264:58`, strict mode, two elements | `7de2698` | passes (row 11) |
+| `e2e/gestures-keyboard.spec.ts:208` [GEST-4][HIST-1] | `220:73`, 'Undid stroke' not attached within 15 s | load flake | 8 passed, 1 skipped at load 52 (row 13) |
+| `e2e/u2-presets.spec.ts:57` [TOOL-2] | `209:5`, axe `[moderate] region` on the tip toast | `ad1a7a1`, via `a2797f6` | 4 passed (row 14) |
+
+- The coordinator ruled that no second gate is needed and that train 10's full CI is the merge gate
+  (`docs/notes/D4a.md:257`).
+
+### R2.7 Check 6: the 11 screenshot pairs
+
+- `.shots/D4/before/` (taken on `3e87139` at 03:27) against `.shots/D4/after-d4a-cp19/` (`fd15041`, 03:45). Each
+  pair has equal sizes (2360×1640, 2048×1536, 1640×2360 or 640×1600) and RGB pixels. No image library is
+  installed, so I compared them with a small zlib-based PNG decoder of my own:
+
+| Shot | Changed pixels |
+|---|---|
+| editor-light | 19.4% |
+| editor-dark | 21.7% |
+| editor-light-320x800 | 59.4% |
+| tool-options | 36.3% |
+| library-light-1180 | 90.6% |
+| library-light-1024 | 91.1% |
+| library-light-820 | 92.1% |
+| library-dark | 90.8% |
+| library-drawer | 98.8% |
+| sheet-light | 95.4% |
+| sheet-dark | 95.5% |
+
+- **Ink and paper:** in editor-light and editor-dark, every one of the 9102 Obsidian `#191820` pixels in the after
+  shot sits at the same place in the before shot. The before shots have 11099 and 9976 such pixels; the extra ones
+  are old chrome text. Paper, rules and margin are unchanged.
+- **Viewed:** library-light-1180, tool-options, sheet-dark, editor-dark and editor-light-320x800. Only the neutral
+  greys, the opaque islands and panels, lighter shadows, the smaller card radius and the neutral scrim change
+  (`rgba(25, 24, 32, 0.32)` to `rgba(17, 17, 20, 0.2)`, `docs/design/tokens.md:189`). At 320 pt the island no
+  longer shows ink through it, as specified. The accent buttons (`#7151B8` / `#BCA5F2`), the `bg.selected`
+  lavender and the pill islands stay. The Pen options "Ballpoint" overlap is in both sets (known,
+  `docs/KNOWN_ISSUES.md:330`).
+- **Train 9 against D4a:** in the editor and tool-options shots the two changes commute. Train 9 alone changes
+  2.37% / 3.13% of editor-light / editor-dark, in the toolbar band; on top of D4a it changes 1.00% / 1.31%, in the
+  same band (B7's Export/Share button, `docs/notes/D4a.md:233`). editor-light-320x800 changes 0.00% both ways, and
+  tool-options 11.60% and 6.72%, in the toolbar band and the popover.
+- **Nit 9 recurs:** the five library cards that tie on "Last edited" come out in a different order in each of the
+  four sets (cover colours sampled at the seven card centres; Seminar Readings stays first and MATH 204 last). So
+  the library and sheet pairs cannot be compared card by card, and their train 9 deltas (15.0–30.6% without D4a,
+  21.7–40.2% with it, over the same boxes) come from the order, not from train 9 content. §12's nit 9 line stands.
+
+### R2.8 Check 7: composition (nothing resolved)
+
+Refs as of about 07:00 UTC; each one merged with the head by `git merge-tree --write-tree`.
+
+| Target | Ref | Merge base | Exit | Result |
+|---|---|---|---|---|
+| `Kav1n/feat-notenoughnotes-ipad-app` | `ecaac20` | `6091088` | 0 | differs from the head only in four coordinator docs (`ecaac20`, 06:51) |
+| `Kav-1n/q3-faults` | `e6bee1e` | `5e0bc0d` | 1 | `docs/KNOWN_ISSUES.md` only (`package.json` auto-merges); q3 conflicts there with main as well |
+| `Kav-1n/b7f-pdf-size` | `eaf3a7a` | `6091088` | 0 | none |
+| `Kav-1n/q1-perf` | `e049228` | `6091088` | 0 | none |
+| `Kav-1n/s1-security` | `b0a24a9` | `3e87139` | 0 | none |
+| `Kav-1n/t9a-anothertab` | `503bdba` | `6091088` | 0 | none |
+| `Kav-1n/t10b-elements` | `5ac2d51` | `6091088` | 0 | none |
+| `Kav-1n/t10c-tests` | `c902098` | `6091088` | 0 | none |
+| `Kav-1n/d4b-library`, `Kav-1n/d4c-editor` | `d897c0b`, `a523b57` | `9a13438` | 0 | both build on this head |
+
+- The lines these branches add hold no old chrome value apart from frozen ink (`src/test/bench/fixtures.ts:57` in
+  q1-perf) and frozen paper (`src/features/export/pdf/centreline.test.ts:135` in b7f), and no `backdrop-filter`,
+  blur, radius or font assertion.
+
+### R2.9 Checks (on `9a13438` unless the row says otherwise)
+
+One command at a time, under `nice -n 10` and `timeout`, with `E2E_PORT=5910` and `E2E_WORKERS=2`. `$P` is
+`npx playwright test --project=chromium-landscape --workers=2`. No queued run and no `npm run ci`.
+
+| # | Command | Exit | Output tail |
+|---|---|---|---|
+| 1 | `npm run typecheck` | 0 | `All 4 TypeScript projects passed.` (50 s) |
+| 2 | `npm run lint` | 0 | `eslint . --max-warnings 0`, no findings (3m35s) |
+| 3 | `npx vitest run --maxWorkers=2 src/design src/app/settings scripts/tokens.test.ts scripts/prejs-splash.test.ts` | 0 | `Test Files 11 passed (11)`, `Tests 40 passed (40)` |
+| 4 | the note's Vitest command (`docs/notes/D4a.md:224`) | 0 | `Test Files 6 passed (6)`, `Tests 35 passed (35)`, 9.86s |
+| 5 | `npm run tokens:check` | 0 | `SUMMARY: 320/320 checks PASSED, 0 FAILED` |
+| 6 | `npm run build`, `npm run check:dist`, `npm run check:bundle` | 0, 0, 0 | `precache 388 entries (10126.18 KiB)`; `check:dist passed (387 files checked; CSP verified in index.html).`; initial 192.8 KB, editor 223.4 KB, precache 9.89 MB (383 files), all PASS |
+| 7 | `npm run build:e2e` | 0 | `precache 408 entries (10165.07 KiB)` |
+| 8 | `$P e2e/d4a-tokens.spec.ts` | 0 | `5 passed (12.5s)` |
+| 9 | the same on `webkit-landscape`, then `webkit-portrait` | 0, 0 | `5 passed (16.7s)`; `5 passed (17.8s)` |
+| 10 | `$P e2e/b7-pdf.spec.ts -g "dark theme"` | 0 | `1 passed (4.0s)` |
+| 11 | `$P e2e/b10-search.spec.ts` | 0 | `5 passed (27.4s)`, `6 skipped` (the model-file group) |
+| 12 | `$P e2e/b13/settings.spec.ts` | 0 | `7 passed (27.6s)` |
+| 13 | `$P e2e/gestures-keyboard.spec.ts` (load average 51.6 at the start) | 0 | `8 passed (43.7s)`, `1 skipped` |
+| 14 | `$P e2e/u2-presets.spec.ts` (load average 64.8 at the end) | 0 | `4 passed (34.8s)` |
+| 15 | mutant: delete `src/design/cssVars.test.ts:16`, then `:17`; `npx vitest run --maxWorkers=2 src/design/cssVars.test.ts` | 1, 1 | at `109:24`: `+ "src/features/audio/ui/Audio.module.css: --nen-audio-banner-top"`; `+ "src/ui/overlays/Overlays.module.css: --nen-editor-bottom-clearance"` |
+| 16 | M1: `applyTheme.ts:25` `root.removeAttribute('data-reduce-transparency')` to `root.setAttribute('data-nen-mutant', 'm1')`; Vitest (`src/app/shell.test.tsx`, `themePersistence.test.ts`), `build:e2e`, `$P e2e/b10-search.spec.ts -g 'Find bar'` | 1, 0, 1 | Vitest `shell.test.tsx:66:81` `expected 'true' to be null`; b10 `1105:42` `Expected: not "true"`, `Received: "true"` |
+| 17 | M2: `applyTheme.ts:22` `if (reduceTransparency)` to `if (reduceTransparency && doc.title === 'nen-mutant-m2')`; the same three, plus `$P e2e/b13/settings.spec.ts -g 'persists with theme-color'` | 1, 0, **0**, 1 | Vitest `shell.test.tsx:59:81`, `themePersistence.test.ts:73:83`; b10 `1 passed (15.5s)`; b13 `145:40` `Expected: "true"`, `Received: ""` |
+| 18 | M3: `applyTheme.ts:97` `applyCurrent()` to `applyThemeToDocument(themeStore.getState().theme, false, doc)`; the same four | **0**, 0, **0**, **0** | Vitest `15 passed (15)`; b10 `1 passed (16.5s)`; b13 `1 passed (6.2s)` |
+| 19 | base `3e87139` (a `git archive` copy in `/tmp`): `build:e2e`, `$P e2e/b10-search.spec.ts -g 'Find bar'` | 0, 0 | `precache 408 entries (10165.41 KiB)`; `1 passed (26.1s)` |
+| 20 | M3 on that copy, the same two | 0, 1 | `1102:33` `Expected: "none"`, `Received: "blur(22px) saturate(1.7)"` |
+| 21 | `build:e2e` on the clean head after rows 16 to 18 | 0 | `precache 408 entries (10165.07 KiB)`; no mutant marker in `dist-e2e`; the file listing md5 equals the one before the mutants |
+| 22 | head `9a13438` (a `git archive` copy in `/tmp`) with #13's fix in the spec (one line after :1097, one after :1101): `build:e2e`, `$P e2e/b10-search.spec.ts -g 'Find bar'` | 0, 0 | `precache 408 entries (10165.07 KiB)`; `1 passed (18.8s)` |
+| 23 | M3 on that copy, the same two | 0, 1 | `1103:40` (the new assertion in the loop) `Expected: "true"`, `Received: ""` |
+| 24 | M2 on that copy, the same two | 0, 1 | `1098:38` (the new assertion after RT is turned on) `Expected: "true"`, `Received: ""` |
+| 25 | the `git merge-tree` commands and branch scans (R2.8) | 0 or 1 | R2.8 |
+
+- Each mutant build carried its marker (`data-nen-mutant` or `nen-mutant-m2`) in `dist-e2e/assets/main-*.js`, so
+  the Playwright rows ran the mutant. After rows 15 to 18 I restored the file, and `git status --short` was empty.
+- Rows 1 to 7 match the gate log (R2.6) and the note's Step 6 figures.
+
+### R2.10 New findings
+
+#### 13. MINOR: since D4a, the Reduce Transparency half of b10's Find bar test cannot fail
+
+- **File:** `e2e/b10-search.spec.ts:1094–1103`, in "[SRCH-1] the Find bar highlights matches…" (:1026).
+- **What is wrong:** the comment (:1095–1096) says the bar stays solid under RT when the system theme changes,
+  "which re-applies the root attributes from the theme store". The loop checks only `backdrop-filter: none`. Before
+  D4a the bar blurred without RT, so the check failed if a theme change dropped RT. D4a makes the panel opaque with
+  no backdrop in every state (`src/design/tokens.css:105–110`, `:400–405`, `:478–483`), so the check now passes
+  whether RT is on or off. `a49d1ef` rewrote the RT-off half (:1104–1108) and left this half as it was.
+- **Evidence:** R2.9 rows 17 to 20. M3 (a theme change re-applies RT as off) passes every test on the head and
+  fails b10 on the base at `1102:33`. M2 (RT never reaches the page) passes b10 too; only b13 `:145` and two unit
+  tests catch it.
+- **Why only minor:** nothing is broken for users and CI stays green. The Find bar's material is pinned
+  (:1107–1108), and RT is still tested everywhere except on the theme-change path. But RT still matters after D4a
+  (inner highlight, `--border-glass`, scrim; `tokens.css:632–639`), and the review template lists tests that
+  cannot fail as a defect.
+- **Suggested fix:** assert the attribute in the RT-on half, with
+  `await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');` after
+  `setReduceTransparency(page, true)` (:1097) and after `settleTransitions(page)` in the loop (:1101). Rows 22 to
+  24 show that this passes on the head and fails on M3 and M2. Optionally, also add a `themePersistence.test.ts`
+  case that fires the media listener with RT on and checks the attribute. Owner: D4d, or B10's next round.
+
+### R2.11 Rulings, KNOWN_ISSUES and what is left
+
+- Ruling 12: still done on the merged tree (R2.4). Train 9's one leftover (`e2e/b7-pdf.spec.ts:825`) is fixed and
+  listed (`docs/notes/D4a.md:217`).
+- §12's two CP-19 follow-ups are done: B8's vars are in `RUNTIME_SET_VARS`, the `ia.md` conflict keeps both sides
+  (R2.2, R2.3), the fixture matches unedited (row 3) and the before set was re-taken on `3e87139` (note :220,
+  R2.7). §12 drops both lines, adds one for #13 and notes that nit 9 recurs. The lines for issues 3–7, 9 and 10,
+  nit 12 and the H1 line stand.
+- Left for later: the two #13 assertions, and train 10's full CI on all eight Playwright projects.
+
+### R2.12 Unverified
+
+- The full CI on this head. Here, E2E ran on chromium-landscape only, plus `e2e/d4a-tokens.spec.ts` on
+  `webkit-landscape` and `webkit-portrait`. The gate ran chromium-landscape only, and neither it nor the note
+  records a run on this head of the `@layout` projects (`webkit-pro13`, `webkit-1024`, `webkit-split`,
+  `webkit-slim`) or of `chromium-desktop`.
+- Every other E2E spec was checked by grep only (R2.4).
+- Real-iPad behaviour (§13 stands).
+
+### R2.13 Clean-up
+
+- No mutation is left in the worktree. Rows 15 to 18 were restored and checked, and row 21 rebuilt `dist-e2e` from
+  the clean head; `dist/` was built only from the clean head (row 6). Rows 19, 20 and 22 to 24 ran in `/tmp` copies.
+- At the end I delete `/tmp/nen-d4arc2` (logs, scripts, the base and head copies and their builds) and nothing
+  else. The two `node_modules` entries in it are symlinks to this worktree's `node_modules`; I unlink them first and
+  leave the target in place.
