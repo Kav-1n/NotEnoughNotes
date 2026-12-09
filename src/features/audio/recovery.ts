@@ -6,6 +6,7 @@ import {
   isPurgeValid,
   type LibraryAccessor,
   type ModelContext,
+  type RecordingSegment,
   notebookDocId,
   notebookOf,
 } from '@/model';
@@ -196,6 +197,7 @@ export async function runAudioBootRecovery(
         let cumulativeStartMs =
           recEntry?.segments.reduce((end, s) => Math.max(end, s.startMs + s.durationMs), 0) ?? 0;
         let segmentsRecovered = 0;
+        const claimedPositions = new Set<number>();
         let lastChunkAtMs = createdAtMs;
         let maxSegIndex = sortedSegIndices[sortedSegIndices.length - 1] ?? 0;
 
@@ -213,7 +215,8 @@ export async function runAudioBootRecovery(
             maxSegIndex = segIdx;
           }
 
-          const startMs = first.startMs > 0 ? first.startMs : cumulativeStartMs;
+          const startMsDerived = !(first.startMs > 0);
+          const startMs = startMsDerived ? cumulativeStartMs : first.startMs;
           const sealed = await sealSegmentFromChunks({
             store,
             blobStore,
@@ -226,6 +229,18 @@ export async function runAudioBootRecovery(
             mime: last.mime,
             ...(last.peaks !== undefined ? { peaks: last.peaks } : {}),
             chunks,
+            // A derived `startMs` moves once the segment is appended, so a re-seal after a crash
+            // matches the first not-yet-claimed segment with the same hash (T12a). A stored
+            // `startMs` uses the default identity (hash AND startMs).
+            ...(startMsDerived
+              ? {
+                  isSameSegment: (seg: RecordingSegment, idx: number, sha: string) => {
+                    if (seg.blob !== sha || claimedPositions.has(idx)) return false;
+                    claimedPositions.add(idx);
+                    return true;
+                  },
+                }
+              : {}),
             afterBlobPut: () => {
               nbAcc.ensureMeta({ notebookId: targetNotebookId }, 'system');
               if (createdNewNotebook && nbAcc.pages.list({ includeTrashed: true }).length === 0) {
@@ -250,6 +265,7 @@ export async function runAudioBootRecovery(
             },
           });
           if (sealed !== null) {
+            if (sealed.segmentPosition !== undefined) claimedPositions.add(sealed.segmentPosition);
             if (!sealed.alreadySealed) {
               cumulativeStartMs = startMs + sealed.durationMs;
               segmentsRecovered += 1;

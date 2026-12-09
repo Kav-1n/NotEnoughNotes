@@ -1019,7 +1019,7 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
       await writeRecChunk(h.services.store, ['rec_m2_dup', 1, 0], {
         notebookId: nb.id,
         mime: 'audio/mp4',
-        startMs: 3_500,
+        startMs: 2_000,
         durationMs: 1_500,
         createdAtMs: h.clock.now(),
         data: new Uint8Array([9, 8, 7]),
@@ -1031,7 +1031,7 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
         notebook: nbAcc,
         recordingId: 'rec_m2_dup',
         segmentIndex: 1,
-        startMs: 3_500,
+        startMs: 2_000,
         durationMs: 1_500,
         mime: 'audio/mp4',
       });
@@ -1040,6 +1040,118 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
         startMs: 2_000,
         durationMs: 1_500,
       });
+
+      h.services.docStore.release(nbDocId);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it('T12a: two segments with byte-identical audio are both kept, a repeat seal of either stays one, and recovery re-seals do not duplicate or drop either', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'T12a identical' });
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      nbAcc.ensureMeta({ notebookId: nb.id }, 'system');
+      nbAcc.recordings.create({ id: 'rec_t12a', title: 'Same bytes' }, AUDIO_ORIGIN);
+      const bytes = new Uint8Array([5, 4, 3, 2, 1]);
+      const row = async (segIdx: number, startMs: number): Promise<void> =>
+        writeRecChunk(h.services.store, ['rec_t12a', segIdx, 0], {
+          notebookId: nb.id,
+          mime: 'audio/mp4',
+          startMs,
+          durationMs: 2_000,
+          createdAtMs: h.clock.now(),
+          data: bytes,
+        });
+      const seal = (segIdx: number, startMs: number) =>
+        sealSegmentFromChunks({
+          store: h.services.store,
+          blobStore: h.services.blobStore,
+          docStore: h.services.docStore,
+          notebook: nbAcc,
+          recordingId: 'rec_t12a',
+          segmentIndex: segIdx,
+          startMs,
+          durationMs: 2_000,
+          mime: 'audio/mp4',
+        });
+      const segs = () => nbAcc.recordings.get('rec_t12a')?.segments ?? [];
+      const rowsLeft = () =>
+        h.services.store.tx(['recChunks'], 'readonly', (tx) => tx.objectStore('recChunks').count());
+
+      await row(0, 0);
+      const first = await seal(0, 0);
+      await row(1, 2_000);
+      const second = await seal(1, 2_000);
+      expect(first?.alreadySealed).toBe(false);
+      expect(second?.alreadySealed).toBe(false);
+      expect(first?.sha256).toBe(second?.sha256);
+      expect(segs().map((s) => s.startMs)).toEqual([0, 2_000]);
+      expect(await rowsLeft()).toBe(0);
+
+      // Repeat seal of the same segment (crash between flush and delete): still two segments.
+      await row(1, 2_000);
+      expect((await seal(1, 2_000))?.alreadySealed).toBe(true);
+      await row(0, 0);
+      expect((await seal(0, 0))?.alreadySealed).toBe(true);
+      expect(segs()).toHaveLength(2);
+      expect(await rowsLeft()).toBe(0);
+
+      // Boot recovery re-seals both (rows left over, segment 0 stored with startMs 0 so its
+      // start is derived): still two segments, none appended twice.
+      await row(0, 0);
+      await row(1, 2_000);
+      const runRecovery = async (): Promise<void> => {
+        let done = false;
+        const p = runAudioBootRecovery({
+          store: h.services.store,
+          docStore: h.services.docStore,
+          blobStore: h.services.blobStore,
+          library: h.services.library.accessor,
+          model: h.services.model,
+          scheduler: h.services.scheduler,
+          clock: h.clock,
+          ids: h.services.ids,
+          locks: null,
+        }).finally(() => {
+          done = true;
+        });
+        const isDone = (): boolean => done;
+        while (!isDone()) {
+          h.frames.step((ms) => {
+            h.clock.advance(ms);
+          }, 60);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        await p;
+      };
+      await runRecovery();
+      expect(segs().map((s) => s.startMs)).toEqual([0, 2_000]);
+      expect(await rowsLeft()).toBe(0);
+
+      // Recovery of a never-sealed pair (fresh recording): both are appended.
+      nbAcc.recordings.create({ id: 'rec_t12a_b', title: 'Same bytes B' }, AUDIO_ORIGIN);
+      for (const [segIdx, startMs] of [
+        [0, 0],
+        [1, 2_000],
+      ] as const) {
+        await writeRecChunk(h.services.store, ['rec_t12a_b', segIdx, 0], {
+          notebookId: nb.id,
+          mime: 'audio/mp4',
+          startMs,
+          durationMs: 2_000,
+          createdAtMs: h.clock.now(),
+          data: bytes,
+        });
+      }
+      await runRecovery();
+      expect(nbAcc.recordings.get('rec_t12a_b')?.segments.map((s) => s.startMs)).toEqual([
+        0, 2_000,
+      ]);
+      expect(await rowsLeft()).toBe(0);
 
       h.services.docStore.release(nbDocId);
     } finally {

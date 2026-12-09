@@ -762,3 +762,156 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   1.5 s tip quiet window; Q1's changes to `engine.ts`, `playwright.config.ts`, `package.json` and the string files (T10a
   also changes `en.ts`)); then one full CI and CP-21. Then D4d, Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4,
   then C3 with C6.
+
+## CP-21 — 2026-12-09 (merge train 11: T10a, T11a, T11c, Q1, B7f, D4c, S1, the PDF-2 amendments)
+
+- **Merge train 11** (`2d7fa0b`; `Kav-1n/train-11` at `e5c11fe`, worktree `train11`, from main `ddcfb1f`):
+  - T10a (`6a2a114`, merges `11f15a7`): one Notifications region (`a11y.notifications`, with its `docs/design/ia.md` §8
+    row) around the toasts, the safety banners and the PDF import and backup pills, rendered only while it has content;
+    the axe `region` exception in `e2e/gestures-touch.spec.ts` is gone. The claude-opus-5-5 review and re-check 1 found
+    FIX NEEDED (tests and note only), fixed in two rounds, the second checked by the coordinator.
+  - T11a (`7bb39b9`, merges `c3069b6`): the tap that closes a card menu no longer stamps or closes what it lands on, an
+    RC4-1 E2E test that fails without the WebKit scroll fix, one `Popover` width mechanism and the E2E gaps from T10b's
+    review (issues 1, 2, 4, 5 and 6; issue 3 went to D4c); claude-opus-5-5 review and re-check 1 PASS, two small fix
+    rounds.
+  - T11c (`2129bee`, merges `5a28441`): a tip waits until the live region has been quiet for 1.5 s (`TIP_QUIET_MS` in
+    `src/app/onboarding/tips.ts`); opening the shortcut overlay by any route counts as learning the shortcuts tip; the
+    three `gestures-keyboard` tests turn tips back on; gemini-4-neon review PASS, a wording-only fix round.
+  - Q1 (`74133a8`, merges `35d7867`; follow-up 1 `29552b9`, merges `6d46dc7`): `npm run bench` for the 12 PRD §10 rows
+    with `docs/perf/bench-baseline.json`, the perf HUD, Stroke prediction and Export ink trace in Settings, a 60 s
+    memory-only trace ring and `docs/perf/ipad-protocol.md`; the targets this server misses are listed as deferred
+    bottlenecks, with no hot-path fix; gemini-4-neon review and re-check PASS. Follow-up 1 (B7f review issue 2): the
+    P-PDF bench takes its targets from `PDF_SIZE_BUDGET`, and P-PDF and P-COMMIT re-ran after B7f and Q3.
+  - B7f (`a7b402a`, merges `5b66b1a`; fix round 1 `609531d`, merges `e49eef7`): the fineliner and the highlighter export
+    as stroked cubic centrelines that keep sharp corners, inside a 0.5 pt parity bound with the filled outline as the
+    fallback; ε 0.3 pt (was 0.15); `PDF_SIZE_BUDGET` in `src/features/export/pdf/budget.ts`. The bench notebook shrank
+    from 4,740.1 to 3,961.9 KiB (−16 %; the counted part from 2,834.1 to 2,083.6 KiB, −26 %). `PDF-2` misses on the
+    reference corpus (674.4 KB per 1,000 variable-width strokes against 520, 452.08 against 360 for uniform), B7g (refit
+    outline contours) is in progress for train 12, and the PRD §5.8 is amended to pin the budget to a named reference
+    corpus per mix (`e5c11fe`). Export-20 speed passes (p95 1,628 ms against 5 s). gemini-4-neon review PASS (0
+    Critical, 0 High, 1 Medium, 1 Low); fix round 1 added per-pen size guards to `budget.test.ts` (test-only).
+  - D4c (`e2bfce9`, merges `10db61c`): the editor chrome in direction 3: 39 selectors in 11 CSS modules, toolbar islands
+    with 10 px corners and icon buttons with 8 px corners that keep their 44×44 pt targets, the solid lavender tile only
+    on tool picks (the ruled `tile` prop on `ToolButton`), a fixed OKLCH colour square, and the Zoom box, audio and Find
+    bar restyled; claude-opus-5-5 review FIX NEEDED (2 majors, 9 minors, 6 nits), fix round 1, re-check 1 PASS (2 minors
+    deferred; nit 13 to Q2, R1-1 to D4d).
+  - S1 (`0818570`, merges `7f12180`): the PRD §10 Security gate passes on every criterion; findings S1-F1 to S1-F5, all
+    Low or Informational, fixed (S1-F1: the lossless JPEG strip kept APPn and COM segments between progressive scans);
+    122 unit tests over the 12 surfaces at the review, and 7 E2E tests in `e2e/s1-security.spec.ts` (fix round 1 added
+    one); no UI change. gemini-4-carbon review PASS (3 minors, 2 nits); fix round 1 (`d0921e8`) took all five, and the
+    OAuth fragment now leaves the address bar before boot's first await; re-check 1 PASS (`7f12180`: all five fixed, no
+    new issue).
+  - `9895755`: the PRD §5.8 `PDF-2` stroke budget (520 KB per 1,000 variable-width strokes and 360 KB per 1,000
+    uniform-width ones) and the ADR-0005 §3 export method after B7f; `PDF-2` still misses on the reference corpus (see
+    B7f above and Decisions).
+  - `eaab3b8` (merges `86c57cc`, docs only, after the CI; in train 12 as `5dc42c6`): the B7f follow-up 2 note
+    (claude-opus-5-5 `ctx_3b6ffda33273`, `docs/notes/B7f-followup2.md`): why `PDF-2` misses on the reference corpus, the
+    options measured, and the recommendation that became B7g and the named reference corpus (see B7f above and
+    Decisions).
+  - `d1013fc`: the train's `docs/KNOWN_ISSUES.md` update, docs only, after the CI (see KNOWN_ISSUES).
+  - `e5c11fe`: the PRD §5.8 amendment that pins `PDF-2` to a named reference corpus per mix (docs only, after the CI;
+    see Decisions).
+- **Full CI** (`npm run ci` on `0818570`; queue ticket 37 (task-17415), queued 11:59:58 UTC, in slot 2 from 12:00:25 to
+  13:11:26): stages 1 to 6 passed; e2e failed one test, `e2e/b8-audio.spec.ts:597`, on webkit-1024 and webkit-split
+  (1,103 passed, 2 failed, 143 skipped; 52.6 min); stages 8 and 9, run directly with `npm run ci -- --from 8` at 13:17,
+  passed (audit: 4 moderate, unchanged). The failure is a pre-existing flake, not a train 11 regression (KNOWN_ISSUES
+  (B8, T12a); T12a fixes it in train 12), and CP-21 proceeds on that disposition. Library entry 193.6 KB gz, editor
+  chunk 225.8 KB (train 10: 193.0 and 223.4). Main had no new commits since `ddcfb1f`, so merging it needs no second CI.
+  The commits after `0818570` (listed above) change docs only, none that tests read, so they need no second CI.
+- **Test-only fixes:** none by the coordinator before the CI (B7f fix round 1 and Q1 follow-up 1 are test-only item
+  merges, listed above).
+- **KNOWN_ISSUES** (on the train branch, `d1013fc`, after the CI, docs only): the train 11 items' entries resolved and
+  their review follow-ups added; `PDF-2` stays open (it misses on the reference corpus; B7g is in progress for train
+  12). It also adds the (B8, T12a) entry for the train 11 CI failure: of two byte-identical audio segments the second is
+  dropped, because M2 dedupes segments by blob hash alone. CP-21 makes no other KNOWN_ISSUES edit.
+- **Decisions today that matter later:**
+  - B7f's review PASS (`5b66b1a`) accepted the measured budget. The PRD §5.8 `PDF-2` stroke budget is now 520 KB per
+    1,000 variable-width strokes and 360 KB per 1,000 uniform-width strokes, on top of ≤ 2× the source PDF, pencil
+    outside (was 180 and 60 KB; the export measured 874.28 and 707.05 KB before B7f), and ADR-0005 §3 gives the export
+    method (owner decision 1A, coordinator decision B; `9895755`); `PDF-2` still misses on the reference corpus (next
+    line).
+  - `PDF-2` misses on the reference corpus (674.4 KB per 1,000 variable-width strokes against 520, 452.08 against 360
+    for uniform), B7g (refit outline contours) is in progress for train 12, and the PRD §5.8 is amended to pin the
+    budget to a named reference corpus per mix (`e5c11fe`). B7f review issue 1 (a per-stroke size guard in the unit
+    tests) became B7f fix round 1 and issue 2 (the P-PDF bench targets) Q1 follow-up 1; both merged into train 11
+    (`609531d`, `29552b9`). B7f follow-up 2 (claude-opus-5-5 `ctx_3b6ffda33273`, a note only: `86c57cc`, in train 12 as
+    `5dc42c6` and in train 11 as `eaab3b8`) found the causes: every stroke of Q1's variable-width mix exports as a
+    filled outline and carries 105 to 109 pt of ink, 2.1× the 50.8 pt of B7f's corpus, and 501 of 702 uniform fineliner
+    strokes miss the 0.4 pt parity bound and fall back to outlines. Rulings at 12:31: bevel joins and a thinner line are
+    rejected (at most 2.9 % smaller); B7g, the refit of each outline contour (claude-opus-5-5 `ctx_00514ebc92a2`, due
+    about 19:00, review gemini-4-neon `ctx_e24388f3a917`; follow-up 2 estimates 479.5 and 336.4 B per stroke on Q1's
+    mixes), is approved for train 12, and so is pinning the PRD §5.8 budget to a named reference corpus per mix.
+  - D4c: review issue 1 ruled as a `tile` prop on `ToolButton` that only the tool picks set; minors 9 (forced colours
+    lose the selected state; older than D4c, and iPadOS has no forced-colours mode) and 10 (the colour square shows
+    colours a tap does not pick) deferred; nit 13 goes to Q2, and R1-1 (key the gallery fixture's `ToolbarCapsule` tile
+    on `item.slot`) to D4d.
+  - S1 fix round 1 took all five review items (three minors, two nits); the coordinator cleared S1 ruling R5 for
+    `src/main.tsx`, `src/app/sync/bootRedirect.ts` and its test, so the OAuth fragment is scrubbed before boot's first
+    await (trade-off: a reload after a failed boot needs a new sign-in; an in-page retry completes).
+  - D4b left train 11 for train 12 at 11:45: re-check 1 found FIX NEEDED (`51ada38`: 0 blockers, 1 major, 1 minor, 1
+    nit; the band for the docked banner holds at 100 % text, not at the larger text sizes `ia.md` R13 supports, up to
+    200 %). Fix round 2 (gemini-4-neon `ctx_10bba3beec32`) took the reviewer's rem-based band (done at `df66051`, logged
+    12:11); claude-opus-5-5 re-check 2 `ctx_5ab4da644ae7` passed at `5608e95` (0 blockers, 0 majors, 0 minors, 2 nits;
+    nits 19 and 20 go to D4d), and D4b merged into `Kav-1n/train-12` at 12:46 (`8cb83a9`; the coordinator made the
+    branch at 12:03 from `0818570`).
+  - Train 12 started early on train 11 branches. Q2 (gemini-4-neon, since 11:28 on `Kav-1n/q2-a11y` from `e2bfce9`)
+    finished Stage 1 at 11:57 (`1049c90`). Its fence on the D4b, D4c, S1 and B7f files: Stage 2 part 1 may change the
+    D4c and B7f files since 11:57, for accessibility fixes only; part 2 (the D4b files) starts once D4b is in train 12.
+    V1 Phase A (gemini-4-neon, `Kav-1n/v1-visual` from `e2bfce9`, no UI file) passed its claude-opus-5-5 review
+    (`c8f8d54`: 0 blockers, 0 majors, 4 minors, 9 nits; the findings go to Phase B) and merged into train 12 at 12:20
+    (`135a15c`). Since `a4a6a0d` on train 12, `_build-common.md` asks that a new catalogue key gets its `ia.md` §8 row
+    in the same change. In `e2e/support/geometry.ts` Q2's region goes right after the imports and V1's at the end. Q2
+    redid its four items at `5acb3e8`; told at 12:47 to merge `Kav-1n/train-12` (with D4b) and run Stage 2, it finished
+    at 13:05 (`d9ee692`: no merge conflicts, the queued audit run 22/22, 0 axe violations) and is in claude-opus-5-5
+    review (`ctx_8e482c71a6a9`, task `task_14b0a6021bc6`, due 16:45); its one new string,
+    `editor.pageIndicatorZoomA11y`, goes to the owner's veto window, which ends at 16:00. V1 Phase B part 1
+    (gemini-4-neon `ctx_954b04be4d0a`, `c2f9654`: tests and docs only, diff checked by the coordinator, no review)
+    merged into train 12 at `e80a85b`, and `871fe0b` holds the D4a ruling 17 spec follow-ups (Q2's contrast total
+    320/320, H1's splash colours, V1's reference R10).
+  - Q2 rulings at 11:57: the More menu's Present, Focus mode and Record audio toggles become `menuitemcheckbox` items
+    with `aria-checked` (the KNOWN_ISSUES entry from B14p ruling 7, approved); new copy such as
+    `editor.pageIndicatorZoomA11y` goes into the owner's veto window when Stage 2 ends; the reduced-transparency token
+    and the crop stepper icons go to V1 Phase B.
+  - H1 starts right after CP-21, in parallel with Q2 and V1 (spec ruling R7, `27bd79d` on train 12, amends R4: Stage 1
+    writes both documents and ends with the questions for Kavin, Stage 2 follows once Q2 and V1 merge, and train 12's
+    full CI is the gate): gemini-4-argon, reviewer claude-sonnet-5-5, worktree `h1-deploy`, branch `Kav-1n/h1-deploy`
+    from train 12, port 5900; Stage 1 is due about 20:30. C2 stays after B7g, because both change the PDF export files.
+  - Train 11 CI disposition (13:17): the `e2e/b8-audio.spec.ts:597` failure is older than train 11. On train 11 a rerun
+    passed on webkit-1024 and failed again on webkit-split; train 10 (`9cca23d`) failed 1 of 3 runs on webkit-split
+    (`--repeat-each=3`), and the recording code is unchanged since train 10. The likely cause: M2's idempotence in
+    `sealSegmentFromChunks` dedupes segments by blob hash alone, and Linux WebKit's deterministic MediaRecorder stand-in
+    makes two segments with equal chunk counts byte-identical, so the second one is dropped (a rare real data-loss bug
+    as well; KNOWN_ISSUES (B8, T12a)). T12a fixes it for train 12: claude-sonnet-5-5 `ctx_8810feee7ca2` (task
+    `task_4e451037d121`; worktree `t12a-audio`, branch `Kav-1n/t12a-audio-segment` from `8cb83a9`, port 5911; due
+    17:40), reviewer gemini-4-carbon (`docs/notes/T12a-review.md`).
+  - V1 Phase B item 10 (pen-type glyphs): part 1b made the glyph sheet (`5bf7cc2`,
+    `docs/design/brand/sheets/V1-pen-types*`), and the question went to Kavin through Elilarasi: Lucide `pen-tool`, keep
+    `pen` (the default, his choice of 2026-12-08) or a custom glyph after train 12. Phase B part 2 starts after Q2
+    merges.
+  - D4 owner gate (13:45): D4d's after set (`b78ffbd`, 11 shots in `.shots/D4/after2/`; the editor shots now wait until
+    the ink tiles are sharp) went to Kavin through Elilarasi, and D4d merges only after his approval and a passing
+    claude-opus-5-5 review. The shots show three older UI faults that the before shots show too; a new task, T12b
+    (library sheet and field polish, claude-opus-5-5 builds, gemini-4-neon reviews), fixes them in train 12: the New
+    notebook sheet selects no template chip (the default `{kind: 'lined'}` never equals the catalogue value), every text
+    and search field draws a second, square focus halo inside its ring, and the search placeholder is cut off mid-word.
+- **Disk:** no clean-up since CP-20 (every workspace still has its `node_modules`). A survey at 11:04 found 645 MB of
+  build output (`dist`, `dist-e2e`, `coverage`, `test-results`) in 12 workspaces, 221 MB of it in `q1-perf`, so none was
+  needed; 22 GB free when CP-21 was recorded.
+- **Live at CP-21:** D4d (gemini-4-neon `ctx_fdd371afa537`; its after shots wait for Kavin's approval, asked at 13:45),
+  the Q2 review (claude-opus-5-5 `ctx_8e482c71a6a9`), B7g (claude-opus-5-5 `ctx_00514ebc92a2`) and the T12a review
+  (gemini-4-carbon `ctx_76c6b059df23`); V1 Phase B part 2 waits for Q2, and H1 (gemini-4-argon) and T12b start after
+  CP-21. After CP-21, clean `train11`, `t10a-toasts`, `b3e-elements`, `t9a-anothertab`, `q1-perf`, `b7-pdf`,
+  `d4c-editor`, `s1-security`, `train10`, `q3-faults`, `d4a-tokens` and `b8-audio` once no registered worker is live
+  there.
+- **Next:** train 12 in the worktree `train12` (`Kav-1n/train-12`, made at 12:03 from `0818570`; it also holds V1 Phase
+  A (`135a15c`, merged at 12:20 after its review passed at `c8f8d54`), the spec line `a4a6a0d`, the B7f follow-up 2
+  note (`5dc42c6`), the D4a ruling 17 spec follow-ups (`871fe0b`), V1 Phase B part 1 (`e80a85b`), D4b (`8cb83a9`,
+  merged at 12:46) and the H1 spec ruling R7 (`27bd79d`); it merges the feature branch at CP-21 first, for the train 11
+  head `e5c11fe`): in this order, Q2 once its claude-opus-5-5 review passes (`ctx_8e482c71a6a9`, due 16:45; the copy
+  veto window ends 16:00), T12a once its gemini-4-carbon review passes (`ctx_76c6b059df23`, due about 15:45), D4d once
+  Kavin approves its after shots and its claude-opus-5-5 review passes, B7g once its review passes (due about 19:00),
+  T12b, V1 Phase B part 2 (it starts after Q2 merges) and H1 (Stage 1 due about 20:30); then one full CI and CP-22. H1
+  starts right after CP-21, in parallel with Q2 and V1 (spec ruling R7, amends R4): gemini-4-argon, reviewer
+  claude-sonnet-5-5, worktree `h1-deploy`, branch `Kav-1n/h1-deploy` from train 12 once it has merged the feature
+  branch at CP-21, port 5900. Then the R7 picks C2 (after B7g: both change the PDF export files), C8, C4, then C3 with
+  C6.
