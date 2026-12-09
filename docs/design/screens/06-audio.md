@@ -52,7 +52,7 @@ Opened by tapping the floating **Recordings pill** (in the non-writing bottom co
 
 ### 3.1 In-Canvas Synced Ink Replay & Tap-to-Seek
 - **Progressive Highlighting (`AUD-2`):** While playing back:
-  - Strokes recorded **after** the current playhead render softly dimmed (`opacity: 0.25`, `ADR-0005 §8`) so the page unfolds live as it was written.
+  - Strokes recorded **after** the current playhead render softly dimmed (`opacity: 0.25`, `REPLAY_FUTURE_OPACITY` in `src/features/audio/constants.ts`) so the page unfolds live as it was written.
   - The stroke written **at the active second** glows with a calm lavender under-halo (`var(--accent-wash)` at low opacity).
   - Strokes written **before** the playhead stay crisp at `opacity: 1`.
 - **Tap-to-Seek (2 s Lead-In):** Finger-tapping any recorded stroke while playback is open seeks immediately to `max(0, tStart - 2000 ms)` so the user hears the context just before writing that word. A quiet caption above the playback bar reads *"Tap any handwritten stroke to jump to that moment"* on first play (dismissible).

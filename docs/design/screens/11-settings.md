@@ -50,7 +50,7 @@
 
 ### 2.4 Toolbar & Presets (`#/settings/toolbar`, `TOOL-2`)
 - **Default Dock Position (`SegmentedControl`):** `Top` · `Bottom` · `Left` · `Right`.
-- **Focus Puck Corner (`SegmentedControl`, device setting `toolbar.puckCorner`):** `Auto` (non-writing bottom corner) · `Top left` · `Top right` · `Bottom left` · `Bottom right`.
+- **Focus Puck Corner (`SegmentedControl`, device setting `toolbar.puckCorner`):** `Automatic` (non-writing bottom corner) · `Top left` · `Top right` · `Bottom left` · `Bottom right`.
 - **Visible Toolbar Tools:** Reorderable list (`↑` / `↓` buttons + drag handles) with visibility `Switch` per tool (Radial Palette has no pinned toolbar button; it opens via gesture, More → Open radial palette, Focus puck long-press, or `R`).
 - **Radial Palette (6 Slots):** Six configurable slot rows (Slots 1–6), each opening a choice menu of default and registered tool/preset/history actions, plus **`Reset to defaults`**.
 - **Favorite presets:** List of saved tool, color, width, and pen smoothing presets with Rename, Reorder (`↑`/`↓`), and Delete.

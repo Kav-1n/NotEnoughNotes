@@ -249,12 +249,11 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 
 ---
 
-## 8. String Table (Complete Source for `src/ui/strings/en.ts`)
+## 8. String Table (Complete Source for `src/ui/strings/en.ts` and `src/ui/strings/editor.ts`)
 
-> Amended 2026-12-08 (B10 R7): B10 changes `search.hwrOptInPrompt`, `settings.hwrPrivacyNote` and
-> `settings.hwrDownload` to take `{size}`, the model manifest's download total in whole MB (≈ 83 MB). Until then these
-> rows keep today's text: `src/ui/strings/strings.test.ts` checks this table against `en.ts` verbatim, so B10 edits
-> the rows and `en.ts` in the same commit.
+> Amended 2026-12-08 (B10 R7): `search.hwrOptInPrompt`, `settings.hwrPrivacyNote`, and `settings.hwrDownload` take
+> `{size}`, the model manifest's download total in whole MB (≈ 83 MB). `src/ui/strings/strings.test.ts` checks this
+> table bidirectionally against `en.ts` and `editor.ts` verbatim.
 
 Every user-facing string across all 12 screens and mockups lives here (zero inline literals). Counts use `Intl.PluralRules` in production (`ARCHITECTURE §6.9`).
 
