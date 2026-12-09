@@ -40,11 +40,25 @@ interface PwaTestWindow {
   __pwaInst?: PwaInstrumentation | undefined;
   __statusAtSkip?: string | undefined;
   __pwaContact?: (() => void) | undefined;
+  navigator: { onLine: boolean };
 }
 
 /** The splash tests abort the JS bundle on purpose, so the browser logs the blocked loads. */
 const BLOCKED_BUNDLE_ERROR =
   /Failed to load resource|Load failed|ERR_FAILED|Importing a module script failed/;
+
+/**
+ * Offline, the browser logs each fetch that fails, such as a lazy chunk the app asks for at idle. When that chunk is
+ * the keymap's, the keymap logs the failure too and loads again on the next key (T9a).
+ */
+const OFFLINE_LOAD_ERROR =
+  /Failed to load resource|net::ERR_INTERNET_DISCONNECTED|\[keymap\] load failed TypeError: (Importing a module script failed|Failed to fetch dynamically imported module)/;
+
+const ANOTHER_TAB = 'NotEnoughNotes was updated in another tab';
+
+function isOnline(page: Page): Promise<boolean> {
+  return page.evaluate(() => (globalThis as unknown as PwaTestWindow).navigator.onLine);
+}
 
 async function openApp(page: Page): Promise<void> {
   await page.goto('./');
@@ -521,6 +535,46 @@ test.describe('update flow', () => {
       page.getByTestId('nen-status-host').getByText('NotEnoughNotes was updated in another tab'),
     ).toBeVisible();
     await page.waitForTimeout(500);
+    const reloads = await page.evaluate(
+      () => (globalThis as unknown as PwaTestWindow).__pwaInst?.reloads,
+    );
+    expect(reloads).toBe(0);
+  });
+
+  test('[APP-1] offline, vite:preloadError is not prevented and shows no banner; online again, it does', async ({
+    page,
+    context,
+    errorGuard,
+  }) => {
+    // T9a: offline, a failed chunk is the missing connection, not an update. Going offline can also fail a chunk the
+    // app fetches at idle (the keymap, the library sheets, B7's modules), and those failures are logged.
+    errorGuard.allowConsoleError(OFFLINE_LOAD_ERROR);
+    await openApp(page);
+    await page.evaluate(() => {
+      const g = globalThis as unknown as PwaTestWindow;
+      g.__pwaInst = g.__nen?.pwa?.instrument();
+    });
+    await context.setOffline(true);
+    try {
+      await expect.poll(() => isOnline(page)).toBe(false);
+      const prevented = await page.evaluate(() => {
+        const g = globalThis as unknown as PwaTestWindow;
+        return [g.__nen?.pwa?.preloadError(), g.__nen?.pwa?.preloadError()];
+      });
+      expect(prevented).toEqual([false, false]);
+      await page.waitForTimeout(1_000);
+      await expect(page.getByTestId('nen-status-host').getByText(ANOTHER_TAB)).toHaveCount(0);
+    } finally {
+      await context.setOffline(false);
+    }
+    // Online, B14 §2 is unchanged: the event is prevented and the banner shows.
+    await expect.poll(() => isOnline(page)).toBe(true);
+    expect(
+      await page.evaluate(() =>
+        (globalThis as unknown as PwaTestWindow).__nen?.pwa?.preloadError(),
+      ),
+    ).toBe(true);
+    await expect(page.getByTestId('nen-status-host').getByText(ANOTHER_TAB)).toBeVisible();
     const reloads = await page.evaluate(
       () => (globalThis as unknown as PwaTestWindow).__pwaInst?.reloads,
     );
