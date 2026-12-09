@@ -1093,8 +1093,8 @@ export const en = {
   // region Q1
   // src: docs/task-specs/Q1.md §4 (Stroke prediction switch under the Diagnostics HUD switch, `diagnostics.prediction`)
   'settings.diagnosticsPrediction': 'Stroke prediction',
-  // src: docs/task-specs/Q1.md §4 and R7 (prediction A/B for the HUD; ADR-0002 §6 caps; coordinator ruling 3 of
-  // 2026-12-09: the switch applies only while the Diagnostics HUD is on); V1 wording
+  // Coordinator ruling 3 of 2026-12-09: the switch applies only while the Diagnostics HUD is on. V1 wording.
+  // src: docs/task-specs/Q1.md §4 and R7 (prediction A/B for the HUD; ADR-0002 §6 caps)
   'settings.diagnosticsPredictionHint':
     'Draws a short predicted tail ahead of the Pencil so ink keeps up with fast strokes. This switch applies only while the Diagnostics HUD is on.',
   // src: docs/task-specs/Q1.md §4 and R8 (local `.nentrace.json` download of the last 60 s)
