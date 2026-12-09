@@ -44,7 +44,8 @@ Fill out one header block per physical iPad tested:
 ## Session 1 — Install, Cold Boot, Splash, Offline & Storage Persistence
 
 **Owners / Specs:** `APP-1`, `SYNC-1`, `SET-1`, `SET-2`, `ONB-1`, `B14`, `B2w`, `B13`, `D4a`, `V1`
-**Linked Protocols:** [docs/perf/ipad-protocol.md §Optional quick checks (`P-COLD`, `P-COMMIT`)](./perf/ipad-protocol.md),
+**Linked Protocols:**
+[docs/perf/ipad-protocol.md §Optional quick checks (`P-COLD`, `P-COMMIT`)](./perf/ipad-protocol.md),
 [docs/notes/V1.md §Phase B part 1 (`Item 12 — Splash Wordmark CLS`)](./notes/V1.md)
 
 | Step ID | Requirement & `KNOWN_ISSUES.md` Reference | Action & Pass Criterion | Safari Tab | Home Screen App | Pass / Fail & Notes |
@@ -131,7 +132,8 @@ Phase B part 2 WebKit visual baselines `(V1 merge: confirm)`
 ## Session 6 — Audio Recording, Interruption & Cross-Browser Replay
 
 **Owners / Specs:** `AUD-1`, `AUD-2`, `ADR-0005` §8, `B8`, `T12a`, `Q1`, `Q3`
-**Linked Protocol:** [docs/perf/ipad-protocol.md §Step 4 (`30 minutes of audio and handwriting`)](./perf/ipad-protocol.md)
+**Linked Protocol:**
+[docs/perf/ipad-protocol.md §Step 4 (`30 minutes of audio and handwriting`)](./perf/ipad-protocol.md)
 
 | Step ID | Requirement & `KNOWN_ISSUES.md` Reference | Action & Pass Criterion | Safari Tab | Home Screen App | Pass / Fail & Notes |
 |---|---|---|---|---|---|
