@@ -16,6 +16,8 @@
     "test:coverage": "vitest run --coverage",
     "test:faults": "node scripts/fault-audit.ts",
     "e2e": "playwright test",
+    "e2e:baselines": "playwright test e2e/v1-visual-baselines.spec.ts --project=webkit-landscape --project=webkit-portrait --project=webkit-split --project=webkit-slim",
+    "e2e:baselines:update": "npm run e2e:baselines -- --update-snapshots",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
