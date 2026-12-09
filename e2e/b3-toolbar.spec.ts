@@ -1,6 +1,7 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor } from './support/editor.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
+import { waitForAnimations } from './support/settle.ts';
 import { expect, test, type Page } from './support/test.ts';
 
 interface ServicesBridge {
@@ -399,8 +400,10 @@ test('[TOOL-3] previous tool, radial palette entry point, and keyboard-only radi
   });
   await expect(radial).toBeVisible({ timeout: 2000 });
   await settleTransitions(page);
+  await waitForAnimations(page);
   const vp = page.viewportSize() ?? { width: 1180, height: 820 };
-  const radialBox = await radial.boundingBox();
+  // The menu sits inside the halo's 1 px border (2 px under high contrast); measure the halo that placement clamps.
+  const radialBox = await radial.locator('xpath=..').boundingBox();
   expect(radialBox).not.toBeNull();
   if (radialBox) {
     expect(radialBox.x).toBeGreaterThanOrEqual(19.5);
