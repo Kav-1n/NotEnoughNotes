@@ -6,7 +6,13 @@
  * distances on samples 0.01 pt apart.
  */
 import { describe, expect, it } from 'vitest';
-import { FIT_FLATNESS_PT, engineCentre, fitCentreline, type FittedPath } from './fit';
+import {
+  FIT_FLATNESS_PT,
+  engineCentre,
+  fitCentreline,
+  type FitOptions,
+  type FittedPath,
+} from './fit';
 import { OUTLINE_EPSILON_PT } from './paths';
 
 type Point = readonly [number, number];
@@ -276,6 +282,106 @@ function sharpest(segs: readonly Seg[]): number {
   return Math.max(0, ...turns(segs));
 }
 
+/** Fits the closed contour `spine` (`closed`, with `options`), or null. */
+function fitRing(spine: readonly number[], options: Partial<FitOptions> = {}): FittedPath | null {
+  return fitCentreline(Float64Array.from(spine), { eps: EPS, closed: true, ...options });
+}
+
+/**
+ * Fits the closed contour `spine` and checks the result as `fitChecked` does, against the contour closed (its first
+ * point again at the end): the path returns to where it starts, and its flattened and true curves keep to the contour
+ * both ways. `seam`: the turn (degrees) where the last segment meets the first.
+ */
+function ringChecked(
+  spine: readonly number[],
+  options: Partial<FitOptions> = {},
+): { readonly fitted: FittedPath; readonly segs: Seg[]; readonly seam: number } {
+  const fitted = fitRing(spine, options);
+  if (fitted === null) throw new Error('expected a path');
+  const segs = parse(fitted.parts);
+  const first = segs[0];
+  const last = segs.at(-1);
+  if (first === undefined || last === undefined) throw new Error('no segments');
+  expect(last.at(-1)).toEqual(first[0]);
+  expect([...fitted.points.slice(-2)]).toEqual([...first[0]]);
+  const closedSpine = [...spine, spine[0] ?? 0, spine[1] ?? 0];
+  const curve = dense(segs);
+  expect(deviation(fitted.points, closedSpine)).toBeLessThanOrEqual(EPS + 1e-9);
+  expect(deviation(closedSpine, fitted.points)).toBeLessThanOrEqual(EPS + 1e-9);
+  expect(deviation(fitted.points, curve)).toBeLessThanOrEqual(FIT_FLATNESS_PT + 1e-3);
+  expect(deviation(curve, fitted.points)).toBeLessThanOrEqual(FIT_FLATNESS_PT + 1e-3);
+  expect(deviation(curve, closedSpine)).toBeLessThanOrEqual(EPS + FIT_FLATNESS_PT + 1e-3);
+  expect(deviation(closedSpine, curve)).toBeLessThanOrEqual(EPS + FIT_FLATNESS_PT + 1e-3);
+  return { fitted, segs, seam: angle(joining(last), leaving(first)) };
+}
+
+/** A closed curve (x, y pairs, the first point not repeated) at `count` parameters from 0 to 1 (excluded). */
+function ring(count: number, at: (t: number) => Point): number[] {
+  return curve(count, at).slice(0, -2);
+}
+
+/** The regular `sides`-gon of radius `r` around (150, 150) from angle 0, sampled 0.5 pt apart, open at its start. */
+function regular(sides: number, r: number): number[] {
+  const corners: Point[] = [];
+  for (let k = 0; k <= sides; k++) {
+    const a = (2 * Math.PI * k) / sides;
+    corners.push([150 + r * Math.cos(a), 150 + r * Math.sin(a)]);
+  }
+  return sampled(corners, 0.5).slice(0, -2);
+}
+
+/**
+ * A thin stroke's outline: the stadium of half-width `r` around the line from (100, 100) to (100 + `len`, 100), its
+ * sides sampled 2 pt apart and its round caps `step` pt apart, open at its start.
+ */
+function stadium(r: number, len: number, step = 0.05): number[] {
+  return [
+    ...sampled(
+      [
+        [100, 100 - r],
+        [100 + len, 100 - r],
+      ],
+      2,
+    ).slice(0, -2),
+    ...arc(100 + len, 100, r, -Math.PI / 2, Math.PI / 2, step).slice(0, -2),
+    ...sampled(
+      [
+        [100 + len, 100 + r],
+        [100, 100 + r],
+      ],
+      2,
+    ).slice(0, -2),
+    ...arc(100, 100, r, Math.PI / 2, (3 * Math.PI) / 2, step).slice(0, -2),
+  ];
+}
+
+/** A ring of radius 30 round (150, 150) with six loops on it, of radius 1.87 pt at their tips. */
+function loopedRing(count: number): number[] {
+  // z = 30·e^{ia} + 8·e^{7ia}: the curvature at the loops' tips is |30 − 8·49| / (8·7 − 30)² (1.87 pt radius).
+  return ring(count, (t) => {
+    const a = 2 * Math.PI * t;
+    return [
+      150 + 30 * Math.cos(a) + 8 * Math.cos(7 * a),
+      150 + 30 * Math.sin(a) + 8 * Math.sin(7 * a),
+    ];
+  });
+}
+
+/** A wavy ring: radius 50 ± 3 pt round (150, 150), 24 waves, `count` samples. */
+function wavyRing(count: number): number[] {
+  return ring(count, (t) => {
+    const a = 2 * Math.PI * t;
+    const r = 50 + 3 * Math.sin(24 * a);
+    return [150 + r * Math.cos(a), 150 + r * Math.sin(a)];
+  });
+}
+
+/** The length of a segment's chord. */
+function chordOf(seg: Seg): number {
+  const end = seg.at(-1) ?? seg[0];
+  return Math.hypot(end[0] - seg[0][0], end[1] - seg[0][1]);
+}
+
 /** The kink a smooth join may show: the 0.1 pt rounding of the control points tilts the shared tangent a little. */
 const SMOOTH_DEG = 10;
 
@@ -484,6 +590,178 @@ describe('fitCentreline', () => {
         '298 136.6 l',
         '300 137 l',
       ]);
+    });
+  });
+
+  describe('with closed contours (B7g)', () => {
+    it('leaves fewer than three different points, or a path written at one point, to the caller', () => {
+      for (const spine of [
+        [],
+        [10, 10],
+        [10, 10, 10, 10, 10, 10],
+        [10, 10, 20, 10],
+        [10, 10, 20, 10, 10, 10],
+        [10, 10, 10.02, 10, 10.02, 10.02],
+      ]) {
+        expect(fitRing(spine)).toBeNull();
+      }
+    });
+
+    it('closes a circle where it starts, sharing the tangent across the start', () => {
+      const circle = arc(100, 100, 10, 0, 2 * Math.PI);
+      const { fitted, seam } = ringChecked(circle);
+      expect(fitted.parts).toEqual([
+        '110 100 m',
+        '110 113.1 90 113.1 90 100 c',
+        '90 86.9 110 86.9 110 100 c',
+      ]);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+      // A last point that repeats the first carries nothing.
+      expect(fitRing(circle.slice(0, -2))).toEqual(fitted);
+    });
+
+    it('shares the direction across the start of a sparsely sampled circle', () => {
+      // Samples 3 pt apart: the direction measured on one side only would be 8.6° off on each.
+      const { segs, seam } = ringChecked(arc(100, 100, 10, 0, 2 * Math.PI, 3).slice(0, -2));
+      expect(segs.every((seg) => seg.length === 4)).toBe(true);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+    });
+
+    it('writes a square as four lines from its first corner', () => {
+      const square = (from: Point): number[] =>
+        sampled([from, [140, 100], [140, 140], [100, 140], [100, 100], from], 0.5);
+      expect(ringChecked(square([100, 100])).fitted.parts).toEqual([
+        '100 100 m',
+        '140 100 l',
+        '140 140 l',
+        '100 140 l',
+        '100 100 l',
+      ]);
+      // Started halfway along a side, the path starts at the first corner on its way round.
+      expect(ringChecked(square([120, 100])).fitted.parts).toEqual([
+        '140 100 m',
+        '140 140 l',
+        '100 140 l',
+        '100 100 l',
+        '140 100 l',
+      ]);
+    });
+
+    it('keeps a teardrop’s apex sharp and starts there, smooth round the rest', () => {
+      // Its sides leave the apex at 60° to each other and touch a circle of radius 20 pt.
+      const touch = (a: number): Point => [100 + 20 * Math.cos(a), 100 + 20 * Math.sin(a)];
+      const tear = [
+        ...sampled([[100, 60], touch(-Math.PI / 6)], 0.5),
+        ...arc(100, 100, 20, -Math.PI / 6, (7 * Math.PI) / 6).slice(2),
+        ...sampled([touch((7 * Math.PI) / 6), [100, 60]], 0.5).slice(2),
+      ];
+      const { fitted, segs, seam } = ringChecked(tear);
+      expect(fitted.parts.slice(0, 2)).toEqual(['100 60 m', '113.4 83.1 l']);
+      expect(fitted.parts.at(-1)).toBe('100 60 l');
+      expect(seam).toBeGreaterThanOrEqual(110);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+    });
+
+    it('keeps a cusp sharp where the contour doubles back, and its straight return one line', () => {
+      const { fitted, segs, seam } = ringChecked(
+        sampled(
+          [
+            [100, 100],
+            [150, 100],
+            [110, 103],
+            [100, 100],
+          ],
+          0.5,
+        ),
+      );
+      expect(fitted.parts).toEqual([
+        '100 100 m',
+        '150 100 l',
+        '114 102.7 l',
+        '112.7 102.8 111.2 103.1 110 103 c',
+        '109.1 102.9 108 102.4 107.1 102.1 c',
+        '100 100 l',
+      ]);
+      // It turns back by 175.71° at (150, 100) and by about 163.5° at the start.
+      expect(sharpest(segs)).toBeGreaterThanOrEqual(170);
+      expect(seam).toBeGreaterThanOrEqual(150);
+    });
+
+    it('follows small loops round a ring with smooth cubics, across the start too', () => {
+      const { segs, seam } = ringChecked(loopedRing(1000));
+      expect(segs.every((seg) => seg.length === 4)).toBe(true);
+      expect(segs.length).toBeLessThanOrEqual(40);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+    });
+
+    it('follows a wavy ring with about two smooth cubics per wave, across the start too', () => {
+      const { fitted, segs, seam } = ringChecked(wavyRing(1200));
+      expect(fitted.parts[0]).toBe('200 150 m');
+      expect(segs.every((seg) => seg.length === 4)).toBe(true);
+      expect(segs.length).toBeLessThanOrEqual(52);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+    });
+
+    it('rounds a 12-gon, whose vertices turn by 30°, smoothly across its start at a vertex', () => {
+      const { fitted, segs, seam } = ringChecked(regular(12, 20));
+      expect(fitted.parts[0]).toBe('170 150 m');
+      expect(segs.every((seg) => seg.length === 4)).toBe(true);
+      expect(segs.length).toBeLessThanOrEqual(20);
+      expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
+      expect(seam).toBeLessThan(SMOOTH_DEG);
+    });
+
+    it('writes a feature under a point across, a thin stroke’s round cap, with lines', () => {
+      // A dot of radius 0.4 pt: a triangle within 0.3 pt of it.
+      expect(
+        ringChecked(arc(100, 100, 0.4, 0, 2 * Math.PI, 0.05).slice(0, -2)).fitted.parts,
+      ).toEqual(['99.7 100.3 m', '99.8 99.7 l', '100.4 100 l', '99.7 100.3 l']);
+      // A stroke 0.5 pt wide: no cubic under a point long.
+      const { segs } = ringChecked(stadium(0.25, 60));
+      const short = segs.filter((seg) => chordOf(seg) < 1);
+      expect(short.length).toBeGreaterThanOrEqual(2);
+      expect(short.every((seg) => seg.length === 2)).toBe(true);
+    });
+
+    it('writes a straight side as one line where the fit splits it', () => {
+      expect(ringChecked(stadium(0.4, 60)).fitted.parts).toEqual([
+        '160.4 100 m',
+        '160 100.7 158.8 100.4 158 100.4 c',
+        '102 100.4 l',
+        '101.2 100.4 100 100.7 99.6 100 c',
+        '100 99.3 101.2 99.6 102 99.6 c',
+        '158 99.6 l',
+        '158.8 99.6 160 99.3 160.4 100 c',
+      ]);
+    });
+
+    it('ignores flat caps', () => {
+      // Off the 0.1 pt grid, where a flat cap would write the start to 0.01 pt.
+      const circle = arc(100.04, 100.03, 10, 0, 2 * Math.PI);
+      const fitted = fitRing(circle);
+      expect(fitted?.parts[0]).toBe('110 100 m');
+      expect(fitRing(circle, { flat: true })).toEqual(fitted);
+    });
+
+    it('fits by least squares within the tolerance asked for, at most eps', () => {
+      const wavy = wavyRing(1200);
+      const tight = ringChecked(wavy).fitted;
+      const loose = ringChecked(wavy, { tolerance: 0.3 }).fitted;
+      expect(loose.parts).not.toEqual(tight.parts);
+      expect(fitRing(wavy, { tolerance: 5 })).toEqual(loose);
+    });
+
+    it('gives the same bytes every time, whatever it fitted before', () => {
+      const wavy = wavyRing(1200);
+      const first = fitRing(wavy);
+      // Larger contours and an open spine in between grow and reuse the fitter's scratch arrays.
+      ringChecked(wavyRing(4000));
+      ringChecked(loopedRing(3000));
+      fitChecked(arc(100, 100, 30, 0, Math.PI / 2));
+      expect(fitRing([...wavy])).toEqual(first);
     });
   });
 });
