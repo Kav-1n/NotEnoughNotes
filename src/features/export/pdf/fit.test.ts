@@ -423,6 +423,19 @@ describe('fitCentreline', () => {
     expect(sharpest(segs)).toBeLessThan(SMOOTH_DEG);
   });
 
+  it('keeps to the spine between its points, not only at them', () => {
+    // Seven points 30° apart on a circle of radius 20 pt. The least squares measures only at the points, and a smooth
+    // curve through them strays up to 0.68 pt from the chords between them, which are the spine: the check of each
+    // written segment splits every such curve, down to the chords.
+    const polygon = curve(6, (t) => [
+      100 + 20 * Math.cos(Math.PI * t),
+      100 + 20 * Math.sin(Math.PI * t),
+    ]);
+    const { fitted } = fitChecked(polygon);
+    expect(fitted.parts).toHaveLength(7);
+    expect(fitted.parts.slice(1).every((part) => part.endsWith(' l'))).toBe(true);
+  });
+
   it('writes a quarter circle as one cubic, the same bytes every time', () => {
     const quarter = arc(100, 100, 30, 0, Math.PI / 2);
     const { fitted } = fitChecked(quarter);
