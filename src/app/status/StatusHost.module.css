@@ -18,17 +18,44 @@
   );
 }
 
-/* Library (T9a P3): dock safety banners at the bottom so they never cover the Library header at any width. */
+/* Library (T9a P3): dock safety banners at the bottom, clear of the Library header. */
 :root:has([data-base-outlet] :global(#main-content)) .host {
   inset-block-start: auto;
   inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min));
 }
 
-/* Keep banners centered over the Library main column when the sidebar is pinned so they never cover sidebar footer controls. */
+/* Pinned: centre banners over the main column, clear of the sidebar footer. */
 :root:has([data-base-outlet] [data-sidebar='pinned']) .host {
   inset-inline-start: calc(var(--size-sidebar-regular) + var(--size-edge-band));
 }
 
 :root[data-width='wide']:has([data-base-outlet] [data-sidebar='pinned']) .host {
   inset-inline-start: calc(var(--size-sidebar-wide) + var(--size-edge-band));
+}
+
+/* Reserve the docked banner band while a banner is active over the Library (WCAG 2.4.11). */
+:root:has(.host):has([data-base-outlet] :global(#main-content)) {
+  --nen-status-band: calc(
+    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) + 74px +
+      var(--space-4)
+  );
+  scroll-padding-block-end: var(--nen-status-band);
+}
+
+:root[data-width='medium']:has(.host):has([data-base-outlet] :global(#main-content)) {
+  --nen-status-band: calc(
+    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) + 130px +
+      var(--space-4)
+  );
+}
+
+:root[data-width='compact']:has(.host):has([data-base-outlet] :global(#main-content)) {
+  --nen-status-band: calc(
+    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) + 167px +
+      var(--space-4)
+  );
+}
+
+:root:has(.host) :global(#main-content) {
+  padding-block-end: var(--nen-status-band);
 }

@@ -380,9 +380,12 @@
 /* ToastPill — B8 (fix) */
 .toast {
   position: fixed;
-  inset-block-end: calc(
-    max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
-      var(--size-touch-min) + var(--space-2) + var(--nen-editor-bottom-clearance, 0px)
+  inset-block-end: max(
+    calc(
+      max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min)) +
+        var(--size-touch-min) + var(--space-2) + var(--nen-editor-bottom-clearance, 0px)
+    ),
+    var(--nen-status-band, 0px)
   );
   inset-inline: var(--size-edge-band);
   margin-inline: auto;

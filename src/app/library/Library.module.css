@@ -587,13 +587,6 @@
   box-shadow: var(--shadow-lg);
 }
 
-.drawerScrim .sidebarNav {
-  /* Clear top-left 72x44 window controls and 20 pt edge bands */
-  padding-block-start: calc(var(--size-window-controls-h) + var(--space-2));
-  padding-block-end: var(--size-bottom-safe-min);
-  padding-inline: var(--size-edge-band);
-}
-
 /* Popover-hosted menus and quarantine info */
 .menuPopover {
   padding: var(--space-1-5);
