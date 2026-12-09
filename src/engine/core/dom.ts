@@ -65,12 +65,16 @@ export function createEngineDom(container: HTMLElement, label: string) {
     const host: TilePageHost<HTMLCanvasElement> = {
       place(canvas, tileLayer, rect) {
         canvas.className = `tile ${tileLayer}`;
+        const sx = canvas.width > 0 ? rect.w / canvas.width : 1;
+        const sy = canvas.height > 0 ? rect.h / canvas.height : 1;
         Object.assign(canvas.style, {
           position: 'absolute',
-          left: `${String(rect.x)}px`,
-          top: `${String(rect.y)}px`,
-          width: `${String(rect.w)}px`,
-          height: `${String(rect.h)}px`,
+          left: '0px',
+          top: '0px',
+          width: `${String(canvas.width)}px`,
+          height: `${String(canvas.height)}px`,
+          transformOrigin: '0 0',
+          transform: `translate(${String(rect.x)}px, ${String(rect.y)}px) scale(${String(sx)}, ${String(sy)})`,
           zIndex: tileLayer === 'ink' ? '1' : '0',
           pointerEvents: 'none',
         });
@@ -101,10 +105,11 @@ export function createEngineDom(container: HTMLElement, label: string) {
         if (rect === currentRect) return;
         currentRect = rect;
         Object.assign(element.style, {
-          left: `${String(rect.x)}px`,
-          top: `${String(rect.y)}px`,
+          left: '0px',
+          top: '0px',
           width: `${String(rect.w)}px`,
           height: `${String(rect.h)}px`,
+          transform: `translate(${String(rect.x)}px, ${String(rect.y)}px)`,
         });
       },
     };

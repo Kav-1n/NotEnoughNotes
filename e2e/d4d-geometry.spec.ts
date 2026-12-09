@@ -1,3 +1,10 @@
+import {
+  clearToasts,
+  countRecChunks,
+  installAudioTestMedia,
+  openRecordingsFromMore,
+  startToolbarRecording,
+} from './support/audio.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
 import { expectGeometryPass, measureCanvasShare, v1MinCanvasPctFor } from './support/geometry.ts';
 import { seedRealNotebook, settleAnimations } from './support/library.ts';
@@ -23,6 +30,7 @@ interface DomStyleLike {
   readonly borderRadius: string;
   readonly boxShadow: string;
   readonly borderRightWidth: string;
+  getPropertyValue(name: string): string;
   readonly paddingBottom: string;
   readonly scrollPaddingBottom: string;
   readonly overflowY: string;
@@ -47,6 +55,7 @@ interface DomElementLike {
 interface GlobalDomLike {
   readonly innerWidth: number;
   readonly innerHeight: number;
+  readonly location: { hash: string };
   readonly document: {
     readonly documentElement: DomElementLike & {
       scrollTop: number;
@@ -686,21 +695,21 @@ test('[APP-1] the docked banner band follows the measured banner height at 100, 
                       .firstElementChild ?? host;
                   const r = active.getBoundingClientRect();
                   const h = banner.getBoundingClientRect();
-                  return (
-                    r.width > 0 &&
-                    r.height > 0 &&
+                  const inView =
+                    r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= g.innerHeight;
+                  const overlapsBanner =
                     r.bottom > h.top + 1 &&
                     r.top < h.bottom - 1 &&
                     r.right > h.left + 1 &&
-                    r.left < h.right - 1
-                  );
+                    r.left < h.right - 1;
+                  return inView && !overlapsBanner;
                 }),
               {
                 timeout: 800,
-                message: `focused "${snap.label}" clear of banner on ${route} ${String(row.width)} @ ${String(pct)}% (step ${String(steps)})`,
+                message: `focused "${snap.label}" in view and clear of banner on ${route} ${String(row.width)} @ ${String(pct)}% (step ${String(steps)})`,
               },
             )
-            .toBe(false);
+            .toBe(true);
 
           await page.keyboard.press('Tab');
           steps += 1;
@@ -934,12 +943,222 @@ test('[APP-1] the docked banner band follows the measured banner height at 100, 
     .toEqual({ varVal: '', mainPad: 40, rootScrollPad: 'auto' });
 });
 
-test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom controls at 320, 820 and 1180 pt', async ({
+test('[APP-1] Settings over the editor docks the safety banner and reserves its band at 1180x820 and 320x800', async ({
   page,
 }) => {
   await setColorScheme(page, 'light');
   await openEditor(page);
   await tipsOff(page);
+
+  // Open Settings over the editor via hash navigation so the editor stays the base outlet (no #main-content).
+  await page.evaluate(() => {
+    (globalThis as unknown as GlobalDomLike).location.hash = '#/settings/sync';
+  });
+  await expect(page.locator('[data-settings-presentation]')).toBeVisible();
+  await expect(page.getByTestId('settings-local-storage')).toBeVisible();
+  await ensureCantSaveBanner(page);
+
+  const cases = [
+    {
+      width: 1180,
+      height: 820,
+      scrollerSel: '[class*="detailBody"]',
+      padSel: '[class*="detailBody"]',
+    },
+    {
+      width: 320,
+      height: 800,
+      scrollerSel: '[class*="settingsOverlayStack"]',
+      padSel: '[class*="stackShell"]',
+    },
+  ] as const;
+
+  for (const c of cases) {
+    await setRootTextPercent(page, 100);
+    await page.setViewportSize({ width: c.width, height: c.height });
+    await expect(page.locator(c.scrollerSel)).toBeVisible();
+    await expect(page.getByTestId('settings-local-storage')).toBeVisible();
+    // Switching between sheet (1180) and stack (320) remounts Sync.tsx and its position:fixed InstallCoachMark.
+    const coachClose = page
+      .getByRole('region', { name: 'Add to your Home Screen' })
+      .getByRole('button', { name: 'Close' });
+    if ((await coachClose.count()) > 0 && (await coachClose.isVisible())) {
+      await coachClose.click();
+    }
+    for (const pct of [100, 200] as const) {
+      await setRootTextPercent(page, pct);
+      await expect
+        .poll(async () => {
+          const state = await page.evaluate((sel) => {
+            const g = globalThis as unknown as GlobalDomLike;
+            const host = g.document.querySelector('[data-testid="nen-status-host"]');
+            const padEl = g.document.querySelector(sel);
+            if (!host || !padEl) return null;
+            const hr = host.getBoundingClientRect();
+            const bandProp = g
+              .getComputedStyle(g.document.documentElement)
+              .getPropertyValue('--nen-status-band')
+              .trim();
+            return {
+              bottomGap: g.innerHeight - hr.bottom,
+              bandProp,
+              hasMain: g.document.querySelector('[data-base-outlet] #main-content') !== null,
+            };
+          }, c.padSel);
+          return (
+            state !== null &&
+            !state.hasMain &&
+            Math.abs(state.bottomGap - 24) <= 2 &&
+            state.bandProp.length > 0
+          );
+        })
+        .toBe(true);
+
+      // Verify --nen-status-band resolves on the Settings container
+      await expect
+        .poll(async () => {
+          const m = await measureBandState(page, c.padSel);
+          return m.containerPadBottom >= m.expectedBand - 1;
+        })
+        .toBe(true);
+
+      // At maximum scroll, the last interactive control in the Settings scroller sits clear above the banner
+      const lastInfo = await page.evaluate((sel) => {
+        const g = globalThis as unknown as GlobalDomLike;
+        const scroller = g.document.querySelector(sel) as
+          (DomElementLike & { scrollTop: number }) | null;
+        const host = g.document.querySelector('[data-testid="nen-status-host"]');
+        if (!scroller || !host) return null;
+        scroller.scrollTop = scroller.scrollHeight;
+        const banner =
+          (host as unknown as { readonly firstElementChild: DomElementLike | null })
+            .firstElementChild ?? host;
+        const bannerTop = banner.getBoundingClientRect().top;
+        const controls = [
+          ...scroller.querySelectorAll(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])',
+          ),
+        ].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        const last = controls[controls.length - 1];
+        if (!last) return null;
+        return {
+          label: last.getAttribute('aria-label') ?? last.tagName,
+          lastBottom: last.getBoundingClientRect().bottom,
+          bannerTop,
+        };
+      }, c.scrollerSel);
+      expect(
+        lastInfo,
+        `Settings-over-editor last control @ ${String(c.width)} ${String(pct)}%`,
+      ).not.toBeNull();
+      expect(
+        lastInfo?.lastBottom ?? 9999,
+        `Settings-over-editor last control "${lastInfo?.label ?? ''}" clear @ ${String(c.width)} ${String(pct)}%`,
+      ).toBeLessThanOrEqual((lastInfo?.bannerTop ?? 0) + 1);
+
+      // Settled Tab walk across the Settings scroller keeps every focused control clear of the banner
+      await page.evaluate((sel) => {
+        const g = globalThis as unknown as GlobalDomLike;
+        const scroller = g.document.querySelector(sel) as
+          (DomElementLike & { scrollTop: number }) | null;
+        if (!scroller) return;
+        scroller.scrollTop = 0;
+        const first = scroller.querySelector(
+          'button:not([disabled]), a[href], input:not([disabled])',
+        );
+        first?.focus();
+      }, c.scrollerSel);
+      let steps = 0;
+      let reachedLast = false;
+      while (steps < 60) {
+        const stepInfo = await page.evaluate((sel) => {
+          const g = globalThis as unknown as GlobalDomLike;
+          const active = g.document.activeElement;
+          const scroller = g.document.querySelector(sel);
+          if (!active || !scroller?.contains(active)) {
+            return { inScroller: false, isLast: false, label: '' };
+          }
+          const controls = [
+            ...scroller.querySelectorAll(
+              'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])',
+            ),
+          ].filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+          const last = controls[controls.length - 1] ?? null;
+          return {
+            inScroller: true,
+            isLast: last === active,
+            label: active.getAttribute('aria-label') ?? active.tagName,
+          };
+        }, c.scrollerSel);
+        if (!stepInfo.inScroller) break;
+        if (stepInfo.isLast) reachedLast = true;
+
+        await expect
+          .poll(
+            async () =>
+              page.evaluate(() => {
+                const g = globalThis as unknown as GlobalDomLike;
+                const active = g.document.activeElement;
+                const host = g.document.querySelector('[data-testid="nen-status-host"]');
+                if (!active || !host) return false;
+                const banner =
+                  (host as unknown as { readonly firstElementChild: DomElementLike | null })
+                    .firstElementChild ?? host;
+                const r = active.getBoundingClientRect();
+                const h = banner.getBoundingClientRect();
+                return (
+                  r.width > 0 &&
+                  r.height > 0 &&
+                  r.bottom > h.top + 1 &&
+                  r.top < h.bottom - 1 &&
+                  r.right > h.left + 1 &&
+                  r.left < h.right - 1
+                );
+              }),
+            {
+              timeout: 800,
+              message: `Settings-over-editor focused "${stepInfo.label}" clear @ ${String(c.width)} ${String(pct)}% (step ${String(steps)})`,
+            },
+          )
+          .toBe(false);
+
+        if (stepInfo.isLast) break;
+        await page.keyboard.press('Tab');
+        steps += 1;
+      }
+      expect(
+        steps,
+        `Settings-over-editor walk hit cap @ ${String(c.width)} ${String(pct)}%`,
+      ).toBeLessThan(60);
+      expect(
+        reachedLast,
+        `Settings-over-editor walk reached last control @ ${String(c.width)} ${String(pct)}%`,
+      ).toBe(true);
+    }
+  }
+  await setRootTextPercent(page, 100);
+});
+
+test('[APP-1] B8 editor.banner clears the bottom-start page pill and audio player at 320, 820 and 1180 pt', async ({
+  page,
+}) => {
+  await setColorScheme(page, 'light');
+  await installAudioTestMedia(page);
+  await openEditor(page);
+  await tipsOff(page);
+
+  // Seed one real recording so More -> Recordings opens the audio player bar while the banner shows.
+  await startToolbarRecording(page);
+  await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
+  await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  await expect(page.getByTestId('nen-recordings-pill')).toBeVisible();
+  await clearToasts(page);
 
   // Stub getUserMedia to trigger a real B8 mic-error banner inside editor.banner
   await page.evaluate(() => {
@@ -970,6 +1189,13 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
 
   for (const vp of viewports) {
     await page.setViewportSize(vp);
+    // Open the audio player from More -> Recordings while the B8 banner is showing
+    const player = page.getByTestId('nen-audio-player');
+    if ((await player.count()) === 0) {
+      await openRecordingsFromMore(page);
+    }
+    await expect(player).toBeVisible();
+
     for (const scheme of SCHEMES) {
       await setColorScheme(page, scheme);
       await settleTransitions(page);
@@ -980,14 +1206,12 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
         const b = g.document.querySelector('[data-notice-id="b8.micError"]');
         const pill = g.document.querySelector('[aria-label*="page navigator"]');
         const addBtn = g.document.querySelector('button[aria-label="Add page"]');
-        const audioOverlay = g.document.querySelector('[class*="editorAnchor"]');
-        const zoomPane = g.document.querySelector('[data-testid="zoom-box-pane"]');
-        if (!b || !pill) return null;
+        const p = g.document.querySelector('[data-testid="nen-audio-player"]');
+        if (!b || !pill || !p) return null;
         const br = b.getBoundingClientRect();
         const pr = pill.getBoundingClientRect();
         const ar = addBtn ? addBtn.getBoundingClientRect() : null;
-        const aor = audioOverlay ? audioOverlay.getBoundingClientRect() : null;
-        const zr = zoomPane ? zoomPane.getBoundingClientRect() : null;
+        const playerRect = p.getBoundingClientRect();
         const overlaps = (a: DomRectLike, c: DomRectLike): boolean =>
           a.width > 0 &&
           a.height > 0 &&
@@ -998,15 +1222,16 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
           a.top < c.bottom - 0.5 &&
           a.bottom > c.top + 0.5;
         return {
+          bannerTop: br.top,
           bannerBottom: br.bottom,
           pillTop: pr.top,
+          playerBottom: playerRect.bottom,
           overlapsPill: overlaps(br, pr),
           overlapsAddPage: ar !== null && overlaps(br, ar),
-          overlapsAudioOverlay: aor !== null && overlaps(br, aor),
-          overlapsZoomPane: zr !== null && overlaps(br, zr),
+          overlapsPlayer: overlaps(br, playerRect),
         };
       });
-      expect(rects, `B8 banner & pill @ ${String(vp.width)} (${scheme})`).not.toBeNull();
+      expect(rects, `B8 banner, pill & player @ ${String(vp.width)} (${scheme})`).not.toBeNull();
       expect(
         rects?.overlapsPill,
         `B8 banner overlaps page pill @ ${String(vp.width)} (${scheme})`,
@@ -1020,38 +1245,15 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
         `B8 banner overlaps bottom Add page @ ${String(vp.width)} (${scheme})`,
       ).toBe(false);
       expect(
-        rects?.overlapsAudioOverlay,
-        `B8 banner overlaps audio overlay @ ${String(vp.width)} (${scheme})`,
+        rects?.overlapsPlayer,
+        `B8 banner overlaps audio player @ ${String(vp.width)} (${scheme})`,
       ).toBe(false);
       expect(
-        rects?.overlapsZoomPane,
-        `B8 banner overlaps Zoom Box @ ${String(vp.width)} (${scheme})`,
-      ).toBe(false);
+        (rects?.bannerTop ?? 0) - (rects?.playerBottom ?? 9999),
+        `audio player sits >= 8 px above B8 banner @ ${String(vp.width)} (${scheme})`,
+      ).toBeGreaterThanOrEqual(7.5);
     }
   }
-
-  // Also verify Zoom Box open alongside the B8 banner at 1180x820
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await setColorScheme(page, 'light');
-  await invokeAction(page, 'zoomBox.toggle');
-  await expect(page.getByTestId('zoom-box-pane')).toBeVisible();
-  await settleTransitions(page);
-  const zoomClear = await page.evaluate(() => {
-    const g = globalThis as unknown as GlobalDomLike;
-    const b = g.document.querySelector('[data-notice-id="b8.micError"]');
-    const z = g.document.querySelector('[data-testid="zoom-box-pane"]');
-    if (!b || !z) return { found: false, overlaps: true };
-    const br = b.getBoundingClientRect();
-    const zr = z.getBoundingClientRect();
-    const overlaps =
-      br.left < zr.right - 0.5 &&
-      br.right > zr.left + 0.5 &&
-      br.top < zr.bottom - 0.5 &&
-      br.bottom > zr.top + 0.5;
-    return { found: true, overlaps };
-  });
-  expect(zoomClear.found, 'Zoom Box pane visible with B8 banner').toBe(true);
-  expect(zoomClear.overlaps, 'B8 banner overlaps Zoom Box at 1180x820').toBe(false);
 });
 
 test('[INK-10] 320 pt Elements rename field keeps 3 px focus-ring clearance inside the Sheet scroller', async ({

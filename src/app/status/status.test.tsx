@@ -657,4 +657,70 @@ describe('src/ui/status & src/app/status', () => {
       document.documentElement.style.removeProperty('--nen-status-height');
     }
   });
+
+  it('[APP-1] re-measures --nen-status-height synchronously when the banner variant switches with rAF held', () => {
+    const origResizeObserver = globalThis.ResizeObserver;
+    const pendingRafs = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    let measuredHeight = 61.2;
+
+    globalThis.ResizeObserver = class MockResizeObserver {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    };
+
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextRafId++;
+      pendingRafs.set(id, cb);
+      return id;
+    });
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      pendingRafs.delete(id);
+    });
+    const getBcrSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => ({
+        x: 0,
+        y: 0,
+        width: 400,
+        height: measuredHeight,
+        top: 0,
+        right: 400,
+        bottom: measuredHeight,
+        left: 0,
+        toJSON: () => ({}),
+      }));
+
+    try {
+      const { unmount } = render(
+        <>
+          <LiveRegion />
+          <StatusHost />
+        </>,
+      );
+
+      act(() => {
+        statusStore.getState().setUpdateReady(true);
+      });
+      expect(document.documentElement.style.getPropertyValue('--nen-status-height')).toBe('62px');
+
+      // Switch banner kind (updateReady -> cantSave) while rAF is held and no RO callback fires:
+      // the variantKind layout effect must commit the new height in the same frame.
+      measuredHeight = 148.3;
+      act(() => {
+        statusStore.getState().setSave('error');
+      });
+      expect(document.documentElement.style.getPropertyValue('--nen-status-height')).toBe('149px');
+      expect(pendingRafs.size).toBe(0);
+
+      unmount();
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+      getBcrSpy.mockRestore();
+      globalThis.ResizeObserver = origResizeObserver;
+      document.documentElement.style.removeProperty('--nen-status-height');
+    }
+  });
 });

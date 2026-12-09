@@ -4,7 +4,7 @@ import { union } from '@/lib/pure/geometry';
 import { createNotebookHistory, notebookDocId, notebookOf } from '@/model';
 import { plainBackground } from '../builtin/plainBackground';
 import { createCameraModel } from '../camera/camera';
-import { SMOOTH_SCROLL_MS, ZOOM_QUANTUM } from '../camera/constants';
+import { SMOOTH_SCROLL_MS } from '../camera/constants';
 import { createDiagnostics } from '../diagnostics/diagnostics';
 import { installGestures } from '../gestures';
 import { createEngineHistory, routeHistory } from '../history/engineHistory';
@@ -20,7 +20,7 @@ import { createPath2DCache, type PathFactory } from '../render/path2dCache';
 import { renderPageToCanvas, renderedPageSize } from '../render/renderPage';
 import { createCanvasPool, MAX_CANVAS_SIDE_PX } from '../render/pool';
 import { createTileRenderer } from '../render/tileRenderer';
-import { createTileManager, type TilePageView } from '../render/tiles';
+import { createTileManager, pageSnapOffsetPx, type TilePageView } from '../render/tiles';
 import { installSelection } from '../selection';
 import { createTraceRecorder } from '../traces/trace';
 import { installTools } from '../tools';
@@ -181,6 +181,18 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const world = layout.toWorld(pageId, at);
     return world === null ? null : cameraModel.toViewport(world);
   };
+  const toSnappedViewport = (pageId: string, at: Point): Point | null => {
+    const page = layout.get(pageId);
+    const p = toViewport(pageId, at);
+    if (page === undefined || p === null) return null;
+    const { dpr } = cameraModel.viewport();
+    const scale = dpr * camera.zoom();
+    if (!(scale > 0)) return p;
+    return {
+      x: p.x + pageSnapOffsetPx(page.rect.x, scale) / dpr,
+      y: p.y + pageSnapOffsetPx(page.rect.y, scale) / dpr,
+    };
+  };
   const clientToWorld = (p: Point) =>
     cameraModel.toWorld({ x: p.x - origin.left, y: p.y - origin.top });
   const cameraState = (): CameraState => {
@@ -261,7 +273,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     size: () => ({ w: cameraModel.viewport().width, h: cameraModel.viewport().height }),
     dpr: () => cameraModel.viewport().dpr,
     zoom: () => camera.zoom(),
-    toOverlay: toViewport,
+    toOverlay: toSnappedViewport,
     tool: () => activeTool,
   });
 
@@ -737,6 +749,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       pageTiles.push({
         pageId: id,
         size: { w, h },
+        origin: { x, y },
         visible: visible ? coverage(0) : null,
         margin: coverage(0.5),
       });
@@ -761,7 +774,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
         });
     }
     tiles.update({
-      zoom: Math.round(camera.zoom() * ZOOM_QUANTUM) / ZOOM_QUANTUM,
+      zoom: camera.zoom(),
       dpr,
       settled,
       pages: pageTiles,
@@ -1117,11 +1130,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           const placement = toViewport(id, { x: 0, y: 0 });
           if (page === undefined || placement === null) return null;
           const { dpr } = cameraModel.viewport();
+          const scale = dpr * camera.zoom();
           const dark = background(id)?.tone(page.record) === 'dark';
           return {
-            scale: dpr * camera.zoom(),
-            originX: dpr * placement.x,
-            originY: dpr * placement.y,
+            scale,
+            originX: Math.round(dpr * placement.x + pageSnapOffsetPx(page.rect.x, scale)),
+            originY: Math.round(dpr * placement.y + pageSnapOffsetPx(page.rect.y, scale)),
             size: page.rect,
             tone: dark ? 'dark' : 'light',
             ...(dark ? { darkPaperHex: dom.paperVar(page.record.paper, '--paper-surface') } : {}),

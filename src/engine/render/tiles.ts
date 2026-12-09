@@ -18,6 +18,17 @@ import type { TileRenderer, TileSource } from './tileRenderer';
 
 export const TILE_PX = 512;
 
+/**
+ * Device-pixel offset from a page's unsnapped world origin to the nearest whole device pixel at
+ * `scale` (`zoom × dpr`). Depends only on the page's world origin and `scale` (not camera pan),
+ * because the camera's `.world` translation is already snapped to whole device pixels. Uses
+ * `Math.floor(v + 0.5)` so integer pan shifts never flip half-integer rounding.
+ */
+export function pageSnapOffsetPx(worldCoord: number, scale: number): number {
+  const exact = worldCoord * scale;
+  return Math.floor(exact + 0.5) - exact;
+}
+
 export type TileLayer = 'base' | 'ink';
 
 /** Where one page's tile canvases live (the engine's `.page` element). */
@@ -31,12 +42,14 @@ export interface TilePageHost<C extends PoolCanvasElement = PoolCanvasElement> {
 export interface TilePageView {
   readonly pageId: string;
   readonly size: { readonly w: number; readonly h: number };
+  /** Page top-left in world pt; used to snap tile DOM placement to whole device pixels. */
+  readonly origin?: { readonly x: number; readonly y: number };
   readonly visible: Rect | null;
   readonly margin: Rect | null;
 }
 
 export interface TileViewport {
-  /** The zoom tiles render at (the engine passes the settled, 1/64-quantised zoom). */
+  /** The zoom tiles render at (the engine passes the exact settled `camera.zoom()`). */
   readonly zoom: number;
   readonly dpr: number;
   /** `false` while the camera moves: the current generation keeps its scale and only fills new coverage. */
@@ -86,6 +99,8 @@ interface Tile<C extends PoolCanvasElement> {
   priority: Lane;
   base: PooledCanvas<C> | null;
   ink: PooledCanvas<C> | null;
+  snapX: number;
+  snapY: number;
   placed: boolean;
 }
 
@@ -244,8 +259,17 @@ export function createTileManager<C extends PoolCanvasElement>(
     if (tile.placed || tile.base === null || tile.ink === null) return;
     const host = deps.host(tile.pageId);
     if (host === null) return;
-    host.place(tile.base.canvas, 'base', tile.view.rect);
-    host.place(tile.ink.canvas, 'ink', tile.view.rect);
+    const rect: Rect =
+      tile.snapX === 0 && tile.snapY === 0
+        ? tile.view.rect
+        : {
+            x: tile.view.rect.x + tile.snapX / tile.view.scale,
+            y: tile.view.rect.y + tile.snapY / tile.view.scale,
+            w: tile.view.rect.w,
+            h: tile.view.rect.h,
+          };
+    host.place(tile.base.canvas, 'base', rect);
+    host.place(tile.ink.canvas, 'ink', rect);
     tile.placed = true;
   }
 
@@ -364,6 +388,8 @@ export function createTileManager<C extends PoolCanvasElement>(
   function cover(gen: Generation<C>, view: TileViewport): void {
     const visible = new Set<string>();
     for (const page of view.pages) {
+      const snapX = page.origin !== undefined ? pageSnapOffsetPx(page.origin.x, gen.scale) : 0;
+      const snapY = page.origin !== undefined ? pageSnapOffsetPx(page.origin.y, gen.scale) : 0;
       for (const [rect, lane] of [
         [page.visible, 'visible'],
         [page.margin, 'prefetch'],
@@ -389,11 +415,21 @@ export function createTileManager<C extends PoolCanvasElement>(
                 priority: lane,
                 base: null,
                 ink: null,
+                snapX,
+                snapY,
                 placed: false,
               };
               gen.tiles.set(key, tile);
               enqueue(tile, lane);
             } else {
+              if (tile.snapX !== snapX || tile.snapY !== snapY) {
+                tile.snapX = snapX;
+                tile.snapY = snapY;
+                if (tile.placed) {
+                  tile.placed = false;
+                  place(tile);
+                }
+              }
               if (tile.state === 'queued' && tile.priority !== lane) enqueue(tile, lane);
               if (tile.base !== null) pool.touch(tile.base.key);
               if (tile.ink !== null) pool.touch(tile.ink.key);
