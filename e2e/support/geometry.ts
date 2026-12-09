@@ -28,6 +28,17 @@ export async function expectFocusNotObscured(
 
   for (let step = 1; step <= maxSteps; step++) {
     await page.keyboard.press('Tab');
+    // Allow WebKit to finish scrolling the newly focused element into view before hit-testing.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          (
+            globalThis as unknown as { requestAnimationFrame(cb: () => void): number }
+          ).requestAnimationFrame(() => {
+            resolve();
+          });
+        }),
+    );
     const check = await page.evaluate(() => {
       interface RectLike {
         left: number;
