@@ -569,6 +569,10 @@ describe('src/ui/status & src/app/status', () => {
     }
 
     globalThis.ResizeObserver = StubResizeObserver;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
     const getBcrSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
       x: 0,
       y: 0,
@@ -616,6 +620,7 @@ describe('src/ui/status & src/app/status', () => {
       expect(disconnectSpy).toHaveBeenCalledTimes(1);
       expect(document.documentElement.style.getPropertyValue('--nen-status-height')).toBe('');
     } finally {
+      rafSpy.mockRestore();
       getBcrSpy.mockRestore();
       globalThis.ResizeObserver = origResizeObserver;
       document.documentElement.style.removeProperty('--nen-status-height');

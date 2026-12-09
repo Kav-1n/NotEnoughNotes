@@ -88,17 +88,25 @@ export function StatusHost(): JSX.Element {
       return;
     }
 
-    const measure = (entries?: readonly ResizeObserverEntry[]): void => {
-      const entry = entries?.[0];
-      const boxHeight = entry?.borderBoxSize[0]?.blockSize;
-      const height =
-        typeof boxHeight === 'number' && boxHeight > 0
-          ? boxHeight
-          : el.getBoundingClientRect().height;
-      publishStatusHeight(height);
+    let lastPx = 0;
+    let rafId: number | null = null;
+
+    const commit = (rawPx: number): void => {
+      const next = Number.isFinite(rawPx) && rawPx > 0 ? Math.ceil(rawPx) : 0;
+      if (next === lastPx) return;
+      lastPx = next;
+      publishStatusHeight(next);
     };
 
-    measure();
+    const readHeight = (entries?: readonly ResizeObserverEntry[]): number => {
+      const entry = entries?.[0];
+      const boxHeight = entry?.borderBoxSize[0]?.blockSize;
+      return typeof boxHeight === 'number' && boxHeight > 0
+        ? boxHeight
+        : el.getBoundingClientRect().height;
+    };
+
+    commit(readHeight());
 
     if (typeof ResizeObserver === 'undefined') {
       return () => {
@@ -107,11 +115,23 @@ export function StatusHost(): JSX.Element {
     }
 
     const observer = new ResizeObserver((entries) => {
-      measure(entries);
+      const height = readHeight(entries);
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          commit(height);
+        });
+      } else {
+        commit(height);
+      }
     });
     observer.observe(el);
 
     return () => {
+      if (rafId !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafId);
+      }
       observer.disconnect();
       publishStatusHeight(0);
     };
