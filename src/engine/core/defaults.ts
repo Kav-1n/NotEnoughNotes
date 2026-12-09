@@ -58,6 +58,7 @@ export const emptySelection: SelectionApi = {
   subscribe: () => noop,
   registerPasteSource: () => noop,
   registerTapHandler: () => noop,
+  renderSelection: () => Promise.reject(new Error('selection is not installed')),
 };
 
 export function createDefaultToolSettings(): ToolSettingsApi {

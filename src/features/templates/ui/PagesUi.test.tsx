@@ -163,6 +163,7 @@ async function setupUiHarness() {
       subscribe: () => () => undefined,
       registerPasteSource: () => () => undefined,
       registerTapHandler: () => () => undefined,
+      renderSelection: () => Promise.reject(new Error('no canvas')),
     },
     items: services.items,
     model: services.model,
