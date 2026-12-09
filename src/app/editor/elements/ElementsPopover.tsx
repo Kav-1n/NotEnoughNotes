@@ -200,6 +200,8 @@ export function ElementsPopover({
   const [draftName, setDraftName] = useState('');
   const [prevRenamingId, setPrevRenamingId] = useState<string | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameHandledRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const themeMode = useThemeMode();
 
   if (prevRenamingId !== ui.renamingId) {
@@ -230,6 +232,7 @@ export function ElementsPopover({
     if (!ui.open || ui.renamingId === null) {
       return;
     }
+    renameHandledRef.current = false;
     for (const el of services.library.accessor.elements.list()) {
       dismissSaveToast(el.id);
     }
@@ -247,6 +250,13 @@ export function ElementsPopover({
       cancelAnimationFrame(raf);
     };
   }, [ui.open, ui.renamingId, services.library.accessor]);
+
+  // RC4-3: claim Escape in the app keymap while the inline rename field is open so Escape cancels
+  // only the rename instead of closing the whole popover or Sheet.
+  useEffect(() => {
+    if (!ui.open || ui.renamingId === null) return;
+    return services.keymap.registerEscapeOwner(() => true);
+  }, [ui.open, ui.renamingId, services.keymap]);
 
   const dragBackdropRef = useRef<HTMLElement | null>(null);
 
@@ -351,6 +361,13 @@ export function ElementsPopover({
       colorMode: ui.colorMode,
     });
     closeElementsPopover();
+  };
+
+  const focusCardOptions = (id: string): void => {
+    const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+      `[data-element-id="${CSS.escape(id)}"] button[aria-haspopup="menu"]`,
+    );
+    btn?.focus();
   };
 
   const commitRename = (id: string): void => {
@@ -589,6 +606,7 @@ export function ElementsPopover({
           />
         ) : (
           <div
+            ref={gridRef}
             className={[styles.grid, compact ? styles.gridCompact : ''].filter(Boolean).join(' ')}
             data-testid="elements-grid"
           >
@@ -665,16 +683,24 @@ export function ElementsPopover({
                           setDraftName(ev.target.value);
                         }}
                         onBlur={() => {
+                          if (renameHandledRef.current) {
+                            renameHandledRef.current = false;
+                            return;
+                          }
                           commitRename(el.id);
                         }}
                         onKeyDown={(ev: KeyboardEvent<HTMLInputElement>) => {
                           if (ev.key === 'Enter') {
                             ev.preventDefault();
+                            renameHandledRef.current = true;
                             commitRename(el.id);
+                            focusCardOptions(el.id);
                           } else if (ev.key === 'Escape') {
                             ev.preventDefault();
                             ev.stopPropagation();
+                            renameHandledRef.current = true;
                             setElementsRenamingId(null);
+                            focusCardOptions(el.id);
                           }
                         }}
                       />

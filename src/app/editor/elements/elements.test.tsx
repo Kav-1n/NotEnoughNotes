@@ -1045,4 +1045,69 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('registers an Escape owner while renaming so Escape cancels only the rename, and returns focus to the options trigger on Escape and Enter (RC4-3)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Original Name',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    const escapeOwners: (() => boolean)[] = [];
+    const regSpy = vi.spyOn(services.keymap, 'registerEscapeOwner').mockImplementation((owns) => {
+      escapeOwners.push(owns);
+      return () => {
+        const idx = escapeOwners.indexOf(owns);
+        if (idx !== -1) escapeOwners.splice(idx, 1);
+      };
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Open rename -> Escape owner is active; Escape cancels only the rename, keeps popover open, focuses "…"
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Original Name' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+      expect(regSpy).toHaveBeenCalledTimes(1);
+      expect(escapeOwners.some((fn) => fn())).toBe(true);
+
+      const input1 = screen.getByRole('textbox', { name: 'Rename Element' });
+      fireEvent.change(input1, { target: { value: 'Discarded Draft' } });
+      fireEvent.keyDown(input1, { key: 'Escape' });
+
+      expect(screen.queryByRole('textbox', { name: 'Rename Element' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+      expect(services.library.accessor.elements.list()[0]?.name).toBe('Original Name');
+      expect(escapeOwners).toHaveLength(0);
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Options for Original Name' }),
+      );
+
+      // 2. Open rename -> Enter commits new name and returns focus to "…" (not document.body)
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Original Name' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+      const input2 = screen.getByRole('textbox', { name: 'Rename Element' });
+      fireEvent.change(input2, { target: { value: 'Saved Name' } });
+      fireEvent.keyDown(input2, { key: 'Enter' });
+
+      expect(screen.queryByRole('textbox', { name: 'Rename Element' })).toBeNull();
+      expect(services.library.accessor.elements.list()[0]?.name).toBe('Saved Name');
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Options for Saved Name' }),
+      );
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      regSpy.mockRestore();
+      ext.destroy();
+    }
+  });
 });
