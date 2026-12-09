@@ -35,6 +35,10 @@ const BASE_WELCOME_TOP_LIMITS: Readonly<
 };
 const BASE_TOP_TOLERANCE_PX = 8;
 
+// Mirrors PALM_KEY_RANGES['palm.handoverMs'].defaultValue (250 ms) in src/app/services/device/keys.ts
+// plus a 50 ms frame settle margin so 2-finger touch taps run after post-pen palm lockout clears.
+const POST_PEN_HANDOVER_WAIT_MS = 250 + 50;
+
 const EX1_ZONE: Rect = { x: 48, y: 262, w: 499, h: 160 };
 const EX3_ZONE: Rect = { x: 48, y: 102, w: 499, h: 176 };
 const EX4_ZONE: Rect = { x: 48, y: 346, w: 499, h: 184 };
@@ -379,7 +383,7 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
     await pill.click();
 
     // ex2: 2-finger tap for Undo (wait past post-pen palm handover window)
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(POST_PEN_HANDOVER_WAIT_MS);
     if (canvasBox && p1Box) {
       const ex1Screen = pageRectToScreen(p1Box, EX1_ZONE);
       const cx = ex1Screen.x - canvasBox.x + ex1Screen.w / 2;

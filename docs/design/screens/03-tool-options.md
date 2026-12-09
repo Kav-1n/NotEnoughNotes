@@ -47,7 +47,7 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 
 ### 2.4 Lasso Options (`SEL-1`)
 - **Selection Mode:** Freeform (`lasso`) active description (*"Draw around ink, text, or images to transform or convert"*).
-- **Include in Selection (P1 Filter Toggles):** 4 `Switch` rows: **Handwriting**, **Typed Text**, **Images**, **Study Tape** (all On by default; when any toggle is Off, the toolbar Lasso icon switches to `lasso-select` with a tiny active dot so users never wonder why an object wasn't grabbed — directly solving the Goodnotes hidden-filter pain point from `R1 §6`!).
+- **Include in Selection (P1 Filter Toggles):** 4 `Switch` rows: **Handwriting**, **Typed Text**, **Images**, **Study Tape** (all On by default; when any toggle is Off, the toolbar Lasso icon swaps from `lasso` to `lasso-select` so users can immediately see a filter is active — directly solving the Goodnotes hidden-filter pain point from `R1 §6`!).
 
 ### 2.5 Shapes Options (`SHP-1`, `SHP-2`)
 - **Hold to Snap with Any Pen** `Switch` (default On).
