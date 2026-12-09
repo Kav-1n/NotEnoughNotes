@@ -256,7 +256,9 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 > rows keep today's text: `src/ui/strings/strings.test.ts` checks this table against `en.ts` verbatim, so B10 edits
 > the rows and `en.ts` in the same commit.
 
-> Amended 2026-12-09 (HF3): the seeded Welcome note keeps the v1 Exercise 4 wording until a Welcome v2 seed (ADR-0003 §1; frozen `onboarding.seedV1Ex4*` strings in `src/app/onboarding/strings.ts`); the `onboarding.ex4Title` and `onboarding.ex4Hint` rows below are the exercises card's wording.
+> Amended 2026-12-09 (HF3): the seeded Welcome note keeps the v1 Exercise 4 wording until a Welcome v2 seed
+> (ADR-0003 §1; frozen `onboarding.seedV1Ex4*` strings in `src/app/onboarding/strings.ts`); the
+> `onboarding.ex4Title` and `onboarding.ex4Hint` rows below are the exercises card's wording.
 
 Every user-facing string across all 12 screens and mockups lives here (zero inline literals). Counts use `Intl.PluralRules` in production (`ARCHITECTURE §6.9`).
 
