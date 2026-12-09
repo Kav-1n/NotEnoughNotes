@@ -105,6 +105,10 @@ const MODEL_RE =
   /\/(?:models|ort)\/|\/assets\/(?:recognition|ort|ort\.wasm\.min)-[\w-]+\.js(?:[?#]|$)/;
 /** Model and ORT files only (never precached; B14's globIgnores keep them out). */
 const MODEL_FILE_RE = /\/(?:models|ort)\//;
+/** The encoder's first part, fetched right after the ORT files (the review's captive-portal probe, issue 1). */
+const ENCODER_PART0 = `${MODEL_DIR}encoder_model_quantized.onnx.part0`;
+/** A small one-part model file, for a cache hit. */
+const CONFIG_FILE = LOCK.model.files.find((file) => file.name === 'config.json');
 /** ORT's wasm binary and its glue module, wherever they are asked for. */
 const ORT_FILE_RE = /\/ort-wasm[^/?#]*\.(?:wasm|mjs)(?:[?#]|$)/;
 const LIBRARY_ANNOUNCE = /matches? found|^No matches for/;
@@ -599,6 +603,24 @@ async function modelCacheKeys(page: Page): Promise<string[] | null> {
     );
   });
   return keys === null ? null : [...keys].sort(byCodepoint);
+}
+
+/** The names of every cache (`nen-models`, the precache or any other) that holds `url`. */
+function cachesHolding(page: Page, url: string): Promise<string[]> {
+  return page.evaluate(async (target) => {
+    interface Dom {
+      caches: {
+        keys(): Promise<string[]>;
+        open(name: string): Promise<{ match(url: string): Promise<unknown> }>;
+      };
+    }
+    const g = globalThis as unknown as Dom;
+    const holding: string[] = [];
+    for (const name of await g.caches.keys()) {
+      if ((await (await g.caches.open(name)).match(target)) !== undefined) holding.push(name);
+    }
+    return holding;
+  }, url);
 }
 
 function hwrDerivedCount(page: Page): Promise<number> {
@@ -1625,6 +1647,65 @@ test.describe('with the model files', () => {
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       await expect.poll(() => strokeCount(page)).toBe(notes.strokes);
       await expect(page.locator('.text-layer', { hasText: recognized })).toHaveCount(0);
+    });
+
+    test('[SRCH-2] the service worker stores no network answer: a 200 page for a part leaves no copy, and a retry installs the model', async ({
+      page,
+      context,
+    }, testInfo) => {
+      test.setTimeout(900_000);
+      // Chromium routes the service worker's own fetches (see the Cancel case); WebKit's Playwright does not.
+      onlyOn(testInfo, ['chromium-landscape']);
+      expect(BUILT_MODELS, REBUILD_HINT).toBe(true);
+      expect(EXPECTED_CACHE_PATHS).toContain(ENCODER_PART0);
+      expect(CONFIG_FILE?.parts).toHaveLength(1);
+      await page.goto('./');
+      await waitForB10(page);
+      await waitForSwActive(page);
+      await page.reload();
+      await waitForB10(page);
+      expect(await isControlled(page)).toBe(true);
+      const base = new URL('./', page.url()).href;
+      const partUrl = `${base}${ENCODER_PART0}`;
+
+      // A host that ignores the range and answers 200 with a page of its own (a captive portal, say) for one part.
+      const ranges: (string | null)[] = [];
+      await context.route(partUrl, async (route) => {
+        ranges.push(await route.request().headerValue('range'));
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>bad</html>' });
+      });
+      await downloadModel(page);
+      expect(await recognitionKind(page)).toBe('error');
+      expect(await deviceModelInstalled(page)).toBe(false);
+      // The miss went to the network as the downloader asked, range included.
+      expect(ranges).toEqual(['bytes=0-']);
+      // A service-worker write lands after its answer (`waitUntil`), so look again once it would have.
+      await page.waitForTimeout(2000);
+      expect(await cachesHolding(page, partUrl)).toEqual([]);
+      expect((await modelCacheKeys(page)) ?? []).toEqual([]);
+
+      // The page's own request takes the same route: the service worker passes the answer on and keeps nothing.
+      const probe = await page.evaluate(async (url) => (await fetch(url)).status, partUrl);
+      expect(probe).toBe(200);
+      expect(ranges).toEqual(['bytes=0-', null]);
+      await page.waitForTimeout(2000);
+      expect(await cachesHolding(page, partUrl)).toEqual([]);
+
+      // With the real file the retry downloads, verifies and installs everything.
+      await context.unroute(partUrl);
+      await downloadModel(page);
+      await expect.poll(() => recognitionKind(page), { timeout: 300_000 }).toBe('ready');
+      expect(await modelCacheKeys(page)).toEqual(EXPECTED_CACHE_PATHS);
+      expect(await deviceModelInstalled(page)).toBe(true);
+
+      // A hit is served from nen-models, without the network.
+      const routed = await countRoutes(context, MODEL_FILE_RE);
+      const hit = await page.evaluate(
+        async (url) => (await (await fetch(url)).arrayBuffer()).byteLength,
+        `${base}${MODEL_DIR}config.json`,
+      );
+      expect(hit).toBe(CONFIG_FILE?.bytes);
+      expect(routed()).toEqual([]);
     });
   });
 });

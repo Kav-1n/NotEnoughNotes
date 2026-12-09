@@ -263,14 +263,17 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [/\/models\//, /\/ort\//, /\/harness\.html$/, /^\/__/],
           runtimeCaching: [
             {
+              // B10's model and ONNX Runtime files. The downloader (src/features/recognition/models.ts) is the only
+              // writer: it stores each file in `nen-models` after its SHA-256 check. This route serves those copies,
+              // offline included, and passes a miss to the network as it is (Range header and all) without storing
+              // the answer. Storing it would let a 200 page from a captive portal leave an unverified copy that
+              // outlives the downloader's clean-up (B10 review, issue 1).
               urlPattern: ({ sameOrigin, url }) =>
                 sameOrigin && (url.pathname.includes('/models/') || url.pathname.includes('/ort/')),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'nen-models',
-                cacheableResponse: {
-                  statuses: [200],
-                },
+                plugins: [{ cacheWillUpdate: () => Promise.resolve(null) }],
               },
             },
           ],

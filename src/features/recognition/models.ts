@@ -67,10 +67,11 @@ export class ModelMissingError extends Error {
 const PROGRESS_STEP_BYTES = 256 * 1024;
 
 /**
- * Every part is requested whole as a range. The server answers 206 with the full file, and neither B14's CacheFirst
- * route (`statuses: [200]`) nor the Cache API stores a 206, so the service worker keeps no copy of its own: its fetch
- * outlives the page's abort, and its late copy would survive a cancel's clean-up (and a failed hash). The verified copy
- * this file stores is the only one. A host that ignores ranges answers 200, as before.
+ * Every part is requested whole as a range. The server answers 206 with the full file; a host that ignores ranges
+ * answers 200, as before. The service worker's route for these files (vite.config.ts) stores no network answer at all,
+ * and the Cache API refuses a 206 anyway, so the service worker keeps no copy of its own: its fetch outlives the page's
+ * abort, and a late copy would survive a cancel's clean-up, a failed hash or a 200 page from a captive portal. The
+ * verified copy this file stores is the only one.
  */
 const WHOLE_FILE: Readonly<Record<string, string>> = { Range: 'bytes=0-' };
 
