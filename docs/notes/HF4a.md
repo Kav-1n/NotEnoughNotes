@@ -33,7 +33,9 @@ Headline numbers, all on synthetic Pencil input through the real builder and the
     WebKit. It also passes on `68f6943`, so it is a guard and not the fail-first proof (see "E2E and shots");
   - shots of all five pens at 203 % and 179 % (WebKit, base against HF4a) show no paper cut across a stroke on either
     build. HF4a's lines are fuller and smoother. On stems drawn from whole-px input it shows small beads where the base
-    had notches (see "E2E and shots" and "Residuals").
+    had notches (see "E2E and shots" and "Residuals");
+  - the one queued run (the seven specs that read stroke pixels or compare wet and committed ink, on three projects)
+    gave 93 passed, 0 failed, 0 flaky and 45 skipped by the specs' project filters (see "Commands and results").
 
 ## The real cause
 
@@ -543,7 +545,8 @@ Commits on `Kav-1n/ipad-hotfix-4a`, after `68f6943`:
 - `acf1600` test(pdf): re-measure the PDF budget and the right-angle chamfer after HF4a
 - `7d7db4a` test(e2e): HF4a guard, no paper inside strokes at 203 % and 179 %
 - `bdfc1de` docs(hf4a): hand-off note
-- the commit that adds the shots of every pen to this note
+- `bb8783c` docs(hf4a): shots for every pen in the note
+- the commit that adds the queued run's result to this note
 
 ## Commands and results
 
@@ -579,6 +582,13 @@ of every pen, exported with `git archive`) from `68f6943` (base) or from the hea
   - Why these specs: they are the ones that compare wet and committed ink, or read stroke pixels. Found with
     `grep -l -E "wet|committed" e2e/*.spec.ts | xargs grep -l -E "decodePng|getImageData|screenshot\("`, plus the two
     ink specs `b3-ink` and `editor-ink`, and `b14p-present` (it reads canvas pixels).
-  - Result: pending when this note was committed. At 22:40 UTC ticket 175 was fourth in line behind two NotEnoughNotes
-    and two fitnessAppAttempt runs, so it starts at about 23:00 to 23:20 UTC. The log above records the result; its
-    last lines give the Playwright pass, fail and flaky counts.
+  - Result: it ran in slot 2 from 22:57:46 to about 23:02:45 UTC, on `bb8783c`. That commit has the source of `bdfc1de`
+    and only changes this note. `npm run build:e2e` passed. Playwright then ran 138 tests with 2 workers: **93 passed,
+    0 failed, 0 flaky, 45 skipped** (4.9 min).
+    - chromium-landscape: 45 passed, 1 skipped (the `@layout` export-sheet test);
+    - webkit-landscape: 29 passed, 17 skipped (15 in `b7-pdf`, 2 in `editor-ink`);
+    - webkit-portrait: 19 passed, 27 skipped (22 in `b7-pdf`, 3 in `editor-ink`, 2 in `hf4a-ink-necks`).
+
+    Every skip is a spec's own project filter (`onlyOn` in `b7-pdf`, the project list in `editor-ink`; `hf4a-ink-necks`
+    runs on the two landscape projects only). The HF4a spec passed all four of its runs (203 % and 179 %, Chromium and
+    WebKit).
