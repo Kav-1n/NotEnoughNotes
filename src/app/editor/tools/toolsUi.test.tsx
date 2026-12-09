@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TOOL } from '@/ink';
+import { TOOL, oklchToHexClamped } from '@/ink';
 import { DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE, parseToolbarPrefs } from '@/engine/tools/prefs';
 import {
   BALLPOINT_ID,
@@ -462,6 +462,89 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
     const hexInput = screen.getByLabelText('Hex color');
     fireEvent.change(hexInput, { target: { value: '#00FF00' } });
     expect(onChange).toHaveBeenCalledWith('#00FF0080');
+  });
+
+  it('D4c issue 10: ColorPicker square pick model matches rendered gradient at bottom-center, top-right, top-left, and center', () => {
+    const parseRgb = (hex: string): [number, number, number] => [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+    ];
+    const maxChannelDiff = (a: string, b: string): number => {
+      const [ar, ag, ab] = parseRgb(a);
+      const [br, bg, bb] = parseRgb(b);
+      return Math.max(Math.abs(ar - br), Math.abs(ag - bg), Math.abs(ab - bb));
+    };
+
+    const onChange = vi.fn();
+    render(
+      <ColorPicker
+        mode="pen"
+        value="#7151B8FF"
+        customColors={[]}
+        onChange={onChange}
+        onAddCustomColor={() => undefined}
+        onDeleteCustomColor={() => undefined}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+    // Set hue to 30° (the hue from D4c-review.md issue 10)
+    const hueSlider = screen.getByRole('slider', { name: 'Hue' });
+    fireEvent.change(hueSlider, { target: { value: '30' } });
+    onChange.mockClear();
+
+    const square = screen.getByRole('group', { name: 'Lightness and chroma' });
+    vi.spyOn(square, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+      right: 200,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const bottomHex = oklchToHexClamped(0.15, 0, 30);
+    const topLeftHex = oklchToHexClamped(0.93, 0, 30);
+    const topRightHex = oklchToHexClamped(0.65, 0.24, 30);
+
+    // Bottom-center (u = 0.5, v = 0): neutral near-black, not chromatic dark red
+    fireEvent.pointerDown(square, { clientX: 100, clientY: 100, buttons: 1, pointerId: 1 });
+    const bottomCenterPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    expect(maxChannelDiff(bottomCenterPicked, bottomHex)).toBeLessThanOrEqual(1);
+
+    // Top-right (u = 1, v = 1): saturated top-right gradient stop, not pale washed-out tint
+    fireEvent.pointerDown(square, { clientX: 200, clientY: 0, buttons: 1, pointerId: 1 });
+    const topRightPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    expect(maxChannelDiff(topRightPicked, topRightHex)).toBeLessThanOrEqual(1);
+
+    // Top-left (u = 0, v = 1): neutral near-white
+    fireEvent.pointerDown(square, { clientX: 0, clientY: 0, buttons: 1, pointerId: 1 });
+    const topLeftPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    expect(maxChannelDiff(topLeftPicked, topLeftHex)).toBeLessThanOrEqual(1);
+
+    // Center (u = 0.5, v = 0.5): bilinear sRGB composite of the two CSS gradients, and thumb sits at (50%, 50%)
+    fireEvent.pointerDown(square, { clientX: 100, clientY: 50, buttons: 1, pointerId: 1 });
+    const centerPicked = String(onChange.mock.lastCall?.[0] ?? '');
+    const [bR, bG, bB] = parseRgb(bottomHex);
+    const [tlR, tlG, tlB] = parseRgb(topLeftHex);
+    const [trR, trG, trB] = parseRgb(topRightHex);
+    const expectedCenter = `#${[
+      Math.round(0.5 * bR + 0.5 * (0.5 * tlR + 0.5 * trR)),
+      Math.round(0.5 * bG + 0.5 * (0.5 * tlG + 0.5 * trG)),
+      Math.round(0.5 * bB + 0.5 * (0.5 * tlB + 0.5 * trB)),
+    ]
+      .map((c) => c.toString(16).padStart(2, '0').toUpperCase())
+      .join('')}`;
+    expect(maxChannelDiff(centerPicked, expectedCenter)).toBeLessThanOrEqual(1);
+
+    const thumb = square.querySelector('span');
+    expect(thumb?.style.left).toBe('50%');
+    expect(thumb?.style.top).toBe('50%');
   });
 
   it('ruling 13 nit 27: DockPopover puck-corner control at 320pt renders accessible 44pt grid buttons', () => {

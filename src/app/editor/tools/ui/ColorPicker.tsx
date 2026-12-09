@@ -65,6 +65,106 @@ function stripOkabePrefix(name: string): string {
   return name.startsWith('OI ') ? name.slice(3) : name;
 }
 
+const SQUARE_BOTTOM_L = 0.15;
+const SQUARE_TOP_LEFT_L = 0.93;
+const SQUARE_TOP_RIGHT_L = 0.65;
+const SQUARE_TOP_RIGHT_C = 0.24;
+
+interface RgbTuple {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+interface SquareStops {
+  readonly bottomHex: string;
+  readonly topLeftHex: string;
+  readonly topRightHex: string;
+}
+
+function hex6ToRgb(hex6: string): RgbTuple {
+  return {
+    r: Number.parseInt(hex6.slice(1, 3), 16) || 0,
+    g: Number.parseInt(hex6.slice(3, 5), 16) || 0,
+    b: Number.parseInt(hex6.slice(5, 7), 16) || 0,
+  };
+}
+
+function rgbToHex6(r: number, g: number, b: number): string {
+  const clampByte = (n: number): string =>
+    Math.min(255, Math.max(0, Math.round(n)))
+      .toString(16)
+      .padStart(2, '0')
+      .toUpperCase();
+  return `#${clampByte(r)}${clampByte(g)}${clampByte(b)}`;
+}
+
+function getSquareStops(hue: number): SquareStops {
+  return {
+    bottomHex: oklchToHexClamped(SQUARE_BOTTOM_L, 0, hue),
+    topLeftHex: oklchToHexClamped(SQUARE_TOP_LEFT_L, 0, hue),
+    topRightHex: oklchToHexClamped(SQUARE_TOP_RIGHT_L, SQUARE_TOP_RIGHT_C, hue),
+  };
+}
+
+/**
+ * Sample the exact sRGB colour composited by `.colorSquare`'s two stacked CSS linear gradients:
+ *   top layer:    linear-gradient(to top, bottomHex, transparent)
+ *   bottom layer: linear-gradient(to right, topLeftHex, topRightHex)
+ * In premultiplied sRGB source-over: C(u, v) = (1 - v) * B + v * ((1 - u) * TL + u * TR).
+ */
+function sampleColorSquare(u: number, v: number, stops: SquareStops): string {
+  const b = hex6ToRgb(stops.bottomHex);
+  const tl = hex6ToRgb(stops.topLeftHex);
+  const tr = hex6ToRgb(stops.topRightHex);
+  const baseR = (1 - u) * tl.r + u * tr.r;
+  const baseG = (1 - u) * tl.g + u * tr.g;
+  const baseB = (1 - u) * tl.b + u * tr.b;
+  return rgbToHex6((1 - v) * b.r + v * baseR, (1 - v) * b.g + v * baseG, (1 - v) * b.b + v * baseB);
+}
+
+/**
+ * Invert `sampleColorSquare` via 2×2 linear least-squares on `C - B = p * (TL - B) + q * (TR - B)`
+ * where `p = v * (1 - u)` and `q = v * u`, returning clamped `(u, v) ∈ [0, 1]²`.
+ */
+function projectHexToSquare(hex6: string, stops: SquareStops): { u: number; v: number } {
+  const c = hex6ToRgb(hex6);
+  const b = hex6ToRgb(stops.bottomHex);
+  const tl = hex6ToRgb(stops.topLeftHex);
+  const tr = hex6ToRgb(stops.topRightHex);
+
+  const d1r = tl.r - b.r;
+  const d1g = tl.g - b.g;
+  const d1b = tl.b - b.b;
+  const d2r = tr.r - b.r;
+  const d2g = tr.g - b.g;
+  const d2b = tr.b - b.b;
+  const dr = c.r - b.r;
+  const dg = c.g - b.g;
+  const db = c.b - b.b;
+
+  const a11 = d1r * d1r + d1g * d1g + d1b * d1b;
+  const a12 = d1r * d2r + d1g * d2g + d1b * d2b;
+  const a22 = d2r * d2r + d2g * d2g + d2b * d2b;
+  const b1 = d1r * dr + d1g * dg + d1b * db;
+  const b2 = d2r * dr + d2g * dg + d2b * db;
+  const det = a11 * a22 - a12 * a12;
+
+  let p: number;
+  let q: number;
+  if (det > 1e-6) {
+    p = (a22 * b1 - a12 * b2) / det;
+    q = (a11 * b2 - a12 * b1) / det;
+  } else {
+    p = a11 > 1e-6 ? b1 / a11 : 0;
+    q = 0;
+  }
+
+  const v = Math.min(1, Math.max(0, p + q));
+  const u = v > 1e-4 ? Math.min(1, Math.max(0, q / v)) : 0;
+  return { u, v };
+}
+
 function checkToneFor(hex6: string): 'light' | 'dark' {
   return relativeLuminance(hex6) > 0.35 ? 'dark' : 'light';
 }
@@ -95,10 +195,13 @@ export function ColorPicker({
   const currentHex6 = value.slice(0, 7).toUpperCase();
   const [hexDraft, setHexDraft] = useState(currentHex6);
 
-  const [initL, initC, initH] = srgbToOklch(currentHex6);
-  const [hue, setHue] = useState<number>(() => (Number.isFinite(initH) ? initH : 260));
-  const [lightness, setLightness] = useState<number>(() => initL);
-  const [chroma, setChroma] = useState<number>(() => initC);
+  const [, initC, initH] = srgbToOklch(currentHex6);
+  const initialHue = Number.isFinite(initH) && initC > 0.002 ? initH : 260;
+  const [hue, setHue] = useState<number>(() => initialHue);
+  const [squarePos, setSquarePos] = useState<{ u: number; v: number }>(() =>
+    projectHexToSquare(currentHex6, getSquareStops(initialHue)),
+  );
+  const squareStops = getSquareStops(hue);
 
   const lightPreview =
     mode === 'highlighter'
@@ -116,11 +219,10 @@ export function ColorPicker({
     onChange(norm);
   };
 
-  const applyOklch = (nextL: number, nextC: number, nextH: number): void => {
-    setLightness(nextL);
-    setChroma(nextC);
+  const applySquare = (nextU: number, nextV: number, nextH: number): void => {
+    setSquarePos({ u: nextU, v: nextV });
     setHue(nextH);
-    const hex6 = oklchToHexClamped(nextL, nextC, nextH);
+    const hex6 = sampleColorSquare(nextU, nextV, getSquareStops(nextH));
     selectHex6(hex6);
   };
 
@@ -140,7 +242,7 @@ export function ColorPicker({
     if (rect.width <= 0 || rect.height <= 0) return;
     const u = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const v = Math.min(1, Math.max(0, 1 - (e.clientY - rect.top) / rect.height));
-    applyOklch(0.15 + v * 0.78, u * 0.28, hue);
+    applySquare(u, v, hue);
   };
 
   if (compact) {
@@ -318,7 +420,7 @@ export function ColorPicker({
             role="group"
             aria-label={t('toolOptions.colorSquare')}
             style={{
-              background: `linear-gradient(to top, ${oklchToHexClamped(0.15, 0, hue)}, transparent), linear-gradient(to right, ${oklchToHexClamped(0.93, 0, hue)}, ${oklchToHexClamped(0.65, 0.24, hue)})`,
+              background: `linear-gradient(to top, ${squareStops.bottomHex}, transparent), linear-gradient(to right, ${squareStops.topLeftHex}, ${squareStops.topRightHex})`,
             }}
             onPointerDown={handleSquarePointerDown}
             onPointerMove={handleSquarePointer}
@@ -326,8 +428,8 @@ export function ColorPicker({
             <span
               className={styles.colorSquareThumb}
               style={{
-                left: `${String(Math.min(100, Math.max(0, (chroma / 0.28) * 100)))}%`,
-                top: `${String(Math.min(100, Math.max(0, (1 - (lightness - 0.15) / 0.78) * 100)))}%`,
+                left: `${String(Math.min(100, Math.max(0, squarePos.u * 100)))}%`,
+                top: `${String(Math.min(100, Math.max(0, (1 - squarePos.v) * 100)))}%`,
                 background: currentHex6,
               }}
             />
@@ -341,7 +443,7 @@ export function ColorPicker({
             value={Math.round(hue)}
             displayValue={`${String(Math.round(hue))}°`}
             onChange={(h) => {
-              applyOklch(lightness, chroma, h);
+              applySquare(squarePos.u, squarePos.v, h);
             }}
           />
 
