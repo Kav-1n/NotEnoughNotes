@@ -871,3 +871,322 @@ All 24 are gitignored, in `.shots/V1-review/`:
 - `welcome-320-open.png` and `ink-320-open-{before,after}.png`: the Welcome inset;
 - `pen-320-light.png` and `tape-320-dark.png`: the popovers at 320;
 - `zoom-{pen,tape}-{1180,320}-{100,200}.png`: 200 % root text.
+
+## Fix round 2 re-check
+
+VERDICT: FIX NEEDED
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). Date: 2026-12-09 (UTC).
+- **Change:** fix round 2 is one commit, `git diff 85428b3 169f1eb` on `Kav-1n/v1-visual`: 50 files, of which 10 are text and 40 are PNGs.
+- **Contract:**
+  - the coordinator's re-check brief (task `task_47838da8542f`: items 1 to 8, plus one queued run on the train-12 merge result);
+  - the builder's brief, `/tmp/coordmsg/train12/handoff-V1-fix2.md`;
+  - my "Phase B and baselines review" above (:377–873);
+  - the builder's note, `docs/notes/V1.md`, section "V1 Fix round 2" (:619–669).
+- **R4:** the coordinator amended R4 to `threshold: 0.05` and `maxDiffPixels: 10`. I do not re-raise the ruling. "Merge result and R4 in practice" below says how the values behaved.
+- **`npm run ci`:** not run in full.
+  - One queued run on the train-12 merge result (ticket 151).
+  - Everything else ran in `/tmp` copies: single-spec direct runs (`--workers=1`, `nice -n 10`, `dbus-run-session`, port 5899) and Vitest with `--maxWorkers=2`.
+
+### Summary
+
+- **Fixed:**
+  - the Phase B major (Reduced Transparency);
+  - the 200 % overlap;
+  - the ColorPicker sync;
+  - the Fineliner glyph;
+  - the focus rings;
+  - the matrix rows;
+  - nits 1, 2, 3, 4, 6, 8, 10 and 11.
+- **New major (R1): the 200 % container query also matches at 100 % text in the 320 pt compact sheet.**
+  - At default text size, the Pen and Study Tape sheets now show the pen types as a 2 × 2 grid and the colour tabs stacked, and the pen swatches drop below the visible part of the sheet.
+  - The builder brief says "The 100 % look must not change", and the note calls the 100 % look "pixel-identical".
+- **Merge result:**
+  - Train 12 merges cleanly.
+  - One PNG differs on the merge result: `settings-general-light-webkit-slim` (8,001 px). Q2b's segmented control causes it, as expected.
+  - It must be regenerated in the merge commit (R2).
+- **Counts:** 0 blockers, 1 major, 3 minors, 4 nits.
+
+### Checks run
+
+| Check | Result |
+| --- | --- |
+| Ticket 151 (queued) on the train-12 merge result, tree `d48787918825a79865f6908e7890d6719bdccf37` (train-12 `6f6fd12` + `169f1eb`, clean `git merge-tree`): `build:e2e`, then `e2e:baselines --workers=2` | 18 passed, 1 failed, 15 skipped (52.7 s), exit 1 (R2). The `&&` chain stopped before `v1-layout`. Log: `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/v1-merge-check-20261209-201931.log` |
+| `e2e/v1-layout.spec.ts` on the same merge tree, run directly on `webkit-landscape` and `chromium-landscape` with `--workers=1` | 8 passed (1.2 min) |
+| Vitest on `toolsUi.test.tsx` and `tools.test.ts`, `--maxWorkers=2` | 66 passed |
+| ColorPicker mutants in a `/tmp` copy. M-sync: the sync effect always returns early. M-ref: `selectHex6` never sets the ref | M-sync fails the builder's test (`toolsUi.test.tsx:551–598`). M-ref passes every committed test (R3) |
+| My three controlled-picker tests, `/tmp` only: RV-A (square drag), RV-B (half-typed hex), RV-C (swatch tap) | All three pass on head. RV-A fails on M-ref |
+| Probe A: head against a mutant without `container-type` and without the `@container` block; 100 % text; 1180×820 and 320×800; `webkit-landscape` | 0 px on every surface, except the 320 pt Pen sheet (158,888 px) and the 320 pt Study Tape sheet (172,944 px) (R1) |
+| Probe B: root text from 100 to 235 %, at 1180 and 320, head and mutant | See item 2 |
+| Probe C: sheet and swatch geometry at 320×800, head and mutant | See R1 |
+| Mutation: container rules removed; D3 item 11 test on `webkit-landscape` | Fails at "Pen options (200%) @ 1180x820 truncated" (6 controls), so the test guards the 200 % fix |
+| PNG inventory against `3249bde` | 57 PNGs, 3,447,022 bytes, the largest 133,656 bytes. 8 added, 4 deleted, 28 modified, 21 byte-identical |
+| Prettier `--check` and ESLint on the changed code files | Clean |
+
+The brief asked for head-against-base shots (`169f1eb` against `3249bde`). My mutant gives the same layout as the base for these surfaces, and it isolates the CSS in question:
+
+- `85428b3` adds only my review note to `3249bde`.
+- This round's other product changes are ColorPicker state logic, with no markup or class change (`git diff 85428b3 169f1eb -- src/app/editor/tools/ui/ColorPicker.tsx`), and two icon names in `src/engine`.
+
+### Issues
+
+#### R1. major: the 200 % container query also matches at 100 % text in the 320 pt sheet
+
+- **File:line:**
+  - `src/app/editor/tools/ui/ToolsUi.module.css:17` puts `container-type: inline-size` on `.section`.
+  - `ToolsUi.module.css:127–156` holds `@container (max-width: 14.5em)`. The comment at `:127` says "without changing 100% look".
+  - `docs/notes/V1.md:633` says the query "triggers only at ~8–9 em under 200 % root text; 100 % root text is 16–18 em and pixel-identical".
+- **What is wrong:**
+  - **The threshold:**
+    - In a container query, `em` resolves against the container's own font size.
+    - `.section` inherits the body size, 17 px (`--text-body-size: 1.0625rem`, `src/design/tokens.css:154`), so 14.5 em is 246.5 px.
+  - **Where it matches:**
+    - At 320 pt the compact sheet's `.section` is 238 px wide (14.0 em), so the query matches at default text size.
+    - At 1180 the popover's `.section` is 286 px (16.8 em). There the query matches from 120 % text.
+  - **The pen types** become a 2 × 2 grid of 113 × 45.6 px buttons. Before, they were one row of 55.5 × 45.6 px buttons.
+  - **The colour tabs** become a column of three 228 × 44 px buttons. Before, they were one row of 60.2, 105.7 and 58.1 × 44 px.
+  - **The Study Tape tabs** change the same way.
+  - **The `@media (max-width: 380px)` rule** at `:119–125` (V1's D3 item 11 work) shrinks the tab labels so the three tabs fit on one row at 320. The query now overrides its purpose there.
+- **Evidence:**
+  - **Probe A** (320×800, light, 100 % text), head against the mutant described above:
+    - the Pen sheet differs by 158,888 px;
+    - the Study Tape sheet differs by 172,944 px;
+    - every other surface differs by 0 px (item 2).
+  - **Probe C** (320×800):
+    - The sheet's scroller shows y 498–775.
+    - **Mutant (the `85428b3` look):** the pen type control is 55.6 px tall, the tabs (54 px) start at y 586, and the first swatch row sits at y 648–692, in view.
+    - **Head:** the pen type control is 103.2 px tall, and the tabs are 146 px tall from y 633. The first swatch row sits at y 787–831, below the visible part, and is reached only by scrolling. The sheet content grows by 140 px.
+    - **Study Tape:** the first swatch row moves from y 610 to y 701.5. It is still in view, but everything below it moves down 92 px.
+  - **Shots:** `.shots/V1-review/recheck-pen-320-before-after.png` and `recheck-tape-320-before-after.png`. In each, the mutant is on the left and head is on the right.
+  - **Highlighter and Shapes:** not on the 320 compact toolbar, and my probe did not reach them. Both render `ColorPicker`, whose root is a `.section` (`ColorPicker.tsx:310`) holding the tab strip (`:317`). By reading, their tabs stack the same way (unverified by shot).
+  - **No test catches it:**
+    - No baseline shows a tool-options sheet at 320.
+    - The D3 item 11 test (`e2e/v1-layout.spec.ts:250–310`) checks only truncation and overlap.
+- **Why major:**
+  - It happens at default text size, at a supported width (Slide Over and narrow Split View), on the most-used tool sheet.
+  - The swatches leave the visible part of the Pen sheet, so picking a colour needs an extra scroll.
+  - It contradicts item 8 of the builder brief ("The 100 % look must not change") and the note's "pixel-identical" claim.
+- **Suggested fix:**
+  - **Lower the threshold** below 14.0 em but above the point where the row layout first overflows.
+    - On the mutant (row layout), rows first overflow at 125 % at 1180: "Color-blind safe" by 2 px at 13.46 em, after a clean 120 % at 14.02 em.
+    - At 320 they first overflow at 120 % ("Ballpoint" by 2 px, 11.67 em).
+    - So `@container (max-width: 13.75em)` works for both widths. So does `14.5rem`, which is root-relative: 232 px at 100 %, or 13.65 em.
+  - **Guard the margins**, which are thin (238 px against 233.75 px for 13.75 em):
+    - Add a 100 % shape assertion at 320×800 and 1180×820 to the D3 item 11 test: the four pen type buttons share one `top`, and so do the three tabs.
+    - Or commit a slim `tool-options-pen` baseline.
+    - Keep a 110–150 % sweep that checks no row overflows before the switch.
+  - **Correct the text:** the comment at `:127` and V1.md:633.
+
+#### R2. minor (integration): on the train-12 merge result, `settings-general-light-webkit-slim` differs by 8,001 px
+
+- **File:line:**
+  - the test: `e2e/v1-visual-baselines.spec.ts:935` ("[SET-1] @layout @slim-only baseline: Settings 1-pane stack slim");
+  - the PNG: `e2e/v1-visual-baselines.spec.ts-snapshots/settings-general-light-webkit-slim.png`.
+- **What is wrong:**
+  - On train 12, Q2b narrows the System, Light and Dark segmented control and moves the "New notebook defaults" rows down by about 4 px.
+  - So V1's slim Settings baseline no longer matches once V1 merges.
+- **Evidence:**
+  - **The failure:** ticket 151 log :474–494 says "8001 pixels (ratio 0.04 of all image pixels) are different".
+  - **My diff:** the raw diff is 25,730 px in x 20–299, y 170–799, and no install coach is in the actual shot.
+  - **The dark PNG:** the test stops at the light shot, so `settings-general-dark-webkit-slim` was never compared (unverified; very likely the same).
+  - **CI:** `webkit-slim` runs the `@layout` tests in `npm run ci` (`playwright.config.ts:190–193`), so CI on the merge would fail too.
+  - **The other cases:** the 18 other cases passed.
+  - **Predicted:** my Phase B review predicted this (:812–826), and the builder brief expects exactly these two PNGs.
+  - **Shot:** `.shots/V1-review/recheck-merge-settings-general-light-slim.png` (left: the committed baseline; right: the merge result).
+- **Why minor:** it is not a V1 code defect, and the builder brief already plans the step. But the merge must not land with this baseline failing.
+- **Suggested fix:** do as the builder brief says.
+  1. Merge train 12 with `--no-ff`.
+  2. In the merge commit, regenerate through the queue.
+  3. Open both slim Settings PNGs.
+  4. Run a verify pass.
+
+#### R3. minor: one ColorPicker mutant survives the committed tests
+
+- **File:line:**
+  - `src/app/editor/tools/ui/ColorPicker.tsx:205` (`lastSquareHex6Ref`), `:207–220` (the sync effect) and `:235–241` (`selectHex6`);
+  - the tests: `src/app/editor/tools/toolsUi.test.tsx:551–598`.
+- **What is wrong:**
+  - The builder's test covers a swatch tap, a typed hex, the bright-white clamp and an achromatic value. It catches M-sync.
+  - Nothing covers the two paths the ref protects: a square drag in a controlled picker, and a half-typed hex.
+- **Evidence:**
+  - On M-ref (`selectHex6` never sets the ref), every committed test in `toolsUi.test.tsx` passes.
+  - **RV-A:** a controlled wrapper (`<ColorPicker mode="pen" value={color} onChange={setColor} />`, with the square, the role group "Lightness and chroma", mocked at 200 × 100) drags the square and expects the thumb at x/200 %, y/100 % and hue 200. On M-ref it fails with "expected '201' to be '200'". So without the ref, the drag fights the sync.
+  - **RV-B:** types '#', '#9', and so on up to '#9373D', then '#2E7D32'. It passes on head: the half-typed drafts are kept, and the full hex moves the thumb.
+  - **RV-C:** taps Deep Teal and checks the thumb moves. It passes on head.
+- **Why minor:** head behaves correctly. What is missing is a guard against the exact kind of bug this round fixed.
+- **Suggested fix:** commit RV-A- and RV-B-style tests.
+
+#### R4. minor (Phase B issue 3, partly open): the audio player's selector shows an unmasked duration
+
+- **File:line:**
+  - `e2e/v1-visual-baselines.spec.ts:746`: `audioMasks` holds only `nen-audio-time` and `nen-audio-scrubber`;
+  - `src/features/audio/ui/AudioPlayerBar.tsx:348` and `:356`: the button `nen-audio-selector` shows "Recording 1 · 00:01".
+- **What is wrong:**
+  - **How the duration is made:** the recorded length comes from wall-clock time (`src/features/audio/recorder.ts:392`). It is floored to whole seconds (`formatAudioDuration`, `src/features/audio/constants.ts:373`).
+  - **When the recording pauses:** after `expect.poll(() => countRecChunks(page), { timeout: 6000 })` (`:723–724`).
+    - The poll uses Playwright's default intervals (100, 250, 500 and 1000 ms).
+    - The first chunk comes after the 1000 ms timeslice (`constants.ts:14`).
+  - **The risk:** a late first chunk under load pushes the pause past 2 s, and the label reads 00:02.
+  - **The builder's reasoning:** the note itself says that audio duration "cannot be driven deterministically" (V1.md:626).
+- **Evidence:** by reading. It did not fail in the builder's 10-run loop (ticket 147) or in ticket 151 (about 11 runs).
+- **Suggested fix:** do one of these:
+  - add `page.getByTestId('nen-audio-selector')` to `audioMasks`;
+  - or poll with `intervals: [50]`, so that the pause lands well before 2 s.
+
+#### R5. nit: V1.md:624 and :660 call the RT ZoomBox "opaque", but only the target frame changes
+
+- **The pane:**
+  - `src/app/editor/inkExtras/ZoomBoxPane.module.css:120–122` and its media twin `:129–131` set `.pane` to `--bg-surface`.
+  - But the pane is already `--bg-surface-elevated` (`:8`), and both tokens have the same value in light and in dark (`tokens.css:46/48`, `:348/350`, `:426/428`).
+- **What does change:** RT turns `.targetFrame` transparent (`:124–126`), which removes its 12 % accent tint (`:55`).
+- **The PNGs:** `a11y-rt-zoom-box-*` differ from the normal ZoomBox look only inside the frame (#ffffff against the #f2eef9 tint, by my pixel sample).
+  - They are still a valid RT check.
+  - But "opaque RT ZoomBox" overstates what they show.
+- **Fix:** reword the note. The `.pane` rule is harmless either way.
+
+#### R6. nit: the note's counts and one line range are off
+
+- **Inventory counts:**
+  - V1.md:662 says "Modified (24)" but lists 28 names. 28 PNGs differ from `3249bde`.
+  - V1.md:663 says "Unchanged (25)". 21 PNGs are byte-identical.
+  - V1.md:659 counts "32 files" opened, which follows from the 24. It should be 36 (8 added + 28 modified).
+  - No PNG the note calls unchanged has changed. Only the counts are wrong.
+- **Line range:** V1.md:633 cites `e2e/v1-layout.spec.ts:212–272`. The D3 item 11 test is at `:250–310`.
+
+#### R7. nit: the spec header and `package.json` give two different update commands
+
+- **The two commands:**
+  - The header (`e2e/v1-visual-baselines.spec.ts:4–10`) runs `npm run e2e:baselines -- --update-snapshots=all`.
+  - `package.json:20` (`e2e:baselines:update`) passes a bare `--update-snapshots`, which Playwright 1.65.2 treats as `changed`.
+- **Which one the brief named:** nit 11 in the builder brief named `npm run e2e:baselines:update`.
+- **Why it matters:**
+  - `=all` rewrites every PNG, so a regeneration can commit byte changes that are invisible.
+  - `changed` rewrites only the PNGs that fail.
+- **Fix:**
+  - Point the header at the script.
+  - Keep "57" (`:5` and `:12`) in one place only, so that it cannot go stale twice.
+
+#### R8. nit: the ColorPicker sync runs after paint
+
+- **Where:** `ColorPicker.tsx:207` uses `useEffect`.
+- **The effect:** after an outside change, such as a swatch tap, the thumb and the hue can show their old position for one frame before the effect moves them.
+- **Fix (optional):** `useLayoutEffect` avoids that frame.
+
+### Results by item
+
+1. **Reduced Transparency (the Phase B major): fixed.**
+   - **The app path:** `e2e/v1-visual-baselines.spec.ts:795–856` turns RT on through the device setting: `services.device.set('appearance.reduceTransparency', true)` at `:805`.
+     - That setting flows through `src/app/settings/themePersistence.ts:38` and `src/app/theme/hydrateTheme.ts:35–38`.
+     - Then `src/app/theme/applyTheme.ts:86` sets the attribute.
+     - `:841` turns RT off again afterwards.
+   - **The assertions:** `data-reduce-transparency="true"` is asserted at `:808`, and right before each of the four RT shots, at `:813`, `:817`, `:828` and `:833`. That includes the checks after the switch to dark.
+   - **The paper sheet PNGs:** `a11y-rt-paper-sheet-{light,dark}` show the opaque RT scrim: #e1e6ea in light and #101011 in dark, which is `--glass-rt-scrim` (`tokens.css:111`, `:406`, `:484`). `paper-template-sheet-*` show the translucent scrim over content.
+   - **The ZoomBox PNGs:** `a11y-rt-zoom-box-*` differ from the normal look only in the target frame (R5).
+2. **Containment and the 100 % look of the tool popovers: one regression (R1). The 200 % fix works.**
+   - **Probe A** (head against the mutant, 100 % text):
+
+     | Surface | 1180×820 | 320×800 |
+     | --- | --- | --- |
+     | Dock popover | 0 px | 0 px |
+     | Pen options, top and scrolled to the end | 0 px | 158,888 px (R1) |
+     | Highlighter options | 0 px | not reached (not on the compact toolbar); by reading, like the Pen tabs |
+     | Eraser options | 0 px | 0 px |
+     | Shapes options | 0 px | not reached; by reading, like the Pen tabs |
+     | Study Tape options | 0 px | 172,944 px (R1) |
+     | Tool settings, Pencil (hand and hover) | 0 px | 0 px |
+     | Tool settings, Toolbar presets | 0 px | 0 px |
+
+     - **The Study Tape end shot at 1180:** "scrolled to the end" differs by 90,486 px. The only difference is a transient "Tip: Press R or open More for the radial quick palette" toast in the mutant's shot (`.shots/V1-review/recheck-tape-1180-end-toast.png`), not layout.
+   - **Containment itself:**
+     - The container rules target only `.penTypeControl` (used once, `ToolOptionsPopover.tsx:167`) and `.colorTabStrip` (used once, `ColorPicker.tsx:317`).
+     - So the other `.section` hosts can change only through the containment itself: `src/app/editor/tools/settings/index.tsx`, `DockPopover.tsx` and `WidthPicker.tsx`.
+     - Every `.section` is `width: 100%` (`ToolsUi.module.css:14`) inside a fixed-width popover or a full-width sheet, so its zero intrinsic inline size changes nothing.
+     - No descendant is `position: fixed`.
+     - The 0 px rows above agree.
+   - **200 % at head (probe B):**
+     - From 120 % at 1180, and at every scale at 320, the pen types are a 2 × 2 grid and the tabs a column.
+     - At 100 % and 110 % at 1180 both stay rows (pen types 67.5 × 45.6 px; tabs 73.8, 126.8 and 71.4 × 44 px).
+     - From 100 % to 200 % at both widths:
+       - no truncation, overflow, overlap or clipping;
+       - no mid-word break;
+       - every target at least 44 px.
+     - The Study Tape tabs behave like the Pen tabs.
+     - Beyond 200 %, for information only: at 235 % at 320, "Ballpoint" and "Fountain" overflow by 2–3 px, and "Color-blind safe" wraps onto two lines.
+   - **Mutation:** with the container rules removed, the D3 item 11 test fails at 200 % (see Checks run), so the new 200 % cases guard the fix.
+3. **ColorPicker: works. One test gap (R3).**
+   - **Swatch tap and typed hex:** both move the thumb and the hue (the builder's test, and my RV-C and RV-B).
+   - **Achromatic value:** white keeps the previous hue (the builder's test, `:595`).
+   - **Dragging the square:** it does not fight itself (RV-A).
+   - **Half-typed hex:** "#9" and longer drafts are kept while typing (RV-B).
+   - **Mutant M-sync:** caught.
+   - **Nit 6:** fixed (`ColorPicker.tsx:163–166`).
+4. **Fineliner glyph: fixed, inside the fence.**
+   - In `src/engine`, only `src/engine/tools/index.ts:313` and the `presetIconName` fall-through at `:415` changed, both to `'pen-tool'`.
+   - The assertions are at `src/engine/tools/tools.test.ts:754–782`.
+   - No other `src/engine` file changed.
+5. **Audio masks and focus rings: fixed, with one gap (R4).**
+   - **What is masked:**
+     - `nen-recording-timer` (`:727`, `:733`);
+     - `audioMasks` (`:746`).
+   - **Mask colours:** #fcfcfc and #202025, which are `--bg-surface` in light and dark. The masked areas match the surface in the PNGs.
+   - **The `page.clock.install()` reason (V1.md:626):** plausible.
+   - **V1.md:562 and :580:** now say what the spec does.
+   - **Focus rings:**
+     - `expectBaselineShot` blurs the active element unless `keepFocus` is set (`:196–199`).
+     - No ring shows in `editor-left-rail-*`, `settings-general-*`, `settings-gestures-*`, `paper-template-sheet-*` or `a11y-rt-paper-sheet-*`.
+     - Only `text-format-bar-light` keeps its focus, on purpose (`:661`).
+6. **Matrix rows: done.**
+   - **`settings-gestures-*`:** show the live gesture test pad, scrolled into view (`:776`, `:780`).
+   - **`sync-popover-reconnect-*` and `sync-popover-error-*`:** show the real SyncPopover, driven through `createSyncWorld`, `signIn` and `expireToken`.
+   - **`library-grid-*`:** show the signed-in "Synced" chip.
+   - **The overrides stay in their cases:**
+     - `serviceWorkers: 'block'` (`:448`) is scoped to the sync describe (`:446–543`).
+     - `allowConsoleError` appears only in the two error tests (`:473`, `:499`).
+     - `pwa.installDismissed` appears only in the Version history case (`:531`).
+     - None of them hides a V1 bug.
+7. **Nits: done.**
+   - **Nit 1:** the three D3 tests moved verbatim to `e2e/v1-layout.spec.ts:115`, `:150` and `:185`. The item 11 test (`:250`) moved with its 100 % loop and gained the 200 % loop. No assertion was lost.
+   - **Nit 2:** the header count is 57 = 45 + 4 + 2 + 6.
+   - **Nits 3 and 4:** the seed is scaled per viewport (`:346–388`).
+   - **Nit 6:** done (item 3).
+   - **Nit 8:** done as a comment (`playwright.config.ts:80`).
+   - **Nit 10:** a one-line comment only (`e2e/b13/onboarding.spec.ts:39`).
+   - **Nit 11:** the header now exists. See R7.
+8. **Inventory: within limits, but the note's counts are off (R6).**
+   - **Counts:** 57 PNGs: 45 `webkit-landscape`, 4 `webkit-portrait`, 2 `webkit-split` and 6 `webkit-slim`.
+   - **Size:** 3,447,022 bytes in total. The largest is `version-history-sheet-light-webkit-landscape` at 133,656 bytes, under 250 KB.
+   - **Against `3249bde`:** 8 added, 4 deleted, 28 modified and 21 byte-identical.
+
+### Merge result and R4 in practice
+
+- **The merge tree:** `d48787918825a79865f6908e7890d6719bdccf37` is train-12 `6f6fd12` merged with `169f1eb`, with no conflicts.
+- **The baselines on it:** 18 passed and 1 failed (R2).
+- **`v1-layout` on it:** 8 passed.
+- **R4 in practice:** at `threshold: 0.05` and `maxDiffPixels: 10`, the values look safe on this server.
+  - On the merge result, the 18 cases that Q2b does not touch passed with no noise, and the one real change failed.
+  - The builder's loop agrees: ticket 146 caught a real install-coach intrusion (57,574 px), and after the fix ticket 147 passed 10 of 10 runs with a largest diff of 0 px.
+  - Expect failures, and regenerate, after any Playwright, WebKit or font update.
+
+### Checked and fine
+
+- The round touches only the files the builder brief allows. In `src/engine`, only the two glyph lines changed.
+- Train 12 merges with no conflicts.
+- Prettier and ESLint are clean on the changed code files.
+- RT is switched off again after the RT cases (`:841`), so later cases start clean.
+
+### Unverified
+
+- `settings-general-dark-webkit-slim` on the merge result: the test stops at the light shot.
+- The Highlighter and Shapes sheets at 320. By reading, they show the same stacked tabs (R1).
+- Real iPad text-size settings. My 200 % runs set the root font size directly.
+- R4's flake: by reading only. I never saw it fail.
+- **Product follow-up, not a V1 finding:** the Safari install coach can appear over an open Version history sheet. The builder saw it in ticket 146 and suppresses it for the shot (`:531`). Whether the coach should ever cover a sheet is a question for the coach's owner.
+
+### My shots
+
+These are in `.shots/V1-review/`, which is gitignored and not committed:
+
+- `recheck-pen-320-before-after.png`: the Pen sheet at 320×800, 100 % text. Left: the mutant (the `85428b3` look). Right: head.
+- `recheck-tape-320-before-after.png`: the same comparison for the Study Tape sheet.
+- `recheck-tape-1180-end-toast.png`: the only difference in the Study Tape end shot at 1180 is a transient tip toast.
+- `recheck-merge-settings-general-light-slim.png`: slim Settings. Left: the committed baseline. Right: the train-12 merge result.
