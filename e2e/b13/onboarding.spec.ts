@@ -16,16 +16,17 @@ const WELCOME_PAGE_W = 595;
 const WELCOME_PAGE_H = 842;
 
 // Mirrors src/app/onboarding/welcomeLayout.ts
+const MASTHEAD_TITLE_RECT: Rect = { x: 48, y: 270, w: 499, h: 34 };
 const PAGE1_PROTECTED: readonly Rect[] = [
-  { x: 48, y: 120, w: 499, h: 94 }, // masthead (title + byline + sub)
-  { x: 48, y: 262, w: 499, h: 160 }, // ex1Zone
-  { x: 48, y: 494, w: 499, h: 160 }, // ex2Zone
+  { x: 48, y: 270, w: 499, h: 86 }, // masthead (title + byline + sub)
+  { x: 48, y: 390, w: 499, h: 116 }, // ex1Zone
+  { x: 48, y: 576, w: 499, h: 132 }, // ex2Zone
 ];
 const PAGE2_PROTECTED: readonly Rect[] = [
   { x: 48, y: 102, w: 499, h: 176 }, // ex3Zone
   { x: 48, y: 346, w: 499, h: 184 }, // ex4Zone
 ];
-const EX1_ZONE: Rect = { x: 48, y: 262, w: 499, h: 160 };
+const EX1_ZONE: Rect = { x: 48, y: 390, w: 499, h: 116 };
 const EX3_ZONE: Rect = { x: 48, y: 102, w: 499, h: 176 };
 const EX4_ZONE: Rect = { x: 48, y: 346, w: 499, h: 184 };
 const EX5_ZONE: Rect = { x: 48, y: 128, w: 499, h: 240 };
@@ -107,10 +108,12 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
     await expect(overlay).toBeVisible();
     await expect(pill).toContainText('0 of 5 done');
 
-    // Ruling 2: closed overlay intersects neither masthead nor any visible zone at 1180x820, 820x1180, and 320x820
+    // Ruling 2 + V1 (:546, :568): closed overlay intersects neither masthead, visible zones, nor page indicator;
+    // at 320x820 masthead title and open panel also clear the top toolbar capsule.
     const sizes = [
       { width: 1180, height: 820, tag: '1180x820' },
       { width: 820, height: 1180, tag: '820x1180' },
+      { width: 375, height: 820, tag: '375x820' },
       { width: 320, height: 820, tag: '320x820' },
     ] as const;
 
@@ -121,20 +124,35 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
 
       const overlayBox = await overlay.boundingBox();
       const page1Box = await page.getByRole('group', { name: 'Page 1 of 3' }).boundingBox();
+      const indicatorBox = await page
+        .locator('button[aria-label*="page navigator"]')
+        .first()
+        .boundingBox();
       expect(overlayBox).not.toBeNull();
       expect(page1Box).not.toBeNull();
-      if (overlayBox && page1Box) {
+      expect(indicatorBox).not.toBeNull();
+      if (overlayBox && page1Box && indicatorBox) {
         const ovRect: Rect = {
           x: overlayBox.x,
           y: overlayBox.y,
           w: overlayBox.width,
           h: overlayBox.height,
         };
+        const indRect: Rect = {
+          x: indicatorBox.x,
+          y: indicatorBox.y,
+          w: indicatorBox.width,
+          h: indicatorBox.height,
+        };
+        expect(
+          rectsIntersect(ovRect, indRect),
+          `closed overlay intersects page indicator at ${sz.tag}`,
+        ).toBe(false);
         for (const r of PAGE1_PROTECTED) {
           const sr = pageRectToScreen(page1Box, r);
           expect(
             rectsIntersect(ovRect, sr),
-            `closed overlay intersects page 1 protected rect at ${sz.tag}`,
+            `closed overlay ${JSON.stringify(ovRect)} intersects page 1 protected rect ${JSON.stringify(sr)} (page1=${JSON.stringify(page1Box)}) at ${sz.tag}`,
           ).toBe(false);
         }
         const page2Box = await page.getByRole('group', { name: 'Page 2 of 3' }).boundingBox();
@@ -147,15 +165,84 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
             ).toBe(false);
           }
         }
+        if (sz.width === 320) {
+          const tbBox = await page.locator('[role="toolbar"]').first().boundingBox();
+          expect(tbBox).not.toBeNull();
+          if (tbBox) {
+            const tbRect: Rect = { x: tbBox.x, y: tbBox.y, w: tbBox.width, h: tbBox.height };
+            const mastheadScreen = pageRectToScreen(page1Box, MASTHEAD_TITLE_RECT);
+            expect(
+              rectsIntersect(tbRect, mastheadScreen),
+              `toolbar capsule intersects Welcome masthead title at ${sz.tag}`,
+            ).toBe(false);
+          }
+        }
       }
 
       await shot(page, testInfo, `B13/welcome-closed-${sz.tag}-light`);
       await pill.click();
-      await expect(page.getByTestId('welcome-exercises-panel')).toBeVisible();
+      const panel = page.getByTestId('welcome-exercises-panel');
+      await expect(panel).toBeVisible();
+      if (sz.width === 320) {
+        const panelBox = await panel.boundingBox();
+        const tbBox = await page.locator('[role="toolbar"]').first().boundingBox();
+        expect(panelBox).not.toBeNull();
+        expect(tbBox).not.toBeNull();
+        if (panelBox && tbBox) {
+          expect(
+            rectsIntersect(
+              { x: panelBox.x, y: panelBox.y, w: panelBox.width, h: panelBox.height },
+              { x: tbBox.x, y: tbBox.y, w: tbBox.width, h: tbBox.height },
+            ),
+            `open Welcome panel intersects toolbar capsule at ${sz.tag}`,
+          ).toBe(false);
+        }
+      }
       await shot(page, testInfo, `B13/welcome-open-${sz.tag}-light`);
       await pill.click();
-      await expect(page.getByTestId('welcome-exercises-panel')).toBeHidden();
+      await expect(panel).toBeHidden();
     }
+
+    // V1 (:546): left-handed (.containerLeft) compact overlay also clears B4's page indicator
+    await page.setViewportSize({ width: 320, height: 820 });
+    await page.evaluate(async () => {
+      const nen = (
+        globalThis as unknown as {
+          __nen?: {
+            services?: { services: { device: { set: (k: string, v: unknown) => Promise<void> } } };
+          };
+        }
+      ).__nen;
+      await nen?.services?.services.device.set('handedness', 'left');
+    });
+    await expect(overlay).toHaveAttribute('data-hand', 'left');
+    await page.waitForTimeout(150);
+    const leftOvBox = await overlay.boundingBox();
+    const leftIndBox = await page
+      .locator('button[aria-label*="page navigator"]')
+      .first()
+      .boundingBox();
+    expect(leftOvBox).not.toBeNull();
+    expect(leftIndBox).not.toBeNull();
+    if (leftOvBox && leftIndBox) {
+      expect(
+        rectsIntersect(
+          { x: leftOvBox.x, y: leftOvBox.y, w: leftOvBox.width, h: leftOvBox.height },
+          { x: leftIndBox.x, y: leftIndBox.y, w: leftIndBox.width, h: leftIndBox.height },
+        ),
+        'left-handed compact overlay intersects page indicator at 320x820',
+      ).toBe(false);
+    }
+    await page.evaluate(async () => {
+      const nen = (
+        globalThis as unknown as {
+          __nen?: {
+            services?: { services: { device: { set: (k: string, v: unknown) => Promise<void> } } };
+          };
+        }
+      ).__nen;
+      await nen?.services?.services.device.set('handedness', 'right');
+    });
 
     // Ruling 4: resizing from 1180x820 -> 820x1180 never ticks ex5
     await page.setViewportSize({ width: 1180, height: 820 });
@@ -253,7 +340,7 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
     if (canvasBox && p1Box) {
       const ex1Screen = pageRectToScreen(p1Box, EX1_ZONE);
       const cx = ex1Screen.x - canvasBox.x + ex1Screen.w / 2;
-      const cy = ex1Screen.y - canvasBox.y + ex1Screen.h / 2;
+      const cy = Math.min(ex1Screen.y - canvasBox.y + ex1Screen.h / 2, canvasBox.height - 80);
       await fingerTap(canvas, [
         { x: cx - 30, y: cy },
         { x: cx + 30, y: cy },

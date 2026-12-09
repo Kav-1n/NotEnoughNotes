@@ -33,14 +33,14 @@ export interface ZoneRect {
 }
 
 export const WELCOME_LAYOUT = Object.freeze({
-  // Page 1: reserved top margin (0..116 pt) clears the closed overlay at 820×1180 and 1180×820 for both hands
-  mastheadTitle: { x: 48, y: 120, w: 499, h: 36, rot: 0 } satisfies ItemFrame,
-  mastheadByline: { x: 48, y: 158, w: 499, h: 24, rot: 0 } satisfies ItemFrame,
-  mastheadSub: { x: 48, y: 186, w: 499, h: 28, rot: 0 } satisfies ItemFrame,
-  ex1Prompt: { x: 48, y: 226, w: 499, h: 32, rot: 0 } satisfies ItemFrame,
-  ex1Zone: { x: 48, y: 262, w: 499, h: 160 } satisfies ZoneRect,
-  ex2Prompt: { x: 48, y: 442, w: 499, h: 48, rot: 0 } satisfies ItemFrame,
-  ex2Zone: { x: 48, y: 494, w: 499, h: 160 } satisfies ZoneRect,
+  // Page 1: reserved top margin (0..270 pt) clears the closed overlay and compact toolbar at 320–1180 pt for both hands
+  mastheadTitle: { x: 48, y: 270, w: 499, h: 34, rot: 0 } satisfies ItemFrame,
+  mastheadByline: { x: 48, y: 304, w: 499, h: 24, rot: 0 } satisfies ItemFrame,
+  mastheadSub: { x: 48, y: 328, w: 499, h: 28, rot: 0 } satisfies ItemFrame,
+  ex1Prompt: { x: 48, y: 358, w: 499, h: 30, rot: 0 } satisfies ItemFrame,
+  ex1Zone: { x: 48, y: 390, w: 499, h: 116 } satisfies ZoneRect,
+  ex2Prompt: { x: 48, y: 524, w: 499, h: 48, rot: 0 } satisfies ItemFrame,
+  ex2Zone: { x: 48, y: 576, w: 499, h: 132 } satisfies ZoneRect,
 
   // Page 2: Exercise 3 (Scribble to erase) + Exercise 4 (Draw & hold shape snap); ends at y=530 pt to clear compact bottom overlay
   ex3Prompt: { x: 48, y: 48, w: 499, h: 48, rot: 0 } satisfies ItemFrame,
