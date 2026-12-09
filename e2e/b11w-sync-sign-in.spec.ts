@@ -182,13 +182,31 @@ test.describe('switching Google accounts (S7)', () => {
     await expectOnDrive(world, ACCOUNT_A, `nb:${garden.notebookId}`);
     await expectSyncState(page, 'synced');
 
+    // B13 mounts B14's install coach mark in Settings → Sync & storage. Outside the installed app it floats over the
+    // Sync card's buttons (a known issue), so this test turns it off first.
+    await page.evaluate(async () => {
+      const nen = (
+        globalThis as unknown as {
+          __nen: {
+            services: {
+              services: { device: { set(key: string, value: unknown): Promise<void> } };
+            };
+          };
+        }
+      ).__nen;
+      await nen.services.services.device.set('pwa.installDismissed', true);
+    });
+    // With B13's Sync settings link registered, the popover links to Settings → Sync, which holds Sign out.
     await openSyncPanel(page);
+    await page.getByRole('button', { name: 'Sync settings' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     const confirm = page.getByRole('alertdialog', { name: 'Sign out of Google Drive?' });
     await confirm.getByRole('button', { name: 'Sign out' }).click();
     await expectSyncState(page, 'off');
     await expect.poll(() => world.revoked).toEqual([world.tokens.at(0)?.token]);
     expect(await notebookTitles(page)).toEqual(['Garden plans']);
+    // Back to the Library, whose sidebar holds Turn on sync.
+    await page.getByTestId('settings-done').click();
 
     world.nextAccount = ACCOUNT_B;
     const merge = page.getByRole('alertdialog', { name: 'Switch Google account?' });

@@ -27,7 +27,8 @@ import { expect, test, waitForAppReady, type Locator, type Page } from './suppor
 
 const FILTERS_KEY = 'selection.lassoFilters';
 const DESCRIPTION = 'Draw around ink, text, or images to transform or convert';
-const SWITCH_NAMES = ['Handwriting', 'Typed text', 'Images'] as const;
+/** B3x adds Study Tape last (its own `tape.lassoFilter` key, on by default). */
+const SWITCH_NAMES = ['Handwriting', 'Typed text', 'Images', 'Study Tape'] as const;
 const MIN_TARGET_PT = 44;
 /** Below this width the popover is the bottom sheet (components §2.1); 375 pt is B3's compact check width. */
 const COMPACT = { width: 375, height: 812 } as const;
@@ -37,7 +38,12 @@ const BOTTOM_SAFE_PT = 24;
 type SwitchName = (typeof SWITCH_NAMES)[number];
 type SwitchStates = Readonly<Record<SwitchName, boolean>>;
 
-const ALL_ON: SwitchStates = { Handwriting: true, 'Typed text': true, Images: true };
+const ALL_ON: SwitchStates = {
+  Handwriting: true,
+  'Typed text': true,
+  Images: true,
+  'Study Tape': true,
+};
 const TYPED_OFF: SwitchStates = { ...ALL_ON, 'Typed text': false };
 
 /** One pen stroke (viewport px), as in `b3s-selection.spec.ts`. */
@@ -120,7 +126,7 @@ async function openLassoOptions(page: Page): Promise<Locator> {
   return dialog;
 }
 
-/** The B3s lasso panel inside `container`: title, description, the filter group and its three switches in order. */
+/** The B3s lasso panel inside `container`: title, description, the filter group and its switches in order. */
 async function expectLassoPanel(container: Locator, states: SwitchStates): Promise<void> {
   const panel = container.getByRole('region', { name: 'Lasso', exact: true });
   await expect(panel).toBeVisible();
@@ -344,6 +350,8 @@ test('keyboard: Tab reaches each switch, Space toggles it, Escape closes and ret
     await page.keyboard.press('Space');
     await expect(sw).toHaveAttribute('aria-checked', 'true');
   }
+  await page.keyboard.press('Shift+Tab');
+  await expect(filterSwitch(dialog, 'Images')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(filterSwitch(dialog, 'Typed text')).toBeFocused();
   await page.keyboard.press('Shift+Tab');

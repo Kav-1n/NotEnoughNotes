@@ -958,7 +958,10 @@ test('[INK-8] Zoom Box: focus, Tab + Enter on controls (n6), frame stability, pa
     await expect
       .poll(async () => {
         const after = await getCameraSnapshot(page);
-        return after.pageId !== before.pageId || Math.abs(after.viewport.topPt - before.viewport.topPt) > 1;
+        return (
+          after.pageId !== before.pageId ||
+          Math.abs(after.viewport.topPt - before.viewport.topPt) > 1
+        );
       })
       .toBe(true);
   }
