@@ -105,3 +105,4 @@
 | 2026-12-08 15:55 | all buckets 100% | — | Server: train 8 CI in E2E; B10, B7 and C6a builds, B11v fix round, B3e review live; owner UI rule (20:51 UTC) recorded |
 | 2026-12-09 01:19 | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-19 (train 9 merged, Phase 4 feature-complete); 16 vCPU after the 04:05 UTC restart; live: D4a follow-up, Q1, S1, B7f, T9a; Q3 re-check 1 PASS, waits for train 10 |
 | 2026-12-09 07:00 | no limit hit (no quota errors from any worker; not measured on the server) | — | live: D4a re-check 2, T9a fix, T10a to T10c, B7f (smooth centrelines), D4b, D4c, Q1, S1; Q3 waits for train 10 |
+| 2026-12-09 05:40 (10:40 UTC) | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-20 (train 10 merged: Q3, D4a, T9a, T10c, T10b); live: T10a, T11a, T11c and Q1 ready for train 11; S1 in its gemini-4-carbon review; D4b and D4c in fix rounds; B7f in its gate run (queue ticket 26) |

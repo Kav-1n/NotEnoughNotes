@@ -692,3 +692,73 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   the D4a follow-up and B7f, with the follow-ups B11w disabling "Export PDF backups" during a Drive Reconnect and one
   shared `createLateRequestBlob` for B8 and B11w; train 11: Q1, S1, D4b and D4c. Then D4d, Q2, V1 Phase B and H1; then
   the R7 picks C2, C8, C4, then C3 with C6.
+
+## CP-20 — 2026-12-09 (merge train 10: Q3, D4a, T9a, T10c, T10b, the gestures-keyboard fix)
+
+- **Merge train 10** (`ec2518b`; `Kav-1n/train-10` at `9cca23d`, worktree `train10`, from main `bf3bb0d`):
+  - Q3 (`5ebc95c`, merges `e6bee1e`): the offline and sync fault-injection audit (the D1–D11 and S1–S10 suites,
+    `e2e/q3-faults.spec.ts`, the `npm run test:faults` gate: 0 of 9,608 checked strokes lost); Q3-F3 and Q3-F4 fixed in
+    `src/storage/purge.ts`, Q3-F5 open; gemini-4-neon re-check 1 PASS.
+  - D4a (`d567e7e`, merges `dafdd55`): direction 3 "Tldraw Ink" with the lavender accent at the token layer
+    (`docs/design/tokens.json` v1.1.0), Inter bundled (OFL-1.1), opaque chrome panels; claude-opus-5-5 re-check 2 PASS
+    (`aa7bf2a`).
+  - T9a (`a41b586`, merges `0dec81d`): the fix for train 9's CI failure #350. Offline, a preload error is neither
+    reported nor prevented (B14 §2 amended), a failed cold open closes the panel with a toast, and the sheets load again
+    on `online`; gemini-4-neon review PASS, 0 issues.
+  - T10c (`07840c8`, merges `8d6de9d`): the CSP unit test stops scanning `dist/` (`check:dist` covers it), B8 Ru1 (a
+    `data-nen-toolbar` marker for the audio fills helper), Ru3, Ru4 and one late request blob in `compose.ts`;
+    claude-opus-5-5 review PASS (`2bb8c17`), then a test-only fix of its issues 1, 2 and 5.
+  - T10b (`3f631e5`, merges `aebe04d`): the Elements popover leftovers RC3-3 (`Popover` takes the measured width) and
+    RC4-1 to RC4-4 (the rename field at 320 pt, the card menu on resize, Escape and focus return, an outside
+    pointerdown); claude-opus-5-5 review PASS (`aebe04d`), its follow-ups in T11a and D4c.
+  - `39c21b5`: a test-only fix of the `gestures-keyboard` undo flake (see Test-only fixes).
+  - `0d364a2`: the train's `docs/KNOWN_ISSUES.md` update (see KNOWN_ISSUES).
+  - `9f1ca45`: the test-only fix from the CI triage (see Test-only fixes).
+  - `9cca23d`: the CI triage's `docs/KNOWN_ISSUES.md` entries (see KNOWN_ISSUES).
+- **Full CI** (queue ticket 25: `npm run ci` on `0d364a2`, queued 08:21 UTC, in slot 2 from 08:31): stages 1–6 passed
+  (format, lint, typecheck, tokens, coverage with 4,449 Vitest tests passed and 2 expected failures in 373 files, and
+  the build with its dist and bundle checks); stage 7 ran 1,169 Playwright tests on the 8 projects with 2 workers.
+  Result: The full CI (queue ticket 25 on `0d364a2`) passed stages 1–6 and stopped at stage 7: 1,022 Playwright tests
+  passed, 4 failed and 143 were skipped (no flaky). [SET-1] and [SET-2] (`e2e/b13/settings.spec.ts:54` and `:340`) on
+  webkit-landscape and [ONB-1] (`e2e/b13/onboarding.spec.ts:356`) on chromium-landscape were load flakes that passed 2
+  of 2 alone; `e2e/b11w-sync-status.spec.ts:274` on webkit-landscape was a navigation-cancel race in the page-error
+  check, which `9f1ca45` allows test-only, after which that describe passed 6 of 6 on webkit-landscape, webkit-portrait
+  and chromium-landscape. Stages 8 and 9 did not run, so `npm run check:deps` and `npm run audit` ran by hand on the
+  train branch and passed (0 production vulnerabilities); no second CI ran. Library entry 193.0 KB gz, editor chunk
+  223.4 KB (train 9: 192.7 and 223.3). Main gained only coordinator docs since `bf3bb0d`, none that tests read, so
+  merging main needs no second CI. The commits after `0d364a2` are under Test-only fixes and KNOWN_ISSUES.
+- **Test-only fixes:** `39c21b5` (before the CI): the `[GEST-4][HIST-1]` undo test in `e2e/gestures-keyboard.spec.ts`
+  timed out in the D4a and D4b gates under load. Its first hardware keypress queued B13's shortcuts tip, whose toast
+  announced through the same single live region as "Undid stroke" and replaced it. The test now turns tips off, as
+  `968a877` did for the `[GEST-4]` @layout overlay test; the product fix is T11c's. After the CI: `9f1ca45` (CI triage).
+- **KNOWN_ISSUES** (on the train branch, `0d364a2`): the train 10 items' entries resolved and their review follow-ups
+  added; the B13 tip announcement race behind the `gestures-keyboard` flake logged; PF-1 added (outside the editor a PDF
+  import or backup pill can cover the status toast; older than T10a). The CI triage's entries: `9cca23d`. CP-20 makes no
+  other KNOWN_ISSUES edit.
+- **Decisions today that matter later:**
+  - B7f option B (ruled 06:48, told to Elilarasi): the parity shots showed the polyline centrelines faceted at 200 %
+    (small loops as octagons), so the constant-width pens export as smooth C1 cubic centrelines that keep sharp corners,
+    inside ε 0.3 and the 0.4 pt parity bound. If the fit misses, the polyline output stays and smooth centrelines become
+    a follow-up. The PRD §5.8 PDF-2 budget is then set to the measured sizes.
+  - T10a goes to train 11: its claude-opus-5-5 review found FIX NEEDED (`f66a33c`: 1 major, 3 minors and 4 nits, all in
+    the tests and the note; the product change is correct), so train 10's CI started without it. Fix round 1
+    (`ccf1af2`), re-check 1 FIX NEEDED (`f9739c5`: 1 minor, 1 nit) and fix round 2 (`11f15a7`, checked by the
+    coordinator) followed.
+  - The tip and announcement race is T11c's to fix in the product: a tip waits until the live region has been quiet for
+    1.5 s (`TIP_QUIET_MS`), and the three `gestures-keyboard` tests that turned tips off turn them back on. Train 10
+    added the third (`39c21b5`).
+- **Disk freed today** (the coordinator): 767 MB at 07:05 (build output in merged workspaces and `/tmp` copies of merged
+  work), 485 MB at 07:49 (`test-results` in `t9-snap` and `train9`, T9a's evidence, after its review passed), 911 MB at
+  08:14 (`node_modules` in 11 merged, pushed, idle workspaces; 8.0 GB apparent, the rest hard links that live workspaces
+  keep) and 742 MB at 08:16 (regenerable output in `train4`, `fix-review` and `ui-directions`, whose heads are not in
+  main, with Elilarasi's OK): 2,905 MB in all, about 2.9 GB. At 09:00 `b10-search`'s `node_modules` went too (684 MB
+  apparent, 16 MB freed: hard links shared with live workspaces).
+- **Live at CP-20:** T10a, T11a, T11c and Q1 ready for train 11; S1 in its gemini-4-carbon review; D4b and D4c in fix
+  rounds; B7f in its gate run (queue ticket 26). After CP-20, clean `train10`, `q3-faults`, `d4a-tokens` and `b8-audio`
+  once no registered worker is live there (the Q1 and D4b reviewers are registered in `d4a-tokens`, the T11c reviewer in
+  `q3-faults`, the D4c reviewer in `b8-audio`) and train 11 has copied `node_modules` from `train10`.
+- **Next:** train 11 from main at CP-20: T10a, T11a, T11c, Q1, S1, D4b, D4c and B7f, each merged once it is ready
+  (seams: `StatusHost` (T10a changes `StatusHost.tsx`, D4b `StatusHost.module.css`); T10a's E2E test 3 against T11c's
+  1.5 s tip quiet window; Q1's changes to `engine.ts`, `playwright.config.ts`, `package.json` and the string files (T10a
+  also changes `en.ts`)); then one full CI and CP-21. Then D4d, Q2, V1 Phase B and H1; then the R7 picks C2, C8, C4,
+  then C3 with C6.
