@@ -106,6 +106,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Apple Pencil Only** | `pointer-off` | `<PointerOff />` | Role name `pencil-only` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
 | **Enter Focus Mode** | `maximize` | `<Maximize />` | Role name `focus-mode` in `editorIcons.ts` (Kavin approved, 2026-12-08 15:06 UTC) |
 | **Exit Focus Mode** | `minimize` | `<Minimize />` | `FocusPuck` exit icon for Focus Mode and Presentation Mode, paired with the active ink dot (G1 decision 4, Kavin approved 2026-12-08 15:06 UTC) |
+| **Shrink / Expand Crop** | `minus` / `plus` | `<Minus />` / `<Plus />` | Image crop stepper buttons in `CropOverlay` (`minus` in `editorIcons.ts`, `plus` in `Icon.tsx`; Kavin approved Option A, 2026-12-09 15:49 UTC) |
 
 ### 2.4 Library & Navigation
 | Function | Lucide Icon Name | React Component | Notes |

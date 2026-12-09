@@ -478,7 +478,7 @@ function Session({
         }}
       >
         <IconButton
-          icon="zoom-out"
+          icon="minus"
           label={t('selection.cropShrink')}
           data-testid="image-crop-shrink"
           onClick={() => {
@@ -486,7 +486,7 @@ function Session({
           }}
         />
         <IconButton
-          icon="zoom-in"
+          icon="plus"
           label={t('selection.cropExpand')}
           data-testid="image-crop-expand"
           onClick={() => {

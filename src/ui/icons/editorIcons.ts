@@ -33,6 +33,7 @@ import {
   Mic,
   MicOff,
   Minimize,
+  Minus,
   PanelRight,
   Pause,
   PencilLine,
@@ -52,8 +53,6 @@ import {
   Sticker,
   StickyNote,
   Undo2,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import {
   BallpointPenGlyph,
@@ -100,8 +99,7 @@ export const EDITOR_ICON_MAP = {
   'sticky-note': StickyNote,
   sticker: Sticker,
   pipette: Pipette,
-  'zoom-in': ZoomIn,
-  'zoom-out': ZoomOut,
+  minus: Minus,
   'undo-2': Undo2,
   'redo-2': Redo2,
   copy: Copy,

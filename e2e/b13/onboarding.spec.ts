@@ -1,3 +1,4 @@
+import { INPUT_CONFIG } from '../../src/engine/input/config.ts';
 import { expectNoAxeViolations } from '../support/axe.ts';
 import { fingerPinchTimed, fingerTap } from '../support/fingers.ts';
 import { setColorScheme } from '../support/media.ts';
@@ -35,9 +36,9 @@ const BASE_WELCOME_TOP_LIMITS: Readonly<
 };
 const BASE_TOP_TOLERANCE_PX = 8;
 
-// Mirrors PALM_KEY_RANGES['palm.handoverMs'].defaultValue (250 ms) in src/app/services/device/keys.ts
-// plus a 50 ms frame settle margin so 2-finger touch taps run after post-pen palm lockout clears.
-const POST_PEN_HANDOVER_WAIT_MS = 250 + 50;
+// Wait past the default post-pen palm handover window (same 250 ms value as PALM_KEY_RANGES['palm.handoverMs'].defaultValue;
+// imported from zero-dependency src/engine/input/config.ts so tsconfig.node.json does not pull DOM types) plus 50 ms settle.
+const POST_PEN_HANDOVER_WAIT_MS = INPUT_CONFIG.handoverMs.value + 50;
 
 const EX1_ZONE: Rect = { x: 48, y: 262, w: 499, h: 160 };
 const EX3_ZONE: Rect = { x: 48, y: 102, w: 499, h: 176 };
