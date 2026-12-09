@@ -384,6 +384,19 @@ export const DEVICE_KEY_SPECS = {
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state
+  // 'pdf.pendingImports': the PDF import journal (fix round 1, B7-review #1). The journal itself
+  // (src/features/pdf/pendingImports.ts) validates the rows, so the library entry carries only this
+  // array check; the frozen default makes `set([])` delete the row.
+  ...(() => {
+    const none: readonly unknown[] = Object.freeze([]);
+    return {
+      'pdf.pendingImports': {
+        defaultValue: none,
+        parse: (raw: unknown): readonly unknown[] =>
+          Array.isArray(raw) && raw.length > 0 ? (raw as readonly unknown[]) : none,
+      },
+    };
+  })(),
   // endregion B7
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 

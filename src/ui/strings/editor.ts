@@ -209,6 +209,74 @@ export const editorStrings = {
   'color.peach': 'Peach Coral',
   // src: docs/design/tokens.md §2.4
   'color.rose': 'Rose Quartz',
+  // region B7
+  // src: docs/design/ia.md §4.2 S17 (password Dialog field label)
+  'state.pdfPasswordField': 'Password',
+  // src: docs/design/ia.md §4.2 S17 (pdf.js INCORRECT_PASSWORD)
+  'state.pdfPasswordWrong': 'That password didn’t work. Try again.',
+  // src: docs/design/ia.md §4.2 S17 (password Dialog primary action)
+  'state.pdfUnlock': 'Unlock',
+  // src: docs/design/ia.md §4.2 S17 (ToastPill progress)
+  'state.importProgress': 'Importing PDF · {done} of {total} pages',
+  // src: docs/notes/B7-review.md #1 (fix round 1: launch notice after an interrupted import was removed)
+  'state.pdfImportInterrupted': '“{name}” didn’t finish importing. Import it again.',
+  // src: docs/notes/B7-review.md #1 (fix round 1: the same notice for several files)
+  'state.pdfImportsInterrupted': '{count} PDFs didn’t finish importing. Import them again.',
+  // src: docs/design/screens/05-pages-templates.md (page menu; More menu Page group)
+  'pages.insertPdf': 'Insert PDF…',
+  // src: docs/design/ia.md S2 (missing-blob placeholder; the uploading device is unknown)
+  'blob.notUploadedYetUnknown': 'Not uploaded yet from another device',
+  // src: docs/design/screens/09-export.md §2.1
+  'export.subtitle': '{title} ({count} pages)',
+  // src: docs/design/screens/09-export.md §2.1
+  'export.subtitleOne': '{title} (1 page)',
+  // src: docs/design/screens/09-export.md §1 (determinate progress)
+  'export.progress': 'Preparing page {done} of {total}…',
+  // src: docs/design/screens/09-export.md §2.1 (Library export of several notebooks, one file each)
+  'export.subtitleNotebooks': '{count} notebooks',
+  // src: docs/design/screens/09-export.md §2.2 (section label; mockups/export.html)
+  'export.formatLabel': 'Format',
+  // src: docs/design/screens/09-export.md §2.3 (section label; mockups/export.html)
+  'export.appearanceLabel': 'Appearance',
+  // src: docs/design/screens/09-export.md §2.3 (Include paper lines switch; mockups/export.html)
+  'export.includeLinesDesc': 'Turn off to export strokes and text on blank white paper',
+  // src: docs/design/screens/09-export.md §2.4 (section label; mockups/export.html)
+  'export.rangeLabel': 'Page range',
+  // src: docs/design/screens/09-export.md §2.4 (custom range TextField label)
+  'export.customRangeField': 'Pages',
+  // src: docs/design/screens/09-export.md §2.4 (custom range example)
+  'export.customRangePlaceholder': 'For example 1–3, 5',
+  // src: docs/design/screens/09-export.md §1 (.nen: B2w's notebook archive is written)
+  'export.preparingNen': 'Preparing the notebook archive…',
+  // src: docs/design/screens/09-export.md §2.5
+  'export.readySummary': '{size} · {count} pages ready',
+  // src: docs/design/screens/09-export.md §2.5
+  'export.readySummaryOne': '{size} · 1 page ready',
+  // src: docs/design/screens/09-export.md §2.5 (several notebooks, one file each)
+  'export.readyFiles': '{count} PDF files',
+  // src: docs/design/screens/09-export.md §2.5 (zero data loss: strokes or items left out)
+  'export.skippedNote':
+    '{count} items couldn’t be included because they are missing or unreadable.',
+  // src: docs/design/screens/09-export.md §2.5 (zero data loss: strokes or items left out)
+  'export.skippedNoteOne': '1 item couldn’t be included because it is missing or unreadable.',
+  // src: docs/design/screens/09-export.md §2.4
+  'export.rangeCount': '{count} pages selected',
+  // src: docs/design/screens/09-export.md §2.4
+  'export.rangeCountOne': '1 page selected',
+  // src: docs/design/screens/09-export.md §2.4 (live validation)
+  'export.rangeInvalid': 'Enter pages like 1–3, 5',
+  // src: docs/design/screens/09-export.md §3
+  'export.encryptedNote':
+    'Encrypted source PDF pages export at 300 dpi if decryption isn’t permitted by the file.',
+  // src: docs/design/screens/09-export.md §3 (worker failure)
+  'export.failed': 'Couldn’t prepare this export. Try again.',
+  // src: docs/PRD.md §5.11 SYNC-3 (Export PDF backups progress)
+  'export.backupProgress': 'Exporting PDF backups · {done} of {total} notebooks',
+  // src: docs/PRD.md §5.11 SYNC-3
+  'export.backupDone': 'PDF backups exported',
+  // src: docs/PRD.md §5.11 SYNC-3 (some notebooks failed)
+  'export.backupPartial': '{done} of {total} PDF backups exported',
+  // endregion B7
   // region B14p
   // src: docs/task-specs/B14p.md §7
   'editor.laserPointer': 'Laser pointer',

@@ -166,6 +166,7 @@ export interface TestDeviceSettingValueMap {
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state
+  readonly 'pdf.pendingImports': readonly unknown[];
   // endregion B7
 }
 
@@ -502,6 +503,11 @@ const TEST_DEVICE_RULES: {
   'zoomBox.autoAdvance': testBoolRule(true),
   // endregion B3x
   // region B7
+  'pdf.pendingImports': {
+    defaultValue: [],
+    parse: (raw: unknown): readonly unknown[] =>
+      Array.isArray(raw) && raw.length > 0 ? (raw as readonly unknown[]) : [],
+  },
   // endregion B7
   // region B8
   'audio.playbackRate': {
