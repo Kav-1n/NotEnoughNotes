@@ -52,6 +52,10 @@
 | Security review | claude-opus-5-5-high (if Gemini authored) / gemini-4-carbon-high (if Claude authored) | — |
 | Architecture, ADRs, integration, final calls | coordinator (Claude Opus 5.5 Max) | — |
 
+- **Q3 fix round (2026-12-09 00:06 UTC):** Q3's fix round went to claude-opus-5-5 (its reviewer) instead of the
+  gemini-4-hydrogen author, because the review found vacuous checks and hard-coded gate metrics; its re-check goes
+  to gemini-4-neon.
+
 ## Concurrency
 - **Owner rule (2026-12-07 16:25 EST): no fixed worker cap** for this project or the other one on the server. Add a
   worker whenever the schedule needs it, including docs-only spec drafters. Hold back only when another worker would

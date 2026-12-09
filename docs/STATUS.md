@@ -5,7 +5,7 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 8: B11 and B11w Drive sync, B8 audio, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
-## Server state (2026-12-08 ≈ 23:15 UTC)
+## Server state (2026-12-09 ≈ 00:55 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8),
@@ -21,8 +21,8 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   `scripts/ci-slot.sh`; a train is every feature's merge CI.
 - **Bundle:** the library entry is 186.5 KB gz on the integration branch after train 8 (`0eed99d`; budget 200; editor
   chunk 166.6 KB). Train 9 (`3c97491`: B3x, B13, B11v, the U2 re-fix, C6a) is at 189.5 KB (editor 183.7 KB).
-  Still to come: B3e (190.5 KB, editor 187.0 KB on its branch), then B10 and B7 (B7: library +0.8 KB, editor
-  +19.8 KB on its branch; editor budget 250).
+  Still to come: B3e (190.5 KB, editor 187.0 KB on its branch), the B8 UI fixes (189.6 KB, editor 186.5 KB on their
+  branch), then B10 (+0.8 KB initial JS) and B7 (190.5 KB, editor 203.1 KB on `b7-int`; editor budget 250).
 - **Google Drive:** B11 (sync core) and B11w (sign-in, wiring, UI) merged with train 8 (`0eed99d`, CP-18); B11v
   (versions) passed its re-check (`96f79b3`) and is staged in train 9 (`f4b7b4f`). Kavin's OAuth web client exists
   (External, Testing, origin `http://localhost:5878`); the client id stays out of git. SP1a passed on Kavin's laptop
@@ -37,7 +37,12 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   mode `maximize` to enter and `minimize` on the exit puck. U2 presets approved (15:19 UTC) with the highlighter add
   label and the add row first in More. B8 audio check (22:00 UTC): a one-time notice after a reload or crash
   mid-recording (Resume recording, Dismiss), and the Recordings pill ships now, not in V1, in the recording pill's
-  place above the page pill (B8 spec amendment).
+  place above the page pill (B8 spec amendment). PDF export and handwriting picks (2026-12-09 00:08 UTC): 1A, after
+  CP-19 a follow-up (B7f) writes the constant-width pens as stroked centrelines and simplifies outlines more
+  (RDP ε 0.15 → 0.3 pt), then the PRD §5.8 PDF-2 budget is set to the measured sizes; 2A, the pencil exports as a
+  solid soft stroke by default (grain later, no UI); 3A, keep TrOCR, record the IAM licence question and decide
+  before any public release using Q1's comparison. Recorded in the PRD and ADR-0005 (`a9ceae6`), where the
+  handwriting download is now 83 MB.
 - **Owner rules (2026-12-08):** anything UI related (design, front-end work, UI fix rounds, UI reviews) uses only
   claude-opus-5-5 or gemini-4-neon, one family authoring and the other reviewing; gemini-4-carbon may also do UI
   design, paired with claude-opus-5-5 (20:51 and 21:13 UTC, `MODEL_ROUTING.md`). Every icon or glyph we draw follows
@@ -49,15 +54,15 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 | B3x Pencil, Study Tape, Zoom Box | gemini-4-neon `ctx_5fc1d472f8dd` (fix rounds `ctx_61ba4ca88515`, `ctx_69e4001f3561`); re-check claude-opus-5-5 `ctx_30066e2867e9` | `b3x-ink-extras` / 5887 (re-check 5922) | re-check 2 PASS (`b5858a6`: 0 blockers, 0 majors, 3 minors, 4 nits) → staged in train 9 (`Kav1n/train-9-stage`, worktree `train9`, port 5941) |
 | B13 Settings, onboarding, Welcome, themes | gemini-4-neon `ctx_9e50d0dc4e16` (fix round `ctx_3fdb6bdb30ca`); re-check claude-opus-5-5 `ctx_8f5d48ae7ce5` | `b13-settings` / 5892 (re-check 5924) | re-check PASS (`dbca804`: 0 blockers, 0 majors, 11 minors, 6 nits) → staged in train 9 |
 | B11v versions | claude-opus-5-5 `ctx_fa892e01d806`; review gemini-4-carbon `ctx_4af6487441e9`; fix round `ctx_e3d7b12ba460`; re-check gemini-4-neon `ctx_d41ac2641bfb` | `b11v-versions` / 5894 | built (`cfd0440`) → review FIX NEEDED (`4b6eec2`: 0 blockers, 3 majors, 3 minors, 2 nits) → fix round 1 done (`35ec302`: all 8 items) → re-check PASS (`96f79b3`: 0 blockers, 0 majors, 0 minors, 0 nits) → staged in train 9 (`f4b7b4f`; light checks green) |
-| B10 search | claude-opus-5-5 `ctx_c2927fb0e25a`; review gemini-4-neon | `b10-search` / 5891 | building (`180b5b5` plus uncommitted E2E work) → gemini-4-neon review → train 9 |
-| B7 PDF | claude-opus-5-5 `ctx_c2eccec4c7df`; review gemini-4-neon `ctx_c6097571d0f9` | `b7-pdf` / 5889 | built (`80c807e`, code head `a712bb1`; merged up to train 7, so the fix round merges train 9 and adds the B11w registration of its PDF backup exporter and the SYNC-3 check) → gemini-4-neon review (due about 02:00) → train 9 |
-| D4a tokens, Inter, design docs (early start) | gemini-4-neon `ctx_c89122652fc9`; review claude-opus-5-5 | `d4a-tokens` / 5910 | started 23:10 on train 9 (`63cc156`; before shots and frozen fixture there, re-taken on the CP-19 tree) → claude-opus-5-5 review → merges only after feature-complete (CP-19) |
-| B3e Elements (stickers) | gemini-4-neon `ctx_3f2ef3641aa7` (fix round `ctx_0a32ca94cd7e`); review claude-opus-5-5 `ctx_bb9efd41be1f` (re-check `ctx_ce8f3a57fc55`) | `b3e-elements` / 5901 | early start on train 9 (`3e76e6a`) → built (`123c59c`) → review FIX NEEDED (`acb48bb`: 0 blockers, 1 major (stamp position), 7 minors, 6 nits; plus E6, `lib.elements` through `.nenbackup` import) → fix round 1 done (`1f88f31`: all 14 items, E6 and the C6a flag bits; train 9 merged in as `ef39dfc`) → re-check 1 FIX NEEDED (`77c8c12`: 0 blockers, 1 major (dragging a card onto the page never stamps), 2 minors, 7 nits; 13 of 14 items and E6 pass) → fix round 2 gemini-4-neon `ctx_1dac551977dc` done (`e0543a5`: a capture-phase viewport drop with real-drag E2Es on Chromium and WebKit, the options chip, element counts in the import summary, 5 nits) → claude-opus-5-5 re-check 2 `ctx_7d6c89e37020` (due about 00:30) → train 9, before its CI |
+| B10 search | claude-opus-5-5 `ctx_c2927fb0e25a` (fix round `ctx_4ff9fcf7ac93`); review gemini-4-neon `ctx_af4c5162e4ae` | `b10-search` / 5891 | built → review gemini-4-neon `ctx_af4c5162e4ae` FIX NEEDED (`3f81934`: 0 blockers, 1 major (B14's service-worker route caches unverified model downloads), 1 minor, 1 nit) → fix round 1 claude-opus-5-5 `ctx_4ff9fcf7ac93` (merged train 9 `d38dd7e` in as `50a80a3`; due about 02:30) → gemini-4-neon re-check → train 9 |
+| B7 PDF | claude-opus-5-5 `ctx_c2eccec4c7df` (integration `ctx_e8642f26dabf`, fix round `ctx_82318feda40d`); review gemini-4-neon `ctx_c6097571d0f9` | `b7-pdf` / 5889 (integration `b7-int` / 5942) | built (`80c807e`, code head `a712bb1`; merged up to train 7) → review FIX NEEDED (`1f316fa`: 0 blockers, 1 major, 3 minors, 2 nits) → integration claude-opus-5-5 `ctx_e8642f26dabf` done (`82e617b`: train 9 merged in as `8f06e43`, R8 PDF backups wired into B11w's sync, the SYNC-3 and Study Tape export E2E rows pass; the library entry is 8 B over its +1,024 B allowance) and fix round 1 claude-opus-5-5 `ctx_82318feda40d` (merges `b7-int` and train 9 `c8ac422`; the pencil exports as a solid soft stroke by default, owner decision 2A; rulings 00:56: B7's library-entry allowance is +1,250 B over `63cc156`, and during a Drive Reconnect the PDF backups save on the device; due about 02:30) → gemini-4-neon re-check → train 9 |
+| D4a tokens, Inter, design docs (early start) | gemini-4-neon `ctx_c89122652fc9`; review claude-opus-5-5 `ctx_2d36eb387a5e` | `d4a-tokens` / 5910 | started 23:10 on train 9 (`63cc156`; before shots and frozen fixture there, re-taken on the CP-19 tree) → built (`28801fe`, gemini-4-neon `ctx_c89122652fc9`) → claude-opus-5-5 review `ctx_2d36eb387a5e` (review spec `0b2d108`; due about 02:30) → merges only after feature-complete (CP-19) |
+| B3e Elements (stickers) | gemini-4-neon `ctx_3f2ef3641aa7` (fix rounds `ctx_0a32ca94cd7e`, `ctx_1dac551977dc`, `ctx_29e830888829`); review claude-opus-5-5 `ctx_bb9efd41be1f` (re-checks `ctx_ce8f3a57fc55`, `ctx_7d6c89e37020`, `ctx_334e7dcb861d`) | `b3e-elements` / 5901 | early start on train 9 (`3e76e6a`) → built (`123c59c`) → review FIX NEEDED (`acb48bb`: 0 blockers, 1 major (stamp position), 7 minors, 6 nits; plus E6, `lib.elements` through `.nenbackup` import) → fix round 1 done (`1f88f31`: all 14 items, E6 and the C6a flag bits; train 9 merged in as `ef39dfc`) → re-check 1 FIX NEEDED (`77c8c12`: 0 blockers, 1 major (dragging a card onto the page never stamps), 2 minors, 7 nits; 13 of 14 items and E6 pass) → fix round 2 gemini-4-neon `ctx_1dac551977dc` done (`e0543a5`: a capture-phase viewport drop with real-drag E2Es on Chromium and WebKit, the options chip, element counts in the import summary, 5 nits) → re-check 2 `ctx_7d6c89e37020` FIX NEEDED (`76dfe0b`: 0 blockers, 1 major (13 undefined design tokens in the Elements popover), 1 minor, 3 nits) → fix round 3 gemini-4-neon `ctx_29e830888829` done (`dbecb6e`: tokens replaced, a token guard, chip-contrast and reduced-transparency E2E checks, whole-sentence plural copy, 4 nits) → claude-opus-5-5 re-check 3 `ctx_334e7dcb861d` (due about 01:45) → train 9, before its CI |
 | U2 focus hand-off re-fix (WebKit TOOL-2 race) | claude-sonnet-5-5 `ctx_83a57fdf962f` (round 3; rounds 1–2 `ctx_43de016b4b81`, `ctx_1581ba4999b4`); re-check gemini-4-carbon `ctx_ff2b75b7cc77` | `u2-focusfix` / 5939 (re-check `fix-review`) | round 1 (`4ee42af`, note `a5e2af4`) FIX NEEDED in the train 8 fixes review (blocker U1: a late focus frame can lead to deleting the wrong preset) → round 2 (`b7ffc7d`, note `f236723`) FIX NEEDED in its re-check (`4cdba53`: 1 major, R2-1) → round 3 (`a859879`, note `b8c7360`) PASS in its re-check (`a69061f`; nit R3-1) → staged (`ce226d3`) → train 9 |
 | U2 focus fix quality check (Kavin, owner UI rule) | gemini-4-neon `ctx_94419bc3e67e` | `u2-focusfix` (branch `Kav-1n/u2-focus-check`) / 5939 | PASS (`9dad891`: 0 blockers, 0 majors, 2 minors, 2 nits: Remove and Update from current are not announced; the 10-frame hand-off poll depends on the frame rate) → note merged into train 9 (`66c4fbe`); minors and nits to KNOWN_ISSUES and a later UI follow-up (claude-opus-5-5 or gemini-4-neon) |
-| B8 audio UI quality check (Kavin, owner UI rule) | claude-opus-5-5 `ctx_03fc421222ec`; fix round gemini-4-neon `ctx_7160fbefa48b` | `b8-audio` (branches `Kav-1n/b8-ui-check`, `Kav-1n/b8-uifix`) / 5890 | FIX NEEDED (`358ab5f`: 0 blockers, 6 majors, 8 minors, 9 nits; note merged into train 9 as `3c97491`) → fix round 1 (all majors and minors, 8 nits, the Recordings pill, the shared toast width fix) done (`a6b61a9`) → claude-opus-5-5 re-check 1 `ctx_93c95b4c9508` (due about 00:45) → train 9, or train 10 if train 9 is otherwise ready first |
+| B8 audio UI quality check (Kavin, owner UI rule) | claude-opus-5-5 `ctx_03fc421222ec` (re-checks `ctx_93c95b4c9508`, `ctx_3413e0db6137`); fix rounds gemini-4-neon `ctx_7160fbefa48b`, `ctx_092d8e1124f1` | `b8-audio` (branches `Kav-1n/b8-ui-check`, `Kav-1n/b8-uifix`) / 5890 | FIX NEEDED (`358ab5f`: 0 blockers, 6 majors, 8 minors, 9 nits; note merged into train 9 as `3c97491`) → fix round 1 (all majors and minors, 8 nits, the Recordings pill, the shared toast width fix) done (`a6b61a9`) → claude-opus-5-5 re-check 1 `ctx_93c95b4c9508` FIX NEEDED (`48b5571`: 0 blockers, 2 majors (toasts now sit in the recording pill's band and hide Pause and Stop; the Recordings pill covers B8's banners), 2 minors, 8 nits; 22 of 23 items fixed) → fix round 2 gemini-4-neon `ctx_092d8e1124f1` done (`0fcb6c8`: both majors, both minors and six nits fixed; Rn5 and Rn6 left as KNOWN_ISSUES lines) → claude-opus-5-5 re-check 2 `ctx_3413e0db6137` (due about 01:45) → train 9, or train 10 if train 9 is otherwise ready first |
 | C6a codec flag bits (filled, dotted) | claude-opus-5-5 `ctx_5265d25e17a8`; review gemini-4-carbon `ctx_590285a9c430` (codec only, not UI) | `c6a-codec-bits` / 5937 | built (`42c5163`: 1,000-run compat pass, 7 hand mutants killed, library entry −2 B) → review PASS (`1e62aa2`: 0 blockers, 0 majors, 0 minors, 3 nits) → staged in train 9 (`5e0bc0d`) |
-| Q3 fault-injection audit (early start) | gemini-4-hydrogen `ctx_3e0f9f45608e`; review claude-opus-5-5 | `q3-faults` / 5897 | started on train 9 (`5e0bc0d`) → built early (`82d0997`: the D1–D11 and S1–S10 suites, audio and backup interruption, `e2e/q3-faults.spec.ts`, the R2 orphan-page repair sweep; the 1,000-run gate passed with 0 lost strokes) → claude-opus-5-5 review `ctx_b78e8b96f759` (due about 01:30) → train 10; the B10, B7 and B3e cases follow once train 9 lands |
+| Q3 fault-injection audit (early start) | gemini-4-hydrogen `ctx_3e0f9f45608e`; review claude-opus-5-5 `ctx_b78e8b96f759`; fix round 1 claude-opus-5-5 `ctx_95d160c836ff`; re-check gemini-4-neon | `q3-faults` / 5897 | started on train 9 (`5e0bc0d`) → built early (`82d0997`: the D1–D11 and S1–S10 suites, audio and backup interruption, `e2e/q3-faults.spec.ts`, the R2 orphan-page repair sweep; the author reported the 1,000-run gate passed) → claude-opus-5-5 review `ctx_b78e8b96f759` FIX NEEDED (`664271c`: 1 blocker (the E2E suite loaded 0 tests), 11 majors (among them a recovery-copy loop that resurrects purged pages, checks that pass with the invariant broken, and gate metrics hard-coded from an old run), 3 minors) → out of train 9 → fix round 1 by the reviewer, claude-opus-5-5 `ctx_95d160c836ff` (`dba8d33` so far; also fixes two base D8 losses, review issue 3 and Q3-F4, ruled 00:27; due about 06:30) → gemini-4-neon re-check → train 10; the B10, B7 and B3e cases follow once train 9 lands |
 
 - **Specs ruled, waiting on dependencies:** wave 4 (Q1, S1, Q2, V1, H1; Q3 started early; ports 5895–5900).
   Models, reviewers and ports in `docs/TASKS.md`.
@@ -79,9 +84,10 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
   (`scripts/check-changed.sh`); `nice -n 10` for loops and WebKit; WebKit only for Safari behaviour; E2E on one
   `build:e2e` output with `vite preview`.
 - Disk (owner, 06:25 and 06:26 UTC): workers delete nothing; the coordinator cleans up only with the owner's OK,
-  only regenerable output, only in merged, stopped, unused workspaces; check `df -h /` before each new workspace;
-  under 10 GB free start no new workspace, install or heavy run; push with `git push --no-verify origin <branch>`;
-  never delete branches or force-push the feature branch.
+  only regenerable output, only in merged, stopped, unused workspaces (with Kavin's one-off OK of 2026-12-09 00:09 UTC,
+  `node_modules` was removed from 11 merged, idle workspaces: 2.47 GB freed, 15 GB free after); check `df -h /` before
+  each new workspace; under 10 GB free start no new workspace, install or heavy run; push with
+  `git push --no-verify origin <branch>`; never delete branches or force-push the feature branch.
 - Briefs live in `docs/notes/server-handoff/brief-*.md`; launch pattern in `docs/notes/server-handoff.md` §10.
 - A worktree's `node_modules` must be a hard-linked copy of the main checkout's (`cp -al`), never a symlink:
   `npm ls` reports false extraneous and missing packages through a symlink, so `check:deps` (CI stage 8) fails.
@@ -96,20 +102,31 @@ to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA 
 
 ## Exact next steps
 
-1. Train 9 (`Kav1n/train-9-stage`, worktree `train9`, port 5941, head `63cc156`, main `c2d9813` merged in): B3x, B13,
-   the U2 focus re-fix with Kavin's U2 check note, B11v, C6a, a test-typing fix (`8264ff1`, TS2590 once the string
-   catalogue grows), the B8 check note and a router test fix (`63cc156`: `#/settings` is a real route since B13) are
-   staged; light checks green on `5e0bc0d` (typecheck, Vitest, build, bundle 189.5 KB); a pre-flight (all of Vitest
-   and the Chromium E2E) is queued. Still to come: B3e (fix round 2 done, claude-opus-5-5 re-check 2 due about
-   00:30), B10 (building), B7 (gemini-4-neon review due about 02:00, then a fix round that merges train 9) and the
-   B8 UI fixes (fix round 1 done, claude-opus-5-5 re-check due about 00:45; train 10 if train 9 is otherwise ready
-   first) → one full CI → feature-complete (target Dec 9 evening UTC).
-2. Then wave 4: D4a (started early on a branch, merges after CP-19), D4b–D4d with Q1 and S1 (Q3 built early, review
-   due about 01:30); then Q2, V1 Phase B and H1.
-3. R7 picks: the C2, C8, C4, C3 and C6 specs, their rulings and models (owner UI rule) and the ADR-0002, ADR-0003 §3,
-   ADR-0006 and PRD amendments are on main (`c2d9813`). C6a (codec flag bits 7 filled and 8 dotted, no version bump)
-   passed its review and is staged in train 9, ahead of H1's first iPad build. After feature-complete: C2, C8, C4,
-   then C3 with C6.
+1. Train 9 (`Kav1n/train-9-stage`, worktree `train9`, port 5941, head `c8ac422`, main `c2d9813` merged in): B3x, B13,
+   the U2 focus re-fix (`ce226d3`) with Kavin's U2 check note (`66c4fbe`), B11v (`f4b7b4f`), C6a (`5e0bc0d`), the B8
+   check note (`3c97491`), a test-typing fix (`8264ff1`, TS2590 once the string catalogue grows), a router test fix
+   (`63cc156`: `#/settings` is a real route since B13), the pre-flight fixes (`d38dd7e`: ten Chromium E2E failures
+   from cross-task interactions, fixed for B13's first run, B13's Sync settings link and B3x's Study Tape switch)
+   and a Prettier fix (`c8ac422`) are staged; light checks green on `5e0bc0d` (typecheck, Vitest, build, bundle
+   189.5 KB). The interim full CI on a snapshot worktree (`t9-snap`, port 5943) stopped at Prettier on `d38dd7e`
+   (ticket 217) and re-runs on `c8ac422` (ticket 223, queued 00:46). Still to join before train 9's final CI: B3e,
+   the B8 UI fixes (if timely, else train 10), B10 and B7 (steps 2–5); Q3 moves to train 10.
+2. B3e: claude-opus-5-5 re-check 3 (due about 01:45) → merge into train 9.
+3. B8 UI fixes: claude-opus-5-5 re-check 2 (due about 01:45) → train 9 if timely, else train 10.
+4. B10: claude-opus-5-5 fix round 1 (due about 02:30) → gemini-4-neon re-check → train 9; then `npm run fetch:models` in
+   train 9 so B10's model E2E cases run.
+5. B7: the integration is done (`b7-int`, `82e617b`); claude-opus-5-5 fix round 1 merges it and train 9 (`c8ac422`)
+   (due about 02:30) → gemini-4-neon re-check → train 9.
+6. Train 9: one full CI → merge → CP-19 (feature-complete, target Dec 9 evening UTC).
+7. D4a (started early on a branch): claude-opus-5-5 review (due about 02:30) → merge after CP-19 with its follow-up and
+   one full CI.
+8. Train 10: Q3 (claude-opus-5-5 fix round 1, due about 06:30, then a gemini-4-neon re-check) and the follow-ups (B7f,
+   KNOWN_ISSUES items).
+9. Then wave 4: D4b–D4d with Q1 and S1; then Q2, V1 Phase B and H1.
+10. R7 picks: the C2, C8, C4, C3 and C6 specs, their rulings and models (owner UI rule) and the ADR-0002, ADR-0003 §3,
+    ADR-0006 and PRD amendments are on main (`c2d9813`). C6a (codec flag bits 7 filled and 8 dotted, no version bump)
+    passed its review and is staged in train 9, ahead of H1's first iPad build. After feature-complete: C2, C8, C4,
+    then C3 with C6.
 
 ## Blockers / questions for the user (ask only when work reaches them)
 
