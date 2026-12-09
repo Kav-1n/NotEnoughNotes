@@ -80,6 +80,8 @@ export const en = {
   'library.emptyTrashConfirmTitle': 'Empty Trash permanently?',
   'library.emptyTrashConfirmBody':
     "This removes {count} items from this iPad and moves their Google Drive files to Google Drive's trash for 30 more days.",
+  'library.emptyTrashConfirmBodyOne':
+    "This removes 1 item from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.",
   'library.badgeReadOnly': 'Update to edit',
   'library.badgeSyncUpdate': 'Update to sync',
   'library.badgeQuarantined': 'Sync issue',
@@ -705,6 +707,8 @@ export const en = {
   'library.pageCountOne': '1 page',
   // src: docs/design/ia.md §8
   'library.notebookCount': '{count} notebooks',
+  // src: docs/design/ia.md §8
+  'library.notebookCountOne': '1 notebook',
   // src: docs/design/ia.md §8
   'library.trashDaysLeftOne': '1 day left',
   // src: docs/design/ia.md §8

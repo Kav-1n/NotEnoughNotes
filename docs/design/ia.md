@@ -341,6 +341,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.emptyTrash` | `Empty Trash` |
 | `library.emptyTrashConfirmTitle` | `Empty Trash permanently?` |
 | `library.emptyTrashConfirmBody` | `This removes {count} items from this iPad and moves their Google Drive files to Google Drive's trash for 30 more days.` |
+| `library.emptyTrashConfirmBodyOne` | `This removes 1 item from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.` |
 | `library.badgeReadOnly` | `Update to edit` |
 | `library.badgeSyncUpdate` | `Update to sync` |
 | `library.badgeQuarantined` | `Sync issue` |
@@ -360,6 +361,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.pageCount` | `{count} pages` |
 | `library.pageCountOne` | `1 page` |
 | `library.notebookCount` | `{count} notebooks` |
+| `library.notebookCountOne` | `1 notebook` |
 | `library.trashDaysLeftOne` | `1 day left` |
 | `library.trashLessThanDay` | `Less than a day left` |
 | `library.sortAsc` | `Ascending` |

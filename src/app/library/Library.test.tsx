@@ -287,6 +287,66 @@ describe('[LIB-4] Trash view', () => {
   });
 });
 
+// T12b item 4: counts of one read in the singular ("1 notebook", "1 item"), counts of two stay plural.
+describe('[LIB-2] [LIB-4] singular counts', () => {
+  function folderCardCount(name: string): string | null | undefined {
+    const card = screen.getByText(name, { selector: 'strong' }).closest('a');
+    return card?.querySelector('small')?.textContent;
+  }
+
+  it('a folder card reads "1 notebook" for one notebook and "2 notebooks" for two', async () => {
+    const { services, router } = await mount();
+    const fall = services.library.accessor.folders.create({ name: 'Fall 2026' }, 'local');
+    const spring = services.library.accessor.folders.create({ name: 'Spring 2027' }, 'local');
+    await addNotebook(services, 'Seminar Readings', fall.id);
+    await addNotebook(services, 'Organic Chemistry', spring.id);
+    await addNotebook(services, 'Thermodynamics', spring.id);
+    show(services, router);
+    await screen.findByText('Fall 2026', { selector: 'strong' });
+    expect(folderCardCount('Fall 2026')).toBe('1 notebook');
+    expect(folderCardCount('Spring 2027')).toBe('2 notebooks');
+
+    // The count follows the library live, in both directions.
+    await act(async () => {
+      await addNotebook(services, 'Field Notes', fall.id);
+    });
+    await waitFor(() => {
+      expect(folderCardCount('Fall 2026')).toBe('2 notebooks');
+    });
+  });
+
+  it('the Empty Trash confirmation reads "1 item" for one item and "2 items" for two', async () => {
+    const { services, router } = await mount('#/trash');
+    const gone = await addNotebook(services, 'Gone');
+    services.library.accessor.trash(gone.id, 'local');
+    show(services, router);
+    await screen.findByText('Gone');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
+    const one = await screen.findByRole('alertdialog');
+    expect(one.textContent).toContain(
+      "This removes 1 item from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.",
+    );
+    fireEvent.click(within(one).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    const alsoGone = await addNotebook(services, 'Also gone');
+    act(() => {
+      services.library.accessor.trash(alsoGone.id, 'local');
+    });
+    await screen.findByText('Also gone');
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
+    const two = await screen.findByRole('alertdialog');
+    expect(two.textContent).toContain(
+      "This removes 2 items from this iPad and moves their Google Drive files to Google Drive's trash for 30 more days.",
+    );
+    fireEvent.click(within(two).getByRole('button', { name: 'Cancel' }));
+    expect(services.library.accessor.listTrash()).toHaveLength(2);
+  });
+});
+
 describe('[SYNC-3] badges, Recovered and seams', () => {
   it('renders the three per-notebook problem badges from the NotebookProblemSource seam', async () => {
     const { services, router } = await mount();
