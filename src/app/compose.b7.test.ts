@@ -4,13 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exportPdfBackups, type ExportRuntimeDeps } from '@/features/export/boot';
 import type { PdfBootDeps } from '@/features/pdf/boot';
 import { createFakeBridge } from '@/platform/testing';
-import type { SyncHandle } from '@/sync';
+import type { SyncHandle, SyncState } from '@/sync';
 import { compose } from './compose';
 import { pdfBackupExporter } from './sync/extensions';
 
 /**
  * Compose region B7 under R8 (B7.md R8 and item 11; B11w.md §7 and ruling 5): both PDF boots share one late
- * `requestBlob` over `services.sync`, the export boot gets B11w's Drive writer only while an account is signed in, and
+ * `requestBlob` over `services.sync`, the export boot gets B11w's Drive writer only while B11w's write gate is open
+ * (an account, neither Reconnect nor error: B7-int issue 1), and
  * the PDF backups stay registered with B11w's exporter registry (Settings → Sync `sync.exportPdfBackups`) until
  * dispose. The boots are wrapped, not replaced, so the test sees the deps compose hands them. Tests compose without a
  * Google client id, so `services.sync` starts absent, as in a local-only app.
@@ -54,14 +55,14 @@ vi.mock(import('@/features/export/boot'), async (importOriginal) => {
 const SHA = 'c'.repeat(64);
 const ACCOUNT = { email: 'kav1n@example.com' } as const;
 
-function fakeSync(account: { readonly email: string } | null) {
+function fakeSync(account: { readonly email: string } | null, state: SyncState = 'synced') {
   const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'application/pdf' });
   const requestBlob = vi.fn((_sha256: string, _priority: 'visible' | 'soon' | 'background') =>
     Promise.resolve(blob),
   );
   const writeExport = vi.fn((_notebookId: string, _title: string, _pdf: Blob) => Promise.resolve());
   const handle = {
-    engine: { requestBlob, status: () => ({ account }) },
+    engine: { requestBlob, status: () => ({ account, state: account === null ? 'off' : state }) },
     writeExport,
     dispose: () => Promise.resolve(),
   } as unknown as SyncHandle;
@@ -130,6 +131,35 @@ describe('src/app/compose — region B7 wires B11w’s sync (R8)', () => {
       // The engine gone again (dispose, a failed chunk): the next notebook saves locally.
       delete comp.services.sync;
       expect(writeExport?.()).toBeNull();
+    } finally {
+      comp.dispose();
+    }
+  });
+
+  it('saves the PDF backups locally while B11w’s write gate is shut: in Reconnect, and in an error that can hide one (B7-int issue 1)', async () => {
+    const comp = await compose({ bridge: createFakeBridge() });
+    try {
+      const writeExport = bound.exports?.writeExport;
+      // Reconnect still shows the account, but auth is not verified: B11w's writeExport would throw 'Sync is off'
+      // for every notebook, so the run saves locally instead of failing.
+      const reconnect = fakeSync(ACCOUNT, 'reconnect');
+      comp.services.sync = reconnect.handle;
+      expect(writeExport?.()).toBeNull();
+      // `error` outranks `reconnect` in the public status, and its Drive problems fail the write too.
+      comp.services.sync = fakeSync(ACCOUNT, 'error').handle;
+      expect(writeExport?.()).toBeNull();
+      // Offline keeps the Drive writer: the gate is open, and a failed write is a shortfall the pill reports.
+      comp.services.sync = fakeSync(ACCOUNT, 'offline').handle;
+      expect(writeExport?.()).toBeTypeOf('function');
+      // Reconnected (or still syncing): the gate is open again and the backups go to Drive.
+      for (const state of ['syncing', 'synced'] as const) {
+        const sync = fakeSync(ACCOUNT, state);
+        comp.services.sync = sync.handle;
+        const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+        await writeExport?.()?.('nb-2', 'Field notes', pdf);
+        expect(sync.writeExport).toHaveBeenCalledWith('nb-2', 'Field notes', pdf);
+      }
+      expect(reconnect.writeExport).not.toHaveBeenCalled();
     } finally {
       comp.dispose();
     }

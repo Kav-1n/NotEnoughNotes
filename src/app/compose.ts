@@ -174,11 +174,18 @@ export async function compose(input: ComposeInput): Promise<Composition> {
       services: () => services,
       loadEditorInstalls,
       requestBlob,
-      // Signed in (`status().account` is set while auth is verified or in Reconnect), the backups go to Drive's
-      // `Exports/`; signed out or without a sync engine, they save locally. Read once per notebook.
+      // Only while B11w's write gate is open (B7-int issue 1) do the backups go to Drive's `Exports/`, read from the
+      // public status: an account (signed in, no binding mismatch) and neither `reconnect` (auth not verified) nor
+      // `error` (which can hide a reconnect, and in which Drive writes fail). Otherwise, and signed out or without a
+      // sync engine, they save locally. `offline` keeps the writer: a failed write is a shortfall the pill reports.
+      // Read once per notebook.
       writeExport: () => {
         const sync = services.sync;
-        return sync?.engine.status().account ? sync.writeExport.bind(sync) : null;
+        if (sync === undefined) return null;
+        const { account, state } = sync.engine.status();
+        return account !== null && state !== 'reconnect' && state !== 'error'
+          ? sync.writeExport.bind(sync)
+          : null;
       },
       registerHost: (Component) => {
         cleanups.push(registerSlotFill('app.overlay', { id: 'b7.exportHost', Component }));
