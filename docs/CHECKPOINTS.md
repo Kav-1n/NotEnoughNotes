@@ -606,3 +606,89 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   nits), and the claude-opus-5-5 check of the B8 audio UI is running; train 8 merged without waiting for it, so B8
   fixes, if any, ride train 9 as a follow-up. Then wave 4 (D4a–D4d with Q1, Q3 and S1; then Q2, V1 Phase B and H1) and
   the R7 picks (C2, C8, C4, C3 and C6 specs drafted; C6a, the codec flag bits C6 needs, builds early).
+
+## Pause — 2026-12-09 ≈ 03:50 UTC (VM shutdown; not a checkpoint)
+
+- Kavin is shutting the server VM down (relayed by Elilarasi at 03:45 UTC). Every live task committed its work in
+  progress, pushed its branch to `origin` as a backup (plain push) and paused; no worker or test run starts until Kavin
+  says so.
+- Train 9 is staged at `50038de` (`Kav1n/train-9-stage`) with the CP-19 candidate `3e87139`
+  (`Kav1n/cp19-candidate`); its final full CI (queue ticket 239, from 03:19 UTC) was cut off in `test:coverage`, so it
+  reruns first after the restart.
+- Paused: Q1, S1 and B7f (claude-opus-5-5, all three on `3e87139`), the D4a follow-up (gemini-4-neon, `fd15041`) and
+  the Q3 fix round 1 (claude-opus-5-5, `795916e`). The resume list, with each task's branch, step and first action,
+  is in `docs/STATUS.md` ("Paused for the VM shutdown").
+
+## CP-19 — 2026-12-09 (merge train 9: B3x, B13, B11v, B3e, B10, B7, the B8 UI fixes; Phase 4 feature-complete)
+
+- **Merge train 9** (`3e87139`; `Kav1n/train-9-stage` at `50038de`): B3x Pencil, Study Tape and Zoom Box (fix round 2
+  `a1ac2e9`, merged `fc3964d`; claude-opus-5-5 re-check 2 PASS `b5858a6`: 0 blockers, 0 majors, 3 minors, 4 nits, note
+  merged `12fa355`; the Graphite Pencil `pencil-line` icon in every tool map `9da838e`, the re-check's m6 test
+  `072b907`); B13 Settings, onboarding, Welcome and themes (fix round `066f22d`, merged `34191be`; claude-opus-5-5
+  re-check PASS `dbca804`: 0 blockers, 0 majors, 11 minors, 6 nits, note merged `248468e`; its m2 and m9 fixed in the
+  train `7b16986`; tests updated for its Welcome client id and first-run Welcome `3e76e6a`, `4454303`); the U2 preset
+  focus hand-off re-fix for the WebKit TOOL-2 race (round 1 merged `2dccf0c`, rounds 2–3 `ce226d3`; gemini-4-carbon
+  re-check PASS `a69061f`, nit R3-1) with Kavin's check of it (gemini-4-neon PASS `9dad891`: 0 blockers, 0 majors, 2
+  minors, 2 nits; note merged `66c4fbe`); B11v version history and library backup (fix round 1 `35ec302`; gemini-4-neon
+  re-check PASS `96f79b3`: 0 blockers, 0 majors, 0 minors, 0 nits; merged `f4b7b4f`); C6a codec flag bits 7 filled and 8
+  dotted (gemini-4-carbon review PASS `1e62aa2`: 0 blockers, 0 majors, 0 minors, 3 nits; merged `5e0bc0d`); Kavin's B8
+  audio UI check (claude-opus-5-5 FIX NEEDED `358ab5f`: 0 blockers, 6 majors, 8 minors, 9 nits; note merged `3c97491`);
+  B3e Elements (stickers, INK-10; claude-opus-5-5 re-check 3 FIX NEEDED `b3f8fa4`: 0 blockers, 1 major, 0 minors, 4
+  nits → fix round 4 gemini-4-neon `ctx_456d58742582` done (`0670d1a`) → claude-opus-5-5 re-check 4 `ctx_0eae2b752a1b`
+  PASS (`f14cafa`: 0 blockers, 0 majors, 4 minors, 1 nit); merged `f64f3c0`); B10 search, handwriting recognition and
+  convert-to-text (`fetch:models`; gemini-4-neon re-check PASS `896c898`: 0 blockers, 0 majors, 0 minors, 0 nits; merged
+  `c77b2c8`); B7 PDF import, annotation and export (R8's PDF backups in B11w's sync, the SYNC-3 E2E check; gemini-4-neon
+  re-check PASS `412baa3`: 0 blockers, 0 majors, 0 minors, 0 nits; merged `fef1738`); the B8 audio UI fixes (the
+  recovery notice, the Recordings pill; claude-opus-5-5 re-check 2 FIX NEEDED `c9a3dc2`: 0 blockers, 0 majors, 4 minors,
+  3 nits → fix round 3 gemini-4-neon `ctx_7274c1e9cab2` done (`b0e0a14`) → claude-opus-5-5 re-check 3 `ctx_f531c482a7fc`
+  PASS (`351ffc0`: 0 blockers, 0 majors, 0 minors, 4 nits); merged `81f4fa9`, `f411a6f`); train fixes `8264ff1` (a test
+  typed plainly for TS2590), `63cc156` (`#/settings` is a registered route since B13), `d38dd7e` (ten pre-flight
+  Chromium E2E failures from cross-task interactions) and `c8ac422` (Prettier); later: `35932da` (raise the Playwright
+  test timeout to 240 s and globalTimeout to 180 min for train 9 under load), `02a20bc` (override
+  IDBFactory.prototype.open in the b2w-boot VersionError case so WebKit cannot drop the expando), `d97feab` (raise the
+  Playwright globalTimeout to 360 min for the final train 9 run under load), `f1a0e0c` (wait up to 15 s for the B11v
+  library import action in compose.test), `50038de` (narrow the canvas before getContext('2d')); main `c2d9813` merged
+  in (`a26a6d1`: CP-18 docs and the C-picks specs); ADR-0006 §5 lists `zoomBox.previousLine` (`cdfeccd`). Library entry
+  192.7 KB gz, editor chunk 223.3 KB (train 8: 186.5 and 166.6).
+  Full CI on `50038de`: queue ticket 1, 04:27–05:49 UTC (82 min); stages 1–6 green; E2E ran 1124 tests on the 8
+  projects: 985 passed, 130 skipped by design and 9 failed, so stages 8–9 did not run (run on `f50f847` instead: both
+  green). Eight failures were five test bugs, fixed test-only in `f50f847` ([SET-1] read `__nenFirstFrame` once, before
+  WebKit's first frame; two B3e tests assumed landscape at 820 pt, where the Text box tool sits in More and Settings
+  behind Open sidebar) and in `ad1a7a1` and `968a877` (B13's one-time tips, whose toast sits outside any landmark, were
+  up at the axe checks of `u2-presets.spec.ts:57` on `chromium-landscape` and of the [GEST-4] @layout overlay test on
+  all four layout projects; those tests now turn tips off), then checked on `968a877` with format, lint, typecheck and
+  the four specs on all 8 projects (queue ticket 12, 87 passed, 3 skipped by design and 0 failed of 90,
+  06:07–06:19 UTC). The ninth, `b11w-sync-status.spec.ts:350` on `webkit-portrait` (the device page's sync-chip click
+  was blocked 12 min by the "updated in another tab" banner; it passed on `webkit-landscape` and in the earlier portrait
+  run), is triaged by T9a. `77614d4` merges main's pause docs into the candidate, so main is `968a877`. The merge adds
+  only Markdown docs over `50038de` (14 files); `docs/design/ia.md` changes only outside the §8 string rows that
+  `strings.test.ts` reads, so it needs no second CI.
+- **Owner:** Kavin's UI rule (2026-12-08 20:51 and 21:13 UTC, recorded at CP-18: claude-opus-5-5 or gemini-4-neon author
+  and review UI work, one family each way; gemini-4-carbon may do UI design) governed train 9's UI reviews and fix
+  rounds. B8 audio check (2026-12-08 22:00 UTC): a one-time notice after a reload or crash mid-recording (Resume
+  recording, Dismiss), and the Recordings pill ships now, in the recording pill's place above the page pill (B8 spec
+  amendment). PDF export and handwriting picks (2026-12-09 00:08 UTC; PRD and ADR-0005 `a9ceae6`): 1A, after CP-19 B7f
+  writes the constant-width pens as stroked centrelines and simplifies outlines more (RDP ε 0.15 → 0.3 pt), then the PRD
+  §5.8 PDF-2 budget is set to the measured sizes; 2A, the pencil exports as a solid soft stroke by default (grain later,
+  no UI), amending B7's ruling R9; 3A, TrOCR stays and the IAM licence question is decided before any public release
+  using Q1's comparison (the handwriting download is 83 MB). B7 rulings (00:56 UTC): the library-entry allowance is
+  +1,250 B over `63cc156`, and during a Drive Reconnect the PDF backups save on the device.
+- **Queue policy** (set for wave 4 on 2026-12-09; in `docs/STATUS.md`): merge trains are the only full CIs; a task's
+  pre-review gate is one queued run of the CI stages without E2E plus its own E2E specs (D4a, D4b and D4c add the whole
+  `chromium-landscape` project). Q1, S1, B7f and the D4a follow-up were briefed so.
+- **Not in train 9:** Q3, the fault-injection audit (claude-opus-5-5 review FIX NEEDED `664271c`: 1 blocker, 11 majors,
+  3 minors; fix round 1 claude-opus-5-5 `ctx_d68c449e8f51`, then a gemini-4-neon re-check) → train 10; D4a (built
+  `28801fe` on train 9's `63cc156`; claude-opus-5-5 review FIX NEEDED `80617fe`, fix round 1 `5b28d67`, re-check 1 PASS
+  `83533b2`) merges in train 10 after its follow-up on the CP-19 tree.
+- **Lesson:** a task's gate and its reviews run its own E2E specs on the three full-suite projects. Two B3e tests that
+  assumed landscape passed every review on landscape projects and first failed in the final CI on `webkit-portrait`; the
+  queue policy in `docs/STATUS.md` and the gate bullet in `docs/MODEL_ROUTING.md` say so now.
+- **KNOWN_ISSUES** (`cp19_ki.py`): 86 new or reworded Open entries (3 by hand: CI #350 and the colour square added, the
+  toast landmark reworded) and 7 new Resolved entries (U2's WebKit [TOOL-2] preset focus race among them).
+- **Next:** the D4a follow-up on the CP-19 tree (gemini-4-neon `ctx_f712f8e00f1e`) → claude-opus-5-5 re-check → train
+  10; D4b and D4c start from its head. T9a (claude-opus-5-5 `ctx_ca595e14842d`) triages the CI failure #350 (phase 1 due
+  about 08:00); any product fix joins train 10. Started on the CP-19 candidate (`3e87139`) while its final CI ran: B7f
+  (owner decision 1A; then the PRD §5.8 PDF-2 budget is set to its measured sizes), Q1 and S1 (wave 4). Train 10: Q3,
+  the D4a follow-up and B7f, with the follow-ups B11w disabling "Export PDF backups" during a Drive Reconnect and one
+  shared `createLateRequestBlob` for B8 and B11w; train 11: Q1, S1, D4b and D4c. Then D4d, Q2, V1 Phase B and H1; then
+  the R7 picks C2, C8, C4, then C3 with C6.
