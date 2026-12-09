@@ -190,7 +190,7 @@
 .renameInput {
   flex: 1 1 auto;
   min-inline-size: 0;
-  min-block-size: 2rem;
+  min-block-size: var(--size-touch-min);
   padding-inline: var(--space-1-5);
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-sm);

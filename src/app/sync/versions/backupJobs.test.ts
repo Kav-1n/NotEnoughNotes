@@ -348,7 +348,7 @@ describe('runImport', () => {
       imported(['nb-1', 'nb-2'], { elements: 1, elementsSkipped: 1 }),
     );
     await runImport(Promise.resolve([file()]), { origin: 'card' });
-    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 1 element (1 skipped).');
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 1 element (1\u00A0skipped).');
 
     resetToasts();
     importBackup.mockResolvedValueOnce(imported(['nb-1'], { elements: 1, elementsSkipped: 0 }));
@@ -368,7 +368,7 @@ describe('runImport', () => {
       imported(['nb-1', 'nb-2'], { elements: 3, elementsSkipped: 2 }),
     );
     await runImport(Promise.resolve([file()]), { origin: 'card' });
-    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 3 elements (2 skipped).');
+    expect(getActiveToast()?.message).toBe('Imported 2 notebooks and 3 elements (2\u00A0skipped).');
 
     resetToasts();
     importBackup.mockResolvedValueOnce(

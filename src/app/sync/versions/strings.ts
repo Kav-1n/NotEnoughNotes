@@ -70,18 +70,18 @@ export const versionsStrings = {
   // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
   'settings.backupImportedManyWithManyElements':
     'Imported {notebooks} notebooks and {elements} elements.',
-  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
   'settings.backupImportedOneWithOneElementSkipped':
-    'Imported 1 notebook and 1 element ({skipped} skipped).',
-  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+    'Imported 1 notebook and 1 element ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
   'settings.backupImportedOneWithManyElementsSkipped':
-    'Imported 1 notebook and {elements} elements ({skipped} skipped).',
-  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+    'Imported 1 notebook and {elements} elements ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
   'settings.backupImportedManyWithOneElementSkipped':
-    'Imported {notebooks} notebooks and 1 element ({skipped} skipped).',
-  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+    'Imported {notebooks} notebooks and 1 element ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
   'settings.backupImportedManyWithManyElementsSkipped':
-    'Imported {notebooks} notebooks and {elements} elements ({skipped} skipped).',
+    'Imported {notebooks} notebooks and {elements} elements ({skipped}\u00A0skipped).',
   // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
   'settings.backupImportedOneWithOneElementSkippedOnly': 'Imported 1 notebook. 1 element skipped.',
   // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
