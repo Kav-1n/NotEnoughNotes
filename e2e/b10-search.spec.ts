@@ -902,21 +902,16 @@ async function axeBothThemes(page: Page, testInfo: TestInfo, darkShot: string): 
   await settleTransitions(page);
 }
 
-/** Sets or clears the app's Reduce Transparency hook (`applyTheme`'s root attribute). */
+/**
+ * Turns the app's Reduce Transparency setting on or off through its device key, as Settings → General does. B13's
+ * `persistTheme` carries the key into the theme store, and `bindThemeToDocument` sets the root attribute from the
+ * store, again on every `prefers-color-scheme` change, so an attribute set by hand does not survive a theme change.
+ */
 async function setReduceTransparency(page: Page, on: boolean): Promise<void> {
-  await page.evaluate((value) => {
-    const root = (
-      globalThis as unknown as {
-        document: {
-          documentElement: {
-            setAttribute(name: string, value: string): void;
-            removeAttribute(name: string): void;
-          };
-        };
-      }
-    ).document.documentElement;
-    if (value) root.setAttribute('data-reduce-transparency', 'true');
-    else root.removeAttribute('data-reduce-transparency');
+  await page.evaluate(async (value) => {
+    const hooks = (globalThis as unknown as B10Window).__nen.services;
+    if (!hooks) throw new Error('Missing services hooks');
+    await hooks.services.device.set('appearance.reduceTransparency', value);
   }, on);
 }
 
@@ -1097,9 +1092,15 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'find-bar-dark');
   await setColorScheme(page, 'light');
-  // Reduce Transparency: a solid bar without blur.
+  // Reduce Transparency: a solid bar without blur. It stays solid when the system theme changes, which re-applies the
+  // root attributes from the theme store.
   await setReduceTransparency(page, true);
   await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
+  for (const scheme of ['dark', 'light'] as const) {
+    await setColorScheme(page, scheme);
+    await settleTransitions(page);
+    await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
+  }
   await setReduceTransparency(page, false);
   await expect(findBar(page)).not.toHaveCSS('backdrop-filter', 'none');
   await settleTransitions(page);
