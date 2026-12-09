@@ -153,6 +153,20 @@ async function skipFirstRun(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Ends `page` as closing the tab ends it for the app: the document gets `pagehide` (which writes the D11 unload stash)
+ * and `unload`, then the page is gone and so is its `nen-sync` Web Lock. It navigates away first and only then closes,
+ * because Playwright's WebKit does not close a page closed with `runBeforeUnload: true`: `close()` returns at once but
+ * the page lives on until its context closes at teardown (measured on webkit-landscape, Q3 fix round 1). Navigating
+ * first runs `pagehide` in every browser, whatever each browser's `page.close()` does with unload handlers.
+ */
+async function closeTab(page: Page): Promise<void> {
+  const closed = page.waitForEvent('close');
+  await page.goto('about:blank');
+  await page.close();
+  await closed;
+}
+
 /** Makes the next `count` IndexedDB write transactions throw `name` (the E2E fault hook; reads still work). */
 async function failWrites(page: Page, name: string, count: number): Promise<void> {
   await page.evaluate(
@@ -301,8 +315,8 @@ test.describe('Q3 Browser Faults (R3: chromium-landscape, webkit-landscape, webk
     await expect.poll(() => strokeCount(page)).toBe(2);
     expect(await saveStatus(page)).not.toBe('saved');
 
-    // As a user closing the tab: `beforeunload`, `pagehide` and `unload` run (the app registers no `beforeunload`).
-    await page.close({ runBeforeUnload: true });
+    // As a user closing the tab: `pagehide` and `unload` run (the app registers no `beforeunload`), then it is gone.
+    await closeTab(page);
     const next = await context.newPage();
     await next.goto(editorUrl);
     await waitForEditor(next);
@@ -390,6 +404,40 @@ test.describe('Q3 Browser Faults, two iPads through FakeDrive (R3)', () => {
     return world;
   }
 
+  /**
+   * Has `page` sync until Drive holds a log of `docId` that is not in `before`, then until it shows `synced`, and returns
+   * the new log ids. `syncUntilSynced` alone can return before a stroke drawn a moment ago counts as pending: until its
+   * IndexedDB commit lands, the chips read `synced` with nothing pending (seen once on webkit-portrait).
+   */
+  async function syncUntilNewLogs(
+    page: Page,
+    world: SyncWorld,
+    docId: string,
+    before: ReadonlySet<string>,
+  ): Promise<ReadonlySet<string>> {
+    const fresh = (): string[] =>
+      world
+        .docFiles(ACCOUNT_A, docId)
+        .map((file) => file.id)
+        .filter((id) => !before.has(id));
+    await expect
+      .poll(
+        async () => {
+          await syncNow(page);
+          return fresh().length;
+        },
+        { timeout: 30_000, intervals: [500, 1_000, 2_000], message: `a new ${docId} log on Drive` },
+      )
+      .toBeGreaterThan(0);
+    await syncUntilSynced(page);
+    return new Set(fresh());
+  }
+
+  /** The ids of the logs of `docId` on Drive now. */
+  function logIds(world: SyncWorld, docId: string): ReadonlySet<string> {
+    return new Set(world.docFiles(ACCOUNT_A, docId).map((file) => file.id));
+  }
+
   /** A second iPad signed in to the same account, its Library holding exactly `title`. */
   async function secondIpad(
     browser: Parameters<typeof newDevice>[0],
@@ -431,17 +479,11 @@ test.describe('Q3 Browser Faults, two iPads through FakeDrive (R3)', () => {
     await expect.poll(() => contactCount(page)).toBe(1);
 
     // The other iPad writes a stroke and pushes it, then goes offline.
-    const before = new Set(world.docFiles(ACCOUNT_A, pageDoc).map((file) => file.id));
+    const before = logIds(world, pageDoc);
     await drawPenStroke(device.page, device.page.locator('.viewport'), STROKE_2);
     await expect.poll(() => strokeCount(device.page)).toBe(1);
-    await syncUntilSynced(device.page);
-    const pushed = new Set(
-      world
-        .docFiles(ACCOUNT_A, pageDoc)
-        .map((file) => file.id)
-        .filter((id) => !before.has(id)),
-    );
-    expect(pushed.size).toBeGreaterThan(0);
+    await expect.poll(() => saveStatus(device.page)).toBe('saved');
+    const pushed = await syncUntilNewLogs(device.page, world, pageDoc, before);
     await device.context.setOffline(true);
     await page.waitForTimeout(500);
 
@@ -515,7 +557,7 @@ test.describe('Q3 Browser Faults, two iPads through FakeDrive (R3)', () => {
     await openLibrary(follower);
     expect(await isSyncLeader(follower)).toBe(false);
 
-    const before = world.docFiles(ACCOUNT_A, pageDoc).length;
+    const before = logIds(world, pageDoc);
     const mark = world.drive.requests.length;
     world.drive.injectFault({ route: DRIVE_WRITE_ROUTES, fault: 'error503', times: Infinity });
     await drawPenStroke(page, page.locator('.viewport'), STROKE_1);
@@ -528,14 +570,13 @@ test.describe('Q3 Browser Faults, two iPads through FakeDrive (R3)', () => {
         { message: 'the leader tried to push and Drive refused' },
       )
       .toBe(true);
-    expect(world.docFiles(ACCOUNT_A, pageDoc)).toHaveLength(before);
+    expect(logIds(world, pageDoc)).toEqual(before);
 
     // The leader goes away with the stroke unpushed; its Web Lock (`nen-sync`) passes to the other tab.
-    await page.close({ runBeforeUnload: true });
+    await closeTab(page);
     world.drive.clearFaults();
     await expect.poll(() => isSyncLeader(follower), { timeout: 15_000 }).toBe(true);
-    await syncUntilSynced(follower);
-    expect(world.docFiles(ACCOUNT_A, pageDoc).length).toBeGreaterThan(before);
+    await syncUntilNewLogs(follower, world, pageDoc, before);
 
     const device = await secondIpad(browser, world, 'Handed over');
     await openInEditor(device.page, seeded.notebookId);
