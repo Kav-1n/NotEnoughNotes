@@ -458,86 +458,90 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     await deleteLocalVersions(rig.store, [['nb-d5', 'v-pin-1']]);
   });
 
-  it('D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 strokes', async () => {
-    const runs = await assertFaultProperty(
-      fc.asyncProperty(
-        fc.array(
-          fc.record({
-            tab: fc.integer({ min: 0, max: 2 }),
-            strokeNum: fc.integer({ min: 1, max: 1000 }),
-            stash: fc.boolean(),
-          }),
-          { minLength: 3, maxLength: 10 },
-        ),
-        async (ops) => {
-          const idb = createIsolatedIdb('q3-d6-prop');
-          const hub = createMemoryBroadcastHub();
-          const clock = createFakeClock(60_000_000, 0);
-          const storage = createMemoryStashStorage();
-          const pgId = pageDocId('pg-d6');
-
-          const tabs = await Promise.all(
-            [0, 1, 2].map(async (idx) => {
-              const r = await bootRig({
-                indexedDB: idb.indexedDB,
-                dbName: idb.name,
-                clock,
-                hub,
-                channelName: 'nen-d6',
-                deviceId: `d6-${String(idx)}`,
-                unloadStash: { storage, pageId: `tab-${String(idx)}` },
-                registerCleanup: false,
-              });
-              const doc = await r.docStore.open(pgId);
-              if (idx === 0) {
-                pageOf(doc, r.model).ensureMeta({ notebookId: 'nb-d6', pageId: 'pg-d6' });
-              }
-              return { rig: r, doc };
+  it(
+    'D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 strokes',
+    async () => {
+      const runs = await assertFaultProperty(
+        fc.asyncProperty(
+          fc.array(
+            fc.record({
+              tab: fc.integer({ min: 0, max: 2 }),
+              strokeNum: fc.integer({ min: 1, max: 1000 }),
+              stash: fc.boolean(),
             }),
-          );
+            { minLength: 3, maxLength: 10 },
+          ),
+          async (ops) => {
+            const idb = createIsolatedIdb('q3-d6-prop');
+            const hub = createMemoryBroadcastHub();
+            const clock = createFakeClock(60_000_000, 0);
+            const storage = createMemoryStashStorage();
+            const pgId = pageDocId('pg-d6');
 
-          const expectedIds = new Set<string>();
-          for (let i = 0; i < ops.length; i++) {
-            const op = ops[i];
-            const t = op ? tabs[op.tab] : undefined;
-            if (!op || !t) continue;
-            const strokeId = `s-${String(i)}-${String(op.strokeNum)}`;
-            expectedIds.add(strokeId);
-            pageOf(t.doc, t.rig.model).setStroke(strokeId, new Uint8Array([op.strokeNum & 0xff]));
-            if (op.stash) {
-              t.rig.docStore.stashUncommitted();
+            const tabs = await Promise.all(
+              [0, 1, 2].map(async (idx) => {
+                const r = await bootRig({
+                  indexedDB: idb.indexedDB,
+                  dbName: idb.name,
+                  clock,
+                  hub,
+                  channelName: 'nen-d6',
+                  deviceId: `d6-${String(idx)}`,
+                  unloadStash: { storage, pageId: `tab-${String(idx)}` },
+                  registerCleanup: false,
+                });
+                const doc = await r.docStore.open(pgId);
+                if (idx === 0) {
+                  pageOf(doc, r.model).ensureMeta({ notebookId: 'nb-d6', pageId: 'pg-d6' });
+                }
+                return { rig: r, doc };
+              }),
+            );
+
+            const expectedIds = new Set<string>();
+            for (let i = 0; i < ops.length; i++) {
+              const op = ops[i];
+              const t = op ? tabs[op.tab] : undefined;
+              if (!op || !t) continue;
+              const strokeId = `s-${String(i)}-${String(op.strokeNum)}`;
+              expectedIds.add(strokeId);
+              pageOf(t.doc, t.rig.model).setStroke(strokeId, new Uint8Array([op.strokeNum & 0xff]));
+              if (op.stash) {
+                t.rig.docStore.stashUncommitted();
+              }
             }
-          }
 
-          await Promise.all(tabs.map((t) => t.rig.docStore.flush()));
-          for (const t of tabs) {
-            t.rig.close();
-          }
-
-          // Reopen fresh and verify every stroke survived and converged.
-          const verify = await bootRig({
-            indexedDB: idb.indexedDB,
-            dbName: idb.name,
-            clock,
-            unloadStash: { storage, pageId: 'tab-verify' },
-            registerCleanup: false,
-          });
-          try {
-            await verify.docStore.recovered();
-            const verifiedDoc = await verify.docStore.open(pgId);
-            const strokes = verifiedDoc.getMap('strokes');
-            for (const id of expectedIds) {
-              expect(strokes.has(id)).toBe(true);
+            await Promise.all(tabs.map((t) => t.rig.docStore.flush()));
+            for (const t of tabs) {
+              t.rig.close();
             }
-          } finally {
-            verify.close();
-          }
-        },
-      ),
-      { file: 'src/test/faults/invariants-d.test.ts' },
-    );
-    expect(runs).toBeGreaterThanOrEqual(1);
-  }, PROP_TIMEOUT);
+
+            // Reopen fresh and verify every stroke survived and converged.
+            const verify = await bootRig({
+              indexedDB: idb.indexedDB,
+              dbName: idb.name,
+              clock,
+              unloadStash: { storage, pageId: 'tab-verify' },
+              registerCleanup: false,
+            });
+            try {
+              await verify.docStore.recovered();
+              const verifiedDoc = await verify.docStore.open(pgId);
+              const strokes = verifiedDoc.getMap('strokes');
+              for (const id of expectedIds) {
+                expect(strokes.has(id)).toBe(true);
+              }
+            } finally {
+              verify.close();
+            }
+          },
+        ),
+        { file: 'src/test/faults/invariants-d.test.ts' },
+      );
+      expect(runs).toBeGreaterThanOrEqual(1);
+    },
+    PROP_TIMEOUT,
+  );
 
   it('D7: persistent IDB failure drives status() to "error", in-memory .nen export preserves unsaved strokes with omitted blobs, and recovery flushes', async () => {
     const idb = createIsolatedIdb('q3-d7-error');
@@ -592,9 +596,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     expect(saved).toBeDefined();
     if (!saved) return;
     const files = await unzipNenForTest(saved.blob);
-    const manifest = JSON.parse(
-      new TextDecoder().decode(files['manifest.json']),
-    ) as NenManifest;
+    const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json'])) as NenManifest;
     expect(manifest.omitted).toEqual([
       { kind: 'blob', sha256: 'deadbeef'.repeat(8), reason: 'timeout' },
     ]);

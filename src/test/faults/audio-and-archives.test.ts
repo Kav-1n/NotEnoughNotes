@@ -231,10 +231,7 @@ describe('Q3 .nenbackup & version restore interruption faults (B11v)', () => {
       const pg = nbAcc.pages.create();
       const pgDoc = await srcHandle.services.docStore.open(pageDocId(pg.id));
       pageOf(pgDoc, srcHandle.services.model).ensureMeta({ notebookId: nb.id, pageId: pg.id });
-      pageOf(pgDoc, srcHandle.services.model).setStroke(
-        `s-${title}`,
-        new Uint8Array([1, 2, 3]),
-      );
+      pageOf(pgDoc, srcHandle.services.model).setStroke(`s-${title}`, new Uint8Array([1, 2, 3]));
       srcHandle.services.docStore.release(pageDocId(pg.id));
       srcHandle.services.docStore.release(notebookDocId(nb.id));
     }

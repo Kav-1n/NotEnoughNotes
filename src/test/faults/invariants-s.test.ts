@@ -331,33 +331,37 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
     }
   }, 20_000);
 
-  it('S10: fast-check multi-device + fault-schedule property converges 100% with 0 lost strokes and S2 intact', async () => {
-    const runs = await assertFaultProperty(
-      fc.asyncProperty(
-        simScriptArb({ minDevices: 2, maxDevices: 3, minOps: 4, maxOps: 10 }),
-        async (script) => {
-          const { sim } = await createSimHarness({
-            devices: script.devices,
-            seed: script.seed,
-            prefix: 'q3-s10',
-          });
-          try {
-            await sim.settle();
-            const run = await runScript(sim, script);
-            expect(rewriteProblems(sim)).toEqual([]);
-            expect(await convergenceProblems(sim)).toEqual([]);
-            expect(blobProblems(sim, run.model.images.keys())).toEqual([]);
-            expect(await driveProblems(sim)).toEqual([]);
-          } finally {
-            await sim.dispose();
-          }
+  it(
+    'S10: fast-check multi-device + fault-schedule property converges 100% with 0 lost strokes and S2 intact',
+    async () => {
+      const runs = await assertFaultProperty(
+        fc.asyncProperty(
+          simScriptArb({ minDevices: 2, maxDevices: 3, minOps: 4, maxOps: 10 }),
+          async (script) => {
+            const { sim } = await createSimHarness({
+              devices: script.devices,
+              seed: script.seed,
+              prefix: 'q3-s10',
+            });
+            try {
+              await sim.settle();
+              const run = await runScript(sim, script);
+              expect(rewriteProblems(sim)).toEqual([]);
+              expect(await convergenceProblems(sim)).toEqual([]);
+              expect(blobProblems(sim, run.model.images.keys())).toEqual([]);
+              expect(await driveProblems(sim)).toEqual([]);
+            } finally {
+              await sim.dispose();
+            }
+          },
+        ),
+        {
+          file: 'src/test/faults/invariants-s.test.ts',
+          regressionSeeds: REGRESSION_SEEDS_S,
         },
-      ),
-      {
-        file: 'src/test/faults/invariants-s.test.ts',
-        regressionSeeds: REGRESSION_SEEDS_S,
-      },
-    );
-    expect(runs).toBeGreaterThanOrEqual(1);
-  }, PROP_TIMEOUT);
+      );
+      expect(runs).toBeGreaterThanOrEqual(1);
+    },
+    PROP_TIMEOUT,
+  );
 });

@@ -47,7 +47,9 @@ const vitestArgs = [
   ...(runs > 25 ? ['--testTimeout=1800000'] : []),
 ];
 
-console.log(`[Q3 fault-audit] Running Zero-Data-Loss gate: NEN_FC_RUNS=${String(runs)}${seed !== undefined ? ` NEN_FC_SEED=${seed}` : ''}`);
+console.log(
+  `[Q3 fault-audit] Running Zero-Data-Loss gate: NEN_FC_RUNS=${String(runs)}${seed !== undefined ? ` NEN_FC_SEED=${seed}` : ''}`,
+);
 const t0 = Date.now();
 const res = spawnSync('npx', vitestArgs, {
   stdio: 'inherit',
