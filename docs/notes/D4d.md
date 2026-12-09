@@ -4,7 +4,7 @@
 - **Base:** `8cb83a9` (`Kav-1n/train-12`, merging D4b `5608e95`, V1 Phase B part 1 `e80a85b`, V1 Phase A `135a15c`, and train 11)
 - **Date:** 2026-12-09 (UTC)
 - **E2E port:** `5913` (`E2E_PORT=5913`, `E2E_WORKERS=2`)
-- **Outcome:** All Deliverables 1–7 and Items 8–10 implemented and verified; stopped at the owner stop point awaiting Kavin's approval of `.shots/D4/after/`.
+- **Outcome:** All Deliverables 1–7 and Items 8–10 implemented and verified; stopped at the owner stop point awaiting Kavin's approval of `.shots/D4/after2/`.
 
 ## 1. Files Changed (All Inside Allowed Paths)
 
@@ -18,7 +18,7 @@
 | `src/ui/toolbar/toolbar.test.tsx` | Added `[TOOL-1] R1-1` unit case verifying pressed bare-id tool slots get `.toolSelected` while pressed non-tool slots (`record`, `pageNavigator`) do not. |
 | `e2e/d4d-geometry.spec.ts` | New: `@layout` sidebar/drawer R10, `@layout` capsule/Focus puck/radial halo R10 + V1 R8 canvas share, untagged 1024–1180 + drawer open/close transition (README §8 main risk), 200% text overflow check, measured banner band case (including `600×900 @ 147.5%`, Nit 20), and Elements 320 pt rename 3 px focus-ring clearance (Nit 17). |
 | `e2e/d4d-contrast.spec.ts` | New: computed WCAG 2.2 AA contrast audit across 16 appearance × driver modes (Rulings 1, 15, 16), axe WCAG 2.2 AA across Library/editor/tool options/sheet/menus/B3e Elements popover + card menu, Inter Variable `FontFace` status guard, and all 3 wordmark variants (`inline`, `compact`, `hero`). |
-| `e2e/d4-shots.spec.ts` | Seed only: added distinct descending `createdAt` timestamps (`-1h` to `-6h`) to eliminate "Last edited" sort ties between runs. |
+| `e2e/d4-shots.spec.ts` | Seed: added distinct descending `createdAt` timestamps (`-1h` to `-6h`) to eliminate "Last edited" sort ties; added `waitForSharpInkTiles` (`expect.poll` on `canvas.width / rect.width ≈ devicePixelRatio`) before every editor shot (coordinator-approved). |
 | `docs/notes/D4d.md` | This hand-off note. |
 
 - **Named-exception CSS fixes:** None (`0`). No D4b or D4c CSS rule failed D4d's geometry or contrast checks.
@@ -154,12 +154,12 @@ Measured with `measureCanvasShare` (`e2e/support/geometry.ts`, Chromium):
   - `72478c7`: `.accentSubtle` ordered above `.toolSelected` in `src/ui/primitives/Button.module.css`.
   - D4b's `.detailBody` band (`Settings.module.css:148`), pressed `.menuShortcut` (`Overlays.module.css:324`), install-hint shadow test, and Trash-restore toast stacking above the docked banner (`e2e/d4b-library.spec.ts`).
 
-## 9. Deliverable 5 — After Set Shot Table (`.shots/D4/after/`)
+## 9. Deliverable 5 — After Set Shot Table (`.shots/D4/after2/`)
 
-Captured on `chromium-landscape` after `npm run build:e2e` (head `c413333`). All 11 PNGs were visually inspected.
+Re-captured on `chromium-landscape` after adding `waitForSharpInkTiles` to `e2e/d4-shots.spec.ts` (never reusing label `after`). All 11 PNGs were visually inspected: `after2/editor-dark-1180x820.png` now has razor-sharp ink matching `after2/editor-light-1180x820.png` exactly (**3,083** vs **3,083** dark pixels at the first stroke, up from 2,060 in `after`), and all 10 other PNGs are md5-identical to `after/`.
 - **Before path:** `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/d4a-tokens/.shots/D4/before/`
 - **Approved path (6 shots):** `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/ui-directions/.shots/D4/tldraw-ink-lavender/`
-- **After path:** `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/d4d-handoff/.shots/D4/after/`
+- **After path:** `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/d4d-handoff/.shots/D4/after2/`
 - **Deliberate differences from approved shots:**
   1. **Ruling 3 (Pinned brand mark):** The brand mark keeps its pre-D4 radii (`12px` / `8px` / `20px`) and colours (`bg.brandMarkSheet`, `bg.brandMarkFold`, `border.brandMark`, `border.brandMarkContainer`); brand identity does not follow a chrome restyle without a real-size sheet for Kavin.
   2. **Ruling 13 (Sidebar lockup offset):** The pinned sidebar nav shares the drawer's `52px` top padding so the lockup clears the 72×44 window controls (R10), sitting about 35 pt lower than in the approved shot.
@@ -168,17 +168,17 @@ Captured on `chromium-landscape` after `npm run build:e2e` (head `c413333`). All
 
 | Shot | Before (`d4a-tokens`) | Approved (`ui-directions`) | After (`d4d-handoff`) | Visual Verification |
 |---|---|---|---|---|
-| `library-light-1180x820.png` | `before/library-light-1180x820.png` | `tldraw-ink-lavender/library-light-1180x820.png` | `after/library-light-1180x820.png` | Flush full-height `#FCFCFC` sidebar, 1px hairline, `#F9FAFB` app bg, crisp Inter type, deterministic order; Rulings 3 & 13 apply. |
-| `library-dark-1180x820.png` | `before/library-dark-1180x820.png` | — | `after/library-dark-1180x820.png` | Flush `#202025` sidebar, `#101011` app bg, crisp contrast, pinned dark brand mark. |
-| `library-light-1024x768.png` | `before/library-light-1024x768.png` | — | `after/library-light-1024x768.png` | Flush 268 pt sidebar, clean 3-column grid, zero clipping. |
-| `library-light-820x1180.png` | `before/library-light-820x1180.png` | `tldraw-ink-lavender/library-light-820x1180.png` | `after/library-light-820x1180.png` | Neutral portrait layout, 3-column grid, deterministic card order. |
-| `library-drawer-light-820x1180.png` | `before/library-drawer-light-820x1180.png` | — | `after/library-drawer-light-820x1180.png` | Opaque drawer over neutral `#11111433` scrim, footer visible. |
-| `sheet-light-1180x820.png` | `before/sheet-light-1180x820.png` | `tldraw-ink-lavender/sheet-light-1180x820.png` | `after/sheet-light-1180x820.png` | Opaque 10px dialog, clear field borders, lavender focus ring and primary button. |
-| `sheet-dark-1180x820.png` | `before/sheet-dark-1180x820.png` | — | `after/sheet-dark-1180x820.png` | Opaque `#202025` dialog over `#00000085` scrim, legible controls. |
-| `editor-light-1180x820.png` | `before/editor-light-1180x820.png` | `tldraw-ink-lavender/editor-light-1180x820.png` | `after/editor-light-1180x820.png` | 10px opaque islands, 8px buttons, solid `#7151B8` Pen tile with white icon & ringed ink bar, frozen ruled paper & ink. |
-| `editor-dark-1180x820.png` | `before/editor-dark-1180x820.png` | `tldraw-ink-lavender/editor-dark-1180x820.png` | `after/editor-dark-1180x820.png` | Dark `#202025` islands over `#2A2A32` desk, solid `#BCA5F2` Pen tile with dark icon, unchanged light paper. |
-| `editor-light-320x800.png` | `before/editor-light-320x800.png` | — | `after/editor-light-320x800.png` | 10px compact island, solid Pen tile, end card & round page pill clean. |
-| `tool-options-light-1180x820.png` | `before/tool-options-light-1180x820.png` | `tldraw-ink-lavender/tool-options-light-1180x820.png` | `after/tool-options-light-1180x820.png` | Opaque 10px Pen options popover, hairline border, 8px option tiles (pen-type label cramping is V1 Phase B part 2 item 11). |
+| `library-light-1180x820.png` | `before/library-light-1180x820.png` | `tldraw-ink-lavender/library-light-1180x820.png` | `after2/library-light-1180x820.png` | Flush full-height `#FCFCFC` sidebar, 1px hairline, `#F9FAFB` app bg, crisp Inter type, deterministic order; Rulings 3 & 13 apply. |
+| `library-dark-1180x820.png` | `before/library-dark-1180x820.png` | — | `after2/library-dark-1180x820.png` | Flush `#202025` sidebar, `#101011` app bg, crisp contrast, pinned dark brand mark. |
+| `library-light-1024x768.png` | `before/library-light-1024x768.png` | — | `after2/library-light-1024x768.png` | Flush 268 pt sidebar, clean 3-column grid, zero clipping. |
+| `library-light-820x1180.png` | `before/library-light-820x1180.png` | `tldraw-ink-lavender/library-light-820x1180.png` | `after2/library-light-820x1180.png` | Neutral portrait layout, 3-column grid, deterministic card order. |
+| `library-drawer-light-820x1180.png` | `before/library-drawer-light-820x1180.png` | — | `after2/library-drawer-light-820x1180.png` | Opaque drawer over neutral `#11111433` scrim, footer visible. |
+| `sheet-light-1180x820.png` | `before/sheet-light-1180x820.png` | `tldraw-ink-lavender/sheet-light-1180x820.png` | `after2/sheet-light-1180x820.png` | Opaque 10px dialog, clear field borders, lavender focus ring and primary button. |
+| `sheet-dark-1180x820.png` | `before/sheet-dark-1180x820.png` | — | `after2/sheet-dark-1180x820.png` | Opaque `#202025` dialog over `#00000085` scrim, legible controls. |
+| `editor-light-1180x820.png` | `before/editor-light-1180x820.png` | `tldraw-ink-lavender/editor-light-1180x820.png` | `after2/editor-light-1180x820.png` | 10px opaque islands, 8px buttons, solid `#7151B8` Pen tile with white icon & ringed ink bar, frozen ruled paper & sharp ink (3,083 dark px on stroke 1). |
+| `editor-dark-1180x820.png` | `before/editor-dark-1180x820.png` | `tldraw-ink-lavender/editor-dark-1180x820.png` | `after2/editor-dark-1180x820.png` | Dark `#202025` islands over `#2A2A32` desk, solid `#BCA5F2` Pen tile with dark icon, unchanged light paper, sharp ink (3,083 dark px on stroke 1, matching light). |
+| `editor-light-320x800.png` | `before/editor-light-320x800.png` | — | `after2/editor-light-320x800.png` | 10px compact island, solid Pen tile, end card & round page pill clean. |
+| `tool-options-light-1180x820.png` | `before/tool-options-light-1180x820.png` | `tldraw-ink-lavender/tool-options-light-1180x820.png` | `after2/tool-options-light-1180x820.png` | Opaque 10px Pen options popover, hairline border, 8px option tiles (pen-type label cramping is V1 Phase B part 2 item 11). |
 
 ## 10. Failure Proofs (All Run Against Mutants, Restored, and Verified Green)
 
@@ -219,7 +219,7 @@ Captured on `chromium-landscape` after `npm run build:e2e` (head `c413333`). All
 
 ## 13. Deliverable 7 — Hand-Off Paragraphs
 
-- **V1 (Phase B part 2):** D4d created zero `toHaveScreenshot` baselines (Ruling 11); V1 Deliverable 4 captures all baselines after Q2 merges (V1 R1, R4, R9). Per Ruling 10, `docs/design/reference/visual-direction.png` remains the brand and accent reference, and D4d's `.shots/D4/after/` becomes V1's chrome reference only after Kavin approves it (any `AGENTS.md` and `docs/PRD.md` edits follow through the coordinator after his answer). All R8 canvas-share floors pass comfortably (93.41%–96.47% resting, 99.24%–99.86% Focus Mode, measured via `measureCanvasShare`); `playwright.config.ts` (V1 R6) is untouched.
+- **V1 (Phase B part 2):** D4d created zero `toHaveScreenshot` baselines (Ruling 11); V1 Deliverable 4 captures all baselines after Q2 merges (V1 R1, R4, R9). Per Ruling 10, `docs/design/reference/visual-direction.png` remains the brand and accent reference, and D4d's `.shots/D4/after2/` becomes V1's chrome reference only after Kavin approves it (any `AGENTS.md` and `docs/PRD.md` edits follow through the coordinator after his answer). All R8 canvas-share floors pass comfortably (93.41%–96.47% resting, 99.24%–99.86% Focus Mode, measured via `measureCanvasShare`); `playwright.config.ts` (V1 R6) is untouched.
 - **Q2 (Accessibility):** `python3 docs/design/tools/contrast.py` passes **320/320** checks (up from 294 before D4a). Every D4 colour pair tested in `e2e/d4d-contrast.spec.ts` passes WCAG 2.2 AA across all 16 appearance × driver combinations on Chromium and WebKit (lowest text ratio `4.76:1` light / `5.62:1` dark; lowest UI ratio `3.04:1` light / `3.23:1` dark), and axe passes with 0 violations on Library, editor, tool options, sheet, menus, and B3e's Elements popover + card menu. Q2 R3 still holds (any hex changes are proposals), the README §8 main risk (flush pinned sidebar at 1024–1180 pt, drawer transition, and solid tile under HC/RT) passes R10 and contrast for Q2 sign-off, and the measured `system-dark/hc-media` specificity loss in `tokens.css` is tabled in §5 for a token round.
 - **H1 (Real-iPad Verification):** Pre-JS splash and `theme-color` metas are `#F9FAFB` / `#101011` (`index.html`; `docs/task-specs/H1.md:122` already updated by `871fe0b`, Ruling 17). On a real iPad, verify **(all unverified on this server)**: the `Inter Variable` cold-boot font swap, live `prefers-contrast: more` and `prefers-reduced-transparency: reduce` behaviour in iPadOS Safari and the installed Home Screen PWA, and the measured `--nen-status-band` under iPad Dynamic Type text sizes and the real home-indicator `env(safe-area-inset-bottom)`.
 
@@ -235,4 +235,4 @@ All local checks ran sequentially in the foreground under `nice -n 10` and `time
 - `chromium-desktop`: `d4c-editor --grep "a hovered selected segment"` **1/1** (3.2s).
 - `webkit-landscape`: `d4d-contrast` **3/3** (42.8s), `d4b-library` **10/10** (54.8s), `d4d-geometry --grep "docked banner band"` **1/1** (25.2s).
 - Queued geometry run 1 (`ci-slot.sh`, ticket 40): `e2e/d4d-geometry.spec.ts e2e/u1-geometry.spec.ts --workers=2` → **45/45 passed (2.0m)** across all 7 Playwright projects.
-- After set (`D4_SHOTS=after`): `e2e/d4-shots.spec.ts --project=chromium-landscape` → **1/1 passed (6.6s)**, 11 PNGs in `.shots/D4/after/`.
+- After set (`D4_SHOTS=after2`): `e2e/d4-shots.spec.ts --project=chromium-landscape` → **1/1 passed (6.5s)**, 11 PNGs in `.shots/D4/after2/` (`editor-dark-1180x820` sharp ink: 3,083 vs 3,083 dark px on stroke 1; 10 other PNGs md5-identical to `after/`).
