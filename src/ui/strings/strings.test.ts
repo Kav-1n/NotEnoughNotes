@@ -11,20 +11,52 @@ import { t, tPlural, type StringKey } from './t';
  */
 export function parseIaStringTable(iaMarkdown: string): Map<string, string> {
   const parts = iaMarkdown.split('## 8. String Table');
-  const section = parts[1];
-  if (!section) {
+  const afterHeading = parts[1];
+  if (!afterHeading) {
     throw new Error('Could not locate "## 8. String Table" in docs/design/ia.md.');
   }
+  // Stop at the next level-2 heading so later sections are never read as §8.
+  const nextHeading = /\r?\n##\s+/.exec(afterHeading);
+  const section = nextHeading !== null ? afterHeading.slice(0, nextHeading.index) : afterHeading;
+
   const table = new Map<string, string>();
-  const rowRe = /^\| `([^`]+)` \| `(.+)` \|$/gm;
-  let match: RegExpExecArray | null = rowRe.exec(section);
-  while (match !== null) {
-    const key = match[1];
-    const value = match[2];
-    if (key !== undefined && value !== undefined) {
-      table.set(key, value);
+  const singleTickRe = /^\| `([^`|]+)` \| `((?:\\.|[^`|])+)` \|$/;
+  const doubleTickRe = /^\| `([^`|]+)` \| ``((?:\\.|[^|])+)`` \|$/;
+
+  for (const rawLine of section.split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
+    if (!line.startsWith('| `')) continue;
+
+    let key: string | undefined;
+    let rawVal: string | undefined;
+    const dm = doubleTickRe.exec(line);
+    if (dm) {
+      key = dm[1];
+      rawVal = dm[2];
+      if (
+        rawVal !== undefined &&
+        rawVal.startsWith(' ') &&
+        rawVal.endsWith(' ') &&
+        rawVal.trim().length > 0
+      ) {
+        rawVal = rawVal.slice(1, -1);
+      }
+    } else {
+      const sm = singleTickRe.exec(line);
+      if (sm) {
+        key = sm[1];
+        rawVal = sm[2];
+      }
     }
-    match = rowRe.exec(section);
+
+    if (key === undefined || rawVal === undefined) {
+      throw new Error(`Malformed ia.md §8 row: ${line}`);
+    }
+    const value = rawVal.replace(/\\\|/g, '|');
+    if (table.has(key)) {
+      throw new Error(`Duplicate ia.md §8 key: "${key}"`);
+    }
+    table.set(key, value);
   }
   return table;
 }
@@ -38,7 +70,7 @@ export const UNFOLDED_REGIONS: readonly string[] = ['Q2'];
 export function checkCatalogParity(
   iaTable: ReadonlyMap<string, string>,
   catalog: Readonly<Record<string, string>>,
-  enSource: string,
+  sources: string | readonly string[],
   unfoldedRegions: readonly string[] = UNFOLDED_REGIONS,
 ): string[] {
   const errors: string[] = [];
@@ -53,33 +85,51 @@ export function checkCatalogParity(
     }
   }
 
-  // Bidirectional parity: every catalog key must appear in ia.md §8 unless it lives inside an
-  // explicitly exempted region (currently Q2), in which case it must carry a `// src:` comment.
-  const lines = enSource.split(/\r?\n/);
-  const keyLineIndex = new Map<string, number>();
+  // Bidirectional parity: scan each catalogue source independently with a region stack so an
+  // unclosed or mismatched region cannot leak across files and is always reported.
+  const sourceList = typeof sources === 'string' ? [sources] : sources;
+  const keyLoc = new Map<string, { lines: string[]; idx: number }>();
   const keyRegion = new Map<string, string>();
   const keyDeclRe = /^\s*["']([^"']+)["']\s*:/;
   const regionStartRe = /^\s*\/\/\s*region\s+(\S+)/;
-  const regionEndRe = /^\s*\/\/\s*endregion\b/;
-  let currentRegion: string | null = null;
+  const regionEndRe = /^\s*\/\/\s*endregion(?:\s+(\S+))?/;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? '';
-    const startMatch = regionStartRe.exec(line);
-    if (startMatch?.[1]) {
-      currentRegion = startMatch[1];
-      continue;
-    }
-    if (regionEndRe.test(line)) {
-      currentRegion = null;
-      continue;
-    }
-    const m = keyDeclRe.exec(line);
-    if (m?.[1]) {
-      keyLineIndex.set(m[1], i);
-      if (currentRegion !== null) {
-        keyRegion.set(m[1], currentRegion);
+  for (const src of sourceList) {
+    const lines = src.split(/\r?\n/);
+    const stack: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? '';
+      const startMatch = regionStartRe.exec(line);
+      if (startMatch?.[1]) {
+        stack.push(startMatch[1]);
+        continue;
       }
+      const endMatch = regionEndRe.exec(line);
+      if (endMatch) {
+        const endName = endMatch[1];
+        const openName = stack[stack.length - 1];
+        if (openName === undefined) {
+          errors.push(
+            `Unexpected "// endregion${endName ? ` ${endName}` : ''}" with no open region.`,
+          );
+        } else if (endName !== undefined && endName !== openName) {
+          errors.push(`Mismatched "// endregion ${endName}" while inside "// region ${openName}".`);
+        } else {
+          stack.pop();
+        }
+        continue;
+      }
+      const m = keyDeclRe.exec(line);
+      if (m?.[1]) {
+        keyLoc.set(m[1], { lines, idx: i });
+        const activeRegion = stack[stack.length - 1];
+        if (activeRegion !== undefined) {
+          keyRegion.set(m[1], activeRegion);
+        }
+      }
+    }
+    for (const unclosed of stack) {
+      errors.push(`Unclosed "// region ${unclosed}" at end of catalogue source.`);
     }
   }
 
@@ -91,14 +141,14 @@ export function checkCatalogParity(
       errors.push(`Missing catalog key in docs/design/ia.md §8: "${key}"`);
       continue;
     }
-    const idx = keyLineIndex.get(key);
-    if (idx === undefined || idx === 0) {
+    const loc = keyLoc.get(key);
+    if (loc === undefined || loc.idx === 0) {
       errors.push(
         `Extra key "${key}" is missing a "// src:" provenance comment on the line above.`,
       );
       continue;
     }
-    const prevLine = (lines[idx - 1] ?? '').trim();
+    const prevLine = (loc.lines[loc.idx - 1] ?? '').trim();
     if (!/^\/\/\s*src:\s+\S+/.test(prevLine)) {
       errors.push(
         `Extra key "${key}" must have a "// src: <doc> §<section>" comment directly above (found: ${JSON.stringify(prevLine)}).`,
@@ -111,9 +161,9 @@ export function checkCatalogParity(
 
 /**
  * Whole-word, case-insensitive placeholder scan over catalog values only (V1 D3 item 3, R7).
- * Hyphenated words like "To-do" do not match `\btodo\b`, and keys/comments are never scanned.
+ * Catches plurals (`todos`, `tbds`, `placeholders`); hyphenated "To-do" and keys/comments pass.
  */
-export const PLACEHOLDER_VALUE_RE = /\b(?:lorem|ipsum|coming soon|todo|tbd|placeholder)\b/i;
+export const PLACEHOLDER_VALUE_RE = /\b(?:lorem|ipsum|coming soon|todos?|tbds?|placeholders?)\b/i;
 
 export function findPlaceholderValues(
   catalog: Readonly<Record<string, string>>,
@@ -163,16 +213,15 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
     );
     const iaTable = parseIaStringTable(iaMd);
 
-    expect(iaTable.size).toBeGreaterThanOrEqual(1104);
-    const errors = checkCatalogParity(
-      iaTable,
-      { ...en, ...editorStrings },
-      `${enSource}\n${editorSource}`,
-    );
+    const errors = checkCatalogParity(iaTable, { ...en, ...editorStrings }, [
+      enSource,
+      editorSource,
+    ]);
     expect(errors).toEqual([]);
+    expect(iaTable.size).toBeGreaterThanOrEqual(1104);
   });
 
-  it('detects missing keys in either direction, drifted text, and enforces the Q2 exemption', () => {
+  it('detects missing keys in either direction, drifted text, unclosed/mismatched regions, and enforces the Q2 exemption', () => {
     const miniIa = new Map<string, string>([
       ['brand.name', 'NotEnoughNotes'],
       ['brand.subtitle', 'Made by Kav1n'],
@@ -182,8 +231,9 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
       'custom.extra': 'Undocumented outside exempt region',
       'q2.exemptWithSrc': 'Allowed while Q2 is unfolded',
       'q2.exemptNoSrc': 'Missing provenance inside Q2',
+      'editor.leaked': 'Must not inherit unclosed Q2 region from en.ts',
     };
-    const badSource = [
+    const badEnSource = [
       'export const en = {',
       '  "brand.name": "WrongName",',
       '  // src: docs/design/ia.md §8',
@@ -192,11 +242,16 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
       '  "q2.exemptNoSrc": "Missing provenance inside Q2",',
       '  // src: docs/task-specs/Q2.md §1',
       '  "q2.exemptWithSrc": "Allowed while Q2 is unfolded",',
-      '  // endregion Q2',
+      '  // endregion B9',
       '} as const;',
     ].join('\n');
-    const errors = checkCatalogParity(miniIa, badCatalog, badSource);
-    expect(errors.length).toBe(4);
+    const badEditorSource = [
+      'export const editorStrings = {',
+      '  // src: docs/design/ia.md §8',
+      '  "editor.leaked": "Must not inherit unclosed Q2 region from en.ts",',
+      '} as const;',
+    ].join('\n');
+    const errors = checkCatalogParity(miniIa, badCatalog, [badEnSource, badEditorSource]);
     expect(errors.some((e) => e.includes('Text mismatch'))).toBe(true);
     expect(errors.some((e) => e.includes('Missing ia.md §8 key'))).toBe(true);
     expect(
@@ -205,12 +260,45 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
     expect(errors.some((e) => e.includes('Extra key "q2.exemptNoSrc" must have a "// src:'))).toBe(
       true,
     );
+    expect(errors.some((e) => e.includes('Mismatched "// endregion B9"'))).toBe(true);
+    expect(errors.some((e) => e.includes('Unclosed "// region Q2"'))).toBe(true);
+    expect(
+      errors.some((e) =>
+        e.includes('Missing catalog key in docs/design/ia.md §8: "editor.leaked"'),
+      ),
+    ).toBe(true);
     expect(errors.some((e) => e.includes('q2.exemptWithSrc'))).toBe(false);
+  });
+
+  it('rejects duplicate §8 keys, malformed orphan rows, unescaped pipes, and stops at §9', () => {
+    const validMd = [
+      '## 8. String Table',
+      '| Key | English Text |',
+      '|---|---|',
+      '| `a.pipe` | `One \\| Two` |',
+      '| `a.tick` | ``Use `x` here`` |',
+      '',
+      '## 9. Next Section',
+      '| `not.aKey` | `Ignored` |',
+    ].join('\n');
+    const parsed = parseIaStringTable(validMd);
+    expect(parsed.get('a.pipe')).toBe('One | Two');
+    expect(parsed.get('a.tick')).toBe('Use `x` here');
+    expect(parsed.has('not.aKey')).toBe(false);
+
+    const dupMd = '## 8. String Table\n| `a.one` | `Wrong` |\n| `a.one` | `Right` |\n';
+    expect(() => parseIaStringTable(dupMd)).toThrow(/Duplicate ia\.md §8 key: "a\.one"/);
+
+    const orphanMd = '## 8. String Table\n| `a.orphan` | unquoted |\n';
+    expect(() => parseIaStringTable(orphanMd)).toThrow(/Malformed ia\.md §8 row/);
+
+    const unescapedPipeMd = '## 8. String Table\n| `a.pipe` | `One | Two` |\n';
+    expect(() => parseIaStringTable(unescapedPipeMd)).toThrow(/Malformed ia\.md §8 row/);
   });
 
   it('contains zero placeholder or lorem copy in en.ts and editor.ts values (V1 D3 item 3, R7)', () => {
     expect(findPlaceholderValues({ ...en, ...editorStrings })).toEqual([]);
-    // Verify R7 rules: hyphenated "To-do" and placeholder-named keys pass, whole-word tokens fail.
+    // Verify R7 rules: hyphenated "To-do" and placeholder-named keys pass, whole-word + plurals fail.
     expect(
       findPlaceholderValues({
         'library.searchPlaceholder': 'To-do list',
@@ -223,8 +311,10 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
       c: 'TODO fill this',
       d: 'TBD',
       e: 'A placeholder label',
+      f: 'Pending TODOs',
+      g: 'Placeholders here',
     });
-    expect(hits.map((h) => h.key)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(hits.map((h) => h.key)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
   });
 
   it('includes all 19 amended empty per-task owner blocks in en.ts', () => {
