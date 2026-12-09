@@ -119,6 +119,8 @@ export interface PalmHooks {
    * is released and the contact forgotten. Not a palm. The shield falls back to `reject` when this is missing.
    */
   discard?(pointerId: number): void;
+  /** `true` while `pointerId` is routed to a tool or pointer interceptor claim (HF4d). */
+  isClaimed?(pointerId: number): boolean;
   // endregion B12
 }
 
@@ -131,5 +133,9 @@ export interface PalmShield {
   reset?(): void;
   /** A touch starting at client `x` lands in the Safari-tab edge band: its `touchstart` is prevented (rule 7). */
   edgeGuarded?(clientX: number): boolean;
+  /** Touch `pointerId` survived only under relaxed (outside-pen-window) limits: scroll/pan/pinch only (HF4d). */
+  isRelaxed?(pointerId: number): boolean;
+  /** A relaxed touch would have been claimed by an interceptor/tool: treat it as a `'size'` palm (HF4d). */
+  rejectRelaxed?(pointerId: number): void;
   // endregion B12
 }

@@ -411,10 +411,10 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await expect(page.getByTestId('test-pad-chip-undo2')).toHaveAttribute('data-active', 'true');
     await expect(page.getByTestId('test-pad-chip-palm')).toHaveCount(0);
 
-    // A 93.8 pt palm lights Palm Ignored.
+    // A 114.6 pt palm (> 112 pt relaxed cap outside the pen window, HF4d) lights Palm Ignored.
     await fingerSequence(pad, [
-      { type: 'down', finger: 0, x: 160, y: 100, t: 0, width: 93.8, height: 93.8 },
-      { type: 'up', finger: 0, x: 160, y: 100, t: 30, width: 93.8, height: 93.8 },
+      { type: 'down', finger: 0, x: 160, y: 100, t: 0, width: 114.6, height: 114.6 },
+      { type: 'up', finger: 0, x: 160, y: 100, t: 30, width: 114.6, height: 114.6 },
     ]);
     await expect(page.getByTestId('test-pad-chip-palm')).toHaveAttribute('data-active', 'true');
   });
