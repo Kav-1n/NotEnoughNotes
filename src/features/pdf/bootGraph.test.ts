@@ -218,20 +218,25 @@ describe('compose region B7', () => {
     expect(region).not.toMatch(/\bfrom\s+['"]/);
   });
 
-  it('loads editor installs and B11w’s exporter registry by literal import() and starts workers from their own entries', () => {
+  it('loads editor installs, the Trash’s permanent delete and B11w’s exporter registry by literal import() and starts workers from their own entries', () => {
     const dynamic = [...region.matchAll(/import\(\s*'([^']+)'\s*\)/g)].map((m) => m[1]);
-    expect(dynamic).toEqual(['@/app/editor/installs', './sync/extensions']);
+    expect(dynamic).toEqual(['@/app/editor/installs', '@/app/library/trash', './sync/extensions']);
+    // Fix round 1 (review #1): not destructured, so Vite adds no tree-shaking wrapper to the library entry.
+    expect(region).toMatch(
+      /import\('@\/app\/library\/trash'\)\.then\(\(trash\) => trash\.deleteFromTrash\(services, item\)\)/,
+    );
     const workers = [...region.matchAll(/new URL\(\s*'([^']+)'/g)].map((m) => m[1]);
     expect(workers.sort()).toEqual(['../workers/export.ts', 'pdfjs-dist/build/pdf.worker.min.mjs']);
   });
 
-  it('passes one late requestBlob to both boots and B11w’s Drive writer to the export boot (R8)', () => {
+  it('passes one late requestBlob to both boots and B11w’s Drive writer to the export boot only while its write gate is open (R8, B7-int issue 1)', () => {
     expect(region.match(/createLateRequestBlob\(/g)).toHaveLength(1);
     expect(region).toContain('const requestBlob = createLateRequestBlob(() => services.sync);');
     expect(region.match(/^\s*requestBlob,$/gm)).toHaveLength(2);
     expect(region.match(/\bwriteExport: \(\) => \{/g)).toHaveLength(1);
-    expect(region).toContain(
-      'return sync?.engine.status().account ? sync.writeExport.bind(sync) : null;',
+    expect(region).toContain('const { account, state } = sync.engine.status();');
+    expect(region).toMatch(
+      /return account !== null && state !== 'reconnect' && state !== 'error'\s*\?\s*sync\.writeExport\.bind\(sync\)\s*:\s*null;/,
     );
   });
 

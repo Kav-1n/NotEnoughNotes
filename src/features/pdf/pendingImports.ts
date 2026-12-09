@@ -2,8 +2,8 @@
  * B7's pending-import journal (fix round 1, docs/notes/B7-review.md #1). An import writes the notebook doc before its
  * library entry, so a failure, a cancel or a reload in between used to leave an unlisted `nb:` doc that sync uploads
  * and ADR-0003 §10's orphan rule later re-links as "Recovered notebook". The import now journals the notebook id in the
- * device key `pdf.pendingImports` (verified durable before the doc opens) and clears it once the pages are durable,
- * just before it publishes the library entry. A journalled notebook that never got there is deleted through the
+ * device key `pdf.pendingImports` (verified durable before the doc opens) and drops it once the library entry it
+ * publishes after the pages is durable. A journalled notebook that never got there is deleted through the
  * app's permanent delete: a library entry is created, trashed and deleted from the Trash, so its purge marker reaches
  * Drive and the other devices like any deleted notebook's.
  *
