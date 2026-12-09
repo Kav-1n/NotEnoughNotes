@@ -16,6 +16,18 @@ import {
   type Route,
 } from '@/app/router';
 /* eslint-enable nen/import-boundaries */
+/* eslint-disable nen/import-boundaries -- S1 fix round 1 (minor 3): the live nen-device and nen-derived tests drive the shipped device store and search indexer over a hostile channel (test-only, never shipped; D1) */
+import {
+  DEVICE_KEY_SPECS,
+  createDeviceBroadcast,
+  openDeviceSettings,
+  type DeviceSettingKey,
+  type DeviceStorageProblem,
+} from '@/app/services/device';
+import type { SearchConnection } from '@/features/search/connection';
+import { createIndexer } from '@/features/search/indexer';
+import { createSearchRequestHandler } from '@/features/search/worker';
+/* eslint-enable nen/import-boundaries */
 import {
   CODEC_FLAG,
   HEADER_BYTES,
@@ -73,6 +85,7 @@ import { createIsolatedIdb, type IsolatedIdb } from '@/test/data/idb';
 import { createTestIdleGate } from '@/test/idle';
 import { makeStroke, strokeArb } from '@/test/ink/fixtures';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
+import { createTestServices } from '@/test/services';
 import { isWorkerRequestEnvelope } from '@/workers/protocol';
 
 const NOW = 1_800_000_000_000;
@@ -865,6 +878,7 @@ describe('S1 surface 7: hash routes, route params and the lookups they reach', (
 function channelHarness(): {
   readonly ctor: typeof BroadcastChannel;
   deliver(data: unknown): void;
+  listeners(): number;
 } {
   const listeners = new Set<(event: MessageEvent<unknown>) => void>();
   class FakeBroadcastChannel {
@@ -888,6 +902,7 @@ function channelHarness(): {
       const cloned: unknown = structuredClone(data);
       for (const listener of [...listeners]) listener({ data: cloned } as MessageEvent<unknown>);
     },
+    listeners: () => listeners.size,
   };
 }
 
@@ -1066,24 +1081,161 @@ describe('S1 surface 8: cross-tab channels and worker envelopes', () => {
     expect(decodeSyncNowMessage({ type: 'syncNow', v: '1', action: 'sync' })).toBeNull();
   });
 
-  it('nen-device and nen-derived handlers only touch own keys and Map lookups', () => {
-    const device = readSource('src/app/services/device/store.ts');
-    expect(device).toMatch(
-      /function isKnownDeviceKey\(key: string\): key is DeviceSettingKey \{\s*return Object\.prototype\.hasOwnProperty\.call\(DEVICE_KEY_SPECS, key\);/,
-    );
-    expect(device).toContain('if (disposed || !isKnownDeviceKey(msg.key)) {');
-    const broadcast = readSource('src/app/services/device/broadcast.ts');
-    expect(broadcast).toContain("return typeof key === 'string' && key.length > 0;");
-    expect(broadcast).toContain('emitter.emit({ key: payload.key });');
-    const indexer = readSource('src/features/search/indexer.ts');
-    for (const declaration of [
-      'const pageOwner = new Map<string, string>();',
-      'const blobPages = new Map<string, Set<string>>();',
-      'const dirty = new Map<string, number>();',
-    ]) {
-      expect(indexer).toContain(declaration);
+  it('nen-device: hostile messages on a live channel change no setting, read only known keys and touch no prototype (S1 fix round 1)', async () => {
+    const { store } = await openStore();
+    const harness = channelHarness();
+    const problems: DeviceStorageProblem[] = [];
+    const broadcast = createDeviceBroadcast('nen-device', {
+      BroadcastChannel: harness.ctor,
+      onInvalidMessage: (reason) => problems.push({ code: 'device.broadcastInvalid', reason }),
+    });
+    const opened = await openDeviceSettings({
+      store,
+      broadcast,
+      onProblem: (problem) => problems.push(problem),
+    });
+    try {
+      await opened.device.set('handedness', 'left');
+      const keys = Object.keys(DEVICE_KEY_SPECS) as DeviceSettingKey[];
+      const snapshot = (): unknown[] => keys.map((key) => [key, opened.device.get(key)]);
+      const before = snapshot();
+      const notified: string[] = [];
+      for (const key of keys) opened.device.subscribe(key, () => notified.push(key));
+      const tx = vi.spyOn(store, 'tx');
+      const malformed: unknown[] = [
+        null,
+        undefined,
+        0,
+        'handedness',
+        [],
+        {},
+        { key: 123 },
+        { key: '' },
+        JSON.parse('{"__proto__":{"key":"handedness"}}'),
+      ];
+      const unknownKeys = [
+        '__proto__',
+        'constructor',
+        'toString',
+        'hasOwnProperty',
+        'x'.repeat(1 << 20),
+      ];
+      for (const data of malformed) {
+        expect(() => {
+          harness.deliver(data);
+        }).not.toThrow();
+      }
+      for (const key of unknownKeys) {
+        expect(() => {
+          harness.deliver({ key });
+        }).not.toThrow();
+      }
+      // A message names a key and never carries a value: the store re-reads IndexedDB, which still says `left`.
+      expect(() => {
+        harness.deliver({ key: 'handedness', value: 'right' });
+      }).not.toThrow();
+      await vi.waitFor(() => {
+        expect(tx).toHaveBeenCalledTimes(1);
+      });
+      await tx.mock.results[0]?.value;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(tx).toHaveBeenCalledWith(['prefs'], 'readonly', expect.any(Function));
+      expect(snapshot()).toEqual(before);
+      expect(notified).toEqual([]);
+      expect(problems).toHaveLength(malformed.length);
+      expect(problems.every((problem) => problem.code === 'device.broadcastInvalid')).toBe(true);
+      expect(Object.keys(Object.prototype)).toEqual([]);
+      expect(({} as { key?: unknown }).key).toBeUndefined();
+
+      // The channel is live: another tab's real change, then its key, updates this tab once.
+      await store.tx(['prefs'], 'readwrite', (t) =>
+        t.objectStore('prefs').put('right', 'handedness'),
+      );
+      harness.deliver({ key: 'handedness' });
+      await vi.waitFor(() => {
+        expect(opened.device.get('handedness')).toBe('right');
+      });
+      expect(notified).toEqual(['handedness']);
+    } finally {
+      opened.dispose();
     }
-    expect(indexer).toMatch(/if \(typeof data !== 'object' \|\| data === null\) return;/);
+  });
+
+  it('nen-derived: hostile messages on a live channel queue no page, throw nothing and touch no prototype (S1 fix round 1)', async () => {
+    const handle = await createTestServices();
+    const { services: s } = handle;
+    const harness = channelHarness();
+    const handler = createSearchRequestHandler();
+    const connection: SearchConnection = {
+      request: (type, payload) => Promise.resolve(handler.handle(type, payload)) as never,
+      mode: () => 'fallback',
+      dispose: () => undefined,
+    };
+    const indexer = createIndexer({
+      docStore: {
+        open: (docId) => s.docStore.open(docId),
+        release: (docId) => {
+          s.docStore.release(docId);
+        },
+        subscribeCommitted: (cb) => s.docStore.subscribeCommitted(cb),
+        recovered: () => s.docStore.recovered(),
+      },
+      store: s.store,
+      model: s.model,
+      library: s.library,
+      session: s.session,
+      scheduler: s.scheduler,
+      clock: handle.clock,
+      connection,
+      lock: { held: true, subscribe: () => () => undefined },
+      derived: new harness.ctor('nen-derived'),
+    });
+    const settle = async (): Promise<void> => {
+      for (let round = 0; round < 60; round++) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        handle.frames.step();
+      }
+    };
+    try {
+      indexer.start();
+      await settle();
+      expect(harness.listeners()).toBe(1);
+      const before = indexer.status();
+      const hostile: unknown[] = [
+        null,
+        undefined,
+        0,
+        'hwr',
+        [],
+        {},
+        { type: '__proto__' },
+        { type: 'constructor', pageId: 'p1' },
+        { type: 'hwr', pageId: '__proto__' },
+        { type: 'hwr', pageId: 'constructor' },
+        { type: 'hwr', pageId: 7 },
+        { type: 'hwr', pageId: 'x'.repeat(1 << 20) },
+        { type: 'pdfText', blobHash: '__proto__', pageIndex: 0 },
+        { type: 'pdfText', blobHash: 'toString', pageIndex: Number.NaN },
+        { type: 'pdfText', blobHash: {}, pageIndex: '0' },
+        JSON.parse('{"__proto__":{"type":"hwr","pageId":"p1"}}'),
+        JSON.parse('{"type":"hwr","pageId":"p1","__proto__":{"polluted":true}}'),
+      ];
+      for (const data of hostile) {
+        expect(() => {
+          harness.deliver(data);
+        }).not.toThrow();
+      }
+      await settle();
+      expect(indexer.status()).toEqual(before);
+      expect(indexer.status().pendingPages).toBe(0);
+      expect(Object.keys(Object.prototype)).toEqual([]);
+      expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+      indexer.dispose();
+      expect(harness.listeners()).toBe(0);
+    } finally {
+      indexer.dispose();
+      await handle.dispose();
+    }
   });
 
   it('isWorkerRequestEnvelope never throws on arbitrary data', () => {
