@@ -146,11 +146,6 @@
   touch-action: manipulation;
 }
 
-.dateInput:focus-visible {
-  outline: 2px solid var(--border-accent);
-  outline-offset: 2px;
-}
-
 .hint {
   margin: 0;
   font-size: var(--text-footnote-size);

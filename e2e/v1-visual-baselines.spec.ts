@@ -118,25 +118,31 @@ test('[LIB-1] [SET-1] V1 D3: Library geometry/truncation sweep and rendered-text
   // R7 rendered-text placeholder scan across Library views, Settings sections, and Editor
   await page.setViewportSize({ width: 1180, height: 820 });
   await setColorScheme(page, 'light');
-  const routes = [
-    '/#/',
-    '/#/starred',
-    '/#/recent',
-    '/#/trash',
-    '/#/settings/general',
-    '/#/settings/gestures',
-    '/#/settings/toolbar',
-    '/#/settings/sync',
-    '/#/settings/about',
-  ] as const;
+  const routes: readonly { readonly hash: string; readonly heading: string }[] = [
+    { hash: '/#/', heading: 'All notebooks' },
+    { hash: '/#/starred', heading: 'Starred' },
+    { hash: '/#/recent', heading: 'Recent' },
+    { hash: '/#/trash', heading: 'Trash' },
+    { hash: '/#/settings/general', heading: 'General & appearance' },
+    { hash: '/#/settings/gestures', heading: 'Gestures' },
+    { hash: '/#/settings/toolbar', heading: 'Toolbar & presets' },
+    { hash: '/#/settings/sync', heading: 'Sync & storage' },
+    { hash: '/#/settings/about', heading: 'About' },
+  ];
 
   for (const route of routes) {
-    await page.goto(route);
-    await page.waitForTimeout(250);
+    await page.goto(route.hash);
+    await expect(
+      page.getByRole('heading', { name: route.heading }).first(),
+      `Expected heading "${route.heading}" to be visible on ${route.hash}`,
+    ).toBeVisible();
     await settleTransitions(page);
     const text = await readVisibleRenderedText(page);
     const match = RENDERED_PLACEHOLDER_RE.exec(text);
-    expect(match, `Placeholder token ${JSON.stringify(match?.[0])} found on ${route}`).toBeNull();
+    expect(
+      match,
+      `Placeholder token ${JSON.stringify(match?.[0])} found on ${route.hash}`,
+    ).toBeNull();
   }
 
   await openEditor(page);

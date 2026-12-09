@@ -87,7 +87,7 @@ The Library is the calm home for all notebooks, nested folders, `#tags`, Starred
 
 ### 4.4 Smart Views Sidebar Section & Sheet (`LIB-5`, `B9b`)
 - **Sidebar Section (`SmartViewsSidebarSection`):** Appears beneath built-in Smart Views with a `New view` (`plus`) button and saved view rows (`44+ pt`, single-line truncating label + tabular match count + `ellipsis` menu for Edit / Delete; active row uses `accent.subtle` + `text.accentStrong`, navigating to `#/view/<id>`).
-- **Create / Edit Sheet (`SmartViewSheet`):** Centered/bottom `Sheet` containing View name input, `#Tag` multi-select chips, Folder filter, Date range segmented control + custom date inputs (`--border-control` boundary with `2px` `--border-accent` focus ring), and a live-count footer (`Cancel` / `Save`). Active Smart View headers render a summary `.filterBar` of `--radius-full` `.filterPill` chips with `Edit` / `Delete` actions.
+- **Create / Edit Sheet (`SmartViewSheet`):** Centered/bottom `Sheet` containing View name input, `#Tag` multi-select chips, Folder filter, Date range segmented control + custom date inputs (`--border-control` boundary, global `--focus-ring` + `--focus-halo` focus ring), and a live-count footer (`Cancel` / `Save`). Active Smart View headers render a summary `.filterBar` of `--radius-full` `.filterPill` chips with `Edit` / `Delete` actions.
 
 ---
 
