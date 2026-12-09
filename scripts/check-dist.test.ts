@@ -5,13 +5,46 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CSP_POLICY, formatHeadersFile } from './csp.ts';
 import {
   auditDistDirectory,
+  auditStringEval, // B7
+  EXPORT_FONT_CHUNKS, // B7
   extractCspMetaContents,
   scanTextForForbiddenTokens,
+  stringEvalSites, // B7
+  unguardedStringEval, // B7
   validateHeadersFile,
 } from './check-dist.ts';
 import { SP1_DIST_MARKER } from '../src/app/sync/sp1/marker.ts'; // B11w
 
 const tempDirs: string[] = [];
+
+// region B7
+const B7_FONT_CHUNKS = [
+  ...['inter', 'jetbrains-mono', 'newsreader'].flatMap((family) =>
+    ['400-normal', '400-italic', '700-normal', '700-italic'].map(
+      (cut) => `${family}-latin-${cut}-abc.js`,
+    ),
+  ),
+  'patrick-hand-latin-400-normal-abc.js',
+];
+const B7_PDFJS_MAIN = 'pdf-abc.js';
+const B7_PDFJS_WORKER = 'pdf.worker.min-abc.js';
+const B7_EXPORT_WORKER = 'export-abc.js';
+
+/** The chunks the B7 string-eval audit expects: pdf.js main and worker, the export worker and 13 font chunks. */
+function writeB7Chunks(dir: string): void {
+  const assets = path.join(dir, 'assets');
+  const write = (name: string, text: string): void => {
+    fs.writeFileSync(path.join(assets, name), text, 'utf-8');
+  };
+  write(B7_PDFJS_MAIN, 'throw new Error(\'No "GlobalWorkerOptions.workerSrc" specified.\');');
+  write(B7_PDFJS_WORKER, 'self.onmessage = () => {};');
+  write(
+    B7_EXPORT_WORKER,
+    "var bind = Function.prototype.bind || function () { return Function('binder', 'return 1'); };",
+  );
+  for (const name of B7_FONT_CHUNKS) write(name, 'export default "AAAA";');
+}
+// endregion B7
 
 function createCompliantFixtureDist(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nen-dist-test-'));
@@ -69,6 +102,7 @@ function createCompliantFixtureDist(): string {
   fs.writeFileSync(path.join(dir, 'pdfjs', 'standard_fonts', 'FoxitSans.pfb'), 'font', 'utf-8');
   fs.writeFileSync(path.join(dir, 'pdfjs', 'wasm', 'openjpeg.wasm'), 'wasm', 'utf-8');
   fs.writeFileSync(path.join(dir, 'pdfjs', 'iccs', 'CGATS001Compat-v2-micro.icc'), 'icc', 'utf-8');
+  writeB7Chunks(dir); // B7
   return dir;
 }
 
@@ -188,4 +222,68 @@ describe('scripts/check-dist.ts', () => {
     expect(res.errors.some((e) => e.includes('CSP <meta> content does not match'))).toBe(true);
     expect(res.errors.some((e) => e.includes('no-referrer'))).toBe(true);
   });
+
+  // region B7
+  it('finds string evaluation as calls only, and allows only fontkit’s guarded bind polyfill (B7)', () => {
+    expect(
+      stringEvalSites('a=eval("1");b=new Function("x","return x");c=Function("")'),
+    ).toHaveLength(3);
+    expect(
+      stringEvalSites('new FunctionBasedShading(a);o.eval(x);myFunction(1);$Function(2)'),
+    ).toEqual([]);
+    const fallback = "Function('binder', 'return function () {}')";
+    expect(
+      unguardedStringEval(`var b = Function.prototype.bind || function () { ${fallback} };`),
+    ).toEqual([]);
+    expect(unguardedStringEval(`var b = function () { ${fallback} };`)).toHaveLength(1);
+    expect(
+      unguardedStringEval(
+        `var b = Function.prototype.bind || function () { ${fallback}; eval(x) };`,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    B7_PDFJS_MAIN,
+    B7_PDFJS_WORKER,
+    B7_EXPORT_WORKER,
+    'pdf-feature-abc.js',
+    B7_FONT_CHUNKS[0] ?? '',
+  ])('fails when %s evaluates a string (B7)', (name) => {
+    const dir = createCompliantFixtureDist();
+    fs.appendFileSync(path.join(dir, 'assets', name), ';new Function("return this")();', 'utf-8');
+    const res = auditDistDirectory(dir);
+    expect(res.ok).toBe(false);
+    expect(res.errors).toEqual([
+      expect.stringContaining(`assets/${name}: evaluates a string (eval or Function)`),
+    ]);
+  });
+
+  it('fails loudly when an expected chunk is missing or renamed, so nothing passes unscanned (B7)', () => {
+    const missing = (remove: readonly string[]): readonly string[] => {
+      const dir = createCompliantFixtureDist();
+      for (const name of remove) fs.rmSync(path.join(dir, 'assets', name));
+      return auditDistDirectory(dir).errors;
+    };
+    expect(missing([B7_PDFJS_WORKER])).toEqual([
+      expect.stringContaining('Missing the pdf.js worker chunk'),
+    ]);
+    expect(missing([B7_PDFJS_MAIN])).toEqual([
+      expect.stringContaining('Missing the pdf.js main build'),
+    ]);
+    expect(missing([B7_EXPORT_WORKER])).toEqual([
+      expect.stringContaining('Expected 1 export worker chunk'),
+    ]);
+    expect(missing([B7_FONT_CHUNKS[12] ?? ''])).toEqual([
+      expect.stringContaining(`Expected ${String(EXPORT_FONT_CHUNKS)} inline font chunks`),
+    ]);
+    expect(auditStringEval(['assets/index-abc.js'], () => '')).toHaveLength(4);
+  });
+
+  it('fails when dist/ does not exist, with the command to build it (B7: no silent skip)', () => {
+    const res = auditDistDirectory(path.join(os.tmpdir(), 'nen-dist-test-missing-dir'));
+    expect(res.ok).toBe(false);
+    expect(res.errors).toEqual([expect.stringContaining('Run `npm run build` first')]);
+  });
+  // endregion B7
 });

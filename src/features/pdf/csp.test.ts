@@ -2,7 +2,8 @@
  * `[PDF-1]` "pdf.js renders under the header CSP" has a unit half (ambiguity 53): the shipped pdf.js main and worker
  * builds never evaluate strings (`eval`, the `Function` constructor), which the header's `script-src` (no
  * `'unsafe-eval'`) would block. A pdf.js upgrade that brings either back fails here before it fails in Safari. When a
- * production build exists, its pdf.js chunks, the export worker chunk and the inline font chunks are scanned too.
+ * production build exists, its pdf.js chunks, the export worker chunk and the inline font chunks are scanned too;
+ * `npm run check:dist` runs that scan in CI and fails when the build or a chunk is missing.
  *
  * The one allowed site is the `function-bind` polyfill that `@pdf-lib/fontkit` 1.1.1 inlines
  * (`Function.prototype.bind || function bind(…) { … Function('binder', …) … }`): it runs only where `bind` is
@@ -82,25 +83,29 @@ describe('pdf.js under a CSP without unsafe-eval', () => {
     ).toHaveLength(1);
   });
 
-  it('the built pdf.js, export worker and font chunks never evaluate strings (when a build exists)', () => {
-    const assets = path.join(ROOT, 'dist/assets');
-    if (!fs.existsSync(assets)) return;
-    const names = fs
-      .readdirSync(assets, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.m?js$/i.test(entry.name))
-      .map((entry) => entry.name);
-    const pdfjs = names.filter((name) => /pdf/i.test(name));
-    const exportWorker = names.filter((name) => /^export-[\w-]+\.m?js$/.test(name));
-    const fonts = names.filter((name) =>
-      /^(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/.test(
-        name,
-      ),
-    );
-    expect(exportWorker).toHaveLength(1);
-    expect(fonts).toHaveLength(13);
-    for (const name of [...pdfjs, ...exportWorker, ...fonts]) {
-      const source = fs.readFileSync(path.join(assets, name), 'utf8');
-      expect({ name, sites: unguardedSites(source) }).toEqual({ name, sites: [] });
-    }
-  });
+  // Skipped without a production build: `npm run check:dist` (scripts/check-dist.ts, `auditStringEval`) runs the same
+  // scan on dist/ in CI and fails loudly when dist/ or an expected chunk is missing.
+  const assets = path.join(ROOT, 'dist/assets');
+  it.skipIf(!fs.existsSync(assets))(
+    'the built pdf.js, export worker and font chunks never evaluate strings (without dist/: npm run check:dist)',
+    () => {
+      const names = fs
+        .readdirSync(assets, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && /\.m?js$/i.test(entry.name))
+        .map((entry) => entry.name);
+      const pdfjs = names.filter((name) => /pdf/i.test(name));
+      const exportWorker = names.filter((name) => /^export-[\w-]+\.m?js$/.test(name));
+      const fonts = names.filter((name) =>
+        /^(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/.test(
+          name,
+        ),
+      );
+      expect(exportWorker).toHaveLength(1);
+      expect(fonts).toHaveLength(13);
+      for (const name of [...pdfjs, ...exportWorker, ...fonts]) {
+        const source = fs.readFileSync(path.join(assets, name), 'utf8');
+        expect({ name, sites: unguardedSites(source) }).toEqual({ name, sites: [] });
+      }
+    },
+  );
 });

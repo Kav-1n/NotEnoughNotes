@@ -727,6 +727,9 @@ test.describe('[PDF-1] header CSP', () => {
 
     process.stdout.write(`[B7] CSP routed (${testInfo.project.name}): ${routed.join(' | ')}\n`);
     expect(routed.some((entry) => entry.startsWith('document '))).toBe(true);
+    // The policy reached both worker scripts: pdf.js's and the export writer's (review nit #6).
+    expect(routed.some((entry) => /\/assets\/pdf\.worker[^/]*\.m?js$/u.test(entry))).toBe(true);
+    expect(routed.some((entry) => /\/assets\/export-[^/]*\.js$/u.test(entry))).toBe(true);
     expect(errorGuard.cspViolations()).toEqual([]);
   });
 
