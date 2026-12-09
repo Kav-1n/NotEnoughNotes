@@ -449,7 +449,7 @@ describe('buildSvg', () => {
     }
   });
 
-  it('writes recognised shapes (SHP-2) as the PDF paints their strokes (rule 3)', async () => {
+  it('writes recognised shapes (SHP-2) as the PDF paints their strokes (rule 4)', async () => {
     const rectangle = shapeSamples(
       { kind: SHAPE_KIND.rectangle, params: [150, 80, 60, 20, 0] },
       strokeData(TOOL.fineliner, '#2E86C1FF', LINE, 40, 2),
