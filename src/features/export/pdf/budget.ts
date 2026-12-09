@@ -9,10 +9,11 @@
  *
  * Each family's bytes per stroke are the most the bench measured at the pens' default widths, plus 25 %, rounded up to
  * 10 B. The most per family, in the file: the ballpoint's handwritten words (415 B, filled outlines) and the
- * fineliner's words at its default 2 pt (285 B: about half of them keep their filled outline, because their
- * centreline would lie more than 0.5 pt from the engine's outline in a tight loop). The headroom covers what the
- * bench's 48-sample words leave out: longer strokes, pages whose varied content Flate compresses less well, and later
- * changes to the engine's pens. The bench's 20-page notebook fills 0.73 of its budget.
+ * fineliner's words at its default 2 pt (285 B when the budget was set, with straight centrelines; 268 B with the
+ * cubic ones: a little under half of these words keep their filled outline, because their centreline would lie more
+ * than 0.5 pt from the engine's outline in a tight loop). The headroom covers what the bench's 48-sample words leave
+ * out: longer strokes, pages whose varied content Flate compresses less well, and later changes to the engine's pens.
+ * The bench's 20-page notebook fills 0.72 of its budget.
  */
 
 /** `PDF-2`'s factors. Bytes per stroke: 1 KB per 1,000 strokes is 1 B per stroke. */

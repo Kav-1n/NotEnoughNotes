@@ -64,8 +64,6 @@ export interface FitOptions {
   readonly eps: number;
   /** Flat caps: the first and the last spine segment stay whole, written as lines to 0.01 pt. */
   readonly flat?: boolean;
-  /** The least-squares tolerance (pt), below `eps`; `FIT_TOLERANCE_PT` by default. */
-  readonly tolerance?: number;
 }
 
 /** A spine written as a path. */
@@ -228,7 +226,7 @@ class CentrelineFitter {
     this.n = xs.length;
     this.eps = options.eps;
     this.eps2 = options.eps * options.eps;
-    this.tol = Math.min(options.tolerance ?? FIT_TOLERANCE_PT, options.eps);
+    this.tol = Math.min(FIT_TOLERANCE_PT, options.eps);
     this.flat = options.flat === true;
     this.u = new Float64Array(this.n);
   }
