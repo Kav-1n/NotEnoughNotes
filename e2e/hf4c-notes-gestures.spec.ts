@@ -1,0 +1,304 @@
+import { openEditor, strokeCount } from './support/editor.ts';
+import {
+  fingerPinchTimed,
+  fingerSequence,
+  pointerSequence,
+  type TimedTouchStep,
+  type TouchPoint,
+} from './support/fingers.ts';
+import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
+import { insertBoxAt, selectTextTool } from './support/text.ts';
+import { expect, test, type Locator, type Page } from './support/test.ts';
+
+interface ViewportSnapshot {
+  readonly zoom: number;
+  readonly fitWidth: boolean;
+  readonly topPt: number;
+}
+
+interface GestureEventView {
+  readonly kind: string;
+  readonly actionId?: string;
+  readonly detail?: Readonly<Record<string, unknown>>;
+}
+
+interface SpyWindow {
+  readonly __nen: {
+    readonly services: {
+      readonly services: {
+        readonly actions: {
+          invoke: (
+            id: string,
+            ctx: { source: string; point?: TouchPoint },
+            args?: unknown,
+          ) => Promise<boolean>;
+        };
+        readonly device: {
+          set: (key: string, value: unknown) => Promise<void>;
+        };
+      };
+    };
+    readonly editor: {
+      snapshot: (topic: string) => unknown;
+    };
+  };
+}
+
+function canvas(page: Page): Locator {
+  return page.locator('.viewport');
+}
+
+async function view(page: Page): Promise<ViewportSnapshot> {
+  return page.evaluate(
+    () => (globalThis as unknown as SpyWindow).__nen.editor.snapshot('viewport') as ViewportSnapshot,
+  );
+}
+
+async function lastGesture(page: Page): Promise<GestureEventView | null> {
+  return page.evaluate(
+    () =>
+      (
+        (globalThis as unknown as SpyWindow).__nen.editor.snapshot('gesture') as {
+          readonly last: GestureEventView | null;
+        }
+      ).last,
+  );
+}
+
+async function invoke(page: Page, id: string): Promise<void> {
+  await page.evaluate(
+    (actionId) =>
+      (globalThis as unknown as SpyWindow).__nen.services.services.actions.invoke(actionId, {
+        source: 'menu',
+      }),
+    id,
+  );
+}
+
+async function penLine(page: Page, y: number, x0 = 200, x1 = 380): Promise<void> {
+  const pts: PenStrokePoint[] = [];
+  for (let i = 0; i <= 6; i += 1) pts.push({ x: x0 + ((x1 - x0) * i) / 6, y, delayMs: i ? 8 : 0 });
+  await drawPenStroke(page, canvas(page), pts);
+}
+
+function tap3Seq(x: number, y: number, w0: number, w1: number, w2: number): TimedTouchStep[] {
+  return [
+    { type: 'down', finger: 0, x: x - 60, y, t: 0, width: w0, height: w0 },
+    { type: 'down', finger: 1, x, y, t: 5, width: w1, height: w1 },
+    { type: 'down', finger: 2, x: x + 60, y, t: 10, width: w2, height: w2 },
+    { type: 'up', finger: 0, x: x - 60, y, t: 40, width: w0, height: w0 },
+    { type: 'up', finger: 1, x, y, t: 42, width: w1, height: w1 },
+    { type: 'up', finger: 2, x: x + 60, y, t: 44, width: w2, height: w2 },
+  ];
+}
+
+test('[GEST-1] HF4c rank 2: stale pen whose pointerup was lost commits ink and unlocks pinch after 2000 ms', async ({
+  page,
+}) => {
+  await openEditor(page, 3);
+  const vp = canvas(page);
+  const box = (await vp.boundingBox())!;
+  const cx = Math.round(box.width / 2);
+  const cy = Math.round(box.height / 2);
+  const z0 = (await view(page)).zoom;
+
+  await pointerSequence(vp, [
+    { type: 'down', pointerType: 'pen', pointerId: 401, x: cx - 60, y: cy, t: 0 },
+    { type: 'move', pointerType: 'pen', pointerId: 401, x: cx + 60, y: cy, t: 30 },
+    // Lost pointerup: 2500 ms later a 2-finger pinch arrives.
+    { type: 'down', pointerType: 'touch', pointerId: 402, x: cx - 70, y: cy, t: 2500, width: 62.5, height: 62.5 },
+    { type: 'down', pointerType: 'touch', pointerId: 403, x: cx + 70, y: cy, t: 2502, width: 62.5, height: 62.5 },
+    { type: 'move', pointerType: 'touch', pointerId: 402, x: cx - 120, y: cy, t: 2520, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 403, x: cx + 120, y: cy, t: 2521, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 402, x: cx - 170, y: cy, t: 2540, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 403, x: cx + 170, y: cy, t: 2541, width: 72.9, height: 72.9 },
+    { type: 'up', pointerType: 'touch', pointerId: 402, x: cx - 170, y: cy, t: 2660, width: 72.9, height: 72.9 },
+    { type: 'up', pointerType: 'touch', pointerId: 403, x: cx + 170, y: cy, t: 2661, width: 72.9, height: 72.9 },
+  ]);
+
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
+});
+
+test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do not invert taps or scroll, while resting palm > 75 ms allows pinch', async ({
+  page,
+}) => {
+  await openEditor(page, 3);
+  const vp = canvas(page);
+  const box = (await vp.boundingBox())!;
+  const cx = Math.round(box.width / 2);
+  const cy = Math.round(box.height / 2);
+
+  await penLine(page, cy - 60);
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  await page.waitForTimeout(400);
+
+  // Rank 3 (Finding 5): 3-finger tap with one 93.8 pt finger must NOT invert into undo2.
+  await fingerSequence(vp, tap3Seq(cx, cy, 62.5, 72.9, 93.8), { basePointerId: 500 });
+  await page.waitForTimeout(200);
+  expect(await strokeCount(page)).toBe(1);
+  expect((await lastGesture(page))?.kind).not.toBe('undo2');
+
+  // Rank 3: pinch with a 93.8 pt thumb must NOT become a 1-finger scroll.
+  const top0 = (await view(page)).topPt;
+  await pointerSequence(vp, [
+    { type: 'down', pointerType: 'touch', pointerId: 520, x: cx - 60, y: cy + 80, t: 0, width: 62.5, height: 62.5 },
+    { type: 'down', pointerType: 'touch', pointerId: 521, x: cx + 60, y: cy + 80, t: 4, width: 93.8, height: 93.8 },
+    { type: 'move', pointerType: 'touch', pointerId: 520, x: cx - 60, y: cy - 80, t: 60, width: 62.5, height: 62.5 },
+    { type: 'move', pointerType: 'touch', pointerId: 521, x: cx + 60, y: cy - 80, t: 62, width: 93.8, height: 93.8 },
+    { type: 'up', pointerType: 'touch', pointerId: 520, x: cx - 60, y: cy - 80, t: 180, width: 62.5, height: 62.5 },
+    { type: 'up', pointerType: 'touch', pointerId: 521, x: cx + 60, y: cy - 80, t: 182, width: 93.8, height: 93.8 },
+  ]);
+  await page.waitForTimeout(220);
+  expect((await view(page)).topPt).toBeCloseTo(top0, 1);
+
+  // Rank 5: held pointercancel on 1 finger of a 3-finger tap must NOT invert into undo2.
+  await pointerSequence(vp, [
+    { type: 'down', pointerType: 'touch', pointerId: 540, x: cx - 60, y: cy, t: 0, width: 62.5, height: 62.5 },
+    { type: 'down', pointerType: 'touch', pointerId: 541, x: cx, y: cy, t: 4, width: 62.5, height: 62.5 },
+    { type: 'down', pointerType: 'touch', pointerId: 542, x: cx + 60, y: cy, t: 8, width: 62.5, height: 62.5 },
+    { type: 'cancel', pointerType: 'touch', pointerId: 542, x: cx + 60, y: cy, t: 20, width: 62.5, height: 62.5 },
+    { type: 'up', pointerType: 'touch', pointerId: 540, x: cx - 60, y: cy, t: 40, width: 62.5, height: 62.5 },
+    { type: 'up', pointerType: 'touch', pointerId: 541, x: cx, y: cy, t: 42, width: 62.5, height: 62.5 },
+  ]);
+  await page.waitForTimeout(200);
+  expect(await strokeCount(page)).toBe(1);
+  expect((await lastGesture(page))?.kind).not.toBe('undo2');
+
+  // Rank 3 guard: a 104.2 pt palm resting > 75 ms BEFORE a pinch never cancels the pinch.
+  const z0 = (await view(page)).zoom;
+  await pointerSequence(vp, [
+    { type: 'down', pointerType: 'touch', pointerId: 560, x: cx + 180, y: cy + 100, t: 0, width: 104.2, height: 104.2 },
+    { type: 'down', pointerType: 'touch', pointerId: 561, x: cx - 70, y: cy, t: 100, width: 62.5, height: 62.5 },
+    { type: 'down', pointerType: 'touch', pointerId: 562, x: cx + 70, y: cy, t: 102, width: 62.5, height: 62.5 },
+    { type: 'move', pointerType: 'touch', pointerId: 561, x: cx - 120, y: cy, t: 130, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 562, x: cx + 120, y: cy, t: 131, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 561, x: cx - 170, y: cy, t: 160, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 562, x: cx + 170, y: cy, t: 161, width: 72.9, height: 72.9 },
+    { type: 'up', pointerType: 'touch', pointerId: 561, x: cx - 170, y: cy, t: 280, width: 72.9, height: 72.9 },
+    { type: 'up', pointerType: 'touch', pointerId: 562, x: cx + 170, y: cy, t: 281, width: 72.9, height: 72.9 },
+    { type: 'up', pointerType: 'touch', pointerId: 560, x: cx + 180, y: cy + 100, t: 320, width: 104.2, height: 104.2 },
+  ]);
+  await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
+});
+
+test('[GEST-1][TXT-1] HF4c rank 4: 2-finger pinch on a focused text box zooms without disturbing caret or selection', async ({
+  page,
+}) => {
+  await openEditor(page, 2);
+  const vp = canvas(page);
+  const box = (await vp.boundingBox())!;
+  const cx = Math.round(box.width / 2);
+  const cy = Math.round(box.height / 2);
+
+  await selectTextTool(page);
+  const editable = await insertBoxAt(page, cx, cy);
+  await editable.type('Pinch over focused text');
+  const edBox = (await editable.boundingBox())!;
+
+  // Record DOM selection (caret offset & collapsed state) before the pinch.
+  const readSelection = () =>
+    page.evaluate(() => {
+      const sel = globalThis.getSelection();
+      return {
+        isCollapsed: sel?.isCollapsed ?? null,
+        anchorOffset: sel?.anchorOffset ?? null,
+        focusOffset: sel?.focusOffset ?? null,
+        text: sel?.toString() ?? '',
+      };
+    });
+  const selBefore = await readSelection();
+
+  // 1-finger tap inside focused text box stays native (no camera movement).
+  const z0 = (await view(page)).zoom;
+  const top0 = (await view(page)).topPt;
+  await pointerSequence(editable, [
+    { type: 'down', pointerType: 'touch', pointerId: 601, x: edBox.width / 2, y: edBox.height / 2, t: 0, width: 62.5, height: 62.5 },
+    { type: 'move', pointerType: 'touch', pointerId: 601, x: edBox.width / 2 + 24, y: edBox.height / 2, t: 20, width: 62.5, height: 62.5 },
+    { type: 'up', pointerType: 'touch', pointerId: 601, x: edBox.width / 2 + 24, y: edBox.height / 2, t: 50, width: 62.5, height: 62.5 },
+  ]);
+  await page.waitForTimeout(180);
+  expect((await view(page)).topPt).toBeCloseTo(top0, 1);
+  expect((await view(page)).zoom).toBeCloseTo(z0, 3);
+
+  // 2-finger pinch starting inside the focused text box zooms without changing caret/selection.
+  await fingerPinchTimed(editable, {
+    center: { x: edBox.width / 2, y: edBox.height / 2 },
+    startDistance: 40,
+    endDistance: 160,
+    steps: 5,
+    stepMs: 16,
+    restMs: 120,
+    widths: [62.5, 72.9, 83.4],
+    basePointerId: 610,
+  });
+  await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
+  expect(await readSelection()).toEqual(selBefore);
+
+  await invoke(page, 'tool.select:ballpoint');
+});
+
+test('[GEST-1] HF4c rank 6: staggered 2-finger tap (60 ms stagger) fires undo2 instead of tap1', async ({
+  page,
+}) => {
+  await openEditor(page, 2);
+  const vp = canvas(page);
+  const box = (await vp.boundingBox())!;
+  const cx = Math.round(box.width / 2);
+  const cy = Math.round(box.height / 2);
+
+  await penLine(page, cy - 60);
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  await page.waitForTimeout(400);
+
+  // Real-time stagger: finger 2 lands at +60 ms (after finger 1's 50 ms grazing buffer, within 75 ms arrival),
+  // and finger 1 lifts at 85 ms before finger 2's grazing buffer ends at 110 ms.
+  await vp.evaluate(
+    async (el, { x, y }) => {
+      const g = globalThis as unknown as {
+        PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
+        performance: { now(): number };
+      };
+      const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+      const base = g.performance.now();
+      const dispatch = (
+        type: string,
+        id: number,
+        px: number,
+        py: number,
+        primary: boolean,
+        offsetMs: number,
+      ) => {
+        const ev = new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: id,
+          pointerType: 'touch',
+          isPrimary: primary,
+          clientX: px,
+          clientY: py,
+          width: 62.5,
+          height: 62.5,
+          pressure: type === 'pointerup' ? 0 : 0.5,
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+        });
+        Object.defineProperty(ev, 'timeStamp', { value: base + offsetMs });
+        targetEl.dispatchEvent(ev);
+      };
+      const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+      dispatch('pointerdown', 701, x - 45, y, true, 0);
+      await wait(60);
+      dispatch('pointerdown', 702, x + 45, y, false, 60);
+      await wait(25);
+      dispatch('pointerup', 701, x - 45, y, true, 85);
+      await wait(40);
+      dispatch('pointerup', 702, x + 45, y, false, 120);
+    },
+    { x: box.x + cx, y: box.y + cy },
+  );
+
+  await expect.poll(() => strokeCount(page)).toBe(0);
+  expect((await lastGesture(page))?.kind).toBe('undo2');
+});
