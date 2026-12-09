@@ -566,13 +566,7 @@ export function CropOverlay({ engine }: { readonly engine: Engine }): JSX.Elemen
 
   // Exit crop mode if a selection (e.g. ⌘A) becomes non-empty or the active page changes (KNOWN_ISSUES:261).
   useEffect(() => {
-    if (
-      controller === null ||
-      croppingPageId === null ||
-      typeof (engine as Partial<Engine>).subscribe !== 'function'
-    ) {
-      return;
-    }
+    if (controller === null || croppingPageId === null) return;
     const check = (): void => {
       const sel = engine.getSnapshot('selection');
       const pg = engine.getSnapshot('page');

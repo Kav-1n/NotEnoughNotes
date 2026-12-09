@@ -20,6 +20,39 @@ const SESSION: CropSessionState = {
   handle: null,
 };
 
+function makeMockEngine() {
+  const listeners = new Map<string, Set<() => void>>();
+  let selectionSnap = { empty: true };
+  const pageSnap = { pageId: 'p1', index: 0, total: 1 };
+  const engine = {
+    subscribe(topic: string, cb: () => void) {
+      let set = listeners.get(topic);
+      if (!set) {
+        set = new Set();
+        listeners.set(topic, set);
+      }
+      set.add(cb);
+      return () => {
+        set.delete(cb);
+      };
+    },
+    getSnapshot(topic: string) {
+      if (topic === 'selection') return selectionSnap;
+      if (topic === 'page') return pageSnap;
+      return {};
+    },
+  } as unknown as Engine;
+  return {
+    engine,
+    emitSelection: (empty: boolean): void => {
+      selectionSnap = { empty };
+      listeners.get('selection')?.forEach((cb) => {
+        cb();
+      });
+    },
+  };
+}
+
 function setup(session: CropSessionState | null = SESSION) {
   const state = createImagesState(() => undefined);
   const calls = {
@@ -43,11 +76,11 @@ function setup(session: CropSessionState | null = SESSION) {
     listImages: () => null,
     ...calls,
   };
-  const engine = {} as Engine;
+  const { engine, emitSelection } = makeMockEngine();
   bindImages(engine, state, controller);
   if (session !== null) state.set({ cropping: session });
   const view = render(<CropOverlay engine={engine} />);
-  return { state, calls, view, engine };
+  return { state, calls, view, engine, emitSelection };
 }
 
 function pointer(
@@ -104,6 +137,14 @@ describe('CropOverlay', () => {
     expect(calls.reset).toHaveBeenCalledOnce();
     expect(calls.cancel).toHaveBeenCalledOnce();
     expect(calls.commit).toHaveBeenCalledOnce();
+  });
+
+  it('exits crop mode when the selection becomes non-empty', () => {
+    const { calls, emitSelection } = setup();
+    act(() => {
+      emitSelection(false);
+    });
+    expect(calls.cancel).toHaveBeenCalledOnce();
   });
 
   it('Escape cancels and Enter commits; both are ignored when an overlay is open or the key was handled', () => {
@@ -273,7 +314,7 @@ describe('CropOverlay', () => {
 
   it('stays hidden when the page point has no client position', () => {
     const state = createImagesState(() => undefined);
-    const engine = {} as Engine;
+    const { engine } = makeMockEngine();
     bindImages(engine, state, {
       state,
       toClient: () => null,
