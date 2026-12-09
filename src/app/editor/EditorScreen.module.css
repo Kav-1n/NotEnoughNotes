@@ -31,7 +31,7 @@
 .banners {
   position: absolute;
   inset-inline: var(--space-5);
-  inset-block-end: var(--space-5);
+  inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2));
   z-index: var(--z-toolbar);
 }
 
