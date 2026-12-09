@@ -73,12 +73,21 @@ interface GraphicsState {
   gs: string;
   dash: string;
   cap: number;
+  join: number;
 }
 
 /** An operator list with a graphics-state cache; `save`/`restore` keep the cache in step with `q`/`Q`. */
 export class ContentWriter {
   private readonly parts: string[] = [];
-  private state: GraphicsState = { fill: '', stroke: '', lineWidth: 1, gs: '', dash: '', cap: 0 };
+  private state: GraphicsState = {
+    fill: '',
+    stroke: '',
+    lineWidth: 1,
+    gs: '',
+    dash: '',
+    cap: 0,
+    join: 0,
+  };
   private readonly stack: GraphicsState[] = [];
 
   op(text: string): void {
@@ -130,6 +139,13 @@ export class ContentWriter {
     if (this.state.cap === cap) return;
     this.state.cap = cap;
     this.parts.push(`${String(cap)} J`);
+  }
+
+  /** Line join (`j`): 0 miter (the PDF default), 1 round, 2 bevel. */
+  lineJoin(join: 0 | 1 | 2): void {
+    if (this.state.join === join) return;
+    this.state.join = join;
+    this.parts.push(`${String(join)} j`);
   }
 
   get length(): number {

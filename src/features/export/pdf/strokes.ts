@@ -1,8 +1,10 @@
 /**
  * Ink in the export (B7 item 9, ADR-0005 §3, INK-3): highlighters (tool 4) drawn opaque inside one isolated
  * transparency group per page that is painted with the tone's blend and opacity (`highlighterComposite`), then every
- * other stroke in z order as its own nonzero fill (opposite windings of two strokes must never cancel). Pencil exports
- * as a solid soft stroke, its outline's body contours without the grain holes (owner decision R9, 2026-12-09);
+ * other stroke in z order as its own paint (opposite windings of two strokes must never cancel). The constant-width
+ * pens, the fineliner and the highlighter, are stroked centrelines (`S`) where the centreline matches the engine's
+ * outline (B7f, `strokeCentreline`); every other stroke is its outline as a nonzero fill (`f`). Pencil exports as a
+ * solid soft stroke, its outline's body contours without the grain holes (owner decision R9, 2026-12-09);
  * `pencilGrain` writes the full outline with the holes (kept for later, no UI). Tape keeps its stored alpha; both
  * resolve as role `'pen'`. Strokes that do not decode or fail `canRender` are skipped and counted (`D3`). Worker code.
  */
@@ -18,6 +20,7 @@ import {
   type StrokeData,
 } from '@/ink';
 import type { ExportColor, ExportPagePlan, ExportStyle } from '../protocol';
+import { strokeCentreline, type Centreline } from './centreline';
 import { ContentWriter } from './content';
 import { writeOutlinePath } from './paths';
 
@@ -101,6 +104,40 @@ function strokePath(stroke: StrokeData, bodyOnly = true): string[] {
   return parts;
 }
 
+/** How a stroke is painted: its centreline stroked, or its outline filled. */
+type StrokePaint =
+  | { readonly kind: 'line'; readonly line: Centreline }
+  | { readonly kind: 'outline'; readonly parts: readonly string[] };
+
+/** The stroke's paint, or null when it draws nothing. */
+function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
+  let line: Centreline | null = null;
+  try {
+    line = strokeCentreline(stroke);
+  } catch {
+    // The outline below is the fallback for anything the centreline cannot take.
+  }
+  if (line !== null) return { kind: 'line', line };
+  const parts = strokePath(stroke, bodyOnly);
+  return parts.length === 0 ? null : { kind: 'outline', parts };
+}
+
+/** Writes the paint in `rgb`: `S` with the line's width, cap and a round join, or `f`. */
+function writePaint(w: ContentWriter, paint: StrokePaint, rgb: string): void {
+  if (paint.kind === 'line') {
+    w.stroke(rgb);
+    w.lineWidth(paint.line.lineWidth);
+    w.lineCap(paint.line.cap);
+    w.lineJoin(1);
+    for (const p of paint.line.parts) w.op(p);
+    w.op('S');
+    return;
+  }
+  w.fill(rgb);
+  for (const p of paint.parts) w.op(p);
+  w.op('f');
+}
+
 export interface InkNames {
   /** ExtGState name for opacity `alpha`. */
   alpha(alpha: number): string;
@@ -118,11 +155,9 @@ export function highlighterGroupContent(
   const w = new ContentWriter();
   for (const stroke of strokes) {
     if (stroke.tool !== TOOL.highlighter) continue;
-    const parts = strokePath(stroke);
-    if (parts.length === 0) continue;
-    w.fill(exportInk(stroke, page.tone, page.darkPaperHex, style).rgb);
-    for (const p of parts) w.op(p);
-    w.op('f');
+    const paint = strokePaint(stroke, true);
+    if (paint === null) continue;
+    writePaint(w, paint, exportInk(stroke, page.tone, page.darkPaperHex, style).rgb);
   }
   return w.length === 0 ? null : w.bytes();
 }
@@ -136,7 +171,7 @@ export function highlighterBlend(
   return { mode: spec.blend === 'screen' ? 'Screen' : 'Multiply', alpha: spec.alpha };
 }
 
-/** Writes every non-highlighter stroke into `w` in z order, each as its own fill. */
+/** Writes every non-highlighter stroke into `w` in z order, each as its own paint. */
 export function writePens(
   w: ContentWriter,
   strokes: readonly StrokeData[],
@@ -148,12 +183,10 @@ export function writePens(
   const bodyOnly = options.pencilGrain !== true;
   for (const stroke of strokes) {
     if (stroke.tool === TOOL.highlighter) continue;
-    const parts = strokePath(stroke, bodyOnly);
-    if (parts.length === 0) continue;
+    const paint = strokePaint(stroke, bodyOnly);
+    if (paint === null) continue;
     const ink = exportInk(stroke, page.tone, page.darkPaperHex, style);
     w.gs(names.alpha(ink.alpha));
-    w.fill(ink.rgb);
-    for (const p of parts) w.op(p);
-    w.op('f');
+    writePaint(w, paint, ink.rgb);
   }
 }
