@@ -108,10 +108,33 @@ async function sweepSchemes(
   await settleTransitions(page);
 }
 
+async function walkFocusAllModes(
+  page: Page,
+  opts: Parameters<typeof expectFocusNotObscured>[1],
+): Promise<void> {
+  await setColorScheme(page, 'light');
+  await page.emulateMedia({ contrast: 'no-preference' });
+  await settleTransitions(page);
+  await expectFocusNotObscured(page, opts);
+
+  await setColorScheme(page, 'dark');
+  await settleTransitions(page);
+  await expectFocusNotObscured(page, opts);
+
+  await page.emulateMedia({ contrast: 'more' });
+  await settleTransitions(page);
+  await expectFocusNotObscured(page, opts);
+
+  await page.emulateMedia({ contrast: 'no-preference' });
+  await setColorScheme(page, 'light');
+  await settleTransitions(page);
+}
+
 test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () => {
-  test('[APP-1] @layout Library routes and overlays pass axe, R10 geometry, and focus-not-obscured in light and dark', async ({
+  test('[APP-1] @layout Library routes, Trash dialogs, SafetyBanner & overlays pass axe, R10 geometry, focus-not-obscured and focus-visible in light, dark and high contrast', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    const isCompactProject = testInfo.project.name === 'webkit-slim';
     const { folderId, tagId } = await seedLibraryWorld(page);
     const routes = [
       './#/',
@@ -125,22 +148,55 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     for (const route of routes) {
       await page.goto(route);
       await waitForAppReady(page);
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
       await sweepSchemes(page, async () => {
         await expectNoAxeViolations(page);
         await expectGeometryPass(page);
       });
     }
 
-    // Return to All notebooks: check focus-not-obscured and NewNotebookSheet autoFocus return (KNOWN_ISSUES:307).
+    // Issue 6: Trash dialogs ("Delete now" and "Empty Trash") in light & dark
+    const trashedOptions = page
+      .getByRole('button', { name: /Options for Old Scratchpad/i })
+      .first();
+    if (await trashedOptions.isVisible()) {
+      await trashedOptions.click();
+      const deleteNowItem = page.getByRole('menuitem', { name: /Delete now/i });
+      await expect(deleteNowItem).toBeVisible();
+      await deleteNowItem.click();
+      const deleteDlg = page.getByRole('alertdialog');
+      await expect(deleteDlg).toBeVisible();
+      await sweepSchemes(page, async () => {
+        await expectNoAxeViolations(page);
+      });
+      await page.keyboard.press('Escape');
+      await expect(deleteDlg).toHaveCount(0);
+    }
+    const emptyTrashBtn = page.getByRole('button', { name: /Empty Trash/i }).first();
+    if (await emptyTrashBtn.isVisible()) {
+      await emptyTrashBtn.click();
+      const emptyDlg = page.getByRole('alertdialog');
+      await expect(emptyDlg).toBeVisible();
+      await sweepSchemes(page, async () => {
+        await expectNoAxeViolations(page);
+      });
+      await page.keyboard.press('Escape');
+      await expect(emptyDlg).toHaveCount(0);
+    }
+
+    // Return to All notebooks: check focus-not-obscured & focus-visible in light, dark & HC (Issues 4 & 5)
     await page.goto('./#/');
     await waitForAppReady(page);
-    await expectFocusNotObscured(page, { maxSteps: 18 });
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await walkFocusAllModes(page, { maxSteps: 45, minStops: isCompactProject ? 4 : 10 });
 
     const newBtn = page.getByRole('button', { name: 'New', exact: true }).first();
     await newBtn.focus();
     await newBtn.click();
     await expect(page.getByRole('menuitem', { name: 'New notebook' })).toBeVisible();
-    await expectNoAxeViolations(page);
+    await sweepSchemes(page, async () => {
+      await expectNoAxeViolations(page);
+    });
 
     await page.getByRole('menuitem', { name: 'New notebook' }).click();
     const sheet = page.getByRole('dialog', { name: 'New notebook' });
@@ -149,7 +205,7 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
       await expectNoAxeViolations(page);
       await expectGeometryPass(page);
     });
-    await expectFocusNotObscured(page, { maxSteps: 12 });
+    await expectFocusNotObscured(page, { maxSteps: 20, minStops: 4 });
 
     // Escape closes the autoFocus sheet and returns focus outside document.body (KNOWN_ISSUES:307).
     await page.keyboard.press('Escape');
@@ -160,20 +216,36 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
           .activeElement?.tagName ?? '',
     );
     expect(activeTag).not.toBe('BODY');
+
+    // Issue 6: live SafetyBanner (PWA update banner) inside Notifications landmark in light & dark
+    await page.evaluate(() => {
+      (
+        globalThis as unknown as { __nen?: { pwa?: { needRefresh(): void } } }
+      ).__nen?.pwa?.needRefresh();
+    });
+    const notifications = page.getByRole('region', { name: 'Notifications' });
+    await expect(notifications.getByRole('button').first()).toBeVisible();
+    await sweepSchemes(page, async () => {
+      await expectNoAxeViolations(page);
+    });
   });
 
-  test('[TOOL-1][PAGE-1] @layout Editor resting chrome, tool options, More menu, Elements popover, Page Navigator & Find bar pass axe, geometry & focus-not-obscured', async ({
+  test('[TOOL-1][PAGE-1] @layout Editor resting chrome, tool options, More menu, Elements popover, Page Navigator & Find bar pass axe, geometry, focus-not-obscured & focus-visible', async ({
     page,
   }, testInfo) => {
     await openNotebook(page, 2);
     const isCompactProject = testInfo.project.name === 'webkit-slim';
 
-    // 1. Resting editor in light & dark + focus-not-obscured
+    // A7: overlay landmark is absent at rest when no overlay is open
+    await expect(page.getByRole('region', { name: 'Additional options' })).toHaveCount(0);
+
+    // 1. Resting editor in light & dark + focus-not-obscured & focus-visible (light, dark, HC)
+    await expect(page.getByRole('button', { name: 'Pen', exact: true }).first()).toBeVisible();
     await sweepSchemes(page, async () => {
       await expectNoAxeViolations(page);
       await expectGeometryPass(page);
     });
-    await expectFocusNotObscured(page, { maxSteps: 16 });
+    await walkFocusAllModes(page, { maxSteps: 30, minStops: isCompactProject ? 3 : 6 });
     // Clear SkipLink focus so the top toolbar returns to its resting position before clicking Pen.
     await page.locator('#nen-main').focus();
     await settleTransitions(page);
@@ -292,6 +364,7 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     expect(await invokeAction(page, 'menu.context', undefined, 'menu', menuAt)).toBe(true);
     const canvasMenu = page.getByRole('menu', { name: 'Canvas menu', exact: true });
     await expect(canvasMenu).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Additional options' })).toHaveCount(1);
     await sweepSchemes(page, async () => {
       await expectNoAxeViolations(page);
       if (!isCompactProject) {
@@ -326,6 +399,11 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     await selBar.getByRole('button', { name: 'More selection actions', exact: true }).click();
     const selMoreMenu = page.getByRole('menu', { name: 'More selection actions', exact: true });
     await expect(selMoreMenu).toBeVisible();
+    // A7: SelectionMoreMenu stepper group is named "Size" (not "Additional options")
+    await expect(page.getByRole('group', { name: 'Size', exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Additional options', exact: true })).toHaveCount(
+      0,
+    );
     await sweepSchemes(page, async () => {
       await expectNoAxeViolations(page);
       if (!isCompactProject) {
@@ -337,9 +415,10 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     await page.keyboard.press('Escape');
   });
 
-  test('[SET-1][ONB-1] @layout Settings (all 8 sections) pass axe, geometry & focus-not-obscured in light and dark', async ({
+  test('[SET-1] @layout Settings (all 8 sections) pass axe, geometry, focus-not-obscured & focus-visible in light, dark and high contrast', async ({
     page,
   }, testInfo) => {
+    const isCompactProject = testInfo.project.name === 'webkit-slim';
     const sections = [
       'general',
       'pencil',
@@ -353,12 +432,19 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
 
     await page.goto('./#/settings/general');
     await waitForAppReady(page);
-    await expectFocusNotObscured(page, { maxSteps: 16 });
+    // Issue 5: wait for Settings content (lazy General section or compact nav list) before walking focus
+    if (isCompactProject) {
+      await expect(page.getByTestId('settings-nav-general')).toBeVisible();
+    } else {
+      await expect(page.getByRole('heading', { name: 'General', level: 2 })).toBeVisible();
+      await expect(page.getByRole('radiogroup', { name: 'Appearance' })).toBeVisible();
+    }
+    await walkFocusAllModes(page, { maxSteps: 45, minStops: isCompactProject ? 6 : 10 });
 
     for (const section of sections) {
       await page.goto(`./#/settings/${section}`);
       await waitForAppReady(page);
-      if (section === 'general' && testInfo.project.name === 'webkit-slim') {
+      if (section === 'general' && isCompactProject) {
         const navGeneral = page.getByTestId('settings-nav-general');
         await expect(navGeneral).toBeVisible();
         await navGeneral.click();
@@ -386,9 +472,74 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         await backBtn.click();
         await expect(page.getByTestId('settings-nav-general')).toBeVisible();
       }
+      if (section === 'pencil' && isCompactProject) {
+        const navPencil = page.getByTestId('settings-nav-pencil');
+        if (await navPencil.isVisible()) {
+          await navPencil.click();
+        }
+        // Issue 10 residual: at 320 pt, "Scroll (recommended)" wraps cleanly with 0 px overflow and no overlap with "Draw"
+        const scrollSeg = page.getByRole('radio', { name: 'Scroll (recommended)' });
+        const drawSeg = page.getByRole('radio', { name: 'Draw', exact: true });
+        await expect(scrollSeg).toBeVisible();
+        await expect(drawSeg).toBeVisible();
+        for (const scheme of SCHEMES) {
+          await setColorScheme(page, scheme);
+          await settleTransitions(page);
+          const segOverflow = await scrollSeg.evaluate((rawEl) => {
+            const el = rawEl as unknown as {
+              readonly scrollWidth: number;
+              readonly clientWidth: number;
+            };
+            return el.scrollWidth - el.clientWidth;
+          });
+          expect(segOverflow).toBeLessThanOrEqual(1);
+          const scrollBox = await scrollSeg.boundingBox();
+          const drawBox = await drawSeg.boundingBox();
+          expect(scrollBox).not.toBeNull();
+          expect(drawBox).not.toBeNull();
+          if (scrollBox && drawBox) {
+            expect(scrollBox.x + scrollBox.width).toBeLessThanOrEqual(drawBox.x + 0.5);
+          }
+          if (process.env.Q2B_SHOTS === '1') {
+            const dir = path.resolve(process.cwd(), '.shots/Q2b');
+            fs.mkdirSync(dir, { recursive: true });
+            await page.screenshot({
+              path: path.join(dir, `settings-pencil-320-${scheme}.png`),
+            });
+          }
+        }
+        await setColorScheme(page, 'light');
+        await settleTransitions(page);
+        await page.getByTestId('settings-stack-back').click();
+        await expect(page.getByTestId('settings-nav-pencil')).toBeVisible();
+      }
       await sweepSchemes(page, async () => {
         await expectNoAxeViolations(page);
         await expectGeometryPass(page);
+      });
+    }
+  });
+
+  test('[ONB-1][SYNC-3] Welcome notebook, SafetyBanner variants & Sync status surfaces pass axe in light and dark', async ({
+    page,
+  }) => {
+    // 1. ONB-1: reopen Welcome notebook via Settings -> Help
+    await page.goto('./#/settings/help');
+    await waitForAppReady(page);
+    const reopenBtn = page.getByRole('button', { name: /Open Welcome notebook|Reopen Welcome/i });
+    await expect(reopenBtn).toBeVisible();
+    await reopenBtn.click();
+    await expect(page.locator('.viewport')).toBeVisible();
+    await sweepSchemes(page, async () => {
+      await expectNoAxeViolations(page);
+    });
+
+    // 2. SafetyBanner variants & Sync surfaces via gallery fixtures
+    for (const fixture of ['status', 'sync'] as const) {
+      await page.goto(`./#/gallery?fixture=${fixture}`);
+      await waitForAppReady(page);
+      await sweepSchemes(page, async () => {
+        await expectNoAxeViolations(page);
       });
     }
   });

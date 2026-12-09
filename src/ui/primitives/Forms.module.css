@@ -52,6 +52,15 @@
   cursor: default;
 }
 
+@media (max-width: 400px) {
+  .segBtn {
+    white-space: normal;
+    text-align: center;
+    padding-block: var(--space-1-5);
+    padding-inline: var(--space-2);
+  }
+}
+
 /* Switch */
 .switchBtn {
   min-width: 52px;
