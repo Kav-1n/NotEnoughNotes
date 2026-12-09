@@ -511,6 +511,7 @@ export function ElementsPopover({
       anchorRect={anchorRect}
       hand={hand}
       compact={compact}
+      width={340}
       showHeader={false}
       className={styles.popover ?? ''}
     >
