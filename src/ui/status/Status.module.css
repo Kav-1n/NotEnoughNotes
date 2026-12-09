@@ -139,7 +139,7 @@
   min-width: var(--size-touch-min);
   min-height: var(--size-touch-min);
   padding: var(--space-0);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   border: 1.5px solid transparent;
   display: inline-grid;
   place-items: center;

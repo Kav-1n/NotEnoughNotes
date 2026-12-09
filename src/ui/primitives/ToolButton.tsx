@@ -32,6 +32,7 @@ export function ToolButton({
   const classes = [
     styles.iconBtn,
     selected === true ? styles.selected : '',
+    selected === true ? styles.toolSelected : '',
     accentSubtle ? styles.accentSubtle : '',
     className ?? '',
   ]

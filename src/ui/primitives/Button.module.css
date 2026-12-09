@@ -101,7 +101,7 @@
   min-height: var(--size-touch-min);
   padding: var(--space-0);
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--icon-primary);
   display: inline-grid;
@@ -121,6 +121,7 @@
 
 .iconBtn:active:not(:disabled, [aria-disabled='true']) {
   transform: scale(0.95);
+  background: var(--bg-pressed);
 }
 
 .iconBtnSubtle {
@@ -141,6 +142,23 @@
   background: var(--bg-selected);
   color: var(--icon-accent-active);
   border-color: var(--border-accent);
+}
+
+.toolSelected {
+  background: var(--accent-solid);
+  color: var(--icon-on-accent);
+  border-color: transparent;
+}
+
+.toolSelected:hover:not(:disabled, [aria-disabled='true']),
+.toolSelected:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--accent-solid-hover);
+  color: var(--icon-on-accent);
+}
+
+.toolSelected .inkBar,
+.toolSelected .badgeDot {
+  box-shadow: 0 0 0 1.5px var(--icon-on-accent);
 }
 
 .accentSubtle {
@@ -190,7 +208,8 @@
   .danger,
   .dangerSolid,
   .iconBtnSubtle,
-  .selected {
+  .selected,
+  .toolSelected {
     border: 2px solid var(--glass-hc-border);
   }
 }
@@ -200,7 +219,8 @@
 :root[data-contrast='more'] .danger,
 :root[data-contrast='more'] .dangerSolid,
 :root[data-contrast='more'] .iconBtnSubtle,
-:root[data-contrast='more'] .selected {
+:root[data-contrast='more'] .selected,
+:root[data-contrast='more'] .toolSelected {
   border: 2px solid var(--glass-hc-border);
 }
 
