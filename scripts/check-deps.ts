@@ -404,6 +404,205 @@ export function auditDependencies(
   };
 }
 
+// region S1: licence-notice parity (PRD §10, ADR-0007 §8, B13 `licenses.json`)
+export interface LicenceNoticePackage {
+  readonly name: string;
+  readonly version: string;
+  readonly license: string;
+}
+
+/**
+ * An npm row of `THIRD_PARTY_LICENSES.md` (§1 runtime packages, §2 fonts): the first cell is exactly one backticked
+ * package name and the second exactly one backticked version. Asset rows (§3 to §5) start with prose, so they never
+ * match.
+ */
+const NOTICE_ROW_RE =
+  /^\|[ \t]*`((?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*)`[ \t]*\|[ \t]*`([^`|\r\n]+)`[ \t]*\|[ \t]*([^|\r\n]*?)[ \t]*\|/gm;
+
+/** The npm package rows of `THIRD_PARTY_LICENSES.md`, in file order. */
+export function parseLicenceNoticeRows(markdown: string): LicenceNoticePackage[] {
+  return [...markdown.matchAll(NOTICE_ROW_RE)].map((m) => ({
+    name: m[1] ?? '',
+    version: m[2] ?? '',
+    license: m[3] ?? '',
+  }));
+}
+
+export interface LicenceNoticeInputs {
+  /** `package.json` `dependencies`, each with its installed version and `license` field. */
+  readonly directProduction: readonly LicenceNoticePackage[];
+  /** The text of `THIRD_PARTY_LICENSES.md`. */
+  readonly noticesMarkdown: string;
+  /** The parsed `src/app/settings/licenses.json` (B13's in-app licence list). */
+  readonly licensesJson: unknown;
+  /** The parsed `scripts/models.lock.json` (B10's opt-in model and ONNX Runtime pin). */
+  readonly modelsLock: unknown;
+}
+
+function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function licensesJsonPackages(licensesJson: unknown): LicenceNoticePackage[] | null {
+  const packages = asRecord(licensesJson)?.packages;
+  if (!Array.isArray(packages)) return null;
+  const out: LicenceNoticePackage[] = [];
+  for (const entry of packages) {
+    const rec = asRecord(entry);
+    const name = asString(rec?.name);
+    const version = asString(rec?.version);
+    const license = asString(rec?.license);
+    if (name === null || version === null || license === null) return null;
+    out.push({ name, version, license });
+  }
+  return out;
+}
+
+/** Checks the `THIRD_PARTY_LICENSES.md` §5 notice for the opt-in model and ONNX Runtime files. */
+function auditModelNotice(markdown: string, modelsLock: unknown): string[] {
+  const lock = asRecord(modelsLock);
+  const model = asRecord(lock?.model);
+  const ort = asRecord(lock?.ort);
+  const repo = asString(model?.repo);
+  const revision = asString(model?.revision);
+  const ortVersion = asString(ort?.version);
+  if (model === null || ort === null || repo === null || revision === null || ortVersion === null) {
+    return ['scripts/models.lock.json: missing model.repo, model.revision or ort.version (S1).'];
+  }
+  const errors: string[] = [];
+  const files = [
+    ...(Array.isArray(model.files) ? model.files : []).map((f) => asString(asRecord(f)?.path)),
+    ...(Array.isArray(ort.files) ? ort.files : []).map((f) => asString(asRecord(f)?.name)),
+  ];
+  const needles = [repo, revision, `\`${ortVersion}\``, ...files];
+  for (const needle of needles) {
+    if (needle === null) {
+      errors.push(
+        'scripts/models.lock.json: a model or ONNX Runtime file has no path or name (S1).',
+      );
+    } else if (!markdown.includes(needle)) {
+      errors.push(
+        `THIRD_PARTY_LICENSES.md §5 does not name "${needle}" from scripts/models.lock.json (S1, ADR-0005 §6).`,
+      );
+    }
+  }
+  const licences = [
+    model.license,
+    ort.license,
+    ...[model.files, ort.files].flatMap((list) =>
+      (Array.isArray(list) ? list : []).map((f) => asRecord(f)?.license),
+    ),
+  ];
+  for (const license of licences) {
+    const id = asString(license);
+    if (id === null || !evaluateSpdxExpression(id, RUNTIME_ALLOWED_LICENSES)) {
+      errors.push(
+        `scripts/models.lock.json: licence "${String(license)}" is not on the ADR-0007 §8 runtime allowlist (S1).`,
+      );
+    }
+  }
+  return errors;
+}
+
+/**
+ * S1 (PRD §10, ADR-0007 §8): the licence notices match what ships. Every direct production dependency has exactly one
+ * npm row in `THIRD_PARTY_LICENSES.md` with its installed version and licence; every npm row names a direct
+ * production dependency (no stale rows); every row's package, version and licence appear in B13's
+ * `src/app/settings/licenses.json` (the in-app list, which `npm run gen:licenses` regenerates from the lockfile); and
+ * the §5 opt-in model notice names the repo, revision, files and ONNX Runtime version pinned in
+ * `scripts/models.lock.json`, all under allowlisted licences.
+ */
+export function auditLicenceNotices(inputs: LicenceNoticeInputs): string[] {
+  const errors: string[] = [];
+  const rows = parseLicenceNoticeRows(inputs.noticesMarkdown);
+  const rowsByName = new Map<string, LicenceNoticePackage[]>();
+  for (const row of rows) rowsByName.set(row.name, [...(rowsByName.get(row.name) ?? []), row]);
+  const direct = new Map(inputs.directProduction.map((p) => [p.name, p]));
+
+  for (const dep of inputs.directProduction) {
+    const found = rowsByName.get(dep.name) ?? [];
+    if (found.length === 0) {
+      errors.push(
+        `THIRD_PARTY_LICENSES.md has no row for the production dependency "${dep.name}@${dep.version}" (S1, ADR-0007 §8).`,
+      );
+      continue;
+    }
+    for (const row of found) {
+      if (row.version !== dep.version) {
+        errors.push(
+          `THIRD_PARTY_LICENSES.md lists "${dep.name}" at ${row.version}, but ${dep.version} is installed (S1).`,
+        );
+      }
+      if (row.license !== dep.license) {
+        errors.push(
+          `THIRD_PARTY_LICENSES.md lists "${dep.name}" under "${row.license}", but its package.json says "${dep.license}" (S1).`,
+        );
+      }
+    }
+  }
+  for (const [name, found] of rowsByName) {
+    if (found.length > 1) {
+      errors.push(`THIRD_PARTY_LICENSES.md has ${String(found.length)} rows for "${name}" (S1).`);
+    }
+    if (!direct.has(name)) {
+      errors.push(
+        `THIRD_PARTY_LICENSES.md has a row for "${name}", which is not a production dependency in package.json (S1).`,
+      );
+    }
+  }
+
+  const inApp = licensesJsonPackages(inputs.licensesJson);
+  if (inApp === null) {
+    errors.push(
+      'src/app/settings/licenses.json: not a { packages: [{ name, version, license }] } list; run `npm run gen:licenses` (S1).',
+    );
+  } else {
+    const inAppIds = new Set(inApp.map((p) => `${p.name}@${p.version}\u0000${p.license}`));
+    for (const row of rows) {
+      if (!inAppIds.has(`${row.name}@${row.version}\u0000${row.license}`)) {
+        errors.push(
+          `src/app/settings/licenses.json lacks "${row.name}@${row.version}" (${row.license}) from THIRD_PARTY_LICENSES.md; run \`npm run gen:licenses\` (S1).`,
+        );
+      }
+    }
+  }
+
+  errors.push(...auditModelNotice(inputs.noticesMarkdown, inputs.modelsLock));
+  return errors;
+}
+
+/** Reads the inputs of {@link auditLicenceNotices} from the repository and its installed `node_modules`. */
+export function loadLicenceNoticeInputs(rootDir: string = ROOT_DIR): LicenceNoticeInputs {
+  const readJson = (rel: string): unknown =>
+    JSON.parse(fs.readFileSync(path.join(rootDir, rel), 'utf-8')) as unknown;
+  const dependencies = asRecord(asRecord(readJson('package.json'))?.dependencies) ?? {};
+  const directProduction = Object.keys(dependencies)
+    .sort()
+    .map((name) => {
+      const pkgJsonPath = path.join(rootDir, 'node_modules', name, 'package.json');
+      if (!fs.existsSync(pkgJsonPath)) return { name, version: 'MISSING', license: 'UNKNOWN' };
+      const installed = asRecord(JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as unknown);
+      return {
+        name,
+        version: asString(installed?.version) ?? 'UNKNOWN',
+        license: extractLicenseFromPackageJson(pkgJsonPath),
+      };
+    });
+  return {
+    directProduction,
+    noticesMarkdown: fs.readFileSync(path.join(rootDir, 'THIRD_PARTY_LICENSES.md'), 'utf-8'),
+    licensesJson: readJson(path.join('src', 'app', 'settings', 'licenses.json')),
+    modelsLock: readJson(path.join('scripts', 'models.lock.json')),
+  };
+}
+// endregion S1
+
 interface NpmLsNode {
   version?: string;
   dependencies?: Record<string, NpmLsNode>;
@@ -539,12 +738,14 @@ function runCli(): void {
   ) as LicenceExceptionsFile;
 
   const result = auditDependencies(packages, exceptionsFile.exceptions);
+  const noticeInputs = loadLicenceNoticeInputs(ROOT_DIR); // S1
+  const noticeErrors = auditLicenceNotices(noticeInputs); // S1
   for (const warn of result.warnings) {
     process.stderr.write(`WARN: ${warn}\n`);
   }
-  if (!result.ok) {
+  if (!result.ok || noticeErrors.length > 0) {
     process.stderr.write('check:deps FAILED:\n');
-    for (const err of result.errors) {
+    for (const err of [...result.errors, ...noticeErrors]) {
       process.stderr.write(`  - ${err}\n`);
     }
     process.exit(1);
@@ -555,7 +756,7 @@ function runCli(): void {
     .join(', ');
 
   process.stdout.write(
-    `check:deps passed (${String(packages.length)} packages verified, ${String(prodMap.size)} runtime; singletons: ${singletonSummary}).\n`,
+    `check:deps passed (${String(packages.length)} packages verified, ${String(prodMap.size)} runtime; singletons: ${singletonSummary}; licence notices match for ${String(noticeInputs.directProduction.length)} direct production dependencies).\n`,
   );
 }
 
