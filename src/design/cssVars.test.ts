@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 
@@ -36,44 +37,26 @@ function stripHtmlAndCssComments(html: string): string {
 }
 
 /**
- * Extracts string and template-literal contents from TS/TSX source while skipping line and block
- * comments outside literals.
+ * Extracts string and template-literal contents from TS/TSX source via the TypeScript AST so
+ * regex literals, comments, and JSX syntax never desynchronise string boundaries.
  */
-function extractStringLiterals(source: string): string[] {
+function extractStringLiterals(source: string, filePath: string): string[] {
+  const kind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, false, kind);
   const literals: string[] = [];
-  let i = 0;
-  const n = source.length;
-  while (i < n) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (ch === '/' && next === '/') {
-      i += 2;
-      while (i < n && source[i] !== '\n') i += 1;
-      continue;
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      literals.push(node.text);
     }
-    if (ch === '/' && next === '*') {
-      i += 2;
-      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
-      i += 2;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch;
-      i += 1;
-      const start = i;
-      while (i < n && source[i] !== quote) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        i += 1;
-      }
-      literals.push(source.slice(start, i));
-      i += 1;
-      continue;
-    }
-    i += 1;
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
   return literals;
 }
 
@@ -164,7 +147,7 @@ describe('CSS custom property audit', () => {
       const relPath = path.relative(root, fullPath).replaceAll('\\', '/');
       const raw = fs.readFileSync(fullPath, 'utf8');
       const seen = new Set<string>();
-      for (const lit of extractStringLiterals(raw)) {
+      for (const lit of extractStringLiterals(raw, relPath)) {
         for (const match of lit.matchAll(VAR_RE)) {
           const name = match[1];
           if (!name) continue;
