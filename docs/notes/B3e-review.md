@@ -1440,3 +1440,360 @@ The D4 line is for the tokens owner and does not block B3e.
 - Reduced Motion at run time.
 - Renaming at 320 pt by touch, which RC3-1 blocks.
 - Probe M ran in Chromium only; z-index stacking should be the same in WebKit, but I did not run it there.
+
+## Re-check 4 (2026-12-09)
+
+VERDICT: PASS
+
+- **Reviewer:** Antigravity on Claude Opus 5.5. The fixer was gemini-4-neon, so this is a different model family.
+- **Change re-checked:** fix round 4 on `Kav-1n/b3e-elements` at `0670d1a`, that is `git log --first-parent
+  b3f8fa4..0670d1a`: five commits and no merges. They are `2f154eb` (RC3-1: the portal and the clamp), `4dcd09f`
+  (RC3-5 and RC3-4), `0782cc8` (the RC3-1 E2E and the in-app Reduce Transparency check for RC3-2), `bf1a83b` (a
+  colour-scheme settle for WebKit in the E2E) and `0670d1a` (the fixer's note, `docs/notes/B3e.md:327-375`); 7 files,
+  +443/−74. Outside B3e's own files the round changes only the four "skipped" values in
+  `src/app/sync/versions/strings.ts`, inside its `// B3e (E6)` markers, and their test in `backupJobs.test.ts`.
+- **Counts (new findings):** 0 blocker, 0 major, 4 minor, 1 nit. Still open: RC3-3, the part of RC3-2 this round did
+  not touch, and N3, N5 and N7 from re-check 1.
+
+RC3-1 is fixed. Below 507 pt the card's options menu is now portalled into the Sheet's dialog, above the scrim, and
+it is measured and clamped to the 20 pt edge band, flipping upward when there is no room below. At 320, 375 and
+506 pt every item and every edge of the menu is hit, a real tap on Rename… and on Delete works, and Escape closes only
+the menu and returns focus to its "…" button, in Chromium and WebKit. The new unit test fails on the old source, and
+a mutation build shows that the new E2E catches a menu behind the Sheet in both engines. RC3-4 and RC3-5 are fixed,
+and so is the dark Reduce Transparency part of RC3-2: the E2E now turns on the in-app setting and asserts an opaque
+surface, and I confirmed with the real Settings switch that this holds and that the glass would fail it. I found no
+regressions: drags from the Popover and from the 320 pt Sheet still stamp exactly at the drop point and restore the
+backdrop in both engines, tap-to-stamp and Delete's Undo are exact, the menu at 507 pt and wider is unchanged, and
+the merge with train 9 is clean. The four new minors concern the menu and the rename field that this round made
+reachable: at 320 pt WebKit opens the rename field with its lower 40% cut off by the Sheet, and a save toast can cover
+it in both engines (RC4-1); the menu is not re-placed after a resize or rotation (RC4-2); in the rename field Escape
+closes the whole popover and Enter leaves focus on the body (RC4-3); and a tap elsewhere in the popover does not close
+the menu (RC4-4). None blocks the merge; RC4-1 and RC4-3 are worth fixing soon. The lines for KNOWN_ISSUES are at the
+end of this section.
+
+### Items
+
+"Confirmed" means I put back the `b3f8fa4` version of the source the test covers (`git show b3f8fa4:<file> > <file>`),
+ran the test, saw it fail with the message shown, and restored the file with `git checkout -- <file>`. Line numbers
+are at `0670d1a`. `elements.test.tsx` is in `src/app/editor/elements/`, and "the E2E" is `e2e/b3e-elements.spec.ts`.
+
+| # | Item | Status | Test | Failure confirmed |
+|---|---|---|---|---|
+| RC3-1 | Major: below 507 pt the card's options menu opens behind the Sheet | Fixed | `elements.test.tsx:880` ("portals the card options menu inside the Sheet dialog below 507 pt, clamps with the 20 pt edge band, …") and the E2E at `:722` ("[INK-10] card options menu works inside Sheet at 320, 375, 506 pt and Popover at 507, 1024 pt (RC3-1)"): the edge band (`:761-769`), `elementFromPoint` on all five items (`:771-796`), Escape (`:807-811`), and real taps on Rename… and on Delete with Undo at 320 pt (`:817-845`). It passes in both engines. | Yes, with `b3f8fa4`'s `ElementsPopover.tsx`: `:922` fails with `expected false to be true` (`dialog.contains(menu)`). The E2E, by mutation build (MB1, below): with the menu portalled to `document.body` it fails at `:794` with "menuitem 0 at 320 pt" in Chromium and WebKit. The margin and the flip are not pinned (mutations below, RC4-5). |
+| RC3-2 | Nit: test gaps, the dark Reduce Transparency part | Partly fixed; the rest stays open | The E2E turns on the in-app Reduce transparency setting (`:564-613`) and asserts an alpha of 1 and no backdrop filter (`:598-599`) and no axe violations (`:600-604`), in light and dark. It sets `data-reduce-transparency` by hand (`:578`) instead of using the Settings switch. | By measurement (probe RT4): with the real Settings switch on, the dialog and the menu are opaque in both themes at 1024 and 320 pt; with it off, they are glass with a transparent `background-color`, which fails `:598-599`. |
+| RC3-4 | Nit: two wrong claims in the fixer's note | Fixed | n/a (note) | Read: `docs/notes/B3e.md:278` and `:310` now say that the dark popover under the system setting keeps the glass (`:339`). Two new inaccuracies are in RC4-5. |
+| RC3-5 | Nit: the import toast breaks inside "(1 skipped)"; the rename field is 32 pt high | Fixed | `src/app/sync/versions/backupJobs.test.ts:345`, which now expects `(1\u00A0skipped)` at `:351`; the E2E's toast check (`:713`); the rename field's height (`:832`, at least 43.5) | Yes, with `b3f8fa4`'s `strings.ts`: `:351` fails (1 failed, 15 passed) with `expected 'Imported 2 notebooks and 1 element (1…' to be …`. The height check, by mutation build (MB1): with `min-block-size: 2rem` my copy of the check fails with `Expected: >= 43.5, Received: 32`; under MB1 the real E2E stops before `:832`. |
+
+**Mutations.** Each was restored afterwards, and `git status` showed only my temporary specs.
+
+- Unit, margin: `margin = 16` at `ElementsPopover.tsx:59` passes `elements.test.tsx:880`, because the test asserts
+  only `20 <= left <= 300` (`:929-930`), while its comment at `:928` says `left <= 44`.
+- Unit, flip: `if (false && aboveTop >= margin)` at `:71` passes too, because `:932` asserts only `top < 590`. The
+  clamp then puts the menu over its own "…" button.
+- MB1, an E2E build with the menu portalled to `document.body` (`:683`) and `min-block-size: 2rem` back in
+  `.renameInput` (`ElementsPopover.module.css:193`): the E2E at `:722` fails at 320 pt on "menuitem 0" (`:794`) in
+  Chromium and WebKit. My copy of its loop fails at 320, 375 and 506 pt and passes at 507 and 1024 pt, and my copy of
+  the height check fails at 1024 pt with 32 against 43.5 (4 failed and 2 passed in each engine).
+- MB2, an E2E build without the flip and with a 16 pt margin: the E2E fails at 320 pt on "menuitem 3" (Move later) in
+  Chromium. The page snapshot shows the save toast `Saved "Element 1" to Elements` over that item: the clamped menu
+  ran down over the lower Sheet, so the E2E caught the mutant through the toast, not through a check on the direction
+  or the margin (RC4-5).
+
+### Drag pass-through (brief item 3)
+
+Probe G ran on the Popover at 1180×820 in Chromium and WebKit, with the same results in both. Probe S ran on the Sheet
+at 320×800 in both. Both were temporary specs, deleted afterwards.
+
+| Case | Result |
+|---|---|
+| G1, a drop back on the dialog | Nothing stamped; the backdrop's `pointer-events` come back (inline empty, computed `auto`, the attribute gone) |
+| G2, Escape mid-drag | Restored, nothing stamped. G2b: a backdrop tap still closes the popover |
+| G3, a drop on the page at (420, 470) | Stamped at the drop point (dx 0, dy 0, zoom 1.834); the popover closes and leaves no attribute |
+| G4, a drop beside the page at (22, 492), on `div.viewport` | Nothing stamped; the popover stays open; restored |
+| G5, a cancelled drag in dark mode | Restored |
+| S, the Sheet at 320×800 (card at 54, 670; dialog at 20, 416, 280×360) | A drop at (160, 326) stamps at the drop point (zoom 0.497) and the Sheet closes; a cancelled drag in dark mode restores the scrim, and a scrim tap closes |
+| WebKit's `dropEffect` | `none` on `drop`, as before (accepted in re-check 3) |
+
+### New findings
+
+#### RC4-1. Minor: at 320 pt the rename field can open out of sight
+
+- **Files:** `src/app/editor/elements/ElementsPopover.tsx:227-239` (focus in a `requestAnimationFrame`, no scroll) and
+  `:627-649` (the field); `ElementsPopover.module.css:190-197`; `src/ui/overlays/Overlays.module.css:24-35` (`.sheet`,
+  `overflow: hidden`) and `:78-86` (`.sheetBody`, `overflow-y: auto`).
+- **What is wrong:** when Rename… opens the field on a card near the bottom of the 320 pt Sheet, nothing scrolls it
+  into view. In WebKit the field ends below the Sheet: in probe RN it spans y 749–793 against the Sheet's bottom at
+  776, so its lower 17 pt (about 40%) is cut off, and `.sheetBody` does not scroll. Chromium scrolls the body by about
+  18 pt on focus, so there the field (x 60, y 731, 89×44) ends flush with the Sheet. In both engines B3e's save toast
+  (`Saved "Element 2" to Elements · Rename`) sits over the lower Sheet and can cover the field: the E2E's own shot
+  `chromium-landscape-rc3-rename-320-light.png` shows the field behind it. RC3-5's taller field (44 pt) makes the
+  overflow larger; I did not measure the old 32 pt field.
+- **Evidence:** probe RN in both engines; `.shots/b3e-recheck4/probe-webkit-RN-320-light.png` and
+  `probe-chromium-RN-320-light.png`; the fixer's `.shots/b3e-fix4/chromium-landscape-rc3-rename-320-light.png`.
+- **Why minor:** the field is focused with its text selected and is hit at its centre, so typing and Enter still work;
+  but a touch user renaming a low card at 320 pt sees half a field, or none. Whether iPadOS Safari scrolls a focused
+  field into view when the on-screen keyboard opens is **unverified**.
+- **Suggested fix:** call `scrollIntoView({ block: 'nearest' })` on the field after focusing it (or give `.sheetBody`
+  a `scroll-padding`), dismiss a pending save toast when the field opens, and add a WebKit E2E that asserts the field
+  lies inside the Sheet's body and is hit at its centre.
+
+#### RC4-2. Minor: the menu is not re-placed after a resize or rotation
+
+- **Files:** `ElementsPopover.tsx:259-278` (the measured re-clamp runs only when `menuState` changes), `:596-622` (the
+  trigger fixes the portal target and the first position on tap, and a second tap only closes, `:611-621`) and
+  `:662-684` (the portal, which falls back to `document.body` when its target is gone, `:683`).
+- **What is wrong:** the menu keeps the portal target and the position it had when it opened. In probe M4, the same
+  in Chromium and WebKit:
+  - 1366×1024 to 1024×1366: the menu stays at x 1090–1346, outside the new viewport, and nothing hits it.
+  - 1024×768 to 320×768: it stays in `body` at x 748 while the Popover becomes a modal Sheet, so it is off-screen and,
+    in `body`, below the Sheet's scrim again, as in RC3-1.
+  - 320×800 to 1024×768: the Sheet becomes a Popover, the menu falls back to `body` and stays at (44, 461), hittable
+    but away from its "…" button, which is now at (302, 410).
+
+  The next tap on "…" only closes the stale menu; a second tap opens it in the right place.
+- **Evidence:** probe M4's resize cases; `.shots/b3e-recheck4/probe-webkit-M4-resize-1366x1024-to-1024x1366.png` and
+  `probe-chromium-M4-resize-1024x768-to-320x768.png`, with no menu in sight.
+- **Why minor:** it needs a rotation or a Split View change while the menu is open, Escape or a scrim tap still closes
+  it, and a second tap recovers. I did not record where focus is after the resize. Rotation on a device is
+  **unverified**.
+- **Suggested fix:** close the menu on `resize` and when the dialog switches between Popover and Sheet (or re-anchor
+  it to its trigger), and add an E2E that resizes with the menu open.
+
+#### RC4-3. Minor: Escape in the rename field closes the whole popover, and Enter drops focus
+
+- **Files:** `ElementsPopover.tsx:640-647` (Enter commits; Escape calls `preventDefault` and `stopPropagation`) and
+  `:326-334` (`commitRename`); `src/app/keyboard/lazyKeymap.ts:233` (the keymap listens to `keydown` in the capture
+  phase); `src/app/keyboard/keymap.ts:21-26` (rule 7 and `registerEscapeOwner`), `:341-345` (`runEscape` calls
+  `closeTopOverlay()`) and `:391-396`.
+- **What is wrong:** the keymap's capture-phase listener handles Escape before the field's own handler, so Escape
+  cancels the rename (the name is unchanged) but also closes the whole popover or Sheet, and focus goes to More
+  options. Enter commits the name, but focus goes to `body`; the next Tab lands on "Element 2", then on "Options for
+  Element 2". Both happen in Chromium and WebKit (probe RN). WCAG 2.2 SC 2.4.3 asks for a focus order that preserves
+  meaning and operability (https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html).
+- **Evidence:** probe RN.
+- **Why minor:** no data is lost: Escape keeps the old name and Enter saves the new one; but a keyboard or switch user
+  loses their place both times. What VoiceOver announces after Enter is **unverified**.
+- **Suggested fix:** register an Escape owner while the field is open, as `src/app/editor/hud/textHandleOwner.ts:39`
+  does, so that Escape cancels only the rename; after a commit or a cancel, move focus back to the card's "…" button
+  or its name; add a test for each key.
+
+#### RC4-4. Minor: a tap elsewhere in the popover does not close the card menu
+
+- **Files:** `ElementsPopover.tsx:662-684` (the menu) and `src/ui/overlays/ContextMenu.tsx:178-182` (it closes only
+  on an item or on Escape; it has no outside-pointer handler).
+- **What is wrong:** with the menu open, a tap on the popover's title or on its body leaves the menu open, and focus
+  moves to the dialog's container `div`, at every size and in both engines (probe M4). At 320 and 506 pt the menu,
+  which opens upward there, covers the title and Close, so the visible ways out are Escape, a scrim tap and a second
+  tap on "…".
+- **Evidence:** probe M4's outside-tap cases.
+- **Why minor:** a scrim or backdrop tap closes both the menu and the popover (focus goes to More options), and Escape
+  closes only the menu; but on iPad a tap outside a menu normally dismisses it.
+- **Suggested fix:** close the menu on a `pointerdown` outside it, inside or outside the dialog, return focus to "…",
+  and add a test.
+
+#### Nits
+
+- **RC4-5. Test and note gaps.**
+  - The unit test at `elements.test.tsx:880` pins neither the margin nor the flip (both mutations survive): it asserts
+    `20 <= left <= 300` (`:929-930`), though its comment at `:928` says `left <= 44`, and `top < 590` (`:932`).
+  - The E2E's edge band (`:761-769`) measures the inner `role=menu` list, which sits 7 pt inside the menu's region, so
+    a region 12 pt from the edge passes. It opens only Element 1's menu, and it caught MB2 only through the toast.
+  - No test covers a tap outside the menu (RC4-4), a resize with the menu open (RC4-2), Escape or Enter in the rename
+    field (RC4-3), or where the rename field lands in WebKit (RC4-1).
+  - The in-app Reduce Transparency check sets `data-reduce-transparency` by hand (`:578`); the Settings switch works
+    the same way (probe RT4).
+  - `docs/notes/B3e.md:336` says the E2E "verifies 20 pt edge band", but it checks the inner list (above), and `:360`
+    says the rename field "opens cleanly" in `chromium-landscape-rc3-rename-320-light.png`, where the toast hides it.
+
+**Accepted, not counted.**
+
+- At 320 and 506 pt the upward menu covers the popover's title and Close (but see RC4-4).
+- axe reports `target-size` as incomplete (not checked) with the menu open at 506, 507 and 1024 pt; every item is 44 pt
+  high.
+- In Playwright's WebKit the glass menu and popover are not blurred, so the content behind shows through (at 320 pt
+  the title, the colour control and Save selection; at 1024 pt the other cards), while Chromium blurs them. WebKit's
+  computed `backdrop-filter` is set; the built CSS has 16 unprefixed `backdrop-filter: var(--glass-backdrop)`
+  declarations and 3 `-webkit-` ones, the Vite target is `safari18` (`vite.config.ts:175`), and Safari supports the
+  unprefixed property from version 18 (https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter). So it is
+  likely the Linux WebKit build; **unverified** on an iPad. With Reduce Transparency on, the menu is opaque.
+
+**Older than B3e, not counted.**
+
+- At 320 pt the app-wide toast pill sits over the lower Sheet (re-checks 2 and 3). RC4-1 counts only the part B3e can
+  fix.
+
+### Regressions (brief item 3)
+
+| Check | Result |
+|---|---|
+| R1, tap-to-stamp at the viewport centre | On page 2 at (590, 410): dx 0, dy 0 (probe R4, Chromium) |
+| R2, a stamp from the context menu | At (320, 360): exact |
+| R3, Delete the middle element, then Undo | Restored exactly: `[["Element 1","a0"],["Element 2","a1"],["Element 3","a2"]]` |
+| Drags | Probes G and S, above: exact and restored in both engines |
+| The menu at 507 pt and wider | Still portalled to `body` (`modal` false) and opening below its "…" button; every item hit (probe M4) |
+
+### UI (brief item 2)
+
+Probe M4 opened the menu on the first and the last of six cards, in Chromium and WebKit, with the same geometry in
+both. The menu's region is 256×234 pt and its `role=menu` list 242×220, inset 7; the items are 44 pt high. In every
+case all five items and all eight edge points of the region are hit, the region stays in the 20 pt band and never
+covers its "…" button, focus goes to Stamp, and nothing animates (a sampler saw one state in 17 to 20 frames in
+Chromium and in 1 to 9 in WebKit).
+
+| Viewport | First card's menu (x, y), direction | Last card's menu (x, y), direction | Notes |
+|---|---|---|---|
+| 320×800 | (44, 432), up | (44, 461), up | In the dialog, which is modal |
+| 320×1366 | (44, 1035), down | (44, 970), up | |
+| 375×800 | (99, 432), up | (99, 461), up | |
+| 506×900 | (204, 487), up | (230, 523), up | Covers Close; right gap 20 pt |
+| 507×900 | (169, 324), down | (231, 432), down | In `body`, `modal` false |
+| 1024×768 and 1024×1366 | (724, 324), down | (748, 432), down | |
+| 1366×1024 | (1066, 324), down | (1090, 432), down | |
+
+- **Escape:** closes only the menu; the dialog stays, and focus returns to "Options for Element 1", in both engines.
+- **Reading order:** the ARIA snapshot at 320 pt has the menu inside the dialog after the last card, as the region
+  "Options for Element 1" holding Stamp, Rename…, Move earlier (disabled), Move later and Delete; at 1024 pt it is in
+  `body` after the dialog. How VoiceOver reads it is **unverified**.
+- **Taps outside:** a tap in the dialog leaves the menu open (RC4-4); a scrim or backdrop tap closes both, and focus
+  goes to More options.
+- **axe:** 0 violations at every size with the menu open. Incomplete: colour contrast (5 to 9 nodes) and, at 506, 507
+  and 1024 pt, one `target-size` node.
+- **Dark:** the menu uses the dark glass (0.9 alpha gradient, 22 px blur), like the popover.
+- **Rename field (probe RN):** 89×44 pt in the Sheet at 320 pt and 85.3×44 in the Popover at 1024 pt, hit at its
+  centre and right edge, focused with its text selected, 12 px text on a 15.6 px line. Light: rgb(25, 24, 32) on
+  rgb(252, 251, 254) with a rgb(147, 115, 209) border; dark: rgb(245, 243, 250) on rgb(43, 41, 54) with
+  rgb(188, 165, 242). axe: 0 violations. Its place at 320 pt is RC4-1, and its keys are RC4-3. iPadOS Safari may zoom
+  in on focus because the text is under 16 px; **unverified**.
+- **Import toast (probe T4, Chromium, 320 pt, light and dark):** "Imported 2 notebooks and 2 elements (1 skipped)."
+  and "…and 1 element (2 skipped).", each with a no-break space before "skipped"; four lines in a 160×86 pt pill, with
+  "(1 skipped)" kept together; axe 0 violations.
+
+**Reduce Transparency, in-app (probe RT4, Chromium, the real Settings switch `settings-row-reduce-transparency`).**
+With the switch on, both surfaces are opaque, with no background image and no backdrop filter, and axe finds no
+violations:
+
+| Width, theme | Dialog | Menu |
+|---|---|---|
+| 1024 pt, light | rgb(242, 239, 250) | rgb(242, 239, 250) |
+| 1024 pt, dark | rgb(42, 39, 54) | rgb(42, 39, 54) |
+| 320 pt, light | rgb(252, 251, 254) | rgb(242, 239, 250) |
+| 320 pt, dark | rgb(43, 41, 54) | rgb(42, 39, 54) |
+
+With the switch off, both are glass (0.93 alpha and a 20 px blur in light, 0.9 and 22 px in dark) over a transparent
+`background-color`.
+
+**Screenshots viewed.** In `.shots/b3e-recheck4/` (106 PNGs, 24 of them from the E2E):
+
+- `chromium-landscape-rc3-rename-320-light.png`: the rename field behind the `Saved "Element 2" to Elements · Rename`
+  toast, with the Sheet's body scrolled (RC4-1).
+- `probe-chromium-M4-320x800-first-light.png` and `probe-chromium-M4-320x800-last-light.png`: the menu above its card
+  inside the Sheet, cleanly blurred.
+- `probe-webkit-M4-320x800-first-light.png` and `probe-webkit-M4-1024x768-first-light.png`: the same menu, unblurred
+  (accepted above).
+- `probe-webkit-M4-resize-1366x1024-to-1024x1366.png` and `probe-chromium-M4-resize-1024x768-to-320x768.png`: no menu
+  in sight after the resize (RC4-2).
+- `probe-chromium-RN-320-light.png` and `probe-webkit-RN-320-light.png`: the field flush with the Sheet's bottom in
+  Chromium and cut off in WebKit (RC4-1).
+
+In the fixer's `.shots/b3e-fix4/` (each name starts with `chromium-landscape-`): `rc3-menu-320-light`,
+`rc3-menu-320-dark`, `rc3-menu-375-light`, `rc3-menu-506-light` and `rc3-menu-1024-dark` look as designed;
+`rc3-rename-320-light` has the field hidden by the toast; `rc3-import-toast-320-light` keeps "(1 skipped)" together;
+`1024-inapp-rt-dark` is opaque.
+
+### Probes
+
+All probes were temporary specs, deleted after their runs; `git status` was clean afterwards.
+
+| # | Probe | Result |
+|---|---|---|
+| G | Popover drag in Chromium and WebKit: a drop on the dialog, Escape, a drop on the page, a drop beside the page, dark mode | Exact drop point, a clean restore in every case, nothing accepted beside the page, and a backdrop tap still closes. OK |
+| S | Sheet drag at 320×800, Chromium and WebKit | Exact drop point; a cancelled drag restores the scrim. OK |
+| R4 | Centre and context-menu stamps, Delete and Undo (Chromium) | Exact positions and an exact restore. OK |
+| M4 | The card menu on the first and the last of six cards at 320×800, 320×1366, 375, 506, 507, 1024 (two heights) and 1366 pt, both engines: hits, edges, focus, Escape, taps outside, scrim, axe, dark, resizes | Placed correctly everywhere; stale after a resize (RC4-2); a tap in the dialog does not close it (RC4-4). OK, plus RC4-2 and RC4-4 |
+| RN | The rename field at 320 and 1024 pt, light and dark, both engines: geometry, hits, colours, keys, axe | 44 pt, readable, axe clean; cut off at 320 pt in WebKit (RC4-1); Escape and Enter (RC4-3) |
+| T4 | The import toast at 320 pt, light and dark (Chromium) | "(1 skipped)" stays together. OK |
+| RT4 | The in-app Reduce transparency switch at 1024 and 320 pt, light and dark (Chromium) | Opaque surfaces, axe clean. OK |
+| MB1, MB2 | E2E mutation builds: the menu in `body` plus the 32 pt field; no flip plus a 16 pt margin | MB1 caught in both engines; MB2 caught only through the toast (RC4-5) |
+
+### Check results at `0670d1a`
+
+No full CI, by the brief. The load average was about 47 to 63 on 8 cores, and 16 to 18 GB of disk was free. Logs are
+in `/tmp/nen-b3er/rc4-*.log` and are not committed.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0, max-warnings 0 |
+| Targeted Vitest, `--maxWorkers=2`: `src/app/editor/elements`, `src/engine/elements`, `src/app/sync/versions`, `src/ui/strings` | 14 files, 91/91 passed |
+| `npm run build` | exit 0 |
+| `npm run check:bundle` | PASS. Library entry 190.5 KB gz and editor chunk 187.0 KB gz, both unchanged; precache 6.16 MB (320 files) |
+| `npm run check:dist` | PASS, 324 files, CSP verified |
+| `npm run build:e2e` | exit 0 |
+| `e2e/b3e-elements.spec.ts`, `chromium-landscape`, `--workers=2`, `SHOTS=1 NEN_TASK=b3e-recheck4` | 6/6 passed, 57.9 s |
+| The same spec, `webkit-landscape`, under `nice -n 10` | 6/6 passed, 2.7 min |
+| `e2e/b11v-versions-backup.spec.ts`, `chromium-landscape` | 2 passed and 1 skipped (its `@layout` test runs only on `webkit-slim`), 17.2 s |
+| `git merge-tree --write-tree --name-only Kav1n/train-9-stage 0670d1a` | Clean, exit 0 (tree `429854bc6eb4`). The train 9 head is `35932da`, and the merge base is `8264ff1`. |
+
+**Strings and TS2590.** The round adds no string keys: `git diff b3f8fa4 0670d1a -- src/ui/strings` is empty, and in
+`src/app/sync/versions/strings.ts` it changes only the four "skipped" values, to use a no-break space. So B3e adds
+nothing to the union behind TS2590. Train 9 now changes `src/ui/strings/editor.ts` (B8's audio strings), so typecheck
+the merged train once.
+
+**Composition.** Since the merge base, train 9 changes 42 files (+4766/−428), now including B8 under `src/`. In
+`src/ui/overlays/Overlays.module.css` it raises the toast pill (its `inset-block-end` adds the touch minimum, a
+spacing step and the editor's clearance) and lets it grow up to `min(440px, 100vw - 40px)` wide, and it also changes
+`ToastPill.tsx`, `Dialog.tsx` and `src/ui/strings/editor.ts`. Git merges the two cleanly, but a raised toast may cover
+the 320 pt Sheet's first-row "…" buttons or the rename field (RC4-1). I did not build the merged tree, so this is
+**unverified**; run the B3e E2E at 320 pt on the merged train.
+
+### For KNOWN_ISSUES (ready to paste)
+
+None of these lines needs code before the merge. Re-check 3's RC3-1, RC3-4 and RC3-5 lines are no longer needed, and
+its RC3-2 line is replaced by the first line below. The RC3-3, N3, N5, N7 and D4 lines are repeated from re-check 3
+unchanged, so this block is complete.
+
+```markdown
+- (B3e) Elements tests: the CSS token guard reads only `tokens.css`, so a module-local custom property fails it; the
+  chip check runs at 1024 pt only and ignores alpha; no E2E covers Escape mid-drag, a drag from the Sheet or the
+  backdrop restore (B3e re-check 3, RC3-2).
+- (B3e) When its right-edge clamp engages, the Elements popover ends flush with the window's edge, because
+  `src/ui/overlays/Popover.tsx:196` positions it as 320 pt wide while it is 340 pt (B3e re-check 3, RC3-3).
+- (B3e) At 320 pt the Elements rename field can open out of sight: WebKit does not scroll the Sheet to it (its lower
+  17 pt is cut off), and a save toast can cover it (B3e re-check 4, RC4-1).
+- (B3e) The Elements card menu keeps its place after a resize or rotation: off-screen, under the Sheet's scrim, or
+  away from its "…" button; the next tap on "…" only closes it (B3e re-check 4, RC4-2).
+- (B3e) In the Elements rename field, Escape cancels the rename but also closes the popover or Sheet, and Enter leaves
+  focus on the page body (B3e re-check 4, RC4-3).
+- (B3e) A tap elsewhere in the Elements popover does not close the card menu, and at 320 and 506 pt the open menu
+  covers Close (B3e re-check 4, RC4-4).
+- (B3e) Elements tests: the card menu's unit test pins neither the 20 pt margin nor the upward flip; the E2E's edge
+  band measures the inner list (7 pt inset) and opens only the first card's menu; no test covers a tap outside the
+  menu, a resize, the rename field's keys or its place in WebKit; the in-app Reduce transparency check sets the
+  attribute by hand (B3e re-check 4, RC4-5).
+- (B3e) The `.nenbackup` Elements tests have no 0-stroke skip case and no 4 MiB case, and `elementsSkipped` does not
+  separate id collisions from 0-stroke records (B3e re-check 1, N3).
+- (B3e) The Elements popover's read-only state checks the current page, while a stamp targets the page under the
+  viewport centre or the menu point; when only one of them is read-only, the cards and the result disagree (B3e
+  re-check 1, N5).
+- (B3e) Untested: Reduced Motion, focus return, editing after a stamp and a real lasso drag; the "Element 1 in full"
+  check sees horizontal overflow only (B3e re-check 1, N7).
+- (D4) `src/design/tokens.css` (generated from `docs/design/tokens.json`): the `prefers-reduced-transparency` block
+  (`:613-624`) and the `prefers-contrast: more` block (`:635-649`) use (0,1,0) selectors, so under a dark system
+  appearance the (0,2,0) system-dark rule (`:341-342`) wins when the theme is System or Dark: the glass stays (about
+  90% alpha, 22 px blur), the scrim stays translucent, and the high-contrast border, text and focus-ring overrides are
+  lost. The in-app Reduce transparency setting works. Safari lacks the Reduce Transparency media feature (MDN;
+  unverified on iPad) but supports `prefers-contrast` (B3e re-check 3).
+```
+
+### Unverified
+
+- VoiceOver on an iPad: the menu's reading order inside the Sheet, what it announces after Enter in the rename field,
+  and the import summary.
+- Whether iPadOS Safari scrolls the rename field into view when the on-screen keyboard opens (RC4-1), and whether it
+  zooms in on focus, since the field's text is 12 px.
+- Rotation with the menu open on a device (RC4-2).
+- Escape in real Safari; on an iPad only a hardware keyboard sends it (RC4-3).
+- Drag and drop on a real iPad.
+- Whether iPadOS Safari draws the glass blur that Playwright's WebKit on Linux does not.
+- `prefers-reduced-transparency` in iPadOS Safari (D4).
+- The 320 pt Sheet with the raised toast on the merged train 9.
