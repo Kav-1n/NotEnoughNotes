@@ -32,6 +32,7 @@ import { announce } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
 import { Button, SegmentedControl, type SegmentedOption, Slider, Switch } from '@/ui/primitives';
 import { t } from '@/ui/strings';
+import { isHudForced, subscribeHudForced } from '../editor/hud/hudParam';
 import { exportTrace } from '../editor/hud/traceExport';
 import { useServices } from '../services';
 import { type EdgeProtectionMode, type OneFingerMode, PALM_KEY_RANGES } from '../services/device';
@@ -349,9 +350,10 @@ function PalmSliderRow({ slider }: { readonly slider: PalmSlider }): JSX.Element
 /**
  * The Gestures pane body: Touch history and Canvas & pen gestures (synced), B13's Test Pad as `children`, then
  * Advanced (Diagnostics HUD, `Show touch details`, the 8 per-device palm thresholds) and `Reset gestures to defaults`.
- * While the HUD switch is on, Q1's two device-only controls sit directly below it (Q1 §4; the HUD overlay itself
+ * While the HUD shows, Q1's two device-only controls sit directly below its switch (Q1 §4; the HUD overlay itself
  * takes no input): the Stroke prediction switch and Export ink trace, which downloads the editor's last 60 s of
- * input as a `.nentrace.json` file.
+ * input as a `.nentrace.json` file. The HUD shows when the switch is on or when `?hud=1` or the e2e hook forces it
+ * for the session (`hudParam.ts`); a force never writes `diagnostics.hud`, so the switch can read off over the rows.
  */
 export function GestureSettingsSection({
   testPad,
@@ -361,6 +363,8 @@ export function GestureSettingsSection({
   const { prefs, device } = services;
   const gestures = useGestureSettings(prefs.accessor);
   const hud = useDeviceSetting(device, 'diagnostics.hud');
+  const hudForced = useSyncExternalStore(subscribeHudForced, isHudForced, isHudForced);
+  const hudShown = hud || hudForced;
   const prediction = useDeviceSetting(device, 'diagnostics.prediction');
   const touchHeadingId = useId();
   const canvasHeadingId = useId();
@@ -509,7 +513,7 @@ export function GestureSettingsSection({
               void device.set('diagnostics.hud', on);
             }}
           />
-          {hud ? (
+          {hudShown ? (
             <>
               <SwitchRow
                 title={t('settings.diagnosticsPrediction')}

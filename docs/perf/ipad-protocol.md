@@ -43,10 +43,11 @@ Home Screen). The Home Screen app has no address bar, so use the Settings switch
 |---|---|---|
 | Settings switch | Settings → **Gestures** → **Advanced** → **Diagnostics HUD** | Until switched off (device setting) |
 | URL flag (Safari tab) | Add `?hud=1` to the app's address, for example `https://<host>/?hud=1&predict=0#/n/<notebook id>` | This session; never saved |
-| Hardware keyboard | ⌥⇧⌘D shows or hides the HUD | This session; also drops the URL flags |
+| Hardware keyboard | ⌥⇧⌘D shows or hides the HUD | Showing turns the Diagnostics HUD switch on (until switched off); hiding turns it off and drops the URL flags for this session |
 
-- With the Diagnostics HUD switch on, two rows appear under it: **Stroke prediction** (a switch) and **Export ink
-  trace** (a button).
+- While the HUD shows, whichever way it was turned on, two rows appear under the Diagnostics HUD switch: **Stroke
+  prediction** (a switch) and **Export ink trace** (a button). With `?hud=1` the switch itself stays off, because the
+  URL flag is never saved.
 - `predict=0`, `predict=1` or `predict=2` sets how many predicted Pencil samples draw ahead of the nib (0 = off). It
   works only together with `hud=1` and is never saved.
 - Which prediction applies while the HUD shows: the URL's `predict`, else the Stroke prediction switch (on = 2 samples,

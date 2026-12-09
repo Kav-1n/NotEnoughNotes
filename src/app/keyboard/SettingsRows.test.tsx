@@ -15,6 +15,8 @@ import { getLiveRegionSnapshot } from '@/ui/a11y';
 import { t } from '@/ui/strings';
 import type { Diagnostics } from '@/engine/diagnostics/diagnostics';
 import { registerHudEngine } from '../editor/hud/hudEngine';
+import { clearHudForced, setHudForcedByHook } from '../editor/hud/hudParam';
+import { noteHudLaunch } from '../editor/hud/launchFlag';
 import { traceFileName } from '../editor/hud/traceExport';
 import { type AppServices, ServicesProvider } from '../services';
 import { PALM_KEY_RANGES } from '../services/device';
@@ -31,6 +33,7 @@ let handle: Handle | null = null;
 
 afterEach(async () => {
   cleanup();
+  clearHudForced();
   await handle?.dispose();
   handle = null;
 });
@@ -251,7 +254,7 @@ describe('[GEST-3] GestureSettingsSection', () => {
     expect(screen.queryByTestId('b12-row-touch-details')).toBeNull();
   });
 
-  it('[INK-9] shows Stroke prediction and Export ink trace directly below the HUD switch, only while it is on', async () => {
+  it('[INK-9] shows Stroke prediction and Export ink trace directly below the HUD switch while it is on, with no force', async () => {
     const { services } = await renderWith(<GestureSettingsSection testPad={touchDetails()} />);
     const hudRow = screen.getByTestId('b12-row-hud');
     expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
@@ -288,6 +291,46 @@ describe('[GEST-3] GestureSettingsSection', () => {
     expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
     expect(screen.queryByTestId('q1-row-export-trace')).toBeNull();
     expect(services.device.get('diagnostics.prediction')).toBe(true);
+  });
+
+  it('[INK-9] shows both rows while ?hud=1 forces the HUD with its switch off, and drops them with the force', async () => {
+    // compose() notes the launch URL before anything renders; the force never writes the setting.
+    noteHudLaunch({ hash: '', search: '?hud=1' });
+    const { services } = await renderWith(<GestureSettingsSection />);
+    const hudRow = screen.getByTestId('b12-row-hud');
+    expect(services.device.get('diagnostics.hud')).toBe(false);
+    expect(within(hudRow).getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    const rows = [...(hudRow.parentElement?.children ?? [])].map((row) =>
+      row.getAttribute('data-testid'),
+    );
+    expect(rows).toEqual(['b12-row-hud', 'q1-row-prediction', 'q1-row-export-trace']);
+    expect(screen.getByRole('switch', { name: t('settings.diagnosticsPrediction') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('settings.diagnosticsExportTrace') })).toBeTruthy();
+
+    // Dropping the force (the ⌥⇧⌘D toggle hiding the HUD) takes both rows away while Settings stays open.
+    act(() => {
+      clearHudForced();
+    });
+    expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
+    expect(screen.queryByTestId('q1-row-export-trace')).toBeNull();
+    expect(services.device.get('diagnostics.hud')).toBe(false);
+  });
+
+  it('[INK-9] shows neither row with the HUD switch off and no force, and follows the e2e hook live', async () => {
+    await renderWith(<GestureSettingsSection />);
+    expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
+    expect(screen.queryByTestId('q1-row-export-trace')).toBeNull();
+
+    act(() => {
+      setHudForcedByHook(true);
+    });
+    expect(screen.getByTestId('q1-row-prediction')).toBeTruthy();
+    expect(screen.getByTestId('q1-row-export-trace')).toBeTruthy();
+    act(() => {
+      setHudForcedByHook(false);
+    });
+    expect(screen.queryByTestId('q1-row-prediction')).toBeNull();
+    expect(screen.queryByTestId('q1-row-export-trace')).toBeNull();
   });
 
   it('[INK-9] Export ink trace is a keyboard-reachable button that downloads a valid 0-event trace with no editor', async () => {

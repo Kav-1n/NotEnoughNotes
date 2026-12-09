@@ -1015,9 +1015,11 @@ test.describe('Q1 benchmarks', () => {
     await page.evaluate(() => {
       (globalThis as unknown as PerfWindow).location.hash = '#/settings/gestures';
     });
-    const hudRow = page.getByTestId('b12-row-hud');
-    await expect(hudRow).toBeVisible();
-    await hudRow.getByRole('switch').click();
+    // `?hud=1` alone brings Q1's rows in under the Diagnostics HUD switch, which stays off: the force never writes
+    // `diagnostics.hud`.
+    const hudSwitch = page.getByTestId('b12-row-hud').getByRole('switch');
+    await expect(hudSwitch).toBeVisible();
+    await expect(hudSwitch).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByTestId('q1-row-prediction').getByRole('switch')).toBeVisible();
     const exportButton = page.getByTestId('q1-export-trace');
     await exportButton.scrollIntoViewIfNeeded();
