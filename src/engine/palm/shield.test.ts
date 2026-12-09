@@ -118,8 +118,8 @@ function liveTouch(r: ReturnType<typeof rig>, id: number, init?: { x?: number; s
 
 describe('[GEST-1] palm shield: rule 1, contact size', () => {
   it.each([
-    [40, 'hold'],
-    [40.01, 'reject'],
+    [80, 'hold'],
+    [80.01, 'reject'],
   ] as const)('a %s pt touch-down is %s (palm above contactSizePt)', (size, verdict) => {
     const r = rig();
     expect(r.touch('down', 1, { size })).toBe(verdict);
@@ -128,8 +128,8 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
 
   it('reads the larger of width and height', () => {
     const r = rig();
-    expect(r.touch('down', 1, { width: 8, height: 40.01 })).toBe('reject');
-    expect(r.touch('down', 2, { width: 40.01, height: 8 })).toBe('reject');
+    expect(r.touch('down', 1, { width: 8, height: 80.01 })).toBe('reject');
+    expect(r.touch('down', 2, { width: 80.01, height: 8 })).toBe('reject');
     expect(r.palms).toEqual([
       ['size', 1],
       ['size', 2],
@@ -137,17 +137,17 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
   });
 
   it('follows the device threshold within its range', () => {
-    const r = rig({ overrides: { contactSizePt: 32 } });
-    expect(r.touch('down', 1, { size: 32 })).toBe('hold');
-    expect(r.touch('down', 2, { size: 32.01 })).toBe('reject');
+    const r = rig({ overrides: { contactSizePt: 64 } });
+    expect(r.touch('down', 1, { size: 64 })).toBe('hold');
+    expect(r.touch('down', 2, { size: 64.01 })).toBe('reject');
   });
 
   it('rejects a held touch that grows past the threshold and drops it from the group', () => {
     const r = rig();
     expect(r.touch('down', 1)).toBe('hold');
     expect(r.touch('down', 2)).toBe('hold');
-    expect(r.touch('move', 1, { size: 40 })).toBe('pass');
-    expect(r.touch('move', 1, { size: 40.01 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 80 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 80.01 })).toBe('reject');
     expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
     r.clock.advance(50);
     expect(r.hooks.releaseAll).toHaveBeenCalledWith([2]);
@@ -159,7 +159,7 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
     liveTouch(r, 1);
     r.shield.noteCameraClaim([1], 1000);
     r.moveCamera(PAGE_B);
-    expect(r.touch('move', 1, { size: 41 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 81 })).toBe('reject');
     expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
     expect(r.touch('move', 1, { size: 10 })).toBe('reject');
     expect(r.palms).toEqual([['size', 1]]);
@@ -173,7 +173,7 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
 
   it('passes moves of touches it never saw go down', () => {
     const r = rig();
-    expect(r.touch('move', 5, { size: 60 })).toBe('pass');
+    expect(r.touch('move', 5, { size: 120 })).toBe('pass');
     expect(r.palms).toEqual([]);
   });
 });
@@ -229,7 +229,7 @@ describe('[GEST-1] palm shield: rule 2, pen lockout', () => {
 
   it('ignores mouse events', () => {
     const r = rig();
-    expect(r.mouse('down', { size: 80 })).toBe('pass');
+    expect(r.mouse('down', { size: 120 })).toBe('pass');
     expect(r.touch('down', 1)).toBe('hold');
     expect(r.palms).toEqual([]);
   });
@@ -280,7 +280,7 @@ describe('[GEST-1] palm shield: rule 3, grazing buffer', () => {
     r.touch('up', 1);
     r.clock.advance(50);
     expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
-    expect(r.touch('move', 1, { size: 80 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 120 })).toBe('pass');
   });
 
   it('falls back to one release per touch without releaseAll', () => {
@@ -310,10 +310,10 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
   it.each(['down', 'hover'] as const)(
     'P5a: a touch that lands after a palm emptied the group is held for its own window (pen %s at 55 ms)',
     (arrival) => {
-      const r = rig({ overrides: { contactSizePt: 40 } });
+      const r = rig({ overrides: { contactSizePt: 80 } });
       expect(r.touch('down', 1, { size: 30 })).toBe('hold');
       r.clock.advance(5);
-      expect(r.touch('move', 1, { size: 45 })).toBe('reject');
+      expect(r.touch('move', 1, { size: 90 })).toBe('reject');
       r.clock.advance(5);
       r.touch('up', 1);
       r.clock.advance(38);
@@ -340,7 +340,7 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
     const r = rig();
     r.touch('down', 1);
     expect(r.clock.pendingTimers()).toBe(1);
-    expect(r.touch('move', 1, { size: 45 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 90 })).toBe('reject');
     expect(r.clock.pendingTimers()).toBe(0);
     r.touch('up', 1);
     expect(r.touch('down', 2)).toBe('hold');
@@ -396,7 +396,7 @@ describe('[GEST-1] palm shield: pointercancel on a held touch (B12-fix ruling 2)
     expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
     expect(r.palms).toEqual([]);
     // Forgotten: the id's later events pass untouched.
-    expect(r.touch('move', 1, { size: 80 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 120 })).toBe('pass');
   });
 
   it('lets the rest of the group through at the end of their own windows', () => {
@@ -452,8 +452,8 @@ describe('[GEST-1] palm shield: grazing window property (B12-fix rulings 1 and 2
     | { readonly kind: 'penDown' | 'penUp' | 'penHover' | 'wait'; readonly dt: number };
 
   const slot = fc.integer({ min: 0, max: 3 });
-  // Around the 40 pt contact size: small touches, touches on the threshold, and palms.
-  const size = fc.constantFrom(10, 30, 40, 41, 60);
+  // Around the 80 pt contact size: small touches, touches on the threshold, and palms.
+  const size = fc.constantFrom(20, 60, 80, 81, 120);
   const dt = fc.integer({ min: 0, max: 30 });
   const op: fc.Arbitrary<Op> = fc.oneof(
     { weight: 6, arbitrary: fc.record({ kind: fc.constant('down' as const), slot, size, dt }) },
@@ -664,7 +664,7 @@ describe('[GEST-1] palm shield: rule 4, pen arrival', () => {
     liveTouch(s, 1);
     s.shield.noteCameraClaim([1], s.clock.monotonic());
     s.moveCamera(PAGE_B);
-    s.touch('move', 1, { size: 50 });
+    s.touch('move', 1, { size: 100 });
     s.clock.advance(16);
     expect(s.camera()).not.toEqual(PAGE_A);
     s.clock.advance(400);
@@ -803,7 +803,7 @@ describe('[GEST-1][TXT-1] palm shield: tap owners (B5-fix ruling 3)', () => {
   it('asks once per accepted touch and never for a rejected one or a move', () => {
     const owner = vi.fn(() => true);
     const r = rig({ standalone: false, tapOwned: owner });
-    expect(r.touch('down', 1, { size: 80 })).toBe('reject');
+    expect(r.touch('down', 1, { size: 120 })).toBe('reject');
     expect(r.touch('down', 2, { x: 0 })).toBe('reject');
     r.pen('down');
     expect(r.touch('down', 3)).toBe('reject');
@@ -890,7 +890,7 @@ describe('[GEST-1] palm shield lifecycle', () => {
     r.shield.destroy();
     r.shield.destroy();
     expect(r.clock.pendingTimers()).toBe(0);
-    expect(r.touch('down', 2, { size: 80, x: 0 })).toBe('pass');
+    expect(r.touch('down', 2, { size: 120, x: 0 })).toBe('pass');
     expect(r.pen('down')).toBe('pass');
     expect(r.shield.edgeGuarded(0)).toBe(false);
     expect(r.palms).toEqual([]);

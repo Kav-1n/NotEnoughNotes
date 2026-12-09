@@ -268,12 +268,22 @@ describe('[INK-8] ZoomBoxPane', () => {
     const camBeforePalm = { ...cam };
     fireEvent.pointerUp(overview, {
       pointerType: 'touch',
-      width: 48,
-      height: 48,
+      width: 104.2,
+      height: 104.2,
       clientX: 150,
       clientY: 50,
     });
     expect(cam).toEqual(camBeforePalm);
+    // HF1: a real iPad fingertip (WebKit reports 2 x majorRadius, about 42-63 pt) is under the
+    // 80 pt cutoff, so its tap still moves the frame.
+    fireEvent.pointerUp(overview, {
+      pointerType: 'touch',
+      width: 41.7,
+      height: 41.7,
+      clientX: 150,
+      clientY: 50,
+    });
+    expect(cam).not.toEqual(camBeforePalm);
 
     // Close button closes pane
     fireEvent.click(screen.getByRole('button', { name: 'Close zoom box' }));
