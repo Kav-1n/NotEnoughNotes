@@ -41,7 +41,7 @@
 .island {
   height: var(--size-toolbar-height);
   padding: var(--space-1);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xl);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
@@ -281,7 +281,7 @@
 .dockDropZone {
   position: fixed;
   border: 2px dashed var(--border-accent);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xl);
   background: transparent;
   pointer-events: none;
 }
@@ -511,7 +511,7 @@
   color: var(--text-disabled);
 }
 
-/* Dark glass (#2c273c) is close in luminance to --border-subtle (#322f3f); step up to --glass-rt-border (#4b4561) for idle slots only */
+/* Idle preset slots on dark chrome (#202025) use --glass-rt-border (#32323c, 1.28:1; Q2 decides on a stronger idle boundary) */
 @media (prefers-color-scheme: dark) {
   :where(:root:not([data-theme='light']):not([data-contrast='more'])) .presetAddWell,
   :where(:root:not([data-theme='light']):not([data-contrast='more']))

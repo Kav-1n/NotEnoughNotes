@@ -6,6 +6,8 @@ export interface ToolButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   readonly icon: IconName;
   readonly label: string;
   readonly selected?: boolean | undefined;
+  /** When false, pressed toggles keep `.selected` without the solid tool tile (Ruling 6). Defaults to true. */
+  readonly tile?: boolean | undefined;
   readonly expanded?: boolean | undefined;
   readonly hasPopover?: boolean | undefined;
   /** CSS color token (e.g. `var(--ink-lavender)`) rendered as the bottom ink bar on color-bearing tools. */
@@ -19,6 +21,7 @@ export function ToolButton({
   icon,
   label,
   selected,
+  tile = true,
   expanded,
   hasPopover = false,
   inkColor,
@@ -32,6 +35,7 @@ export function ToolButton({
   const classes = [
     styles.iconBtn,
     selected === true ? styles.selected : '',
+    selected === true && tile ? styles.toolSelected : '',
     accentSubtle ? styles.accentSubtle : '',
     className ?? '',
   ]
