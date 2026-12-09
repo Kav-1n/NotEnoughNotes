@@ -19,8 +19,9 @@ import type { ToastActionInput } from '../status/toasts';
  * - At most one tip per session start and one at a time (FIFO via U1 `showToast`).
  * - Defers via `idle.whenIdle()` when triggered while not idle, re-checking every guard when idle.
  * - Shows only once the app's single polite live region has been quiet for `TIP_QUIET_MS` while idle (T11c): the
- *   wait starts when a queued tip could show, every announcement restarts it, a busy gate cancels it (a fresh wait
- *   follows the next idle), and every guard is checked again when it ends. Other messages are never delayed.
+ *   wait starts when a queued tip could show, every announcement restarts it, a busy gate seen when it ends or when
+ *   another tip is queued drops it (a fresh wait follows the next idle), and every guard is checked again when it
+ *   ends. Other messages are never delayed.
  * - Opening the `Gestures & shortcuts` overlay, by any route, counts as having learned `tipShortcuts` (T11c): it is
  *   added to `tips.shown` and dropped from the queue without a toast, and the session's one tip stays unused.
  */

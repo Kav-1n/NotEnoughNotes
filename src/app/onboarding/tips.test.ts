@@ -279,6 +279,12 @@ describe('[ONB-2] Contextual one-time tips scheduler', () => {
 });
 
 describe('[ONB-2] T11c: a tip waits for a quiet live region', () => {
+  it('keeps TIP_QUIET_MS at 1.5 s, the value the E2E specs mirror', () => {
+    // e2e/gestures-keyboard.spec.ts and e2e/b13/onboarding.spec.ts cannot import tips.ts (its `@/ui/a11y` import pulls
+    // in CSS), so each keeps a copy of this value: change those copies together with this one.
+    expect(TIP_QUIET_MS).toBe(1_500);
+  });
+
   it('waits TIP_QUIET_MS after the gate is idle, then shows exactly once', async () => {
     const handle = await createTestServices();
     const { scheduler, showToast } = createScheduler(handle);
@@ -380,6 +386,36 @@ describe('[ONB-2] T11c: a tip waits for a quiet live region', () => {
     }
   });
 
+  it('a busy gate seen when another tip is queued drops the wait; the next idle starts a fresh one', async () => {
+    const handle = await createTestServices();
+    const { scheduler, showToast } = createScheduler(handle);
+    vi.useFakeTimers();
+
+    try {
+      scheduler.recordHardwareKeypress();
+      await vi.advanceTimersByTimeAsync(500);
+      handle.idle.setIdle(false);
+      scheduler.recordUndoTap();
+      scheduler.recordUndoTap();
+      scheduler.recordUndoTap();
+      await vi.advanceTimersByTimeAsync(500);
+
+      // Idle again before the first wait would have ended: the fresh wait runs a full TIP_QUIET_MS from here.
+      handle.idle.setIdle(true);
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS - 1);
+      expect(showToast).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'onboarding.tipShortcuts' }),
+      );
+    } finally {
+      scheduler.dispose();
+      vi.useRealTimers();
+      await handle.dispose();
+    }
+  });
+
   it('re-checks the guards when the wait ends: tips turned off, or a disposed scheduler, show nothing', async () => {
     const handle = await createTestServices();
     const { scheduler, showToast } = createScheduler(handle);
@@ -397,7 +433,9 @@ describe('[ONB-2] T11c: a tip waits for a quiet live region', () => {
       other.scheduler.recordHardwareKeypress();
       await vi.advanceTimersByTimeAsync(500);
       other.scheduler.dispose();
+      expect(vi.getTimerCount()).toBe(0);
       announce('Undid stroke');
+      expect(vi.getTimerCount()).toBe(0);
       await vi.advanceTimersByTimeAsync(TIP_QUIET_MS * 2);
       expect(other.showToast).not.toHaveBeenCalled();
       expect(handle.services.device.get('tips.shown')).toEqual([]);
@@ -495,11 +533,13 @@ describe('[ONB-2] T11c: opening Gestures & shortcuts counts as learning the shor
         expect.objectContaining({ key: 'onboarding.tipUndo' }),
       );
 
-      // Next session on a device that has not learned it yet: the overlay opens mid-wait.
+      // Next session on a device that has not learned it yet: the overlay opens mid-wait, and no wait stays armed.
       await handle.services.device.set('tips.shown', []);
       second.scheduler.recordHardwareKeypress();
       await vi.advanceTimersByTimeAsync(500);
+      expect(vi.getTimerCount()).toBe(1);
       second.scheduler.recordShortcutOverlayOpened();
+      expect(vi.getTimerCount()).toBe(0);
       await vi.advanceTimersByTimeAsync(TIP_QUIET_MS * 2);
       expect(second.showToast).not.toHaveBeenCalled();
       expect(handle.services.device.get('tips.shown')).toEqual(['tipShortcuts']);
