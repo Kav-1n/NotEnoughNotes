@@ -94,12 +94,13 @@ async function rig(options: RigOptions = {}) {
   tools.register(FIXTURE_PEN_ID, pen);
   const announce = vi.fn<(message: string) => void>();
   const deviceChanged = createEmitter();
+  const bridge = createFakeBridge();
   const deps: EngineDeps = {
     ...kit,
     docs,
     notebookId,
     container,
-    bridge: createFakeBridge(),
+    bridge,
     scheduler: createScheduler({ clock, frames }),
     prefs: prefsOf(new Y.Doc({ guid: 'prefs' }), kit.model),
     tools,
@@ -237,6 +238,7 @@ async function rig(options: RigOptions = {}) {
   return {
     engine,
     router,
+    bridge,
     announce,
     downs,
     events,
@@ -244,6 +246,10 @@ async function rig(options: RigOptions = {}) {
     at(ms: number): void {
       const target = t0 + ms;
       while (clock.monotonic() < target) clock.advance(1);
+    },
+    /** Advances the engine monotonic clock in one step (models clock skew vs event timeStamp). */
+    jump(ms: number): void {
+      clock.advance(ms);
     },
     touch(kind: RawPointerKind, pointerId: number, ms: number, size?: number, pt?: Point): void {
       send('touch', kind, pointerId, ms, size, pt);
@@ -840,6 +846,81 @@ describe('HF4c: grazing-buffer stagger corner case (Rank 6 / Finding 6)', () => 
     r.at(250);
     expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
     expect(r.events.filter((e) => e.kind === 'tap1').length).toBeGreaterThanOrEqual(1);
+    await r.destroy();
+  });
+});
+
+describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
+  const TEN_MIN_MS = 10 * 60 * 1000;
+
+  it('does not lock out touches after endAll / hidden-visible when event timeStamp is 10 minutes behind performance.now()', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    // performance.now() jumps 10 minutes ahead of event timeStamp (event clock stays near 0).
+    r.jump(TEN_MIN_MS);
+    r.pen('down', 0, { x: 200, y: 240 });
+    r.pen('move', 20, { x: 260, y: 260 });
+    // Tool switch / app switch while pen is down: calls router.endAll() and shield.reset().
+    r.router.endAll();
+    r.bridge.emitVisibility('hidden');
+    r.bridge.emitVisibility('visible');
+
+    // 400 ms later on both clocks (well past penLockoutMs 300 ms): scroll and pinch must work.
+    r.jump(400);
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 400, 62.5, { x: 300, y: 550 });
+    r.at(TEN_MIN_MS + 460);
+    r.touch('move', 1, 460, 62.5, { x: 300, y: 530 });
+    r.at(TEN_MIN_MS + 490);
+    r.touch('move', 1, 490, 62.5, { x: 300, y: 360 });
+    r.at(TEN_MIN_MS + 560);
+    r.touch('up', 1, 560, 62.5, { x: 300, y: 360 });
+    r.at(TEN_MIN_MS + 700);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 40);
+    expect(r.palms()).toEqual([]);
+
+    // 2-finger tap also fires undo2 without being locked out or delayed.
+    r.touch('down', 2, 700, 62.5, { x: 260, y: 400 });
+    r.touch('down', 3, 704, 62.5, { x: 340, y: 400 });
+    r.at(TEN_MIN_MS + 740);
+    r.touch('up', 2, 740, 62.5, { x: 260, y: 400 });
+    r.touch('up', 3, 742, 62.5, { x: 340, y: 400 });
+    r.at(TEN_MIN_MS + 900);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
+    await r.destroy();
+  });
+
+  it('does not hold touches past grazingMs when event timeStamp is 10 minutes ahead of performance.now()', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    // Event timestamps are 10 minutes ahead of performance.now().
+    r.pen('down', TEN_MIN_MS, { x: 200, y: 240 });
+    r.pen('up', TEN_MIN_MS + 30, { x: 260, y: 260 });
+    r.router.endAll();
+    r.bridge.emitVisibility('hidden');
+    r.bridge.emitVisibility('visible');
+
+    // 400 ms later (past 300 ms lockout): scroll must release after 50 ms grazingMs, NOT 10 minutes!
+    r.at(400);
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, TEN_MIN_MS + 400, 62.5, { x: 300, y: 550 });
+    // Advance only 60 ms of monotonic time (past 50 ms grazingMs).
+    r.at(460);
+    r.touch('move', 1, TEN_MIN_MS + 460, 62.5, { x: 300, y: 530 });
+    r.at(490);
+    r.touch('move', 1, TEN_MIN_MS + 490, 62.5, { x: 300, y: 360 });
+    r.at(560);
+    r.touch('up', 1, TEN_MIN_MS + 560, 62.5, { x: 300, y: 360 });
+    r.at(700);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 40);
+    expect(r.palms()).toEqual([]);
+
+    // 2-finger tap fires undo2 promptly within 200 ms.
+    r.touch('down', 2, TEN_MIN_MS + 700, 62.5, { x: 260, y: 400 });
+    r.touch('down', 3, TEN_MIN_MS + 704, 62.5, { x: 340, y: 400 });
+    r.at(740);
+    r.touch('up', 2, TEN_MIN_MS + 740, 62.5, { x: 260, y: 400 });
+    r.touch('up', 3, TEN_MIN_MS + 742, 62.5, { x: 340, y: 400 });
+    r.at(900);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
     await r.destroy();
   });
 });

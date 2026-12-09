@@ -191,6 +191,22 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   const pens = new Set<number>();
   let lastPenT = Number.NEGATIVE_INFINITY;
   let lastPenPoint: Point | null = null;
+  /** Latest monotonic event-clock sample and its wall time, so `reset()` never mixes clocks (HF4c). */
+  let lastEventT = Number.NEGATIVE_INFINITY;
+  let lastEventWallT = 0;
+
+  function noteEventClock(eventT: number): void {
+    if (eventT >= lastEventT) {
+      lastEventT = eventT;
+      lastEventWallT = deps.now();
+    }
+  }
+
+  function eventNow(): number {
+    return Number.isFinite(lastEventT)
+      ? lastEventT + Math.max(0, deps.now() - lastEventWallT)
+      : deps.now();
+  }
   /** Event time of the last down-time size reject, for cancelling simultaneous multi-touch chords (HF4c rank 3). */
   let lastSizeRejectT = Number.NEGATIVE_INFINITY;
   /** Every held group whose timer runs; a group whose members all lifted waits out its own deadline. */
@@ -256,10 +272,14 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     }
   }
 
-  function scheduleGroup(g: Group): TimerCancel {
-    return scheduleClockTimer(deps.clock, g.deadline - deps.now(), () => {
-      releaseGroup(g);
-    });
+  function scheduleGroup(g: Group, cfg: GestureConfig): TimerCancel {
+    return scheduleClockTimer(
+      deps.clock,
+      Math.min(cfg.grazingMs, Math.max(0, g.deadline - deps.now())),
+      () => {
+        releaseGroup(g);
+      },
+    );
   }
 
   /** Holds the new touch `id` (down at `t`) in the open group, or in a new one. */
@@ -272,12 +292,12 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       if (deadline > g.deadline) {
         g.deadline = deadline;
         g.cancel();
-        g.cancel = scheduleGroup(g);
+        g.cancel = scheduleGroup(g, cfg);
       }
       return;
     }
     const fresh: Group = { ids: [id], deadline, cancel: () => undefined };
-    fresh.cancel = scheduleGroup(fresh);
+    fresh.cancel = scheduleGroup(fresh, cfg);
     groups.add(fresh);
     open = fresh;
   }
@@ -523,6 +543,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   return {
     see(e) {
       if (destroyed) return 'pass';
+      noteEventClock(e.t);
       if (e.pointerType === 'pen') {
         seePen(e);
         return 'pass';
@@ -596,7 +617,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       lastSizeRejectT = Number.NEGATIVE_INFINITY;
       if (pens.size > 0) {
         pens.clear();
-        lastPenT = Math.max(lastPenT, deps.now());
+        lastPenT = Math.max(lastPenT, eventNow());
       }
     },
     destroy() {

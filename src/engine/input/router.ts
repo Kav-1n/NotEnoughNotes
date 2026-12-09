@@ -297,6 +297,9 @@ export function createRouter(options: RouterOptions): Router {
   let penDownCount = 0;
   let penBusyUntil = -Infinity;
   let lastPenT = Number.NEGATIVE_INFINITY;
+  /** Latest monotonic event-clock sample and its wall time, so timers and `endAll()` stay on the event clock (HF4c). */
+  let lastEventT = Number.NEGATIVE_INFINITY;
+  let lastEventWallT = 0;
   let penSeen = false;
   let penActiveTimer: TimerCancel | null = null;
   let spacePan = false;
@@ -403,6 +406,19 @@ export function createRouter(options: RouterOptions): Router {
     } catch (error) {
       console.error(`[engine] ${label} failed`, error);
     }
+  }
+
+  function noteEventClock(eventT: number): void {
+    if (eventT >= lastEventT) {
+      lastEventT = eventT;
+      lastEventWallT = host.now();
+    }
+  }
+
+  function eventNow(): number {
+    return Number.isFinite(lastEventT)
+      ? lastEventT + Math.max(0, host.now() - lastEventWallT)
+      : host.now();
   }
 
   function setPenActive(active: boolean): void {
@@ -845,6 +861,7 @@ export function createRouter(options: RouterOptions): Router {
   /** Routes one event. `fromHold`: a replay of an event the palm shield held (already seen by it). */
   function handle(e: RawPointerEvent, fromHold: boolean): Contact | null {
     if (destroyed) return null;
+    if (!fromHold) noteEventClock(e.t);
     if (e.kind === 'down') expireStalePens(e.t);
     const existing = contacts.get(e.pointerId);
     if (palm !== null && !fromHold) {
@@ -928,7 +945,7 @@ export function createRouter(options: RouterOptions): Router {
   function reclassifyAsPalm(pointerId: number): void {
     const c = contacts.get(pointerId);
     if (c === undefined) return;
-    const t = host.now();
+    const t = eventNow();
     switch (c.route) {
       case 'tool':
       case 'claim': {
@@ -1277,13 +1294,13 @@ export function createRouter(options: RouterOptions): Router {
     gestureTimer?.();
     gestureTimer = null;
     if (destroyed || !Number.isFinite(at) || recognizer.tick === undefined) return;
-    gestureTimer = scheduleClockTimer(clock, Math.max(0, at - host.now()), onGestureTimer);
+    gestureTimer = scheduleClockTimer(clock, Math.max(0, at - eventNow()), onGestureTimer);
   }
 
   function onGestureTimer(): void {
     gestureTimer = null;
     if (destroyed || recognizer.tick === undefined) return;
-    const t = host.now();
+    const t = eventNow();
     const result = recognizer.tick(gestureState, t, gestureList(), host.config());
     gestureState = result.state;
     for (const effect of result.effects) applyEffect(effect, t);
@@ -1425,7 +1442,7 @@ export function createRouter(options: RouterOptions): Router {
   // endregion B12
 
   function endAll(): void {
-    const t = host.now();
+    const t = eventNow();
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
     editableIds.clear();
     editableTouches.clear();
