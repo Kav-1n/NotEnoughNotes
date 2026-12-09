@@ -227,10 +227,7 @@ async function checkTip(
     await setColorScheme(page, scheme);
     await settleTransitions(page);
     await expect(toast).toBeVisible();
-    // TODO(Q2): StatusHost mounts U1's ToastPill outside any landmark, so axe best-practice 'region' flags the toast's
-    // message span on every toast. Only 'region' is off, and only in this call, so the tip's contrast, names and
-    // target sizes are still checked; the rule comes back on once StatusHost is fixed (coordinator, msg_bd202a685e3b).
-    await expectNoAxeViolations(page, { disableRules: ['region'] });
+    await expectNoAxeViolations(page);
     await shot(page, testInfo, `${name}-${scheme}`);
   }
   await setColorScheme(page, 'light');
