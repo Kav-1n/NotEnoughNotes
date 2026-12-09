@@ -1,0 +1,175 @@
+# D4b — D4 apply part B: Library shell and flush sidebar
+
+- **Branch:** `Kav-1n/d4b-library` (base `9a13438`, head of `Kav-1n/d4a-tokens` post-CP-19)
+- **Date:** 2026-12-09 (UTC)
+- **Builder:** Antigravity (Gemini 4 Neon)
+- **Status:** Complete (ready for review by Claude Opus 5.5, `reviews/D4b-review.md`)
+
+## Outcome
+
+Applied direction 3 ("Tldraw Ink", lavender accent) to the Library shell, overlays, and status host:
+- Converted the pinned Library sidebar (`≥ 1024 pt`) into a flush, full-height (`100dvh`), square, unshadowed docked column with a `1px solid var(--border-subtle)` inline-end hairline divider (`2px solid var(--glass-hc-border)` in high contrast), while keeping the `< 1024 pt` overlay drawer unchanged and giving `.sidebarNav` the drawer's top/bottom/inline padding so the lockup clears the `72×44 pt` window controls (Ruling 13).
+- Dropped `var(--glass-inner-highlight)` from `installHint.module.css` `.card`'s shadow list so the flat material renders cleanly.
+- Fixed all 7 undefined CSS custom properties in `SmartViews.module.css` (Deliverable 5, Ruling 16).
+- Fixed dark pressed `.menuShortcut` contrast in `Overlays.module.css` (`--text-secondary`, 6.08:1 light / 6.21:1 dark; D4a review Issue 6, first half).
+- Fixed T9a P3 in `StatusHost.module.css` using pure CSS `:has()` so safety banners dock at the bottom on Library screens (and clear the pinned sidebar column) without covering any Library header control at any width, while leaving the editor's banner position untouched.
+- Added `e2e/d4b-library.spec.ts` (7 tests covering flush sidebar, drawer, opaque menus, SmartViews tokens, HC/RT, WCAG 2.2 AA axe in light/dark landscape/portrait, and T9a P3 `elementFromPoint` header reachability).
+- Zero icon, glyph, string, token, TSX logic, model, storage, or sync changes (invariant D4).
+
+## Files Changed
+
+All 7 files are inside `docs/task-specs/D4b.md` Allowed paths:
+
+- **Commit 1 (`e1fb89f`):** `style(library): apply D4b flush sidebar, opaque menu contrast, SmartViews tokens, and StatusHost placement`
+  - `src/app/library/Library.module.css`
+  - `src/app/pwa/installHint.module.css`
+  - `src/app/library/smartViews/SmartViews.module.css`
+  - `src/ui/overlays/Overlays.module.css`
+  - `src/app/status/StatusHost.module.css`
+- **Commit 2 (`d897c0b`):** `test(e2e): add D4b library flush sidebar, opaque menus, SmartViews tokens, HC/RT, axe, and StatusHost E2E suite`
+  - `e2e/d4b-library.spec.ts` (new, 7 tests)
+- **Commit 3 (this note):** `docs(notes): add D4b hand-off note`
+  - `docs/notes/D4b.md`
+
+## Changed Selectors (16 selectors across 5 CSS modules)
+
+| # | File | Selector | Old → New |
+|---|---|---|---|
+| 1 | `src/app/library/Library.module.css` | `.sidebar` | `inset-block-start: calc(var(--size-window-controls-h) + var(--space-2))` → `0`; `block-size: calc(100dvh - ...)` → `100dvh`; `margin-block` / `margin-inline-start` → `margin: 0`; `border-radius: var(--radius-xl)` → `0`; `border: var(--glass-border)` → `border: 0; border-inline-end: 1px solid var(--border-subtle)`; `box-shadow: var(--shadow-glass)` → `none` |
+| 2 | `src/app/library/Library.module.css` | `.sidebarNav` | `padding: var(--space-4)` → `padding-block-start: calc(var(--size-window-controls-h) + var(--space-2)); padding-block-end: var(--size-bottom-safe-min); padding-inline: var(--size-edge-band)` (same padding in pinned and drawer states, Ruling 13) |
+| 3 | `src/app/library/Library.module.css` | `@media (prefers-contrast: more) .shell[data-sidebar='pinned'] .sidebar` | *(new)* `border-inline-end: 2px solid var(--glass-hc-border)` (Ruling 15; leaves drawer unchanged) |
+| 4 | `src/app/library/Library.module.css` | `:root[data-contrast='more'] .shell[data-sidebar='pinned'] .sidebar` | *(new)* `border-inline-end: 2px solid var(--glass-hc-border)` (Ruling 15; leaves drawer unchanged) |
+| 5 | `src/app/pwa/installHint.module.css` | `.card` | `box-shadow: var(--shadow-lg), var(--glass-inner-highlight)` → `box-shadow: var(--shadow-lg)` |
+| 6 | `src/app/library/smartViews/SmartViews.module.css` | `.rowLink` | `transition: background var(--dur-fast) var(--ease-standard)` → `transition: background var(--motion-micro-duration) var(--motion-micro-ease)` |
+| 7 | `src/app/library/smartViews/SmartViews.module.css` | `.groupLabel` | `font-size: var(--text-subheadline); font-weight: var(--weight-medium)` → `font-size: var(--text-subhead-size); font-weight: var(--font-weight-medium)` |
+| 8 | `src/app/library/smartViews/SmartViews.module.css` | `.dateInput` | `border: 1px solid var(--border-default)` → `border: 1px solid var(--border-control)` (Ruling 16, WCAG 1.4.11) |
+| 9 | `src/app/library/smartViews/SmartViews.module.css` | `.hint` | `font-size: var(--text-footnote)` → `font-size: var(--text-footnote-size)` |
+| 10 | `src/app/library/smartViews/SmartViews.module.css` | `.error` | `font-size: var(--text-footnote)` → `font-size: var(--text-footnote-size)` |
+| 11 | `src/app/library/smartViews/SmartViews.module.css` | `.footerCount` | `font-size: var(--text-footnote)` → `font-size: var(--text-footnote-size)` |
+| 12 | `src/app/library/smartViews/SmartViews.module.css` | `.filterPill` | `border-radius: var(--radius-pill)` → `border-radius: var(--radius-full)` |
+| 13 | `src/ui/overlays/Overlays.module.css` | `.menuItem:active:not(:disabled) .menuShortcut` | *(added alongside `.menuItemActive .menuShortcut`)* `color: var(--text-secondary)` (D4a review Issue 6: fixes dark 4.13:1 → 6.21:1 on `--bg-pressed`) |
+| 14 | `src/app/status/StatusHost.module.css` | `:root:has([data-base-outlet] :global(#main-content)) .host` | *(new, T9a P3)* `inset-block-start: auto; inset-block-end: max(env(safe-area-inset-bottom, var(--space-0)), var(--size-bottom-safe-min))` (docks Library safety banners at bottom so they never cover the Library header; editor `#nen-main` unaffected) |
+| 15 | `src/app/status/StatusHost.module.css` | `:root:has([data-base-outlet] [data-sidebar='pinned']) .host` | *(new, T9a P3)* `inset-inline-start: calc(var(--size-sidebar-regular) + var(--size-edge-band))` (keeps banner over main column so it never overlaps pinned sidebar footer controls) |
+| 16 | `src/app/status/StatusHost.module.css` | `:root[data-width='wide']:has([data-base-outlet] [data-sidebar='pinned']) .host` | *(new, T9a P3)* `inset-inline-start: calc(var(--size-sidebar-wide) + var(--size-edge-band))` |
+
+Audit of all other allowed CSS modules (`App`, `LibraryRootHeader`, `BootFailureScreen`, `Splash`, `SettingsRows`, `ShortcutOverlay`, `WelcomeOverlay`, `GestureTestPad`, `Settings`, `SyncSettings`, `Sp1Page`, `SyncUi`, `BackupExportFooterButton`, `Versions`, `Wordmark`, `LibraryCoverThumbnail`): zero hardcoded colour, radius, or shadow literals duplicating old tokens, and zero module-local icon-only buttons using `--radius-full`.
+
+## Decisions & Deliberate Deviations
+
+- **Lockup offset (Ruling 13):** Measured on `library-light-1180x820.png` (both 2360×1640 @ 2x): the brand mark tile sits at `52.0 pt` from the top of the viewport in `.shots/D4/after-d4b/library-light-1180x820.png` vs `17.0 pt` in the approved shot (`~/orca/workspaces/NotEnoughNotes/ui-directions/.shots/D4/tldraw-ink-lavender/library-light-1180x820.png`) — a vertical offset of **`+35.0 pt`** (`calc(var(--size-window-controls-h) + var(--space-2))` = `52px` vs `var(--space-4)` = `16px`). This is a deliberate deviation per Ruling 13 so the lockup clears the `72×44 pt` iPadOS window controls (R10).
+- **Library gutter (D4a review Issue 10):** Kept **`--size-edge-band` (`20px`)** on `.main` (`Library.module.css:22`) and `.header[data-pinned='true']` / `.header` (`LibraryRootHeader.module.css:5,14`). Reason: `.main`, `.header`, and R10's `EDGE_BAND_PX = 20` already align on `--size-edge-band` across every width class (320–1366 pt), keeping the header title and main grid left-aligned with zero layout churn. **Proposal for coordinator:** update `docs/design/screens/01-library.md:20–21` to `padding: 20 pt 20 pt 0 308 pt` (`wide`, 288 + 20) and `padding: 20 pt 20 pt 0 288 pt` (`expanded`, 268 + 20).
+- **Toast corner radius & width:** Preserved B8's `031c967` `.toast` rule (`--radius-lg`, edge-band insets, `max-content`, non-shrinking icon) and `--nen-editor-bottom-clearance` runtime variable in `Overlays.module.css`.
+- **Existing E2E assertions edited (Ruling 12):** **None (0).** Every existing Library, Smart Views, shell, PWA, and U1 spec passed unedited.
+
+## `KNOWN_UNDEFINED` Entries Fixed (Deliverable 5)
+
+All 7 entries in `src/app/library/smartViews/SmartViews.module.css` are fixed (`src/design/cssVars.test.ts` passes unedited):
+1. `--dur-fast` → `--motion-micro-duration` (`.rowLink`)
+2. `--ease-standard` → `--motion-micro-ease` (`.rowLink`)
+3. `--text-subheadline` → `--text-subhead-size` (`.groupLabel`)
+4. `--weight-medium` → `--font-weight-medium` (`.groupLabel`)
+5. `--border-default` → `--border-control` (`.dateInput`)
+6. `--text-footnote` → `--text-footnote-size` (`.hint`, `.error`, `.footerCount`)
+7. `--radius-pill` → `--radius-full` (`.filterPill`)
+
+Verification greps on `e1fb89f` / `d897c0b`:
+- `git grep -nE -e '--(dur-fast|ease-standard|text-subheadline|weight-medium|border-default|text-footnote|radius-pill)([^A-Za-z0-9_-]|$)' -- src/app src/ui/overlays src/ui/brand` → **0 hits (empty output)**
+- `git grep -n -e '--glass-inner-highlight' -- src/app src/ui/overlays src/ui/brand` → **0 hits (empty output)**
+
+## `KNOWN_ISSUES` Dispositions (file not edited)
+
+- **"(U1, D4) Text under an open menu shows faintly through the glass material":** **Addressed (propose Resolved in D4d).** Proven in `e2e/d4b-library.spec.ts` (`[LIB-2]`, `[SET-1]`): both the Library options menu and notebook card menu compute opaque `rgb(...)` backgrounds (`alpha = 1`), `backdrop-filter: none`, and `10px` radius in light, dark, high contrast, and reduced transparency.
+- **"(U1, Q2) Every toast is capped at about 50vw":** **Fixed.** Preserved B8's `031c967` `.toast` rule. Verified visually on a real long Trash-restore toast (`"Restored to Library because its folder was deleted"`): at `320 pt` the toast measures `280.0 px` (`87.5% vw`, exact `100vw - 2 × 20px` edge bands, clean 2-line wrap, `51.8 px` tall); at `507 pt` it measures `393.8 px` (`77.7% vw`, centered, single-line `44 px` tall). Ready to close.
+- **"(U2, D4c) Preset 2 and 3 truncating in More at 200% text"** (6ch floor in `Overlays.module.css`): **Unchanged** (out of scope in D4b; `.menuItemLeadWithDetail` / `.menuItemLabelTruncate` untouched).
+- **"(U2, overlays) .sheetBodyDense":** **Unchanged** (out of scope in D4b; rule untouched).
+
+## Bundle Numbers (vs D4a Post-CP-19)
+
+Measured in gate ticket 14 (`check:bundle` on `d897c0b`):
+
+| Metric | D4a post-CP-19 (`d7ba0fc`) | D4b (`d897c0b`) | Delta | Limit | Status |
+|---|---:|---:|---:|---:|---|
+| Initial JS (library entry, gzip) | `192.8 KB` | `192.8 KB` | `+0.0 KB` | `<= 200.0 KB` (delta `<= +1.0 KB`) | PASS |
+| Editor chunk JS (gzip) | `223.4 KB` | `223.4 KB` | `+0.0 KB` | `<= 250.0 KB` | PASS |
+| Precache raw total (383 files) | `9.89 MB` | `9.89 MB` | `+0.00 MB` | `<= 12.00 MB` | PASS |
+
+## Commands & Verification Results
+
+All local checks ran sequentially in the foreground under `nice -n 10` on `d897c0b` (`E2E_PORT=5911`, `E2E_WORKERS=2`):
+
+1. Deliverable 5 greps → **PASS** (both empty)
+2. `check-changed.sh -b 9a13438 -V` → **PASS** (Prettier, ESLint `--cache`, 4/4 incremental `tsc` projects)
+3. `npx vitest run src/design --maxWorkers=2` → **PASS** (`2 passed (2)`: `cssVars.test.ts` unedited, `frozenPalette.test.ts`)
+4. `npm run build:e2e` → **PASS** (`precache 408 entries (10165.75 KiB)`)
+5. Playwright `chromium-landscape` (one spec per command):
+   - `e2e/d4b-library.spec.ts` → **PASS** (`7 passed`, 29.3s)
+   - `e2e/library-layout.spec.ts` → **PASS** (`3 passed`, 24.8s)
+   - `e2e/library-core.spec.ts` → **PASS** (`18 passed`, 30.2s)
+   - `e2e/b9b-smart-views.spec.ts` → **PASS** (`2 passed`, 16.1s)
+   - `e2e/u1-geometry.spec.ts` → **PASS** (`5 passed`, 21.0s)
+   - `e2e/u1-a11y-and-shell.spec.ts` → **PASS** (`13 passed`, 1.7m)
+6. Playwright WebKit (one spec and one project per command):
+   - `e2e/d4b-library.spec.ts --project=webkit-landscape` → **PASS** (`7 passed`, 1.2m)
+   - `e2e/library-layout.spec.ts --project=webkit-slim` → **PASS** (`3 passed`, 38.1s)
+   - `e2e/library-layout.spec.ts --project=webkit-split` → **PASS** (`3 passed`, 39.0s)
+   - `e2e/u1-geometry.spec.ts --project=webkit-slim` → **PASS** (`1 passed`, 6.2s)
+   - `e2e/u1-geometry.spec.ts --project=webkit-split` → **PASS** (`1 passed`, 6.3s)
+7. `D4_SHOTS=after-d4b npx playwright test e2e/d4-shots.spec.ts --project=chromium-landscape` → **PASS** (`1 passed`, 20.6s; 11 PNGs)
+
+### Queued CI Gate (Two Parts on `d897c0b`)
+
+- **Part 1 — Ticket 14 (11 pre-E2E stages; log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4b-library-20261209-065857.log`):**
+  - `npm run format:check` → **PASS**
+  - `npm run lint` (`eslint . --max-warnings 0`) → **PASS**
+  - `npm run typecheck` (4/4 projects) → **PASS**
+  - `npm run tokens:check` (`320/320 checks PASSED, 0 FAILED`) → **PASS**
+  - `npm run test:coverage` (`368 passed (368)`, `4358 passed | 1 skipped (4359)`) → **PASS**
+  - `npm run build` → **PASS**
+  - `npm run check:dist` (`387 files checked; CSP verified in index.html`) → **PASS**
+  - `npm run check:bundle` (`192.8 KB` library / `223.4 KB` editor / `9.89 MB` precache) → **PASS**
+  - `npm run check:deps` (597 packages, 105 runtime) → **PASS**
+  - `npm run audit` → **PASS**
+  - `npm run build:e2e` (`precache 408 entries (10165.75 KiB)`) → **PASS**
+  - *Abort cause before Playwright started:* a leftover `vite preview` child process (PID `1584097`) from the temporary toast-shot script was still bound to port 5911 (`Error: http://localhost:5911/ is already used`). Killed PID `1584097`, verified port 5911 free, and received coordinator approval to queue only the remaining Playwright step with no rebuild.
+- **Part 2 — Ticket 20 (`npx playwright test --project=chromium-landscape`; log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4b-library-20261209-072627.log`):**
+  - Result: **`322 passed, 16 skipped, 1 failed (16.2m)`**
+  - Gate tail:
+    ```text
+      1 failed
+        [chromium-landscape] › e2e/gestures-keyboard.spec.ts:208:1 › [GEST-4][HIST-1] ⌘Z undoes and ⇧⌘Z redoes on the canvas; a native text field keeps its own undo
+      16 skipped
+      322 passed (16.2m)
+    ```
+  - **Non-D4b failure on base (not fixed, per coordinator ruling):** `e2e/gestures-keyboard.spec.ts:208` timed out at `:220` waiting for `getByText('Undid stroke', { exact: true }).first()` on the editor canvas after `⌘Z` (same pre-existing editor failure recorded in `docs/notes/D4a.md:255`; also reproduced when run alone). Every Library, shell, pwa-shell, settings, sync, search, PDF, audio, text, elements, u1, u2, d4a, and d4b test passed.
+
+## Screenshots Inspected
+
+- **`.shots/D4/after-d4b/`** (11 PNGs, all opened and inspected against `after-d4a-cp19/`, `before/`, and `tldraw-ink-lavender/`):
+  - `library-light-1180x820.png`, `library-dark-1180x820.png`, `library-light-1024x768.png`: flush full-height pinned sidebar with crisp `1px` inline-end hairline divider, zero shadow, square corners, lockup cleanly clearing top-left window controls (`+35.0 pt` vs approved shot), crisp `10px` cards and folder tiles, legible light and dark palettes.
+  - `library-light-820x1180.png`, `library-drawer-light-820x1180.png`: portrait header and unchanged square overlay drawer over neutral scrim.
+  - `sheet-light-1180x820.png`, `sheet-dark-1180x820.png`: opaque `10px` New Notebook sheet with crisp borders and focus ring over flush sidebar.
+  - `editor-light-1180x820.png`, `editor-dark-1180x820.png`, `editor-light-320x800.png`, `tool-options-light-1180x820.png`: unchanged from `after-d4a-cp19/` (editor chrome is D4c).
+- **`.shots/D4b/toast-320.png` and `.shots/D4b/toast-507.png`** (both opened and inspected): long Trash-restore toast uses `87.5% vw` at `320 pt` (clean 2-line wrap between 20 pt edge bands) and `77.7% vw` at `507 pt` (single-line centered), with non-shrinking icon and `10px` radius.
+
+## Feature → Test Table
+
+| PRD ID | Unit / Static Test | E2E Test (`e2e/d4b-library.spec.ts` + existing) | Screenshots |
+|---|---|---|---|
+| `LIB-1` | `src/design/cssVars.test.ts` | `[LIB-1] pinned sidebar is flush and full height at 1366, 1180 and 1024 pt in light and dark`; `[LIB-1] below 1024 pt the sidebar is the unchanged drawer at 820, 507 and 320 pt`; `e2e/library-layout.spec.ts` (Chromium + WebKit slim/split) | `.shots/D4/after-d4b/library-{light,dark}-1180x820.png`, `library-light-1024x768.png`, `library-{light,drawer-light}-820x1180.png` |
+| `LIB-2` | `src/design/cssVars.test.ts` | `[LIB-2] notebook card menu and Library options menu are opaque with no backdrop in light and dark`; `e2e/library-core.spec.ts` | `.shots/D4/after-d4b/sheet-{light,dark}-1180x820.png` |
+| `LIB-5` | `src/design/cssVars.test.ts` | `[LIB-5] smart-view rows, date field and filter pills compute declared tokens`; `e2e/b9b-smart-views.spec.ts` | — |
+| `SET-1` | `src/design/frozenPalette.test.ts` | `[SET-1] high contrast and reduced transparency keep the flush divider and opaque menus`; `e2e/u1-a11y-and-shell.spec.ts` | — |
+| `APP-1` / `SET-2` | `scripts/tokens.test.ts` | `[APP-1][SET-2] Library, sheet, menus and sync settings pass axe WCAG 2.2 AA in light and dark at 1180×820 and 820×1180`; `[APP-1] safety banner in status host never covers Library header controls at 820x1180 and 1180x820`; `e2e/pwa-shell.spec.ts` | `.shots/D4b/toast-{320,507}.png` |
+
+## Done Checklist
+
+- [x] PRD acceptance criteria for my features are tests, and they pass
+- [x] Plugged in only through registries, actions and `install(deps)`; no forbidden imports (CSS + E2E only)
+- [x] Every gesture- or shortcut-bound action has a visible control
+- [x] All strings in the catalog; no placeholder content
+- [x] Writes through accessors/DocStore with origins; one undo step per operation (invariant D4 untouched)
+- [x] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets (+0.0 KB)
+- [x] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
+- [x] axe clean in both themes; reduced motion and transparency respected
+- [x] Any glyph I drew follows `iconography.md` §0 (no glyphs drawn or changed)
+- [x] Queued CI gate completed (all 11 pre-E2E stages green in ticket 14; 322/323 `chromium-landscape` E2E passed in ticket 20, with 1 pre-existing non-D4b failure in `e2e/gestures-keyboard.spec.ts:208` listed above)
