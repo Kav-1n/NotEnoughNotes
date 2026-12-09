@@ -2,7 +2,10 @@
  * The palm shield (B12 item 2; ADR-0006 §1–§2, invariants `E2`–`E4`). It sees every pointer event before the router
  * routes it and decides per touch: `pass`, `hold` (the grazing buffer) or `reject` (palm). The eight rules:
  *
- * 1. **Contact size** — `max(width, height) > contactSizePt` on down or on any move is palm.
+ * 1. **Contact size** — `max(width, height) > contactSizePt` on down is palm; on move, `> contactSizePt + 12 pt`
+ *    (`PALM_GROWTH_MARGIN_PT`) within `PALM_GROWTH_WINDOW_MS` (150 ms) of down or `> contactSizePt + 21 pt`
+ *    (`PALM_LATE_MARGIN_PT`) later is palm. Late reclassifications roll back the camera only while the claim is still
+ *    young (`e.t - c.since < penArrivalMs`), ending older scrolls in place without a jump (HF4b).
  * 2. **Pen lockout** — a touch that starts while the pen is down or hovering, or within `penLockoutMs` after the last
  *    pen event (lift, hover, hover-leave), is palm.
  * 3. **Grazing buffer** — a new touch is held for `grazingMs` from its own down. A touch that lands while a member of a
@@ -123,6 +126,28 @@ interface Ease {
   readonly ms: number;
   cancel: TimerCancel | null;
 }
+
+/**
+ * Extra diameter headroom (pt) allowed on `pointermove` above `contactSizePt` before an accepted finger is
+ * reclassified as a palm (HF4b). UIKit quantises `UITouch.majorRadius` in steps of ~5.21 pt (~10.42 pt diameter), so
+ * +12 pt sits between step 9 (93.8 pt: a 72.9 pt fingertip flattening by two steps) and step 10 (104.2 pt: a palm
+ * settling onto the glass) at the 88 pt default.
+ */
+const PALM_GROWTH_MARGIN_PT = 12;
+
+/**
+ * Duration (ms) after touch-down during which `touchMove` uses the tighter `PALM_GROWTH_MARGIN_PT` cap (HF4b). Covers
+ * the 50 ms grazing buffer plus 100 ms of initial gesture / camera claim (when a palm that lands small settles past
+ * finger size); after this window, `PALM_LATE_MARGIN_PT` applies (and pen rules 2 and 4 still apply).
+ */
+const PALM_GROWTH_WINDOW_MS = 150;
+
+/**
+ * Extra diameter headroom (pt) allowed on `pointermove` after `PALM_GROWTH_WINDOW_MS` (HF4b fix round 1). ~2 UIKit
+ * steps above `contactSizePt` (109 pt at the 88 pt default, midway between 104.2 and 114.6 pt): keeps a flat finger
+ * that reaches 104.2 pt mid-scroll while still rejecting slow palms once they reach 114.6 pt.
+ */
+const PALM_LATE_MARGIN_PT = 21;
 
 /** About one display frame; the ease restores the camera at most this often. */
 const EASE_FRAME_MS = 16;
@@ -380,8 +405,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     const id = e.pointerId;
     if (palms.has(id)) return 'reject';
     const k = touches.get(id);
-    if (k === undefined || Math.max(e.width, e.height) <= cfg.contactSizePt) return 'pass';
-    // Palms often land small and grow (rule 1 is re-checked on every move).
+    if (k === undefined) return 'pass';
+    const early = e.t - k.startT <= PALM_GROWTH_WINDOW_MS;
+    const limit = cfg.contactSizePt + (early ? PALM_GROWTH_MARGIN_PT : PALM_LATE_MARGIN_PT);
+    if (Math.max(e.width, e.height) <= limit) return 'pass';
+    // Palms that land small grow past finger size soon after down, or past the late cap as the hand settles (HF4b).
     touches.delete(id);
     if (k.state === 'held') {
       // The router turns the held contact into a palm on this verdict; its buffered events are dropped.
@@ -390,9 +418,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     }
     const c = claim?.ids.has(id) === true ? claim : null;
     if (c !== null) claim = null;
-    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3).
+    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3). After the growth
+    // window, roll back only while the claim is still young (`e.t - c.since < penArrivalMs`, matching `arrive()`);
+    // older scrolls end where they are without a camera jump.
     hooks?.reclassifyAsPalm(id);
-    if (c !== null) rollback(c, true);
+    if (c !== null && (early || e.t - c.since < cfg.penArrivalMs)) rollback(c, true);
     return reject(id, 'size');
   }
 

@@ -325,7 +325,7 @@ const TEST_DEVICE_RULES: {
   readonly [K in TestDeviceSettingKey]: KeyRule<TestDeviceSettingValueMap[K]>;
 } = {
   oneFingerMode: testEnumRule(['scroll', 'draw', 'nothing'] as const, 'scroll'),
-  'palm.contactSizePt': testClampedRule(80, 64, 112),
+  'palm.contactSizePt': testClampedRule(88, 64, 112),
   'palm.penLockoutMs': testClampedRule(300, 100, 600),
   'palm.grazingMs': testClampedRule(50, 0, 120),
   'palm.penArrivalMs': testClampedRule(750, 300, 1500),
