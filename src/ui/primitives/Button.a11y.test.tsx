@@ -33,4 +33,14 @@ describe('[TOOL-1] Q2 Stage 2 Part 1 CSS accessibility regressions', () => {
     const css = readRepoFile('src/ui/primitives/Forms.module.css');
     expect(css).toMatch(/\.segBtn\s*\{[^}]*flex:\s*1 1 auto;/);
   });
+
+  it('Toolbar.module.css gives low-contrast preset ink bars a hairline border in light and dark (Q2 review nit 15)', () => {
+    const css = readRepoFile('src/ui/toolbar/Toolbar.module.css');
+    expect(css).toMatch(
+      /\.presetFace\[data-low-contrast-light='true'\]\s+\.presetInkBar\s*\{[^}]*box-shadow:\s*0 0 0 1px var\(--border-control\);/,
+    );
+    expect(css).toMatch(
+      /\.presetFace\[data-low-contrast-dark='true'\]\s+\.presetInkBar\s*\{[^}]*box-shadow:\s*0 0 0 1px var\(--border-control\);/,
+    );
+  });
 });
