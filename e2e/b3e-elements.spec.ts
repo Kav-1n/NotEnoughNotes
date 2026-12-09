@@ -328,8 +328,8 @@ test.describe('B3e — Elements (stickers)', () => {
               ): { getBoundingClientRect(): { readonly x: number; readonly y: number } } | null;
             };
           };
-          const zoom = g.__nen?.editor?.snapshot('viewport')?.zoom ?? 1;
-          const pageEl = g.document.querySelector(`[data-page-id="${pageId}"]`);
+          const zoom = g.__nen?.editor?.snapshot('viewport').zoom ?? 1;
+          const pageEl = pageId ? g.document.querySelector(`[data-page-id="${pageId}"]`) : null;
           const rect = pageEl?.getBoundingClientRect();
           if (!rect) return null;
           return {
@@ -373,7 +373,7 @@ test.describe('B3e — Elements (stickers)', () => {
     // so the R2 / RC2-1 options surface chip sits directly over dense ink.
     const rx = box.width * 0.4;
     const ry = box.height * 0.35;
-    const densePts: Array<{ x: number; y: number }> = [];
+    const densePts: { x: number; y: number }[] = [];
     for (let i = 0; i <= 14; i++) {
       const y = ry - 36 + i * 5;
       if (i % 2 === 0) {
@@ -467,7 +467,7 @@ test.describe('B3e — Elements (stickers)', () => {
             const before = g.getComputedStyle(corner, '::before');
             const fg = g.getComputedStyle(btn).color;
             const parseRgb = (css: string): [number, number, number, number] | null => {
-              const m = css.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+              const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(css);
               if (!m) return null;
               return [
                 Number(m[1]),
@@ -538,7 +538,7 @@ test.describe('B3e — Elements (stickers)', () => {
             };
             const cs = g.getComputedStyle(el);
             const bg = cs.backgroundColor;
-            const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+            const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(bg);
             return {
               matches: g.matchMedia('(prefers-reduced-transparency: reduce)').matches,
               bg,

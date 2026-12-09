@@ -17,7 +17,6 @@ import {
   type BackupJob,
 } from './state';
 import { showVersionsToast, versionsText } from './strings'; // B3e (E6): showVersionsToast
-import { t } from '@/ui/strings'; // B3e (E6)
 
 /**
  * The one library backup job at a time (B11v Deliverable 3): export to a `.nenbackup` file, or import a `.nenbackup`
