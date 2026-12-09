@@ -23,9 +23,15 @@ function distToSegment(
   const dx = bx - ax;
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;
-  if (len2 === 0) return Math.hypot(px - ax, py - ay);
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  let ex = px - ax;
+  let ey = py - ay;
+  if (len2 > 0) {
+    const t = Math.max(0, Math.min(1, (ex * dx + ey * dy) / len2));
+    ex -= t * dx;
+    ey -= t * dy;
+  }
+  // Math.sqrt, not Math.hypot: this runs for every point of every outline, and hypot is several times slower.
+  return Math.sqrt(ex * ex + ey * ey);
 }
 
 /** Marks the points of the open polyline `from..to` (indices into the contour, wrapping) that RDP keeps. */
@@ -88,7 +94,9 @@ function pushPiece(
   const m2y = (by + cy) / 2;
   // A quadratic strays from its chord by half its control point's distance from the chord's midpoint, and n equal
   // steps stray at most that over n² from the curve.
-  const dev = Math.hypot(bx - (m1x + m2x) / 2, by - (m1y + m2y) / 2) / 2;
+  const ex = bx - (m1x + m2x) / 2;
+  const ey = by - (m1y + m2y) / 2;
+  const dev = Math.sqrt(ex * ex + ey * ey) / 2;
   if (dev <= lineEps) {
     out.push(m2x, m2y);
     return;
@@ -114,6 +122,12 @@ function pushPiece(
  * by 0.9 pt), and a stroke thinner than `2 eps` could lose its round caps. Each pass keeps the worst point of every run
  * of points that stray, or its two neighbours when it is kept already: a point kept with both neighbours draws the
  * engine's own piece and cannot stray, so every pass keeps more points and this ends, at the latest with all kept.
+ *
+ * A point is measured against the written piece of the last kept point at or before it and the pieces on either side,
+ * and a piece depends on its kept point and that point's two kept neighbours. So after a pass only the points from two
+ * kept points before each newly kept point to three after it are measured again (every point while five or fewer are
+ * kept), and only the pieces whose neighbours changed are built again: the result is the same as measuring every point
+ * on every pass.
  */
 function keepTrace(
   pts: Float64Array,
@@ -123,40 +137,78 @@ function keepTrace(
   eps: number,
   lineEps: number,
 ): void {
-  const x = (k: number): number => pts[2 * (start + ((k + n) % n))] ?? 0;
-  const y = (k: number): number => pts[2 * (start + ((k + n) % n)) + 1] ?? 0;
+  const xs = pts.subarray(2 * start, 2 * (start + n));
+  const x = (k: number): number => xs[2 * k] ?? 0;
+  const y = (k: number): number => xs[2 * k + 1] ?? 0;
+  // Where the engine's path passes at each point v: the middle of the edge into v, and the middle of v's piece.
+  const samples = new Float64Array(4 * n);
+  for (let v = 0; v < n; v++) {
+    const u = v === 0 ? n - 1 : v - 1;
+    const w = v === n - 1 ? 0 : v + 1;
+    samples[4 * v] = (x(u) + x(v)) / 2;
+    samples[4 * v + 1] = (y(u) + y(v)) / 2;
+    samples[4 * v + 2] = (x(u) + 6 * x(v) + x(w)) / 8;
+    samples[4 * v + 3] = (y(u) + 6 * y(v) + y(w)) / 8;
+  }
   const limit = eps + 1e-9;
+  // The written piece around each kept point (x, y pairs from the middle of the edge into it), and the two
+  // neighbours it was built with.
+  const pieces: number[][] = [];
+  const builtA = new Int32Array(n).fill(-1);
+  const builtC = new Int32Array(n).fill(-1);
+  const far = new Float64Array(n);
+  const dirty = new Uint8Array(n).fill(1);
+  const position = new Int32Array(n);
+  let fresh: number[] = [];
   for (;;) {
     const kept: number[] = [];
     for (let k = 0; k < n; k++) if (keep[k] === 1) kept.push(k);
     const m = kept.length;
-    // The written path, piece by piece: piece j (around kept[j]) is path[from[j]..from[j + 1]).
-    const path: number[] = [];
-    const from = new Int32Array(m + 1);
     for (let j = 0; j < m; j++) {
       const a = kept[(j + m - 1) % m] ?? 0;
       const b = kept[j] ?? 0;
       const c = kept[(j + 1) % m] ?? 0;
-      from[j] = path.length / 2;
-      path.push((x(a) + x(b)) / 2, (y(a) + y(b)) / 2);
-      pushPiece(path, x(a), y(a), x(b), y(b), x(c), y(c), lineEps);
+      position[b] = j;
+      if (builtA[b] === a && builtC[b] === c) continue;
+      const piece = [(x(a) + x(b)) / 2, (y(a) + y(b)) / 2];
+      pushPiece(piece, x(a), y(a), x(b), y(b), x(c), y(c), lineEps);
+      pieces[b] = piece;
+      builtA[b] = a;
+      builtC[b] = c;
     }
-    from[m] = path.length / 2;
+    if (m <= 5) {
+      // The range below would wrap onto itself: every point uses a piece that changed.
+      if (fresh.length > 0) dirty.fill(1);
+    } else {
+      for (const q of fresh) {
+        const at = position[q] ?? 0;
+        const to = kept[(at + 3) % m] ?? 0;
+        let v = kept[(at + m - 2) % m] ?? 0;
+        do {
+          dirty[v] = 1;
+          v = v + 1 === n ? 0 : v + 1;
+        } while (v !== to);
+      }
+    }
+    // How far the sample lies from piece j: exactly, or any value within the limit when it lies within it (all that
+    // `stray` asks then).
     const pieceDistance = (j: number, px: number, py: number): number => {
-      const jj = (j + m) % m;
+      const piece = pieces[kept[(j + m) % m] ?? 0];
       let best = Infinity;
-      for (let i = (from[jj] ?? 0) + 1; i < (from[jj + 1] ?? 0); i++) {
-        best = Math.min(
-          best,
-          distToSegment(
-            px,
-            py,
-            path[2 * i - 2] ?? 0,
-            path[2 * i - 1] ?? 0,
-            path[2 * i] ?? 0,
-            path[2 * i + 1] ?? 0,
-          ),
+      if (piece === undefined) return best;
+      for (let i = 2; i + 1 < piece.length; i += 2) {
+        const d = distToSegment(
+          px,
+          py,
+          piece[i - 2] ?? 0,
+          piece[i - 1] ?? 0,
+          piece[i] ?? 0,
+          piece[i + 1] ?? 0,
         );
+        if (d < best) {
+          best = d;
+          if (best <= limit) break;
+        }
       }
       return best;
     };
@@ -167,18 +219,19 @@ function keepTrace(
       const e = Math.min(d, pieceDistance(j - 1, px, py), pieceDistance(j + 1, px, py));
       return e <= limit ? 0 : e;
     };
-    const far = new Float64Array(n);
     // j: the last kept point at or before v (cyclic).
     let j = m - 1;
     let calm = -1;
     for (let v = 0; v < n; v++) {
       if (j + 1 < m && (kept[j + 1] ?? 0) <= v) j++;
       else if (j === m - 1 && v >= (kept[0] ?? 0) && v < (kept[m - 1] ?? 0)) j = 0;
-      const sx = (x(v - 1) + x(v)) / 2;
-      const sy = (y(v - 1) + y(v)) / 2;
-      const tx = (x(v - 1) + 6 * x(v) + x(v + 1)) / 8;
-      const ty = (y(v - 1) + 6 * y(v) + y(v + 1)) / 8;
-      far[v] = Math.max(stray(j, sx, sy), stray(j, tx, ty));
+      if (dirty[v] === 1) {
+        dirty[v] = 0;
+        far[v] = Math.max(
+          stray(j, samples[4 * v] ?? 0, samples[4 * v + 1] ?? 0),
+          stray(j, samples[4 * v + 2] ?? 0, samples[4 * v + 3] ?? 0),
+        );
+      }
       if (far[v] === 0) calm = v;
     }
     // Each run of straying points keeps its worst point, or that point's neighbours.
@@ -195,14 +248,14 @@ function keepTrace(
         worst = -1;
       }
     }
-    let added = false;
+    fresh = [];
     for (const k of add) {
       if (keep[k] !== 1) {
         keep[k] = 1;
-        added = true;
+        fresh.push(k);
       }
     }
-    if (!added) return;
+    if (fresh.length === 0) return;
   }
 }
 

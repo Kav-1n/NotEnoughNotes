@@ -3,7 +3,7 @@
  * the canonical path needs kept, and the open centrelines' simplification and writing at 0.1 pt.
  */
 import { describe, expect, it } from 'vitest';
-import type { Outline } from '@/ink';
+import { TOOL, outlineStroke, type Outline } from '@/ink';
 import { PolygonRegion, outlinePolygons, regionDistance } from './parity';
 import { OUTLINE_EPSILON_PT, simplifyOutline, simplifyPolyline, writePolylinePath } from './paths';
 
@@ -171,5 +171,27 @@ describe('simplifyOutline', () => {
     const kept = new PolygonRegion(outlinePolygons(out));
     expect(regionDistance(full, kept, 0.05) + 0.025).toBeLessThanOrEqual(0.45);
     expect(out.points.length).toBeLessThan(outline.points.length / 2);
+  });
+
+  it('measures every point again while five or fewer are kept: a tiny highlighter dash keeps the points it needs', () => {
+    // With so few points kept, a newly kept point changes the pieces every point is measured against. Measuring only
+    // the points near it (as with more points kept) left stale distances that kept two points more here.
+    const outline = outlineStroke({
+      algorithmVersion: 1,
+      tool: TOOL.highlighter,
+      style: { color: '#FFE066FF', width: 0.5, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+      samples: {
+        x: Float64Array.of(100, 99.66, 99.45),
+        y: Float64Array.of(100, 99.37, 98.68),
+        t: Float64Array.of(0, 8, 16),
+      },
+      createdAt: { ms: 1, counter: 0 },
+      pressureMode: 'none',
+    });
+    const out = simplifyOutline(outline);
+    expect(out.points.length / 2).toBe(4);
+    const full = new PolygonRegion(outlinePolygons(outline));
+    const kept = new PolygonRegion(outlinePolygons(out));
+    expect(regionDistance(full, kept, 0.05) + 0.025).toBeLessThanOrEqual(0.45);
   });
 });

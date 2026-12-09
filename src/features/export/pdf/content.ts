@@ -7,12 +7,39 @@
 /** Coordinates beyond this are clamped (no page comes near it; it keeps `String(n)` out of exponent form). */
 const MAX_ABS = 1e6;
 
-/** `v` rounded to `digits` decimals, without a trailing `.0` or `-0`. */
+/** The scales of `num`'s fast path, 0 to 5 decimals. */
+const POW10: readonly number[] = [1, 10, 100, 1000, 10000, 100000];
+
+/**
+ * `v` rounded to `digits` decimals, without a trailing `.0` or `-0`: the string `String(k / 10^digits)` for
+ * `k = round(v · 10^digits)`. For 0 to 5 decimals it is put together from `k`'s integer part and its zero-padded
+ * fraction, which is the same string (|k| ≤ 10^11 < 2^53, so both parts are exact, and the shortest decimal that
+ * reads back as the double `k / 10^digits` is that decimal itself) without the shortest-round-trip search that
+ * `String` runs on a fraction. The exporter writes every coordinate through here.
+ */
 export function num(v: number, digits = 1): string {
   if (!Number.isFinite(v)) return '0';
-  const f = 10 ** digits;
-  const r = Math.round(Math.max(-MAX_ABS, Math.min(MAX_ABS, v)) * f) / f;
-  return r === 0 ? '0' : String(r);
+  const clamped = Math.max(-MAX_ABS, Math.min(MAX_ABS, v));
+  const f = POW10[digits];
+  if (f === undefined) {
+    const scale = 10 ** digits;
+    const r = Math.round(clamped * scale) / scale;
+    return r === 0 ? '0' : String(r);
+  }
+  const k = Math.round(clamped * f);
+  if (k === 0) return '0';
+  const a = k < 0 ? -k : k;
+  const whole = Math.floor(a / f);
+  const frac = a - whole * f;
+  let s = String(whole);
+  if (frac !== 0) {
+    let fs = String(frac);
+    while (fs.length < digits) fs = `0${fs}`;
+    let end = fs.length;
+    while (fs.charCodeAt(end - 1) === 48) end--;
+    s += `.${fs.slice(0, end)}`;
+  }
+  return k < 0 ? `-${s}` : s;
 }
 
 /** A 2-D affine matrix `[a b c d e f]` (x' = a·x + c·y + e, y' = b·x + d·y + f), PDF and canvas order. */

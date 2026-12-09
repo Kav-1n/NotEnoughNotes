@@ -1,7 +1,8 @@
 /**
  * The parity measure (B7f): distances to a stroked polyline with round or butt caps and round joins (the region a PDF
  * `S` paints), to nonzero-filled polygons (the engine's outline), and the Hausdorff distance of two regions measured
- * on their boundaries, with its early exit and its documented blind spot (a pocket inside the other region).
+ * on their boundaries, with its early exit and its documented blind spot (a pocket inside the other region). The
+ * queries walk on from the last nearest piece and may stop early under `atMost`: checked against brute force.
  */
 import { describe, expect, it } from 'vitest';
 import { TOOL, outlineStroke, type StrokeData } from '@/ink';
@@ -39,6 +40,91 @@ function capsule(x0: number, x1: number, y: number, r: number, n = 128): Float64
 }
 
 const SQUARE = Float64Array.of(0, 0, 10, 0, 10, 10, 0, 10);
+
+/** A small seeded generator (mulberry32), so a failure reproduces. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A wandering polyline of `n` points: gentle and sharp turns, long steps and short ones. */
+function wander(n: number, random: () => number): Float64Array {
+  const out = new Float64Array(2 * n);
+  let x = 0;
+  let y = 0;
+  let a = 0;
+  for (let i = 0; i < n; i++) {
+    out[2 * i] = x;
+    out[2 * i + 1] = y;
+    a += (random() - 0.5) * (random() < 0.2 ? 5 : 1);
+    const step = random() < 0.2 ? 0.05 + random() * 0.3 : 0.5 + random() * 3;
+    x += step * Math.cos(a);
+    y += step * Math.sin(a);
+  }
+  return out;
+}
+
+function segmentDistance(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+/** The closed polygon's nonzero winding number around the point, counted from scratch. */
+function windingOf(polygon: Float64Array, x: number, y: number): number {
+  let wn = 0;
+  const n = polygon.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = polygon[2 * i] ?? 0;
+    const ay = polygon[2 * i + 1] ?? 0;
+    const bx = polygon[2 * ((i + 1) % n)] ?? 0;
+    const by = polygon[2 * ((i + 1) % n) + 1] ?? 0;
+    const side = (bx - ax) * (y - ay) - (x - ax) * (by - ay);
+    if (ay <= y) {
+      if (by > y && side > 0) wn++;
+    } else if (by <= y && side < 0) {
+      wn--;
+    }
+  }
+  return wn;
+}
+
+/** Query points: around each point of `path` in its order (as boundary samples come), then scattered at random. */
+function queries(path: Float64Array, random: () => number): [number, number][] {
+  const out: [number, number][] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < path.length / 2; i++) {
+    const x = path[2 * i] ?? 0;
+    const y = path[2 * i + 1] ?? 0;
+    out.push([x + (random() - 0.5) * 6, y + (random() - 0.5) * 6]);
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  for (let i = 0; i < 300; i++) {
+    out.push([minX - 4 + random() * (maxX - minX + 8), minY - 4 + random() * (maxY - minY + 8)]);
+  }
+  return out;
+}
 
 describe('StrokeRegion', () => {
   it('with round caps is every point within the half-width of the polyline', () => {
@@ -91,34 +177,56 @@ describe('StrokeRegion', () => {
   });
 
   it('visits its boundary within the spacing: every sample lies on it, none farther than the spacing from the next', () => {
-    for (const cap of ['round', 'butt'] as const) {
-      const stroke = new StrokeRegion(Float64Array.of(0, 0, 10, 0, 14, 6), 1.5, cap);
-      const samples: [number, number][] = [];
-      stroke.boundary(0.2, (x, y) => {
-        samples.push([x, y]);
-        return true;
-      });
-      expect(samples.length).toBeGreaterThan(100);
-      for (const [x, y] of samples) expect(stroke.distance(x, y)).toBeLessThan(1e-9);
-      // Every boundary point found on a fine walk around the stroke lies within the spacing of some sample.
-      for (let a = 0; a < 2 * Math.PI; a += 0.05) {
-        for (const [cx, cy] of [
-          [0, 0],
-          [10, 0],
-          [14, 6],
-        ] as const) {
-          // Walk outwards from a point on the polyline to where the region ends.
-          let r = 0;
-          while (stroke.distance(cx + r * Math.cos(a), cy + r * Math.sin(a)) === 0 && r < 5)
-            r += 0.01;
-          if (r >= 5) continue;
-          const bx = cx + r * Math.cos(a);
-          const by = cy + r * Math.sin(a);
-          const nearest = Math.min(...samples.map(([x, y]) => Math.hypot(x - bx, y - by)));
-          expect(nearest).toBeLessThan(0.2);
+    const turn = (100 * Math.PI) / 180;
+    const cases = [
+      { points: Float64Array.of(0, 0, 10, 0, 14, 6), half: 1.5 },
+      // A short segment before a sharp turn: the second segment's flat start sticks out past the first segment's far
+      // end, so with butt caps it is part of the boundary.
+      {
+        points: Float64Array.of(0, 0, 1, 0, 1 + 10 * Math.cos(turn), 10 * Math.sin(turn)),
+        half: 3,
+      },
+    ];
+    for (const { points, half } of cases) {
+      for (const cap of ['round', 'butt'] as const) {
+        const stroke = new StrokeRegion(points, half, cap);
+        const samples: [number, number][] = [];
+        stroke.boundary(0.2, (x, y) => {
+          samples.push([x, y]);
+          return true;
+        });
+        expect(samples.length).toBeGreaterThan(100);
+        for (const [x, y] of samples) expect(stroke.distance(x, y)).toBeLessThan(1e-9);
+        // Every boundary point found on a fine walk around the stroke lies within the spacing of some sample.
+        const reach = 2 * half + 2;
+        for (let a = 0; a < 2 * Math.PI; a += 0.05) {
+          for (let p = 0; p < points.length / 2; p++) {
+            const cx = points[2 * p] ?? 0;
+            const cy = points[2 * p + 1] ?? 0;
+            // Walk outwards from a point on the polyline to where the region ends.
+            let r = 0;
+            while (stroke.distance(cx + r * Math.cos(a), cy + r * Math.sin(a)) === 0 && r < reach)
+              r += 0.01;
+            if (r >= reach) continue;
+            const bx = cx + r * Math.cos(a);
+            const by = cy + r * Math.sin(a);
+            const nearest = Math.min(...samples.map(([x, y]) => Math.hypot(x - bx, y - by)));
+            expect(nearest).toBeLessThan(0.2);
+          }
         }
       }
     }
+  });
+
+  it('with butt caps leaves out the flat ends inside the stroke: a straight line of ten segments visits its two caps', () => {
+    const points = Float64Array.from({ length: 22 }, (_, i) => (i % 2 === 0 ? i / 2 : 0));
+    let visited = 0;
+    new StrokeRegion(points, 1.5, 'butt').boundary(0.2, () => {
+      visited++;
+      return true;
+    });
+    // Two offset lines of ten 1 pt segments in 5 steps (6 points each), and two 3 pt caps in 15 steps (16 points).
+    expect(visited).toBe(2 * 10 * 6 + 2 * 16);
   });
 
   it('stops visiting when the visitor returns false', () => {
@@ -181,6 +289,83 @@ describe('PolygonRegion', () => {
   });
 });
 
+describe('queries that walk on from the last nearest piece', () => {
+  const random = seeded(0xb7f);
+  const path = wander(160, random);
+  const points = queries(path, random);
+
+  it('measure exactly, in path order and at random, with round caps, butt caps and polygons', () => {
+    const half = 1.2;
+    const round = new StrokeRegion(path, half, 'round');
+    const butt = new StrokeRegion(path, half, 'butt');
+    // The path closed is a polygon that crosses itself; the circle adds a second contour.
+    const ring = circle(10, 0, 6, 90, true);
+    const polygon = new PolygonRegion([path, ring]);
+    const n = path.length / 2;
+    for (const [x, y] of points) {
+      let nearest = Infinity;
+      for (let i = 0; i + 1 < n; i++) {
+        const ax = path[2 * i] ?? 0;
+        const ay = path[2 * i + 1] ?? 0;
+        const bx = path[2 * i + 2] ?? 0;
+        const by = path[2 * i + 3] ?? 0;
+        nearest = Math.min(nearest, segmentDistance(x, y, ax, ay, bx, by));
+      }
+      expect(round.distance(x, y)).toBeCloseTo(Math.max(0, nearest - half), 12);
+      expect(butt.distance(x, y)).toBe(new StrokeRegion(path, half, 'butt').distance(x, y));
+
+      let edge = Infinity;
+      for (const contour of [path, ring]) {
+        const m = contour.length / 2;
+        for (let i = 0; i < m; i++) {
+          const j = (i + 1) % m;
+          edge = Math.min(
+            edge,
+            segmentDistance(
+              x,
+              y,
+              contour[2 * i] ?? 0,
+              contour[2 * i + 1] ?? 0,
+              contour[2 * j] ?? 0,
+              contour[2 * j + 1] ?? 0,
+            ),
+          );
+        }
+      }
+      const inside = windingOf(path, x, y) + windingOf(ring, x, y) !== 0;
+      expect(polygon.distance(x, y)).toBeCloseTo(inside ? 0 : edge, 12);
+    }
+  });
+
+  it('with atMost come back between the exact distance and atMost when it is within, else exact', () => {
+    const regions: (() => InkRegion)[] = [
+      () => new StrokeRegion(path, 1.2, 'round'),
+      () => new StrokeRegion(path, 1.2, 'butt'),
+      () => new PolygonRegion([path]),
+    ];
+    let lazy = 0;
+    for (const make of regions) {
+      const walked = make();
+      const exact = make();
+      for (const atMost of [0, 0.3, 1, 3]) {
+        for (const [x, y] of points) {
+          const want = exact.distance(x, y);
+          const got = walked.distance(x, y, atMost);
+          if (want <= atMost) {
+            expect(got).toBeGreaterThanOrEqual(want - 1e-12);
+            expect(got).toBeLessThanOrEqual(atMost);
+            if (got > want + 1e-9) lazy++;
+          } else {
+            expect(got).toBe(want);
+          }
+        }
+      }
+    }
+    // The shortcut is taken: some answers within atMost are not the exact distance.
+    expect(lazy).toBeGreaterThan(0);
+  });
+});
+
 describe('regionDistance', () => {
   it('is about 0 for the same capsule as polygon and stroke, and the growth when one is wider', () => {
     const stroke = new StrokeRegion(Float64Array.of(0, 0, 20, 0), 1.5, 'round');
@@ -216,6 +401,20 @@ describe('regionDistance', () => {
     calls = 0;
     expect(regionDistance(far, counted, 0.1)).toBeGreaterThan(30);
     expect(calls).toBeGreaterThan(100);
+  });
+
+  it('with within: exact above it, at most it below, so a check at that bound gives the same verdict', () => {
+    const stroke = new StrokeRegion(Float64Array.of(0, 0, 20, 0), 1.5, 'round');
+    const grown = new PolygonRegion([capsule(0, 20, 0, 1.8)]);
+    const exact = regionDistance(grown, stroke, 0.05);
+    expect(exact).toBeGreaterThan(0.299);
+    expect(exact).toBeLessThan(0.301);
+    expect(regionDistance(grown, stroke, 0.05, Infinity, 0.2)).toBe(exact);
+    const loose = regionDistance(grown, stroke, 0.05, Infinity, 0.5);
+    expect(loose).toBeGreaterThanOrEqual(exact);
+    expect(loose).toBeLessThanOrEqual(0.5);
+    expect(regionDistance(grown, stroke, 0.05, 0.25, 0.25)).toBeGreaterThan(0.25);
+    expect(regionDistance(grown, stroke, 0.05, 0.35, 0.35)).toBeLessThanOrEqual(0.35);
   });
 
   it('cannot see a pocket of one region inside the other: an annulus measures 0 from the disk that covers its hole', () => {

@@ -142,7 +142,8 @@ export function centrelineCandidate(stroke: StrokeData): Centreline | null {
  * How far (pt) the stroked centreline's ink lies from the engine's filled outline at most, measured on boundary
  * samples `spacing` pt apart (the true distance is at most this plus `spacing / 2`); Infinity when the outline is
  * empty or cannot be built. `outline`: the stroke's outline when the caller has it. Stops once the distance exceeds
- * `limit`, returning a value above it.
+ * `limit`, returning a value above it; a distance of at most `within` may come back as any value up to it
+ * (`regionDistance`).
  */
 export function centrelineDistance(
   stroke: StrokeData,
@@ -150,6 +151,7 @@ export function centrelineDistance(
   spacing: number,
   outline?: Outline,
   limit = Infinity,
+  within = 0,
 ): number {
   let engine: PolygonRegion;
   try {
@@ -162,7 +164,7 @@ export function centrelineDistance(
     line.lineWidth / 2,
     line.cap === 1 ? 'round' : 'butt',
   );
-  return regionDistance(engine, region, spacing, limit);
+  return regionDistance(engine, region, spacing, limit, within);
 }
 
 /**
@@ -174,6 +176,14 @@ export function strokeCentreline(stroke: StrokeData, outline?: Outline): Centrel
   const line = centrelineCandidate(stroke);
   if (line === null) return null;
   const limit = CENTRELINE_PARITY_PT - CENTRELINE_CHECK_SPACING_PT / 2;
-  const apart = centrelineDistance(stroke, line, CENTRELINE_CHECK_SPACING_PT, outline, limit);
+  // Only the verdict matters here, so distances up to the limit are not measured exactly.
+  const apart = centrelineDistance(
+    stroke,
+    line,
+    CENTRELINE_CHECK_SPACING_PT,
+    outline,
+    limit,
+    limit,
+  );
   return apart <= limit ? line : null;
 }
