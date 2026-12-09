@@ -259,7 +259,7 @@ export function ToolbarCapsule({
   onItemMenu,
   longPressMs = 450,
   orientation = 'horizontal',
-  label = t('editor.toolsLabel'),
+  label,
   compact = false,
   syncSlot,
   syncPresentation = null,
@@ -428,12 +428,16 @@ export function ToolbarCapsule({
     );
   }
 
+  const isWritingTools = label === undefined;
+  const resolvedLabel = label ?? t('editor.toolsLabel');
+
   return (
     <div
       ref={barRef}
       role="toolbar"
-      aria-label={label}
+      aria-label={resolvedLabel}
       aria-orientation={orientation}
+      data-nen-toolbar={isWritingTools ? 'writing' : undefined}
       data-palm-guarded="true"
       data-dock-dragging={dockDragging ? 'true' : undefined}
       onKeyDown={handleKeyDown}

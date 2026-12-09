@@ -1067,4 +1067,20 @@ describe('src/ui/toolbar — EditorChrome, roving tabindex, sync slots, MoreMenu
     );
     expect(chrome.querySelector('[data-testid="nen-focus-puck"] svg')?.innerHTML).toBe(expectedSvg);
   });
+
+  it('Ru1: marks the Writing tools ToolbarCapsule with data-nen-toolbar="writing" and omits it on UtilityPill', () => {
+    const { container } = render(
+      <EditorChrome
+        width={1180}
+        items={SAMPLE_ITEMS}
+        onActivate={() => undefined}
+        title="Lecture"
+      />,
+    );
+    const writingBars = container.querySelectorAll('[data-nen-toolbar="writing"]');
+    expect(writingBars).toHaveLength(1);
+    expect(writingBars[0]?.getAttribute('role')).toBe('toolbar');
+    const allToolbars = container.querySelectorAll('[role="toolbar"]');
+    expect(allToolbars.length).toBeGreaterThan(1);
+  });
 });
