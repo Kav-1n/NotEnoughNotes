@@ -197,6 +197,8 @@ test.describe('offline and back', () => {
     await expectOnDrive(world, ACCOUNT_A, `nb:${offline.notebookId}`);
     await expect(liveRegion(page)).not.toContainText('Sync needs attention');
     expect(world.escaped).toEqual([]);
+    // T9a: a chunk that failed to load while offline is not a new version, so no another-tab banner.
+    await expect(page.locator('[data-safety-banner="anotherTab"]')).toHaveCount(0);
   });
 });
 
@@ -424,6 +426,8 @@ test.describe('problems on Drive', () => {
     await device.page.keyboard.press('Escape');
     await expect(popover).toHaveCount(0);
 
+    // T9a: the another-tab banner would cover the header sync control; fail here rather than time out below.
+    await expect(device.page.locator('[data-safety-banner="anotherTab"]')).toHaveCount(0);
     await openSyncPanel(device.page);
     const row = problemCard(device.page, `notebook:quarantined:${notes.notebookId}`);
     await expect(row).toBeVisible();
