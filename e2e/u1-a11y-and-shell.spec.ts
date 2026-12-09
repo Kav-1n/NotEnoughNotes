@@ -90,6 +90,12 @@ for (const theme of ['light', 'dark'] as const) {
 
         await expectNoAxeViolations(page);
 
+        if (fixture.hash === '#/__gallery/primitives') {
+          const search = page.getByRole('searchbox', { name: 'Search notebooks', exact: true });
+          await expect(search).toBeVisible();
+          await expect(search).toHaveAttribute('placeholder', 'Notes, ink, PDFs…');
+        }
+
         if (fixture.shotName && testInfo.project.name !== 'chromium-landscape') {
           await shot(page, testInfo, `${fixture.shotName}-${theme}`);
         }

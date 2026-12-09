@@ -216,6 +216,7 @@ export function SelectionMoreMenu({
         label={t('selection.more')}
         groups={groups}
         bottomSlot={steppers}
+        bottomSlotLabel={sizeLabel}
       />
     </div>
   );

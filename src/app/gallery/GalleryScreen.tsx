@@ -235,7 +235,7 @@ function PrimitivesFixture(): JSX.Element {
           }}
         />
         <SearchField
-          label={t('library.searchPlaceholder')}
+          label={t('library.searchLabel')}
           placeholder={t('library.searchPlaceholder')}
           value={query}
           onChange={setQuery}

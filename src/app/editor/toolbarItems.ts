@@ -1,9 +1,11 @@
 /**
  * Editor toolbar row id → action id map and item builder (B1b item 17, B3 item 12).
  */
+import { THEME_COLORS } from '@/design/tokens';
 import { ariaKeyShortcuts, type ActionRegistry } from '@/engine/actions';
 import type { ToolSettingsSnapshot } from '@/engine/types';
 import { DEFAULT_PEN_STYLE, type ToolbarPrefs } from '@/engine/tools/prefs';
+import { contrastRatio } from '@/ink';
 import { isIconName, type IconName } from '@/ui/icons';
 import type { MoreRowItem, ToolbarItem, ToolbarSlotId } from '@/ui/toolbar';
 import { t } from '@/ui/strings';
@@ -190,6 +192,12 @@ export function toolbarItems(
       const shortcut = ariaKeyShortcuts(applyAction.shortcuts);
       const feedback =
         presetFeedback?.presetId === entry.preset.id ? presetFeedback.kind : undefined;
+      const inkHex = entry.preset.color.slice(0, 7);
+      const validRgbHex = /^#[0-9a-fA-F]{6}$/.test(inkHex);
+      const lowContrastLight =
+        validRgbHex && contrastRatio(inkHex, THEME_COLORS.light.bg.surface) < 3;
+      const lowContrastDark =
+        validRgbHex && contrastRatio(inkHex, THEME_COLORS.dark.bg.surface) < 3;
       items.push({
         id: applyId,
         slot: entry.slot,
@@ -197,7 +205,9 @@ export function toolbarItems(
         menuLabel: buildPresetShortLabel(entry.preset, entry.index + 1),
         menuDetail: buildPresetMoreDetail(entry.preset),
         icon: presetIcon(entry.preset),
-        inkColor: entry.preset.color.slice(0, 7),
+        inkColor: inkHex,
+        ...(lowContrastLight && { lowContrastLight: true }),
+        ...(lowContrastDark && { lowContrastDark: true }),
         presetKind: 'filled',
         widthBadge: formatPresetWidth(entry.preset.width),
         menu: true,

@@ -1,4 +1,12 @@
-import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { INPUT_CONFIG } from '@/engine/input/config';
 import { DEFAULT_PEN_STYLE, parseToolbarPrefs } from '@/engine/tools/prefs';
@@ -22,6 +30,43 @@ import styles from './EditorScreen.module.css';
 
 type MountedEditor = ReturnType<typeof mountEngine>;
 type EditorRoute = Extract<ScreenComponentProps['route'], { kind: 'editor' }>;
+
+/** Exposes the overlay landmark only while an overlay child is mounted (Q2b A7). */
+function OverlayRegion({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hasContent, setHasContent] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const sync = (): void => {
+      setHasContent(el.childElementCount > 0);
+    };
+    sync();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(sync);
+    observer.observe(el, { childList: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      role={hasContent ? 'region' : undefined}
+      aria-label={hasContent ? label : undefined}
+    >
+      {children}
+    </div>
+  );
+}
 
 function NotebookEditor({
   route,
@@ -387,9 +432,9 @@ function NotebookEditor({
         </div>
       )}
       {slotProps && (
-        <div role="region" aria-label={t('a11y.menuControls')}>
+        <OverlayRegion label={t('a11y.menuControls')}>
           <Slot name="editor.overlay" {...slotProps} widthClass={widthClass} hand={hand} />
-        </div>
+        </OverlayRegion>
       )}
       {editor &&
         slotProps &&

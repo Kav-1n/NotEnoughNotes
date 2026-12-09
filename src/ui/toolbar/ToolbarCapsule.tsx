@@ -10,7 +10,6 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { THEME_COLORS } from '@/design/tokens';
 import { isTouchBlockedByPalmGuard } from '@/ui/a11y';
 import { Icon } from '@/ui/icons';
 import { ToolButton } from '@/ui/primitives';
@@ -23,31 +22,6 @@ import {
   type ResolvedRowEntry,
   type ToolbarItem,
 } from './types';
-
-function parseHexLuminance(hex: string): number | null {
-  const clean = hex.trim();
-  if (!/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(clean)) return null;
-  const r = Number.parseInt(clean.slice(1, 3), 16) / 255;
-  const g = Number.parseInt(clean.slice(3, 5), 16) / 255;
-  const b = Number.parseInt(clean.slice(5, 7), 16) / 255;
-  const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-}
-
-function contrastRatioHex(a: string, b: string): number | null {
-  const la = parseHexLuminance(a);
-  const lb = parseHexLuminance(b);
-  if (la === null || lb === null) return null;
-  const hi = Math.max(la, lb);
-  const lo = Math.min(la, lb);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-function isLowContrastOnSurface(inkHex: string | undefined, surfaceHex: string): boolean {
-  if (!inkHex) return false;
-  const ratio = contrastRatioHex(inkHex, surfaceHex);
-  return ratio !== null && ratio < 3;
-}
 
 export interface ToolbarRovingProps {
   readonly tabIndex: 0 | -1;
@@ -221,14 +195,8 @@ export function ToolbarItemButton({
         <span
           className={styles.presetFace}
           data-preset-face="true"
-          data-low-contrast-light={
-            isLowContrastOnSurface(item.inkColor, THEME_COLORS.light.bg.surface)
-              ? 'true'
-              : undefined
-          }
-          data-low-contrast-dark={
-            isLowContrastOnSurface(item.inkColor, THEME_COLORS.dark.bg.surface) ? 'true' : undefined
-          }
+          data-low-contrast-light={item.lowContrastLight ? 'true' : undefined}
+          data-low-contrast-dark={item.lowContrastDark ? 'true' : undefined}
           aria-hidden="true"
         >
           <Icon name={item.icon} size="sm" />
