@@ -289,7 +289,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
             ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
             const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
             const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
-            ctx.haptic('alignment', { x: lastX, y: lastY });
+            ctx.haptic('alignment', { x: lastX, y: lastY }, p.pageId);
             ctx.emitGesture({ kind: 'holdShape', at: atTime });
           },
           onAdjust: (_fit, wetStroke) => {

@@ -15,7 +15,7 @@ import { SHAPE_KIND, decodeStroke } from '@/ink';
 import { createEmitter } from '@/lib/emitter';
 import { createScheduler } from '@/lib/scheduler';
 import { notebookDocId, notebookOf, pageDocId, pageOf, prefsOf } from '@/model';
-import { createFakeBridge } from '@/platform/testing';
+import { createFakeBridge, type FakeBridgeOptions } from '@/platform/testing';
 import { createFakeClock, createManualFrames } from '@/test/data';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
@@ -115,7 +115,7 @@ function makePointerEvent(
   return ev;
 }
 
-async function mountRealEngine() {
+async function mountRealEngine(bridgeOptions: FakeBridgeOptions = {}) {
   const clock = createFakeClock(1000);
   const frames = createManualFrames();
   const docs = createMemoryDocs();
@@ -169,7 +169,7 @@ async function mountRealEngine() {
   Element.prototype.hasPointerCapture = vi.fn((id: number) => captured.has(id));
 
   const prefs = prefsOf(new Y.Doc({ guid: 'prefs' }), kit.model);
-  const bridge = createFakeBridge();
+  const bridge = createFakeBridge(bridgeOptions);
   const tools = createToolRegistry();
   tools.register(BALLPOINT_ID, createBallpoint);
   tools.register(FOUNTAIN_ID, createFountain);
@@ -302,6 +302,8 @@ async function mountRealEngine() {
     wetRecorder,
     drawHorizontalLine,
     strokes,
+    /** Every recorded 2D-context call on every canvas (tiles, wet, overlay). */
+    canvasCalls: () => [...recorders.values()].reduce((n, r) => n + r.calls().length, 0),
     destroy: () => {
       docs.release(pageDocId('p1'));
       void engine.destroy();
@@ -401,4 +403,119 @@ describe('B3-fix real engine integration (rulings 2 & 4 E2)', () => {
       }
     });
   }
+});
+
+describe('HF3 tip pulse when a shape snaps (real engine)', () => {
+  type Rig = Awaited<ReturnType<typeof mountRealEngine>>;
+
+  /** Pen down at (x0, y), ten moves to (x1, y), then the pen rests `holdMs` without lifting. */
+  function drawAndHold(rig: Rig, x0: number, x1: number, y: number, holdMs: number) {
+    rig.viewport.dispatchEvent(makePointerEvent('pointerdown', { clientX: x0, clientY: y }));
+    for (let i = 1; i <= 10; i++) {
+      rig.clock.advance(10);
+      rig.viewport.dispatchEvent(
+        makePointerEvent('pointermove', { clientX: x0 + ((x1 - x0) * i) / 10, clientY: y }),
+      );
+    }
+    rig.clock.advance(holdMs);
+    rig.frames.flushAll({ maxFrames: 10 });
+  }
+
+  function lift(rig: Rig, x: number, y: number) {
+    rig.viewport.dispatchEvent(
+      makePointerEvent('pointerup', { clientX: x, clientY: y, buttons: 0 }),
+    );
+    rig.frames.flushAll({ maxFrames: 10 });
+  }
+
+  const pulses = (rig: Rig) =>
+    Array.from(rig.viewport.querySelectorAll<HTMLElement>('.overlay > .nen-tip-pulse'));
+
+  const undoSteps = (rig: Rig) => {
+    let n = 0;
+    while (rig.engine.history.undo() !== null) n += 1;
+    return n;
+  };
+
+  it('a held 200 px line shows exactly one ring at the tip in the overlay, removed after 280 ms', async () => {
+    const rig = await mountRealEngine();
+    try {
+      // The snap fires 450 ms into the 600 ms rest; the ring (no WAAPI in jsdom: the timed fallback) lives 280 ms.
+      drawAndHold(rig, 120, 320, 200, 600);
+      const shown = pulses(rig);
+      expect(shown).toHaveLength(1);
+      const [ring] = shown;
+      expect(ring?.getAttribute('aria-hidden')).toBe('true');
+      expect(Math.abs(Number.parseFloat(ring?.style.left ?? 'NaN') - 320)).toBeLessThanOrEqual(1);
+      expect(Math.abs(Number.parseFloat(ring?.style.top ?? 'NaN') - 200)).toBeLessThanOrEqual(1);
+      expect(rig.bridge.haptics.map((h) => h.kind)).toEqual(['alignment']);
+      lift(rig, 320, 200);
+      expect(rig.strokes().map((s) => s.shape?.kind)).toEqual([SHAPE_KIND.line]);
+      rig.clock.advance(150);
+      expect(pulses(rig)).toHaveLength(0);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('the ring adds no ink, canvas work or undo step: the run matches one on a platform with haptics (no ring)', async () => {
+    const runOn = async (haptics: boolean) => {
+      const rig = await mountRealEngine({ caps: { haptics } });
+      try {
+        drawAndHold(rig, 120, 320, 200, 600);
+        const rings = pulses(rig).length;
+        lift(rig, 320, 200);
+        rig.clock.advance(400);
+        rig.frames.flushAll({ maxFrames: 10 });
+        return {
+          rings,
+          // Sample times come from the events' real timeStamp, so compare everything but `t`.
+          strokes: rig.strokes().map((s) => ({
+            tool: s.tool,
+            style: s.style,
+            shape: s.shape,
+            pressureMode: s.pressureMode,
+            x: s.samples.x,
+            y: s.samples.y,
+            pressure: s.samples.pressure,
+          })),
+          canvasCalls: rig.canvasCalls(),
+          haptics: rig.bridge.haptics.map((h) => h.kind),
+          undoSteps: undoSteps(rig),
+        };
+      } finally {
+        rig.destroy();
+      }
+    };
+    const web = await runOn(false);
+    const native = await runOn(true);
+    expect(web.rings).toBe(1);
+    expect(native.rings).toBe(0);
+    expect(web.strokes).toEqual(native.strokes);
+    expect(web.canvasCalls).toBe(native.canvasCalls);
+    expect(web.haptics).toEqual(native.haptics);
+    expect(web.undoSteps).toBe(native.undoSteps);
+  });
+
+  it('no ring for a held handwriting-size stroke', async () => {
+    const rig = await mountRealEngine();
+    try {
+      drawAndHold(rig, 200, 230, 300, 600);
+      expect(pulses(rig)).toHaveLength(0);
+      lift(rig, 230, 300);
+      expect(rig.strokes().map((s) => s.shape)).toEqual([undefined]);
+      expect(rig.bridge.haptics).toEqual([]);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('engine destroy removes a ring that is still showing', async () => {
+    const rig = await mountRealEngine();
+    drawAndHold(rig, 120, 320, 200, 500);
+    expect(pulses(rig)).toHaveLength(1);
+    const overlay = rig.viewport.querySelector('.overlay');
+    rig.destroy();
+    expect(overlay?.querySelector('.nen-tip-pulse')).toBeNull();
+  });
 });

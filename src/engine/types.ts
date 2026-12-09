@@ -702,7 +702,11 @@ export interface ToolContext {
   readonly recordingClock?: RecordingClock;
   readonly settings: ToolSettingsApi;
   invalidate(pageId: string, rect: Rect): void;
-  haptic(kind: 'alignment' | 'pathCompleted', at: Point): void;
+  /**
+   * Haptic at `at` (page pt) on `pageId`. Without platform haptics (the web), an `'alignment'` with a page shows the
+   * HF3 tip pulse there instead.
+   */
+  haptic(kind: 'alignment' | 'pathCompleted', at: Point, pageId?: string): void;
   readonly strings: EngineStrings;
   readonly strokeEnd: { run(c: StrokeEndCandidate): boolean };
   readonly engine: Engine;

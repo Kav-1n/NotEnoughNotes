@@ -14,6 +14,7 @@ import { createRouter, type Router, type RawPointerEvent } from '../input/router
 import { createPageDocs } from '../layout/docs';
 import { computeLayout, OPEN_PAGES, PREFETCH_PAGES } from '../layout/layout';
 import { createOverlay } from '../overlay/overlay';
+import { createTipPulse } from '../overlay/tipPulse';
 import { createTileExclusions } from '../render/exclusions';
 import { createHighlighterScratch } from '../render/highlighterScratch';
 import { createPath2DCache, type PathFactory } from '../render/path2dCache';
@@ -275,6 +276,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     zoom: () => camera.zoom(),
     toOverlay: toSnappedViewport,
     tool: () => activeTool,
+  });
+  // HF3: without platform haptics, a shape snap shows a lavender ring at the tip (screen space, never ink).
+  const tipPulse = createTipPulse({
+    host: dom.overlay,
+    clock,
+    reducedMotion: () => cameraModel.reducedMotion() || (motion?.matches ?? false),
   });
 
   function background(id: string): PageBackground | null {
@@ -570,8 +577,11 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     invalidate: (id, rect) => {
       tiles.invalidate(id, rect, 'both');
     },
-    haptic: (kind, at) => {
+    haptic: (kind, at, pageId) => {
       bridge.triggerCanvasHaptic(kind, at);
+      if (kind !== 'alignment' || pageId === undefined || bridge.caps.haptics) return;
+      const p = toSnappedViewport(pageId, at);
+      if (p !== null) tipPulse.show(p);
     },
     strokeEnd: {
       run: (candidate) =>
@@ -1234,6 +1244,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     wet.clear();
     dom.wet.width = dom.wet.height = 0;
     overlay.destroy();
+    tipPulse.destroy();
     exclusions.clear();
     const closingDocs = pageDocs.destroy();
     tiles.destroy();
