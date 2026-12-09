@@ -209,6 +209,10 @@ test('[GEST-4][HIST-1] ⌘Z undoes and ⇧⌘Z redoes on the canvas; a native te
   page,
 }) => {
   await openEditor(page);
+  // The first hardware keypress (this ⌘Z) queues B13's shortcuts tip. Its toast announces through the same single
+  // live region as Undo, so when the tip lands after "Undid stroke" it replaces it and :220 times out (seen under
+  // load in the D4a and D4b gates). This test is about the keymap, so tips stay off.
+  await setDevice(page, 'tips.enabled', false);
   const mod = await keymapMod(page);
   await logKeys(page);
   await spyActions(page);
