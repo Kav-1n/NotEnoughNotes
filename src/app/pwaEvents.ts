@@ -130,9 +130,19 @@ export class PwaStatusStore {
     this.reportOutdated('controllerChange');
   }
 
-  /** `vite:preloadError`: a lazy chunk of an older build is gone; never reload from here (no loops). */
-  public notifyPreloadError(): void {
+  /**
+   * `vite:preloadError`: a lazy chunk failed to load. Online, a chunk of an older build is gone: report this tab
+   * outdated and return `true`, so the caller prevents the event (never reload from here, no loops).
+   * Offline (`navigator.onLine` false), the failure is the missing connection, not an update: report nothing and return
+   * `false`, so the event is not prevented and the import rejects to its caller, which retries later (T9a).
+   */
+  public notifyPreloadError(): boolean {
+    // A `navigator` without `onLine` (outside a browser) counts as online, as in `features/images/runtime.ts`.
+    const online =
+      typeof navigator === 'undefined' || ((navigator as { onLine?: boolean }).onLine ?? true);
+    if (!online) return false;
     this.reportOutdated('preloadError');
+    return true;
   }
 
   /**

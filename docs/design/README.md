@@ -1,6 +1,6 @@
 # NotEnoughNotes Design System
 
-*Version 1.0.0 · 2026-12-06 · Target: iPadOS 27.2 first (continuous 320 pt–1366+ pt) · Brand: **NotEnoughNotes** ("Made by Kav1n")*
+*Version 1.1.0 · 2026-12-08 · Target: iPadOS 27.2 first (continuous 320 pt–1366+ pt) · Brand: **NotEnoughNotes** ("Made by Kav1n")*
 
 This directory holds the single source of truth for NotEnoughNotes' visual language, tokens, contrast proofs, iconography, brand assets, component specifications, and interactive specimen. Every later screen design (D2) and engineering implementation (B0–B15) builds directly on these files.
 
@@ -15,11 +15,11 @@ Each principle pairs a clear design intent with a concrete one-line test any des
    **Reviewer test:** *Hide the note content in a screenshot—does the remaining fixed/floating chrome occupy less than 10% of the viewport at `regular+` and collapse to a single 44×44 pt puck in Focus Mode?*
 
 2. **Calm Chrome, Zero Clutter**  
-   *Never stack dual bars, never show upsells, never compete with ink.* Collapse writing tools and Favorites presets into one single-row floating Lavender Glass capsule dockable to any edge, and reveal tuning sliders only on second tap.  
+   *Never stack dual bars, never show upsells, never compete with ink.* Collapse writing tools and Favorites presets into single-row floating opaque chrome islands (`10px` radius, hairline border, formerly Lavender Glass) dockable to any edge, and reveal tuning sliders only on second tap.  
    **Reviewer test:** *Count the horizontal bars above the canvas on an 11" iPad in portrait—is there at most one compact chrome row with zero promotional or secondary ribbon bars?*
 
 3. **Lavender, Sparingly**  
-   *Signature personality comes from restraint.* Anchor chrome on serene lavender-tinted neutrals (`#F8F7FC` light; `#191820`/`#222129` dark) and reserve `#7151B8`/`#9373D1`/`#BCA5F2` for active states, primary CTAs, brand moments, and focus rings.  
+   *Signature personality comes from restraint.* Anchor chrome on crisp neutral greys (`#F9FAFB` app / `#FCFCFC` surfaces in light; `#101011` app / `#202025` surfaces in dark) with `1px` hairline borders and Inter UI typography, and reserve `#7151B8`/`#9373D1`/`#BCA5F2` for active states, primary CTAs, brand moments, and focus rings.  
    **Reviewer test:** *Squint at the screen—is less than 10% of visible UI surface area chromatic lavender, and does every lavender text/button pair pass `contrast.py`?*
 
 4. **Ink Never Waits**  
@@ -76,7 +76,7 @@ The HTML mockups in `docs/design/mockups/` include visual staging helpers that e
 | [`tools/axe_d2f.py`](./tools/axe_d2f.py) | Python Playwright + `axe-core` runner checking WCAG 2.0/2.1/2.2 A & AA on every mockup state in Light & Dark themes (zero critical, zero serious violations). |
 | [`tools/gate_d2f_layout.py`](./tools/gate_d2f_layout.py) | Real clipping, `toolbar-rows.json` parity, non-jitter, vertical dock, and full state × width matrix overflow gate (`320–1440 pt`). |
 | [`shots/*.png`](./shots/) | Verified visual snapshots: 6 D1 specimen shots + D2/D2f screen/state shots (`D2-*.png`, `D2f-*.png`). |
-| [`reference/visual-direction.png`](./reference/visual-direction.png) | Binding user visual direction reference. |
+| [`reference/visual-direction.png`](./reference/visual-direction.png) | Brand and accent visual direction reference (D4's approved `tldraw-ink-lavender` shots at `~/orca/workspaces/NotEnoughNotes/ui-directions/.shots/D4/tldraw-ink-lavender/` guide the neutral opaque chrome refresh until D4d's approved after set becomes the chrome reference). |
 
 ---
 

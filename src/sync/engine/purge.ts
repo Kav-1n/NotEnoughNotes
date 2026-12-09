@@ -615,7 +615,10 @@ export async function runPurges(ctx: Ctx, options: PurgeRunOptions): Promise<voi
       scheduler: deps.scheduler,
       canCollect: createCanCollect(deps.store),
     },
-    { recoveredTitle: (title) => deps.titles.recovered(title) },
+    {
+      recoveredTitle: (title) => deps.titles.recovered(title),
+      ...(ctx.forceRetry && options.orphans ? { scanOrphanPages: true } : {}),
+    },
   );
   if (result.purged.length > 0 || result.recovered.length > 0) {
     ctx.diag('sync.purgedLocal', {

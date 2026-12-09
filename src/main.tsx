@@ -22,8 +22,9 @@ function initServiceWorker(): void {
   // B14 boot step 6: runs before compose(); every callback only writes to `pwaStatus`, which buffers.
   pwaStatus.setHadControllerAtBoot(navigator.serviceWorker.controller !== null); // B14
   window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault(); // B14: never reload from here (no loop); the update controller shows the banner
-    pwaStatus.notifyPreloadError();
+    // B14: never reload from here (no loop); online, the update controller shows the banner. T9a: offline, it is not
+    // prevented, so the import rejects to its caller instead of resolving `undefined`.
+    if (pwaStatus.notifyPreloadError()) event.preventDefault();
   });
   const updateSW = registerSW({
     immediate: true,

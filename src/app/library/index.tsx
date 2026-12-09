@@ -243,7 +243,8 @@ export default function Library({ route, router }: ScreenComponentProps) {
       setSnapshot(readLibrary(lib));
     });
   }, [lib]);
-  // Fetch the sheet chunks at idle after the first render so the first open needs no network (P1 slice B).
+  // Fetch the sheet chunks at idle after the first render so the first open needs no network (P1 slice B), and again
+  // when the network comes back after a warm-up failed offline (T9a).
   useEffect(() => warmLibrarySheetsWhenIdle(), []);
   useEffect(() => services.docStore.subscribe(refreshProblems), [services]);
   useEffect(() => problems?.subscribe(refreshProblems), [problems]);

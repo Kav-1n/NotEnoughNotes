@@ -197,10 +197,27 @@ test.describe('offline and back', () => {
     await expectOnDrive(world, ACCOUNT_A, `nb:${offline.notebookId}`);
     await expect(liveRegion(page)).not.toContainText('Sync needs attention');
     expect(world.escaped).toEqual([]);
+    // T9a: a chunk that failed to load while offline is not a new version, so no another-tab banner.
+    await expect(page.locator('[data-safety-banner="anotherTab"]')).toHaveCount(0);
   });
 });
 
+/**
+ * WebKit logs a load that a navigation cancels as a JavaScript error, which Playwright reports as a `pageerror`:
+ * "Cannot load <url> due to access control checks." Both tests below leave the page (a reload, then the trip to Google
+ * and back). As the page hides, the scheduler runs its pending waits at once, so the search client can start its
+ * lazy runtime chunk just before the navigation cancels it, and a token request can still be in flight. The old page
+ * is gone by then and each test checks what the new page does, so only these two cancelled loads are allowed
+ * (train 10 CI; docs/KNOWN_ISSUES.md).
+ */
+const NAVIGATION_CANCELLED_LOAD =
+  /^(?:Cannot load http: \/+localhost:\d+\/(?:\S+\/)?assets\/[\w.-]+\.js|Fetch API cannot load https: \/+oauth2\.googleapis\.com\/token) due to access control checks\.$/;
+
 test.describe('the hour runs out', () => {
+  test.beforeEach(({ errorGuard }) => {
+    errorGuard.allowPageError(NAVIGATION_CANCELLED_LOAD);
+  });
+
   test('renews silently at the next start and comes back to the same page and zoom', async ({
     page,
     context,
@@ -424,6 +441,8 @@ test.describe('problems on Drive', () => {
     await device.page.keyboard.press('Escape');
     await expect(popover).toHaveCount(0);
 
+    // T9a: the another-tab banner would cover the header sync control; fail here rather than time out below.
+    await expect(device.page.locator('[data-safety-banner="anotherTab"]')).toHaveCount(0);
     await openSyncPanel(device.page);
     const row = problemCard(device.page, `notebook:quarantined:${notes.notebookId}`);
     await expect(row).toBeVisible();

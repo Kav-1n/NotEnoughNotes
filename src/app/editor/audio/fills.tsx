@@ -116,28 +116,49 @@ export function AudioOverlayFill({
     };
   }, []);
 
-  // RM1 / Rt6: publish live bottom-docked toolbar height while editor is mounted, with 76 pt fallback
+  // RM1 / Rt6 / Ru1: publish live bottom-docked toolbar height while editor is mounted, with 76 pt fallback.
+  // Finds the Writing tools capsule by its data attribute and re-attaches when the toolbar remounts.
   useEffect(() => {
     if (effectiveDock !== 'bottom' || focusMode) {
       setBottomDockTop(0);
       return;
     }
     const findToolbar = (): HTMLElement | null =>
-      document.querySelector<HTMLElement>('[role="toolbar"][aria-label="Writing tools"]') ??
-      document.querySelector<HTMLElement>('[role="toolbar"]');
+      document.querySelector<HTMLElement>('[data-nen-toolbar="writing"]');
+    let observedToolbar: HTMLElement | null = null;
+    let ro: ResizeObserver | null = null;
+    const syncObserver = (): void => {
+      const next = findToolbar();
+      if (next !== observedToolbar) {
+        ro?.disconnect();
+        ro = null;
+        observedToolbar = next;
+        if (next && typeof ResizeObserver === 'function') {
+          ro = new ResizeObserver(update);
+          ro.observe(next);
+        }
+      }
+    };
     const update = (): void => {
-      const measured = measureTopFromViewportBottom(findToolbar());
+      syncObserver();
+      const measured = measureTopFromViewportBottom(observedToolbar);
       setBottomDockTop(measured > 0 ? measured : BOTTOM_DOCK_TOOLBAR_TOP_PX);
     };
     update();
-    const toolbar = findToolbar();
-    let ro: ResizeObserver | null = null;
-    if (toolbar && typeof ResizeObserver === 'function') {
-      ro = new ResizeObserver(update);
-      ro.observe(toolbar);
+    let mo: MutationObserver | null = null;
+    if (typeof MutationObserver === 'function') {
+      const root =
+        document.querySelector<HTMLElement>('[data-base-outlet="true"]') ?? document.body;
+      mo = new MutationObserver(() => {
+        if (findToolbar() !== observedToolbar) {
+          update();
+        }
+      });
+      mo.observe(root, { childList: true, subtree: true });
     }
     window.addEventListener('resize', update);
     return () => {
+      mo?.disconnect();
       ro?.disconnect();
       window.removeEventListener('resize', update);
       setBottomDockTop(0);

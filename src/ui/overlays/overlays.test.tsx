@@ -816,6 +816,61 @@ describe('Popover side (B3s-fix2 ruling 2)', () => {
     );
   });
 
+  it('clamps the right edge with the 20 pt edge band at both 320 pt and 340 pt widths (RC3-3)', () => {
+    const rightAnchor = {
+      left: 480,
+      top: 12,
+      right: 524,
+      bottom: 56,
+      width: 44,
+      height: 44,
+    };
+    // At 507 pt viewport: 320 pt popover clamps to 507 - 20 - 320 = 167; 340 pt clamps to 507 - 20 - 340 = 147.
+    expect(computePopoverPosition(rightAnchor, 'right', 507, 820, 320)).toMatchObject({
+      insetInlineStart: '167px',
+    });
+    expect(computePopoverPosition(rightAnchor, 'right', 507, 820, 340)).toMatchObject({
+      insetInlineStart: '147px',
+    });
+
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 507 });
+    try {
+      const view = render(
+        <Popover
+          open
+          onClose={vi.fn()}
+          title="Default 320"
+          anchorRect={rightAnchor}
+          compact={false}
+        >
+          <button type="button">Item</button>
+        </Popover>,
+      );
+      expect(screen.getByRole('dialog', { name: 'Default 320' }).style.insetInlineStart).toBe(
+        '167px',
+      );
+
+      view.rerender(
+        <Popover
+          open
+          onClose={vi.fn()}
+          title="Elements 340"
+          anchorRect={rightAnchor}
+          compact={false}
+          width={340}
+        >
+          <button type="button">Item</button>
+        </Popover>,
+      );
+      expect(screen.getByRole('dialog', { name: 'Elements 340' }).style.insetInlineStart).toBe(
+        '147px',
+      );
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origW });
+    }
+  });
+
   it('ContextMenu supports additive ariaLabel, detail, swatch, and inline fillWidth without affecting plain rows', () => {
     const onSelect = vi.fn();
     render(

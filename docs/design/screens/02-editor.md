@@ -1,6 +1,6 @@
 # Screen 02 — Notebook Editor
 
-*Route: `#/n/<notebookId>` (optional `?page=<pageId>`) · Presentation: Full-screen canvas with floating Lavender Glass chrome*  
+*Route: `#/n/<notebookId>` (optional `?page=<pageId>`) · Presentation: Full-screen canvas with floating opaque chrome islands*  
 *PRD IDs: `TOOL-1`, `TOOL-2`, `TOOL-3`, `HIST-1`, `INK-1`–`INK-6`, `PAGE-1`, `PAGE-5` (P1), `PDF-1`, `PDF-3` (P1), `GEST-1`, `GEST-2`, `SET-1` (Left-handed P1)*  
 *Mockup: [`../mockups/editor.html`](../mockups/editor.html)*
 
@@ -8,7 +8,7 @@
 
 ## 1. Purpose & Core Experience
 
-The Notebook Editor is the primary workspace of NotEnoughNotes. Pages form one centered, continuous vertical column separated by a `24 pt` vertical gap (`ADR-0002 §5`) with `≥ 35%` viewport bottom overscroll (`PAGE-1`) so writers never run into the bottom bezel. All chrome floats in Lavender Glass above the paper—never pushing or resizing the canvas—keeping **> 90%** of viewport area dedicated to writing in standard mode and **≥ 95%** in Focus Mode (`TOOL-1`, `TOOL-2`).
+The Notebook Editor is the primary workspace of NotEnoughNotes. Pages form one centered, continuous vertical column separated by a `24 pt` vertical gap (`ADR-0002 §5`) with `≥ 35%` viewport bottom overscroll (`PAGE-1`) so writers never run into the bottom bezel. All chrome floats in opaque neutral panels (`--glass-bg`, hairline `--glass-border`, `--shadow-glass`, `backdrop-filter: none`) above the paper—never pushing or resizing the canvas—keeping **> 90%** of viewport area dedicated to writing in standard mode and **≥ 95%** in Focus Mode (`TOOL-1`, `TOOL-2`).
 
 No brand wordmark appears inside open notebooks (`PRD §8`).
 
@@ -16,7 +16,7 @@ No brand wordmark appears inside open notebooks (`PRD §8`).
 
 ## 2. Floating Chrome Architecture & Measurements
 
-When docked **Top** (default), chrome consists of at most **one horizontal row** (`height: 52 pt` at `medium+`, `48 pt` at `compact`) split into up to three light Lavender Glass islands (`radius.full`, `padding: 4 pt` / `2 pt` compact, `gap: 0` between `44×44 pt` hit targets so `20 pt` glyphs naturally maintain `24 pt` optical spacing):
+When docked **Top** (default), chrome consists of at most **one horizontal row** (`height: 52 pt` at `medium+`, `48 pt` at `compact`) split into up to three opaque chrome islands (`radius.xl: 10px`, hairline `var(--glass-border)`, `padding: 4 pt` / `2 pt` compact, `gap: 0` between `44×44 pt` hit targets so `20 pt` glyphs naturally maintain `24 pt` optical spacing; active `ToolButton` renders as a solid `--accent-solid` `8px` tile with `--icon-on-accent` icon and ringed ink bar):
 
 1. **Left Document Pill:** `‹` Back to Library (`44×44`), Notebook Title (`≥ 912 pt`), and Google Drive **Sync Indicator** when signed in (`≥ 1366 pt`: full-label text + icon chip, e.g., `"Synced"`, `"Reconnect Google Drive"`, `"Sync needs attention"`; `912–1365 pt`: short-label text + icon chip, e.g., `"Reconnect"` with `aria-label="Reconnect, Google Drive"` and `"Sync issue"` with `aria-label="Sync issue, sync needs attention, sync details"`, guaranteeing zero clipping at `1180 pt` and every narrower width; `507–911 pt`: `44×44` icon-only status button with a distinct icon shape per state and accessible name starting with the state text; `off`: no chip anywhere in the editor). Below `912 pt`, the notebook title appears as the header of the More sheet/popover. Starts at `left: 80 pt, top: 20 pt` on `medium+`, strictly clearing top-left `72×44 pt` iPadOS window controls and the `20 pt` edge band (`GEST-1`). On 3-island rows, the Left slot width depends solely on viewport width so tool buttons never shift when sync state or title changes.
 2. **Center Writing Capsule (`ToolbarCapsule`):**
@@ -76,7 +76,7 @@ One consistent rule governs corner chrome across both hands (device setting **Wr
 
 ### 3.3 Focus Mode (`TOOL-2`)
 - **Entry:** 1-tap `Focus Mode` button (top-right pill or More menu), keyboard `⌘.`, or `P1` stationary 4-finger tap (default Off in Settings).
-- **Visual State:** All top chrome pills and the bottom Page Indicator Pill collapse into a single **`44×44 pt` circular Lavender Glass Exit Puck** (`FocusPuck`, `radius.full`) showing the Lucide `minimize` exit glyph + tiny active ink dot (G1 decision 4, Kavin 2026-12-08).
+- **Visual State:** All top chrome islands and the bottom Page Indicator Pill collapse into a single **`44×44 pt` circular opaque chrome Exit Puck** (`FocusPuck`, `radius.full`) showing the Lucide `minimize` exit glyph + tiny active ink dot (G1 decision 4, Kavin 2026-12-08).
 - **Resting & Draggable Position:** Rests in the **non-writing bottom corner** (`bottom: 24 pt, left: 20 pt` for right-handed default; `bottom: 24 pt, right: 20 pt` for left-handed). Users can drag the puck to snap to any of the four safe corners (`top: 20/right: 20`, `bottom: 24/right: 20`, `bottom: 24/left: 20`, `top: 56/left: 20` clearing `72×44`).
 - **Interactions:** Single tap restores full chrome immediately; long-press (or `Shift+F10`) opens the 6-slot Radial Palette without exiting Focus Mode. If audio is recording, a tiny `status.recording` dot + `MM:SS` badge attaches quietly beside the puck.
 

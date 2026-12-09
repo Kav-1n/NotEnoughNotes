@@ -1092,17 +1092,22 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'find-bar-dark');
   await setColorScheme(page, 'light');
-  // Reduce Transparency: a solid bar without blur. It stays solid when the system theme changes, which re-applies the
-  // root attributes from the theme store.
+  // Reduce Transparency: keeps `data-reduce-transparency="true"` and a solid bar without blur when the system theme
+  // changes, which re-applies the root attributes from the theme store.
   await setReduceTransparency(page, true);
+  await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');
   await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
   for (const scheme of ['dark', 'light'] as const) {
     await setColorScheme(page, scheme);
     await settleTransitions(page);
+    await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');
     await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
   }
   await setReduceTransparency(page, false);
-  await expect(findBar(page)).not.toHaveCSS('backdrop-filter', 'none');
+  await expect(page.locator('html')).not.toHaveAttribute('data-reduce-transparency', 'true');
+  // D4a chrome panel material is opaque (#FCFCFC light) with backdrop-filter: none even when Reduce Transparency is off.
+  await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
+  await expect(findBar(page)).toHaveCSS('background-color', 'rgb(252, 252, 252)');
   await settleTransitions(page);
 
   // `find.next` / `find.prev` run in editable fields, so they step while the input has focus.
@@ -1206,7 +1211,7 @@ test('[SRCH-1] @layout results, the indexing note, partial and empty states and 
 
   // Empty: nothing matches, and the hint says handwriting needs the model.
   await page.goto('./#/?q=qzxjv');
-  await expect(page.getByText('No matches for "qzxjv"')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No matches for "qzxjv"' })).toBeVisible();
   await expect(
     page.getByText('Download the handwriting model to include handwritten notes in search.'),
   ).toBeVisible();
@@ -1261,7 +1266,7 @@ test('[SRCH-2] [SEL-3] no model, ORT or recognition-worker byte loads before opt
 
   // Without the model, handwriting is not searchable: the empty state hints at the download and the banner offers it.
   await searchBox(page).fill('world');
-  await expect(page.getByText('No matches for "world"')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No matches for "world"' })).toBeVisible();
   await expect(
     page.getByText('Download the handwriting model to include handwritten notes in search.'),
   ).toBeVisible();

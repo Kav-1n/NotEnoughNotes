@@ -41,6 +41,8 @@ export interface PopoverProps {
   readonly compact?: boolean;
   /** The preferred side of `anchorRect` (default `auto`). */
   readonly side?: PopoverSide;
+  /** Expected width in pt when a caller overrides `.popover`'s default 320 pt width (T10b RC3-3). */
+  readonly width?: number;
   readonly showHeader?: boolean;
   readonly children: ReactNode;
   readonly className?: string;
@@ -146,6 +148,7 @@ export function Popover({
   hand = 'right',
   compact,
   side = 'auto',
+  width = 320,
   showHeader = true,
   children,
   className,
@@ -155,6 +158,7 @@ export function Popover({
   const containerRef = useRef<HTMLDivElement>(null);
   const [needsTabStop, setNeedsTabStop] = useState(false);
   const [naturalHeight, setNaturalHeight] = useState(0);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
 
   const isCompact = compact ?? detectCompact();
 
@@ -171,13 +175,19 @@ export function Popover({
     setNeedsTabStop(getFocusableElements(containerRef.current).length === 0);
   }, [open, isCompact, children]);
 
-  // A named side needs the popover's natural height (its content, uncapped) to pick the side that shows it whole.
+  // Measure actual rendered width (so wider callers like Elements 340 pt keep the 20 pt edge band)
+  // and natural height when a named side is used.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (open && !isCompact && side !== 'auto' && el) {
+    if (!open || isCompact || !el) return;
+    const rectW = Math.ceil(el.getBoundingClientRect().width);
+    if (rectW > 0 && rectW !== measuredWidth) {
+      setMeasuredWidth(rectW);
+    }
+    if (side !== 'auto') {
       setNaturalHeight(Math.ceil(el.scrollHeight + el.offsetHeight - el.clientHeight));
     }
-  }, [open, isCompact, side, children]);
+  }, [open, isCompact, side, width, children, measuredWidth]);
 
   if (!open) {
     return null;
@@ -193,7 +203,16 @@ export function Popover({
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1180;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 820;
-  const posStyle = computePopoverPosition(anchorRect, hand, vw, vh, 320, side, naturalHeight);
+  const effectiveWidth = measuredWidth > 0 ? measuredWidth : width;
+  const posStyle = computePopoverPosition(
+    anchorRect,
+    hand,
+    vw,
+    vh,
+    effectiveWidth,
+    side,
+    naturalHeight,
+  );
 
   return (
     <>

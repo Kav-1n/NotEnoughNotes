@@ -40,11 +40,29 @@ interface PwaTestWindow {
   __pwaInst?: PwaInstrumentation | undefined;
   __statusAtSkip?: string | undefined;
   __pwaContact?: (() => void) | undefined;
+  __preloadErrors?: { online: boolean; prevented: boolean }[] | undefined;
+  navigator: { onLine: boolean };
 }
 
 /** The splash tests abort the JS bundle on purpose, so the browser logs the blocked loads. */
 const BLOCKED_BUNDLE_ERROR =
   /Failed to load resource|Load failed|ERR_FAILED|Importing a module script failed/;
+
+/**
+ * Offline, the browser logs each fetch that fails, such as a lazy chunk the app asks for at idle. When that chunk is
+ * the keymap's, the keymap logs the failure too and loads again on the next key (T9a).
+ */
+const OFFLINE_LOAD_ERROR =
+  /Failed to load resource|net::ERR_INTERNET_DISCONNECTED|\[keymap\] load failed TypeError: (Importing a module script failed|Failed to fetch dynamically imported module)/;
+
+/** The library sheet chunks (P1 slice B), which the Library fetches at idle after its first render. */
+const SHEET_CHUNK = /\/assets\/(NewNotebookSheet|OperationSheet|SmartViewSheet)-[\w-]+\.js$/;
+
+const ANOTHER_TAB = 'NotEnoughNotes was updated in another tab';
+
+function isOnline(page: Page): Promise<boolean> {
+  return page.evaluate(() => (globalThis as unknown as PwaTestWindow).navigator.onLine);
+}
 
 async function openApp(page: Page): Promise<void> {
   await page.goto('./');
@@ -90,7 +108,7 @@ test.describe('pre-JS splash', () => {
       await expect(page.getByText('Made by Kav1n')).toBeVisible();
       await expect(main.locator('div[role="status"]')).toHaveAttribute('aria-live', 'polite');
 
-      const expectedBg = scheme === 'light' ? 'rgb(248, 247, 252)' : 'rgb(25, 24, 32)';
+      const expectedBg = scheme === 'light' ? 'rgb(249, 250, 251)' : 'rgb(16, 16, 17)';
       const metrics = await page.evaluate(() => {
         const g = globalThis as unknown as {
           getComputedStyle(el: unknown): { backgroundColor: string; borderRadius: string };
@@ -116,7 +134,7 @@ test.describe('pre-JS splash', () => {
       const themeColor = await page
         .locator(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`)
         .getAttribute('content');
-      expect(themeColor?.toUpperCase()).toBe(scheme === 'light' ? '#F8F7FC' : '#191820');
+      expect(themeColor?.toUpperCase()).toBe(scheme === 'light' ? '#F9FAFB' : '#101011');
       await shot(page, testInfo, `prejs-splash-${scheme}`);
     });
   }
@@ -527,6 +545,46 @@ test.describe('update flow', () => {
     expect(reloads).toBe(0);
   });
 
+  test('[APP-1] offline, vite:preloadError is not prevented and shows no banner; online again, it does', async ({
+    page,
+    context,
+    errorGuard,
+  }) => {
+    // T9a: offline, a failed chunk is the missing connection, not an update. Going offline can also fail a chunk the
+    // app fetches at idle (the keymap, the library sheets, B7's modules), and those failures are logged.
+    errorGuard.allowConsoleError(OFFLINE_LOAD_ERROR);
+    await openApp(page);
+    await page.evaluate(() => {
+      const g = globalThis as unknown as PwaTestWindow;
+      g.__pwaInst = g.__nen?.pwa?.instrument();
+    });
+    await context.setOffline(true);
+    try {
+      await expect.poll(() => isOnline(page)).toBe(false);
+      const prevented = await page.evaluate(() => {
+        const g = globalThis as unknown as PwaTestWindow;
+        return [g.__nen?.pwa?.preloadError(), g.__nen?.pwa?.preloadError()];
+      });
+      expect(prevented).toEqual([false, false]);
+      await page.waitForTimeout(1_000);
+      await expect(page.getByTestId('nen-status-host').getByText(ANOTHER_TAB)).toHaveCount(0);
+    } finally {
+      await context.setOffline(false);
+    }
+    // Online, B14 §2 is unchanged: the event is prevented and the banner shows.
+    await expect.poll(() => isOnline(page)).toBe(true);
+    expect(
+      await page.evaluate(() =>
+        (globalThis as unknown as PwaTestWindow).__nen?.pwa?.preloadError(),
+      ),
+    ).toBe(true);
+    await expect(page.getByTestId('nen-status-host').getByText(ANOTHER_TAB)).toBeVisible();
+    const reloads = await page.evaluate(
+      () => (globalThis as unknown as PwaTestWindow).__pwaInst?.reloads,
+    );
+    expect(reloads).toBe(0);
+  });
+
   test(
     '[APP-1] @layout Update ready and Another tab banners fit every width',
     { tag: '@layout' },
@@ -597,6 +655,97 @@ test.describe('update flow', () => {
       },
     );
   }
+});
+
+test.describe('library sheets after an offline warm-up', () => {
+  // No service worker, as on a first visit before the precache: the sheet chunks come from the network.
+  test.use({ serviceWorkers: 'block' });
+
+  test('[APP-1] a sheet warm-up that failed offline shows no banner, and the sheet opens once back online', async ({
+    page,
+    context,
+    errorGuard,
+  }) => {
+    // T9a: the warm-up's chunk loads fail offline, and so does a cold open while still offline.
+    errorGuard.allowConsoleError(OFFLINE_LOAD_ERROR);
+    await page.addInitScript(() => {
+      const g = globalThis as unknown as PwaTestWindow & {
+        addEventListener(
+          type: string,
+          listener: (event: { defaultPrevented: boolean }) => void,
+        ): void;
+      };
+      g.__preloadErrors = [];
+      g.addEventListener('vite:preloadError', (event) => {
+        const online = g.navigator.onLine;
+        // Read `defaultPrevented` once every listener has run, including the app's.
+        queueMicrotask(() => {
+          g.__preloadErrors?.push({ online, prevented: event.defaultPrevented });
+        });
+      });
+    });
+    // Hold the warm-up's requests until the context is offline, then fail them: the warm-up fails offline whatever
+    // the engine's idle timing (Chromium's requestIdleCallback can run before a test could go offline).
+    const seen = new Set<string>();
+    const held: (() => Promise<void>)[] = [];
+    let offline = false;
+    await page.route(SHEET_CHUNK, async (route) => {
+      seen.add(SHEET_CHUNK.exec(route.request().url())?.[1] ?? '');
+      const fail = () => route.abort('internetdisconnected');
+      if (offline) await fail();
+      else held.push(fail);
+    });
+    await openApp(page);
+    await expect.poll(() => seen.size, { timeout: 15_000 }).toBe(3);
+    let sheetFetched = false;
+    page.on('response', (response) => {
+      if (response.ok() && response.url().includes('/NewNotebookSheet-')) sheetFetched = true;
+    });
+    const preloadErrors = () =>
+      page.evaluate(() => (globalThis as unknown as PwaTestWindow).__preloadErrors ?? []);
+    await context.setOffline(true);
+    try {
+      offline = true;
+      await expect.poll(() => isOnline(page)).toBe(false);
+      for (const fail of held.splice(0)) await fail();
+      await page.unroute(SHEET_CHUNK);
+      // At least one event per sheet (New notebook, Rename and New folder, Move, Tags, the smart view sheet); another
+      // lazy load that fails in the offline window adds its own.
+      await expect.poll(async () => (await preloadErrors()).length).toBeGreaterThanOrEqual(5);
+      const afterWarmUp = (await preloadErrors()).length;
+
+      // A cold open while still offline gives up with the existing toast instead of an empty panel.
+      await page.getByRole('button', { name: 'New', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'New notebook' }).click();
+      await expect(
+        page
+          .getByTestId('nen-toast-pill')
+          .filter({ hasText: 'Couldn’t complete the library action. Try again.' }),
+      ).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const offlineErrors = await preloadErrors();
+      expect(offlineErrors.length).toBeGreaterThan(afterWarmUp);
+      expect(offlineErrors.filter((error) => error.online || error.prevented)).toEqual([]);
+      expect(sheetFetched).toBe(false);
+    } finally {
+      await context.setOffline(false);
+    }
+
+    // Back online, the Library warms the sheets again; the sheet the failed tap asked for does not open by itself.
+    await expect
+      .poll(() => sheetFetched, { message: 'the Library fetches the sheet again', timeout: 15_000 })
+      .toBe(true);
+    await page.waitForTimeout(500);
+    // The loads that succeed online raise no event, so the banner has nothing to report.
+    expect((await preloadErrors()).filter((error) => error.online)).toEqual([]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New notebook' }).click();
+    await expect(page.getByRole('dialog').filter({ hasText: 'New notebook' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('nen-status-host').getByText(ANOTHER_TAB)).toHaveCount(0);
+  });
 });
 
 test('[APP-1] real service worker: SKIP_WAITING promotes a waiting worker (Chromium)', async ({
