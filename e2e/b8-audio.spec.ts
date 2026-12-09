@@ -788,27 +788,27 @@ test('[AUD-1][AUD-2] @layout B8g round-3 clearance matrix: unconditional toast g
   await expect(recordingsPill).toBeVisible();
   await expect(toast).toBeVisible();
 
-  // 1. Rt1: Toast >= 7.5 pt above RecordingPill, Pause, Stop at 320, 507, 820, 1024, 1180
-  await setSuppressAudioData(page, true);
-  await startToolbarRecording(page);
-  await expect(recPill).toBeVisible();
+  // 1. Rt1 / Ru3: Fresh 8 s toast at each width >= 7.5 pt above RecordingPill, Pause, Stop at 320, 507, 820, 1024, 1180
   for (const width of [320, 507, 820, 1024, 1180]) {
     await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await triggerFreshToast();
+    await setSuppressAudioData(page, true);
+    await startToolbarRecording(page);
+    await expect(recPill).toBeVisible();
     await expectToastAbove(page, recPill, `recording pill @${String(width)}`);
     await expectToastAbove(page, pauseBtn, `Pause @${String(width)}`);
     await expectToastAbove(page, stopBtn, `Stop @${String(width)}`);
+    await stopBtn.click();
+    await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
+    await setSuppressAudioData(page, false);
   }
-  // Stop emits a fresh 8 s "Nothing was recorded" toast without adding a recording
-  await stopBtn.click();
-  await expect.poll(async () => (await audioState(page)).kind, { timeout: 6000 }).toBe('idle');
-  await setSuppressAudioData(page, false);
-  await expect(toast).toBeVisible();
 
-  // 2. Rt1: Toast >= 7.5 pt above Player scrubber & Play/Pause at 320, 507, 820, 1180
-  await recordingsPill.click();
-  await expect(page.getByTestId('nen-audio-player')).toBeVisible();
+  // 2. Rt1 / Ru3: Fresh 8 s toast at each width >= 7.5 pt above Player scrubber & Play/Pause at 320, 507, 820, 1180
   for (const width of [320, 507, 820, 1180]) {
     await page.setViewportSize({ width, height: width <= 507 ? 844 : 820 });
+    await triggerFreshToast();
+    await recordingsPill.click();
+    await expect(page.getByTestId('nen-audio-player')).toBeVisible();
     await expectToastAbove(
       page,
       page.getByTestId('nen-audio-scrubber'),
@@ -819,9 +819,9 @@ test('[AUD-1][AUD-2] @layout B8g round-3 clearance matrix: unconditional toast g
       page.getByTestId('nen-audio-play-pause'),
       `player Play/Pause @${String(width)}`,
     );
+    await page.getByTestId('nen-audio-close').click();
+    await expect(recordingsPill).toBeVisible();
   }
-  await page.getByTestId('nen-audio-close').click();
-  await expect(recordingsPill).toBeVisible();
 
   // 3. Rt3 (Rm1 effective dock): at 320 and 507 with dock='bottom', toolbar stays on top and recording pill stays in bottom corner without overlapping
   await setToolbarDock(page, 'bottom');
