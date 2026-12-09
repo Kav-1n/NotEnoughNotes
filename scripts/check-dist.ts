@@ -118,53 +118,162 @@ export function scanTextForForbiddenTokens(relPath: string, content: string): st
 }
 
 // region S1
-const SCRIPT_ELEMENT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const SCRIPT_SRC_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
-const START_TAG_RE = /<[a-z][\w:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-/** An inline event handler attribute (`onerror=`, `onload =`) outside any quoted attribute value. */
-const EVENT_HANDLER_ATTR_RE = /\son[a-z]+\s*=/i;
-/** A `javascript:` URL in a URL-bearing attribute (any case, leading spaces allowed). */
-const SCRIPT_URL_ATTR_RE =
-  /\s(?:href|src|action|formaction|xlink:href|data)\s*=\s*["']?\s*(?:javascript|vbscript):/i;
+/** A start tag opens wherever `<` meets an ASCII letter (WHATWG HTML §13.2.5.6, tag open state). */
+const TAG_OPEN_RE = /<[a-z]/gi;
+/** What ends a script element's text: `</script` and then whitespace, `/` or `>`, whatever follows (`</script foo>`). */
+const SCRIPT_END_TAG_RE = /<\/script[\t\n\f\r />]/i;
+/** An inline event handler attribute name (`onerror`, `onload`); `data-onload` and the like are not. */
+const EVENT_HANDLER_NAME_RE = /^on[a-z]+$/;
+/** The named character references that matter in a URL scheme: `&Tab;`, `&NewLine;` and `&colon;` (any case). */
+const URL_NAMED_REFERENCES: Readonly<Record<string, string>> = {
+  tab: '\t',
+  newline: '\n',
+  colon: ':',
+};
 
-/** `tag` with every quoted attribute value blanked, so text inside values cannot look like an attribute. */
-function withoutAttributeValues(tag: string): string {
-  return tag.replace(/"[^"]*"|'[^']*'/g, '""');
+interface HtmlAttribute {
+  readonly name: string;
+  readonly value: string;
+}
+
+interface HtmlStartTag {
+  readonly name: string;
+  readonly attributes: readonly HtmlAttribute[];
+  /** The index just past the tag's `>`, or the end of the file for an unclosed tag. */
+  readonly end: number;
+}
+
+function isHtmlSpace(ch: string | undefined): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\f' || ch === '\r';
+}
+
+/**
+ * The start tag at `html[start]` (a `<` and an ASCII letter), read as the HTML tokenizer reads it (WHATWG §13.2.5.8 to
+ * §13.2.5.40): a quoted value runs to its closing quote wherever `>` falls, and `/` or a closing quote ends an
+ * attribute without any whitespace (`<svg/onload=…>`, `<img src="x"onerror=…>`). Names are lower-cased; values stay
+ * raw. An unclosed tag runs to the end of the file.
+ */
+function readStartTag(html: string, start: number): HtmlStartTag {
+  const n = html.length;
+  const endsName = (ch: string | undefined): boolean => isHtmlSpace(ch) || ch === '/' || ch === '>';
+  let i = start + 1;
+  while (i < n && !endsName(html[i])) i += 1;
+  const name = html.slice(start + 1, i).toLowerCase();
+  const attributes: HtmlAttribute[] = [];
+  for (;;) {
+    while (i < n && (isHtmlSpace(html[i]) || html[i] === '/')) i += 1;
+    if (i >= n) return { name, attributes, end: n };
+    if (html[i] === '>') return { name, attributes, end: i + 1 };
+    const nameStart = i;
+    i += 1; // The first character may be `=`, which then starts the name.
+    while (i < n && !endsName(html[i]) && html[i] !== '=') i += 1;
+    const attrName = html.slice(nameStart, i).toLowerCase();
+    let next = i;
+    while (next < n && isHtmlSpace(html[next])) next += 1;
+    let value = '';
+    if (html[next] === '=') {
+      i = next + 1;
+      while (i < n && isHtmlSpace(html[i])) i += 1;
+      const quote = html[i];
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, i + 1);
+        value = html.slice(i + 1, close === -1 ? n : close);
+        i = close === -1 ? n : close + 1;
+      } else {
+        const valueStart = i;
+        while (i < n && !isHtmlSpace(html[i]) && html[i] !== '>') i += 1;
+        value = html.slice(valueStart, i);
+      }
+    } else {
+      i = next;
+    }
+    attributes.push({ name: attrName, value });
+  }
+}
+
+function codePointText(codePoint: number): string {
+  const valid =
+    codePoint > 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff);
+  return valid ? String.fromCodePoint(codePoint) : '\ufffd';
+}
+
+/**
+ * `value` with its numeric character references (`&#106;`, `&#x6A`, with or without `;`) and the URL-relevant named
+ * ones decoded, as the tokenizer decodes an attribute value. Decoding more than a browser would only adds false alarms.
+ */
+function decodeCharacterReferences(value: string): string {
+  return value.replace(
+    /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?|&(tab|newline|colon);?/gi,
+    (_match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (hex !== undefined) return codePointText(Number.parseInt(hex, 16));
+      if (dec !== undefined) return codePointText(Number.parseInt(dec, 10));
+      return URL_NAMED_REFERENCES[(named ?? '').toLowerCase()] ?? '';
+    },
+  );
+}
+
+/**
+ * An attribute value as the URL parser sees it (WHATWG URL): references decoded, leading and trailing C0 controls and
+ * spaces stripped, tabs and newlines removed, and `\` read as `/`.
+ */
+function urlText(value: string): string {
+  const decoded = decodeCharacterReferences(value);
+  let first = 0;
+  let last = decoded.length;
+  while (first < last && decoded.charCodeAt(first) <= 0x20) first += 1;
+  while (last > first && decoded.charCodeAt(last - 1) <= 0x20) last -= 1;
+  return decoded
+    .slice(first, last)
+    .replace(/[\t\n\r]/g, '')
+    .replace(/\\/g, '/');
+}
+
+/** Whether a value, read as a URL, has the `javascript:` or `vbscript:` scheme (any case). */
+function isScriptUrl(value: string): boolean {
+  return /^(?:javascript|vbscript):/i.test(urlText(value));
+}
+
+/** The problems of the `<script>` element whose start tag is `tag`. */
+function scriptElementProblems(relPath: string, html: string, tag: HtmlStartTag): string[] {
+  const src = tag.attributes.find((attribute) => attribute.name === 'src');
+  const url = src === undefined ? '' : urlText(src.value);
+  if (url === '') {
+    return [`${relPath}: inline <script> (no src), which the CSP forbids (S1, PRD §10).`];
+  }
+  const errors: string[] = [];
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) {
+    errors.push(`${relPath}: <script src="${url}"> is not a same-origin file (S1, PRD §10).`);
+  }
+  const rest = html.slice(tag.end);
+  const close = rest.search(SCRIPT_END_TAG_RE);
+  if (close === -1) {
+    errors.push(`${relPath}: <script> without a </script> end tag (S1, PRD §10).`);
+  } else if (rest.slice(0, close).trim() !== '') {
+    errors.push(`${relPath}: <script> with an inline body (S1, PRD §10).`);
+  }
+  return errors;
 }
 
 /**
  * S1 (PRD §10, ADR-0002 §10): an HTML file in `dist/` runs no inline script. Every `<script>` loads a same-origin file
- * (`src` root-relative or relative, no `//host` or scheme) and has no body; no start tag carries an inline event
- * handler (`onload=`) or a `javascript:` / `vbscript:` URL. The meta CSP would block them anyway; this keeps the
- * shipped markup from depending on that.
+ * (`src` root-relative or relative, no `//host` or scheme), has no body and is closed; no start tag carries an inline
+ * event handler (`onload=`) or a `javascript:` / `vbscript:` URL in any attribute. The meta CSP would block them
+ * anyway; this keeps the shipped markup from depending on that. Fix round 1: every `<` and letter is read as a start
+ * tag the way a browser tokenizes it (even inside another tag's quoted value, so nothing hides there), and character
+ * references are decoded before the scheme check.
  */
 export function findInlineScriptProblems(relPath: string, html: string): string[] {
   const errors: string[] = [];
-  for (const match of html.matchAll(SCRIPT_ELEMENT_RE)) {
-    const attrs = match[1] ?? '';
-    const body = match[2] ?? '';
-    const src = SCRIPT_SRC_RE.exec(attrs);
-    const url = (src?.[1] ?? src?.[2] ?? src?.[3] ?? '').trim();
-    if (src === null || url === '') {
-      errors.push(`${relPath}: inline <script> (no src), which the CSP forbids (S1, PRD §10).`);
-      continue;
+  for (const match of html.matchAll(TAG_OPEN_RE)) {
+    const tag = readStartTag(html, match.index);
+    const shown = html.slice(match.index, tag.end).slice(0, 80);
+    if (tag.attributes.some((attribute) => EVENT_HANDLER_NAME_RE.test(attribute.name))) {
+      errors.push(`${relPath}: inline event handler in ${shown} (S1, PRD §10).`);
     }
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) {
-      errors.push(`${relPath}: <script src="${url}"> is not a same-origin file (S1, PRD §10).`);
+    if (tag.attributes.some((attribute) => isScriptUrl(attribute.value))) {
+      errors.push(`${relPath}: script URL in ${shown} (S1, PRD §10).`);
     }
-    if (body.trim() !== '') {
-      errors.push(`${relPath}: <script> with an inline body (S1, PRD §10).`);
-    }
-  }
-  for (const match of html.matchAll(START_TAG_RE)) {
-    const tag = match[0];
-    const bare = withoutAttributeValues(tag);
-    if (EVENT_HANDLER_ATTR_RE.test(bare)) {
-      errors.push(`${relPath}: inline event handler in ${tag.slice(0, 80)} (S1, PRD §10).`);
-    }
-    if (SCRIPT_URL_ATTR_RE.test(tag)) {
-      errors.push(`${relPath}: script URL in ${tag.slice(0, 80)} (S1, PRD §10).`);
-    }
+    if (tag.name === 'script') errors.push(...scriptElementProblems(relPath, html, tag));
   }
   return errors;
 }

@@ -363,6 +363,76 @@ describe('scripts/check-dist.ts', () => {
     }
   });
 
+  it('reads tags as a browser does: no adjacent-attribute, end-tag or character-reference bypass (S1 fix round 1)', () => {
+    const bad: readonly (readonly [string, string])[] = [
+      // The S1 review's four probes.
+      ['<img src="x"onerror="alert(1)">', 'inline event handler'],
+      ['<svg/onload="alert(1)">', 'inline event handler'],
+      ['<script>alert(1)</script foo>', 'inline <script> (no src)'],
+      ['<a href="&#106;avascript:alert(1)">x</a>', 'script URL'],
+      // Handlers after a quote, a slash or an unquoted value, and behind an unclosed quote.
+      ["<img src='x'onerror=alert(1)>", 'inline event handler'],
+      ['<img/src="x"/onerror=alert(1)>', 'inline event handler'],
+      ['<img src="x" onerror=alert(1) title="a>', 'inline event handler'],
+      ['<style><x a="</style><img src=x onerror=alert(1)>"></style>', 'inline event handler'],
+      // Script elements: a body before an odd end tag, unclosed at the end of the file.
+      ['<script src="/a.js">alert(1)</script foo>', 'inline body'],
+      ['<script src="/a.js">alert(1)', 'without a </script> end tag'],
+      ['<script src="/a.js">', 'without a </script> end tag'],
+      ['<script>alert(1)', 'inline <script> (no src)'],
+      ['<script src="&#32;"></script>', 'inline <script> (no src)'],
+      ['<script src="/\\cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      ['<script src="/&#47;cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      ['<script src="/\n/cdn.example.com/a.js"></script>', 'not a same-origin file'],
+      // Script URLs behind numeric and named references, controls, tabs and newlines, in any attribute.
+      ['<a href="&#x6A;avascript:alert(1)">x</a>', 'script URL'],
+      ['<a href="&#X6a&#x61;vascript:alert(1)">x</a>', 'script URL'],
+      ['<a href="&#0000106avascript:alert(1)">x</a>', 'script URL'],
+      ['<a href="java&Tab;script&colon;alert(1)">x</a>', 'script URL'],
+      ['<a href="java&NewLine;script&colon;alert(1)">x</a>', 'script URL'],
+      ['<a href="&#1;&#9;jav\tascript:alert(1)">x</a>', 'script URL'],
+      ['<a title="x"href="javascript:alert(1)">x</a>', 'script URL'],
+      ['<svg><set attributeName="href" to="vbscript:x"/></svg>', 'script URL'],
+    ];
+    for (const [markup, message] of bad) {
+      const errors = findInlineScriptProblems('index.html', s1Html('', markup));
+      expect(errors, markup).toEqual([expect.stringContaining(message)]);
+      expect(errors[0], markup).toContain('(S1, PRD §10)');
+    }
+    const fine = [
+      '<meta name="description" content="Tap to onload=x or javascript:void 0">',
+      "<div title='x onclick=y' data-title=x>",
+      '<div title=onload=x>',
+      '<div data-onload="x" data-onclick=\'y\' aria-label="on" data-on="1">',
+      '<img/src=x/onerror=alert(1)>', // one unquoted src value, as a browser reads it
+      '<a href="/javascript:x">x</a><a href="https://example.com/?u=javascript:alert(1)">y</a>',
+      '<a href="&amp;javascript:x">x</a>',
+      '<script src="/a.js"></script >',
+      '<script src="/a.js">\n  </script>',
+      '<script src="/a.js"></script foo>',
+    ];
+    for (const markup of fine) {
+      expect(findInlineScriptProblems('index.html', s1Html(S1_SCRIPTS, markup)), markup).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('passes the real index.html, with the tags Vite adds to the built copy (S1 fix round 1)', () => {
+    const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'index.html'), 'utf-8');
+    expect(source).toContain('<script src="/theme-hint.js"></script>');
+    const built = source.replace(
+      '<script type="module" src="/src/main.tsx"></script>',
+      '<script type="module" crossorigin src="/assets/index-IGBUsE_o.js"></script>\n' +
+        '    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">\n' +
+        '    <link rel="stylesheet" crossorigin href="/assets/index-DE0iMyHn.css">\n' +
+        '  <link rel="manifest" href="/manifest.webmanifest">',
+    );
+    expect(built).toContain('/assets/index-IGBUsE_o.js');
+    expect(findInlineScriptProblems('index.html', source)).toEqual([]);
+    expect(findInlineScriptProblems('index.html', built)).toEqual([]);
+  });
+
   it('fails the audit on inline scripts in any shipped HTML file and passes the built shape (S1)', () => {
     const dir = createCompliantFixtureDist();
     fs.writeFileSync(path.join(dir, 'index.html'), s1Html(S1_SCRIPTS), 'utf-8');
