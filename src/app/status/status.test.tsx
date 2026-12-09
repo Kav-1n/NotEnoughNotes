@@ -1,7 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// eslint-disable-next-line nen/import-boundaries -- test-only integration check of StatusHost with PdfHostUi and ExportHostUi sharing one Notifications landmark
+import { pdfHostStore, resetPdfHostForTests } from '@/features/pdf/hostStore';
+// eslint-disable-next-line nen/import-boundaries -- test-only integration check of StatusHost with PdfHostUi and ExportHostUi sharing one Notifications landmark
+import { PdfHostUi } from '@/features/pdf/ui/PdfHostUi';
+import {
+  dismissBackups,
+  finishBackupRun,
+  resetBackupStoreForTests,
+  startBackupRun,
+  // eslint-disable-next-line nen/import-boundaries -- test-only integration check of StatusHost with PdfHostUi and ExportHostUi sharing one Notifications landmark
+} from '@/features/export/backupStore';
+// eslint-disable-next-line nen/import-boundaries -- test-only integration check of StatusHost with PdfHostUi and ExportHostUi sharing one Notifications landmark
+import { ExportHostUi } from '@/features/export/ui/ExportHostUi';
 import { LiveRegion, resetLiveRegion } from '@/ui/a11y';
-import { resetOverlayStack } from '@/ui/overlays';
+import { resetNotificationsRegion, resetOverlayStack } from '@/ui/overlays';
 import {
   announceSyncTransition,
   ReconnectChip,
@@ -23,6 +36,9 @@ afterEach(() => {
   resetStatusStore();
   resetToasts();
   resetOverlayStack();
+  resetNotificationsRegion();
+  resetPdfHostForTests();
+  resetBackupStoreForTests();
   resetLiveRegion();
   vi.useRealTimers();
 });
@@ -302,5 +318,160 @@ describe('src/ui/status & src/app/status', () => {
     });
     expect(getActiveToast()?.message).toBe('Bio 101 was moved to Trash on another device');
     expect(getActiveToast()?.action?.label).toBe('Restore');
+  });
+
+  it('T10a: renders no Notifications landmark while empty, wraps toast and every banner kind in Notifications, and keeps StorageFullSheet outside', () => {
+    render(
+      <>
+        <button type="button">Outside control</button>
+        <LiveRegion />
+        <StatusHost />
+      </>,
+    );
+
+    const outsideBtn = screen.getByRole('button', { name: 'Outside control' });
+    outsideBtn.focus();
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+
+    // Toast sits inside Notifications, announces politely once via LiveRegion, and does not steal focus
+    let dismiss!: () => void;
+    act(() => {
+      dismiss = showToast({ key: 'library.restoredToLibrary', tone: 'success' });
+    });
+    const toastRegion = screen.getByRole('region', { name: 'Notifications' });
+    const toastPill = screen.getByTestId('nen-toast-pill');
+    expect(toastRegion.contains(toastPill)).toBe(true);
+    expect(toastPill.getAttribute('aria-live')).toBeNull();
+    expect(toastPill.getAttribute('role')).toBeNull();
+    expect(document.activeElement).toBe(outsideBtn);
+    expect(screen.getByTestId('nen-live-region').textContent.replaceAll('\u200B', '')).toBe(
+      'Restored to Library because its folder was deleted',
+    );
+
+    act(() => {
+      dismiss();
+    });
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+
+    // Each StatusHost banner kind sits inside Notifications, with .host inside <section>
+    act(() => {
+      statusStore.getState().setSave('error');
+    });
+    let region = screen.getByRole('region', { name: 'Notifications' });
+    expect(region.contains(screen.getByTestId('nen-status-host'))).toBe(true);
+    expect(region.contains(screen.getByRole('alert'))).toBe(true);
+    act(() => {
+      statusStore.getState().setSave('saved');
+    });
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+
+    act(() => {
+      statusStore.getState().setAnotherTab(true);
+    });
+    region = screen.getByRole('region', { name: 'Notifications' });
+    expect(region.contains(screen.getByTestId('nen-status-host'))).toBe(true);
+    expect(within(region).getByText('NotEnoughNotes was updated in another tab')).toBeTruthy();
+    act(() => {
+      statusStore.getState().setAnotherTab(false);
+    });
+
+    act(() => {
+      statusStore.getState().setStorageAlmostFull({ freeBytes: 50_000_000 });
+    });
+    region = screen.getByRole('region', { name: 'Notifications' });
+    expect(region.contains(screen.getByTestId('nen-status-host'))).toBe(true);
+    act(() => {
+      statusStore.getState().setStorageAlmostFull(null);
+    });
+
+    act(() => {
+      statusStore.getState().setUpdateReady(true);
+    });
+    region = screen.getByRole('region', { name: 'Notifications' });
+    expect(region.contains(screen.getByTestId('nen-status-host'))).toBe(true);
+    expect(within(region).getByText('Update ready')).toBeTruthy();
+
+    // StorageFullSheet stays outside the Notifications landmark
+    act(() => {
+      statusStore.getState().setStorageFull(true);
+    });
+    const sheetDialog = screen.getByRole('dialog', { name: 'iPad storage is full' });
+    expect(region.contains(sheetDialog)).toBe(false);
+  });
+
+  it('T10a: StatusHost, PdfHostUi, and ExportHostUi share one Notifications landmark, preserve DOM order, and keep focus across arrivals', () => {
+    render(
+      <>
+        <LiveRegion />
+        <StatusHost />
+        <PdfHostUi />
+        <ExportHostUi />
+      </>,
+    );
+
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+
+    // Start a PDF import pill first (while StatusHost is idle) and focus its Cancel button
+    let progress!: ReturnType<typeof pdfHostStore.startProgress>;
+    act(() => {
+      progress = pdfHostStore.startProgress(4, vi.fn());
+    });
+    expect(screen.getAllByRole('region', { name: 'Notifications' })).toHaveLength(1);
+    const pdfCancel = within(screen.getByTestId('pdf-host-pills')).getByRole('button', {
+      name: 'Cancel',
+    });
+    pdfCancel.focus();
+    expect(document.activeElement).toBe(pdfCancel);
+
+    // Bring up StatusHost banner + StatusHost toast + ExportHostUi backup pill simultaneously
+    let dismissToastFn!: () => void;
+    act(() => {
+      statusStore.getState().setUpdateReady(true);
+      dismissToastFn = showToast({ key: 'library.restoredToLibrary', tone: 'success' });
+      startBackupRun(2);
+    });
+
+    // Exactly ONE Notifications landmark contains all four
+    const regions = screen.getAllByRole('region', { name: 'Notifications' });
+    expect(regions).toHaveLength(1);
+    const region = regions[0];
+    if (!region) {
+      throw new Error('Expected Notifications region');
+    }
+    const statusHost = screen.getByTestId('nen-status-host');
+    const pdfPills = screen.getByTestId('pdf-host-pills');
+    const exportPills = screen.getByTestId('export-host-pills');
+    expect(region.contains(statusHost)).toBe(true);
+    expect(region.contains(pdfPills)).toBe(true);
+    expect(region.contains(exportPills)).toBe(true);
+    expect(
+      within(region).getByText('Restored to Library because its folder was deleted'),
+    ).toBeTruthy();
+
+    // DOM order: .host precedes portaled pills even though pdf-host-pills mounted first
+    expect(
+      statusHost.compareDocumentPosition(pdfPills) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      statusHost.compareDocumentPosition(exportPills) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Focus stayed on PDF Cancel button across all arrivals (no remount)
+    expect(document.activeElement).toBe(pdfCancel);
+
+    // Dismissing banner, toast, and backup pill keeps focus on PDF Cancel button
+    act(() => {
+      statusStore.getState().setUpdateReady(false);
+      dismissToastFn();
+      finishBackupRun('done');
+    });
+    expect(document.activeElement).toBe(pdfCancel);
+
+    // Clearing remaining notifications removes the Notifications landmark completely
+    act(() => {
+      progress.end();
+      dismissBackups();
+    });
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
   });
 });
