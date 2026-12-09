@@ -50,12 +50,15 @@ export const HTTP_SECURITY_HEADERS = [
 
 /**
  * Renders the Netlify / Cloudflare Pages `_headers` file. The service worker, shell and manifest must
- * always revalidate; hashed assets are immutable.
+ * always revalidate; hashed assets are immutable. The shell is listed as both `/` and `/index.html`:
+ * Cloudflare Pages 308-redirects `/index.html` to `/` and serves the shell at `/`, so a rule on
+ * `/index.html` alone only reaches the redirect (H2, 2026-12-09). The `/*` block sets no Cache-Control,
+ * so no path receives two values joined by a comma.
  */
 export function formatHeadersFile(): string {
   const lines: string[] = ['/*'];
   for (const header of HTTP_SECURITY_HEADERS) lines.push(`  ${header}`);
-  for (const revalidated of ['/index.html', '/sw.js', '/manifest.webmanifest']) {
+  for (const revalidated of ['/', '/index.html', '/sw.js', '/manifest.webmanifest']) {
     lines.push('', revalidated, '  Cache-Control: no-cache');
   }
   lines.push('', '/assets/*', '  Cache-Control: public, max-age=31536000, immutable', '');
