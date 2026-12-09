@@ -1027,7 +1027,7 @@ short lag after a resize (see "Checked and not a finding").
 | Rn5, Rn6 kept as KNOWN_ISSUES lines | Accurate | n/a | n/a | Rn5: `audio.startFailed` (`serviceRuntime.ts:256`) and Saved (`:809`) both last 8 s (`constants.ts:22`); the queue is FIFO (`src/app/status/toasts.ts:50`, `:60`, `:92`, `:109`). Seen live: at 820 a "Saved Recording 10" toast was still up after Recording 11 was saved. Rn6: `constants.ts:384` and the "of" at `AudioPlayerBar.tsx:300` (`aria-valuetext` `:505`). The lines would be more useful with these line numbers |
 | `ia.md` §4.2 | Accepted (ruling 6) | n/a | n/a | Not touched in round 2 |
 | Scope | Met | n/a | n/a | All 17 files are on the round 1 list or are the RM1 mechanism (`bottomClearance.ts`, one line of `Overlays.module.css`, `Audio.module.css`) |
-| R1 | Met | As M6 (re-check 1) | Not re-run | Unchanged in round 2 apart from Rn4. B8 E2E passes on 7 projects, including the boot-recovery test `:189` |
+| R1 | Met | As M6 (re-check 1) | Not re-run | Unchanged in round 2 apart from Rn4. B8 E2E passes on 6 projects (`chromium-landscape` and 5 WebKit ones), including the boot-recovery test `:189` |
 | R2 | Met | As M1, M2 | Not re-run | Copy and How to fix unchanged (mic-blocked banner in `chromium-landscape-r2-320-mic-banner-with-toast-light`) |
 | R3 | Met | As M3 | Not re-run | Errors still ≥ 8 s; the quota warning is now a banner, so it no longer times out at all |
 | R4 | Met | `service.test.ts:163` | Not re-run | Unchanged |
