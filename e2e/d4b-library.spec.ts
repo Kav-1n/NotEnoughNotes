@@ -242,6 +242,14 @@ async function checkControlsClearOfStatusHost(
   }, containerSelector);
 }
 
+async function ensureUpdateBanner(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as GlobalDomLike;
+    g.__nen?.pwa?.needRefresh();
+  });
+  await expect(page.getByTestId('nen-status-host').getByText('Update ready')).toBeVisible();
+}
+
 test.describe('D4b Library shell and flush sidebar', () => {
   test('[LIB-1] pinned sidebar is flush and full height at 1366, 1180 and 1024 pt in light and dark', async ({
     page,
@@ -678,12 +686,8 @@ test.describe('D4b Library shell and flush sidebar', () => {
       await trashEntry(page, { kind: 'notebook', id });
     }
 
-    await page.evaluate(() => {
-      const g = globalThis as unknown as GlobalDomLike;
-      g.__nen?.pwa?.needRefresh();
-    });
     const host = page.getByTestId('nen-status-host');
-    await expect(host.getByText('Update ready')).toBeVisible();
+    await ensureUpdateBanner(page);
 
     for (const vp of [
       { width: 320, height: 800 },
@@ -695,7 +699,8 @@ test.describe('D4b Library shell and flush sidebar', () => {
       for (const route of ['./#/', './#/trash'] as const) {
         await page.goto(route);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        await expect(host.getByText('Update ready')).toBeVisible();
+        // WebKit reloads on `./#/...` navigation, resetting in-memory statusStore.
+        await ensureUpdateBanner(page);
 
         const hostBox = await host.boundingBox();
         expect(hostBox).not.toBeNull();
@@ -773,7 +778,7 @@ test.describe('D4b Library shell and flush sidebar', () => {
       await page.setViewportSize(vp);
       await page.goto('./#/settings/sync');
       await expect(page.getByTestId('settings-local-storage')).toBeVisible();
-      await expect(host.getByText('Update ready')).toBeVisible();
+      await ensureUpdateBanner(page);
 
       const hostBox = await host.boundingBox();
       const bannerTop = hostBox?.y ?? 0;
@@ -852,6 +857,7 @@ test.describe('D4b Library shell and flush sidebar', () => {
 
       await page.goto('./#/trash');
       await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+      await ensureUpdateBanner(page);
       await page.getByRole('button', { name: `Restore ${label}`, exact: true }).click();
 
       const toast = page.getByTestId('nen-toast-pill');
