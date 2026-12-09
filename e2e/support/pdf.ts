@@ -6,6 +6,7 @@ import {
   PDFDict,
   PDFDocument,
   PDFName,
+  PDFNumber,
   PDFRawStream,
   PDFRef,
   PDFStream,
@@ -559,6 +560,26 @@ export async function pageContentText(bytes: Uint8Array, index: number): Promise
     .filter((stream): stream is PDFRawStream => stream instanceof PDFRawStream)
     .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1'))
     .join('\n');
+}
+
+/**
+ * The fill opacity (`/ca`) of each graphics state page `index` (0-based) sets with `gs`, in content order, read from
+ * the page's `/ExtGState` resources (`src/features/export/pdf/build.test.ts` reads the writer's output the same way).
+ */
+export async function pageFillAlphas(bytes: Uint8Array, index: number): Promise<number[]> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const pdfPage = doc.getPages()[index];
+  if (pdfPage === undefined) throw new Error(`No page at index ${String(index)}`);
+  const states = pdfPage.node.Resources()?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+  const content = await pageContentText(bytes, index);
+  return [...content.matchAll(/^\/(\S+) gs$/gm)].map((match) => {
+    const name = match[1] ?? '';
+    const alpha = states
+      ?.lookupMaybe(PDFName.of(name), PDFDict)
+      ?.lookupMaybe(PDFName.of('ca'), PDFNumber);
+    if (alpha === undefined) throw new Error(`Graphics state /${name} sets no /ca`);
+    return alpha.asNumber();
+  });
 }
 
 /**

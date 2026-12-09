@@ -32,6 +32,9 @@ function pdfjsBuild(file: string): string {
 /** fontkit's inlined `function-bind` fallback, minified (template literals) or not. */
 const BIND_POLYFILL = /Function\s*\(\s*['"`]binder['"`]/;
 
+/** A built `new Worker(new URL('…/export-<hash>.js', …))`, any quotes; group 1 is the chunk's file name. */
+const WORKER_URL = /new Worker\(\s*new URL\(\s*['"`](?:[^'"`]*\/)?(export-[\w-]+\.m?js)['"`]/g;
+
 /** String evaluation other than the guarded bind polyfill. */
 function unguardedSites(source: string): string[] {
   const sites = evalSites(source);
@@ -93,8 +96,15 @@ describe('pdf.js under a CSP without unsafe-eval', () => {
         .readdirSync(assets, { withFileTypes: true })
         .filter((entry) => entry.isFile() && /\.m?js$/i.test(entry.name))
         .map((entry) => entry.name);
+      const read = (name: string): string => fs.readFileSync(path.join(assets, name), 'utf8');
       const pdfjs = names.filter((name) => /pdf/i.test(name));
-      const exportWorker = names.filter((name) => /^export-[\w-]+\.m?js$/.test(name));
+      // The export worker is the `export-*` chunk that compose starts with `new Worker(new URL(…))`. A name match
+      // alone is not enough: `src/features/export/index.ts` (the lazy .nen backup loaders, a shared chunk since
+      // B11v's version history imports it) builds to an `export-*` chunk too.
+      const workerUrls = new Set(
+        names.flatMap((name) => [...read(name).matchAll(WORKER_URL)].map((match) => match[1])),
+      );
+      const exportWorker = names.filter((name) => workerUrls.has(name));
       const fonts = names.filter((name) =>
         /^(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/.test(
           name,
@@ -103,8 +113,7 @@ describe('pdf.js under a CSP without unsafe-eval', () => {
       expect(exportWorker).toHaveLength(1);
       expect(fonts).toHaveLength(13);
       for (const name of [...pdfjs, ...exportWorker, ...fonts]) {
-        const source = fs.readFileSync(path.join(assets, name), 'utf8');
-        expect({ name, sites: unguardedSites(source) }).toEqual({ name, sites: [] });
+        expect({ name, sites: unguardedSites(read(name)) }).toEqual({ name, sites: [] });
       }
     },
   );
