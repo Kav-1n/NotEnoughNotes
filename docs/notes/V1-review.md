@@ -1190,3 +1190,209 @@ These are in `.shots/V1-review/`, which is gitignored and not committed:
 - `recheck-tape-320-before-after.png`: the same comparison for the Study Tape sheet.
 - `recheck-tape-1180-end-toast.png`: the only difference in the Study Tape end shot at 1180 is a transient tip toast.
 - `recheck-merge-settings-general-light-slim.png`: slim Settings. Left: the committed baseline. Right: the train-12 merge result.
+
+## Fix round 3 re-check
+
+VERDICT: PASS
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). Date: 2026-12-09 (UTC).
+- **Change:** `git diff f756ceb 77533de` on `Kav-1n/v1-visual`, in two commits:
+  - `c63d782` merges train-12 `6f6fd12` with `--no-ff`. Its tree, `031256ff9c0239d1284a5fa1e2fdef57f85f85c4`, is exactly `git merge-tree --write-tree f756ceb 6f6fd12`, so the merge adds nothing of V1's own.
+  - `77533de` holds V1's own changes: 10 files (190 insertions, 21 deletions), of which 4 are PNGs.
+- **Contract:**
+  - the coordinator's re-check brief (task `task_41120c6eab24`, items 1 to 6);
+  - the builder's brief, `/tmp/coordmsg/train12/handoff-V1-fix3.md`;
+  - my "Fix round 2 re-check" above (:875–1192, R1 to R8);
+  - the builder's note, `docs/notes/V1.md`, section "V1 Fix round 3" (:673–708).
+- **Not a V1 finding:** train 12 has since gained `bb9e71b` (test-only). It fixes 6 failures in `src/app/editor/selection/SelectionActionBar.test.tsx` that Q2b caused. `v1-visual` lacks it, so those 6 tests fail on `77533de`. I did not count them.
+- **Runs:** no queued run, because the queue carries tonight's hotfix gates. Everything ran in `/tmp` copies:
+  - one `npm run build:e2e`;
+  - single-spec, single-project direct runs (`--workers=1`, `nice -n 10`, `dbus-run-session`, port 5899);
+  - Vitest with `--maxWorkers=2`.
+
+### Summary
+
+- **R1 to R8 are all fixed.**
+  - **R1:** at 100 % text, every pen and colour control is a single row again at every supported width. The Pen and Study Tape sheets match the pre-query look pixel for pixel at 320 and 1180. The new 100 % assertions fail on the old 14.5em rule, as the builder says.
+  - **R2 and R4:** the four regenerated PNGs differ only as the brief allows. The other 53 are byte-identical.
+  - **R3:** the new test kills both M-ref mutants.
+  - **R5 to R8:** done.
+- **Stability:** ticket 158 ran the baselines 3 times with no diff, and my two direct runs at head passed.
+- **Merge:** clean against train-12 `bb9e71b`.
+- **New issues:**
+  - **S1 (minor):** the CSS comment and the note say the 320 pt sheet stacks from 120 % text. It stacks from about 102 %. Between 102 % and 117 % the pen swatches therefore start below the visible part of the sheet. Part of the wrong figure comes from my own round-2 R1.
+  - **S2 (nit):** three line ranges and one scope phrase in the note.
+- **Counts:** 0 blockers, 0 majors, 1 minor, 1 nit.
+
+### Checks run
+
+| Check | Result |
+| --- | --- |
+| Probe A at head (`webkit-landscape`, 100 % text): the `.section` width, font size and threshold, and the controls' rows, at 19 viewports from 320 × 800 to 1366 × 1024, portrait and landscape | Single rows everywhere. Margin +4.25 px at 320 (item 1) |
+| Probe B: the Highlighter, Study Tape and Shapes sheets at 100 %, at 320 × 800, 820 × 1180 and 1180 × 820 | See item 1 |
+| Probe C: switch points, 100 to 125 % text, at 320 × 800, 820 × 1180 and 1180 × 820 | Stacks from 125 % in the popover, but from 102 % in the 320 sheet (S1) |
+| Probe D: head against a runtime no-container mutant, 100 to 120 % at 320 and 120 to 125 % at 1180. The mutant sets `container-type: normal` inline on every container in the sheet, so no `@container` rule can match. That is the look before round 2 (`85428b3`) | Table in S1 |
+| Probe E: screenshots, head against the same mutant | 0 px difference at 100 % for the Pen and Study Tape sheets, at 320 × 800 and at 1180 × 820. 185,412 px at 110 % at 320 (S1) |
+| Fail-first: a `/tmp` copy built with `@container (max-width: 14.5em)`, then `e2e/v1-layout.spec.ts -g "item 11"` on `webkit-landscape` | Fails with the builder's message (item 1) |
+| `e2e/v1-layout.spec.ts` at head, on `webkit-landscape` | 4 passed (1.6 min) |
+| Vitest on `src/app/editor/tools/toolsUi.test.tsx`: head and two M-ref mutants | Head: 16 passed. Each mutant fails only the RV-A and RV-B test (item 3) |
+| PNG diffs, `f756ceb` against `77533de` | 4 changed, as expected. 53 byte-identical (item 2) |
+| Ticket 158 log | 3 runs, each 19 passed, 15 skipped, 0 failed (item 5) |
+| The V1 baselines spec at head, direct, on `webkit-slim`, then on `webkit-landscape` | 3 passed (11.0 s). 13 passed, 2 skipped (1.4 min) |
+| `git merge-tree` against train-12 `bb9e71b` | Clean (item 6) |
+| Prettier `--check` on the 5 changed code files | Clean |
+
+### Issues
+
+#### S1. minor: the 320 pt sheet stacks from about 102 % text, not from 120 % as the comment and the note say
+
+- **File:line:**
+  - `src/app/editor/tools/ui/ToolsUi.module.css:127`: the comment says the layout "stacks from 120% at 320 / 125% at 1180 before row overflow".
+  - `docs/notes/V1.md:683`: the note says that at 320 pt the sheet stacks "from `120 %` (`11.67 em <= 13.75em`, where row overflow begins)".
+- **What is wrong:**
+  - **The threshold:** the 320 sheet's `.section` is 238 px wide whatever the text size. Its font is the 17 px body size times the root scale.
+  - **Where it matches:** the query matches as soon as 238 px is 13.75 em or less. That happens from 101.8 % root text (238 / 17.34 = 13.73 em at 102 %).
+  - **The note's figure:** 11.67 em is the width at 120 %. By then the query has matched for a while.
+  - **The 1180 half of both texts is right:** the popover stacks from 125 %, where the row look first overflows.
+- **Evidence:** probe D at 320 × 800, Pen sheet. The sheet's visible part ends at y 775, and a swatch is 44 px tall.
+
+  | Root text | Head: pen types / colour tabs | Head: first swatch top | Row look (mutant): pen types / colour tabs | Row look: first swatch top |
+  | --- | --- | --- | --- | --- |
+  | 100 %, 101 % | row / row | y 647.6–647.7, in view | row / row | the same |
+  | 102 % | 2 × 2 grid / column | y 787.8, hidden | row / row | y 647.9, in view |
+  | 105 to 115 % | 2 × 2 grid / column | y 788.7–791.8, hidden | row / wrapped 2 + 1 | y 694.4–695.9, in view |
+  | 118 %, 120 % | 2 × 2 grid / column | y 792.8–793.4, hidden | row overflows ("Ballpoint" by 2 px) / wrapped 2 + 1 | y 696.4–696.7 |
+
+  - **At 1180 × 820:** head and the mutant are the same at 120 % and 122 %. At 125 % the mutant overflows ("Color-blind safe" by 2 px), and head stacks. That half is correct.
+  - **Study Tape at 320:** it also stacks from 102 %, but its first swatch stays in view (y 701.9–705.1, 26 to 29 px to spare).
+  - **Shot:** `.shots/V1-review/recheck3-pen-320-110-row-vs-head.png` (110 %). Left: the row look. Middle: head. Right: the diff.
+- **What is fine:**
+  - The 100 % look is unchanged at every supported width (item 1).
+  - Nothing overflows or clips at any scale.
+  - At 102–117 % the user reaches the swatches by scrolling the sheet, so nothing is lost. This is not a WCAG failure.
+  - The row look is cramped at those sizes: the pen type labels fill their buttons, and the colour tabs wrap unevenly, 2 + 1 (shot). So stacking early is a fair trade-off, if it is made on purpose.
+  - The app sets `html { font-size: 100% }` (`src/design/global.css:12–13`) and has no text-size setting of its own. Root text other than 100 % comes only from browser text settings.
+- **Where the wrong figure came from:**
+  - My round-2 R1 said the 320 rows first overflow at 120 % (11.67 em). Probe D shows the first overflow between 115 % and 118 %.
+  - R1 also said 13.75em "works for both widths". I meant that no row overflows before the switch, which holds. I did not say that at 320 the switch comes at 102 %.
+  - The coordinator's brief and the builder's text took the figure from there.
+- **Why minor:**
+  - A shipped code comment and the note state the wrong behaviour. That misleads whoever tunes this threshold next, and this threshold has already caused one major.
+  - The UX effect is narrow: only the 320 pt sheet, and only at 102–117 % text.
+- **Suggested fix:**
+  1. Correct `ToolsUi.module.css:127` and `V1.md:683`:
+     - at 320 the sheet stacks from about 102 %;
+     - the row look would first overflow there at about 118 %;
+     - at 1180 the popover stacks from 125 %.
+
+     Say that the early switch at 320 is accepted on purpose.
+  2. Optional, only if the owner wants the swatches in view at 102–117 %: give the narrow sheet its own, lower threshold, for example inside `@media (max-width: 380px)`. The margin there is thin, because the rows first overflow between 115 % and 118 %. It would need its own 101–120 % sweep.
+
+#### S2. nit: three line ranges and one scope phrase in the note
+
+- **The line ranges:**
+  - V1.md:684 cites `e2e/v1-layout.spec.ts:55–127, 264–356`. The helper `expectSegmentedButtonsClean` and its doc comment are at `:59–127`; `:55–57` is the end of `setRootFontSize`. The item 11 test is at `:264–373`.
+  - V1.md:688 cites `src/app/editor/tools/toolsUi.test.tsx:601–662`. The RV-A and RV-B test is at `:599–660`; `:662` starts the next test.
+- **The scope phrase:** V1.md:684 lists the Highlighter tabs with Pen and Study Tape, and limits only Shapes to "where offered on the toolbar". The test checks the Highlighter and Shapes sheets only where the toolbar offers them, which is at 1180 (`e2e/v1-layout.spec.ts:332`). At 320 both sit in More. My probe B found the Highlighter tabs single-row at 320 too, so only the wording is off.
+- **Fix:** correct the ranges and the phrase.
+
+### Results by item
+
+1. **R1, the container query: fixed (S1 is about text and the 102–117 % range only).**
+   - **Margins at 100 % text (probe A):**
+
+     | Viewport | Host | `.section` width | Margin over 13.75 em (233.75 px) |
+     | --- | --- | --- | --- |
+     | 320 × 800 (narrow Split View) | sheet | 238 px (14.0 em) | +4.25 px (+0.25 em) |
+     | 375, 414 and 506 wide | sheet | 293, 332 and 424 px | +59.25, +98.25 and +190.25 px |
+     | 507 to 1366 wide, portrait and landscape, among them 820 × 1180, 1180 × 820, 1024 × 768 and 1366 × 1024 | popover, 320 px wide | 286 px (16.82 em) | +52.25 px |
+
+   - **Is the margin safe? Yes, within the supported widths.**
+     - Both widths come from fixed geometry. The sheet's `.section` is the viewport width minus 82 px, and the popover's is always 286 px. Neither depends on content or on text size.
+     - At 100 % the query can match only at viewports of 315 px or narrower, below the app's 320 minimum.
+     - The 4.25 px at 320 is thin but fixed, and the new 100 % single-row assertion at 320 × 800 guards it.
+     - Every control is a single row at all 19 viewports.
+     - Probe E: at 100 %, head and the no-container mutant are pixel-identical in the Pen and Study Tape sheets at 320 × 800 and 1180 × 820.
+   - **The other tools at 100 % (probe B):**
+     - **Highlighter:** single-row tabs, with the margins above. At 320 it is reached through More; at 820 and 1180 it is on the toolbar.
+     - **Study Tape:** single-row tabs. At 320 its first swatch sits at y 609.6–653.6, in view.
+     - **Shapes:** it uses the compact palette (`ColorPicker.tsx:268–293`): one radiogroup of 6 swatches, with no tabs and no `.section`. So the query cannot reach it. At 320 its swatches wrap 5 + 1, as before this round. The test's truncation-only check for Shapes fits.
+   - **Switch points (probes C and D):**
+     - **1180 × 820 and 820 × 1180:** single rows up to 120 % (14.02 em, 5.5 px over the threshold), and at 122 % at 1180 × 820 (probe D). Stacked from 125 % (13.46 em), where the row look first overflows. Correct.
+     - **320:** stacked from 102 % (S1).
+   - **Fail-first: confirmed.**
+     - The `/tmp` copy built with the old 14.5em rule fails the item 11 test with "Error: Pen type (100%) @ 320: expected single row, got tops=[Ballpoint@523, Fountain@523, Fineliner@571, Pencil@571]".
+     - That is the message the builder quotes (V1.md:685).
+     - At head the whole spec passes.
+   - **Sweep coverage: confirmed.**
+     - The item 11 test (`e2e/v1-layout.spec.ts:264–373`) runs 100, 110, 120, 125, 135, 150 and 200 % text at 1180 × 820 and 320 × 800.
+     - At every scale it checks the Pen sheet (truncation, the pen type control and the colour tabs) and the Study Tape sheet (truncation and the colour tabs) for overflow, clipping and overlap.
+     - The single-row check applies at 100 % only.
+     - The Highlighter tabs (single row) and Shapes (truncation) are checked at 100 % where the toolbar offers them.
+   - **Pen swatches above the fold at 100 %: yes.**
+     - At 320 × 800 the first swatch row sits at y 647.6–691.6, and the second row ends at y 739.6. The sheet shows y 498–775, so 83.4 px are to spare.
+     - In the popover (507 wide and up) the first swatch starts at y 257.5, with at least 235 px to spare.
+     - No test asserts this directly. The 100 % single-row assertions hold the geometry that gives it. An optional fold assertion at 320 × 800 would make it explicit.
+2. **R2 and R4, the four PNGs: as expected.**
+   - **Inventory:**
+     - `git diff --stat f756ceb 77533de` on the snapshot folder lists only these four. The other 53 are byte-identical.
+     - 57 PNGs: 45 `webkit-landscape`, 4 `webkit-portrait`, 6 `webkit-slim` and 2 `webkit-split`.
+     - 3,441,039 bytes in total. The largest is 133,656 bytes, under 250 KB.
+   - **The Settings pair, `settings-general-{light,dark}-webkit-slim`:**
+     - 25,730 px (light) and 25,718 px (dark) differ, all within x 20–299, y 170–799. y 0–169 is identical.
+     - Two Q2b changes that came with train 12 explain all of it. None of the three commits below is in `f756ceb`; all three are in `6f6fd12`.
+       - `src/ui/primitives/Forms.module.css:55–67` (`1a3a52f`, `f9d78b7`): at 400 px and narrower, `.segBtn` takes `padding-inline: var(--space-2)`. So the System, Light and Dark track narrows by 24 px; its right edge moves from x 234 to x 210.
+       - `src/app/settings/Settings.module.css:320–341` (`a918b77`): under 600 px, `.row` wraps with `gap: var(--space-2)`. Each switch row grows by 4 px, and its switch sits 2 px lower. The Appearance card grows by 4 px, and everything below moves down 4 px.
+     - With that shift applied, y 360–795 matches, except the switches. They match once their own extra 2 px is applied.
+     - No focus ring and no install coach, in light or in dark.
+     - Shots: `recheck3-settings-slim-{light,dark}.png`.
+   - **The audio pair, `audio-player-bar-{light,dark}-webkit-landscape`:**
+     - In each, 7,024 px differ, all inside one box, x 29–196, y 693–736 (168 × 44 px). That box is the `nen-audio-selector` pill.
+     - Inside the box every pixel is now #fcfcfc (light) or #202025 (dark). That is the bar surface around it, sampled on all four sides in both versions.
+     - The old pill was #edf0f2 (light) and #2a2a32 (dark), with "Recording 1 · 00:01" on it.
+     - Nothing outside the box changed.
+     - Trade-off: the baseline no longer shows the selector pill at all. That is the first option R4 offered.
+     - Shots: `recheck3-audio-{light,dark}.png`.
+3. **R3: fixed.**
+   - **At head:** the new test (`toolsUi.test.tsx:599–660`) passes, with all 16 tests in the file.
+   - **The mutants,** in a `/tmp` copy of `ColorPicker.tsx`:
+     - M-ref-a removes the ref assignment in `selectHex6` (`:238`).
+     - M-ref-b sets it to `null`, the builder's variant.
+   - **Result:** each mutant fails the new test with "AssertionError: expected '30.8451%' to be '30%'", the RV-A thumb check. The other 15 tests pass.
+   - **Restore:** I restored the file and compared it with the worktree copy.
+4. **Nits R5 to R8: done.**
+   - **R5:** V1.md:624 and :660 now describe the cleared `.targetFrame` tint.
+   - **R6:** V1.md:659–663 now count 36 PNGs opened (8 added and 28 modified) and 21 unchanged. `:633` cites `:250–310` with "(expanded in Fix round 3)". The round-3 text has new slips (S2).
+   - **R7:** the header (`e2e/v1-visual-baselines.spec.ts:4–14`) points at `npm run e2e:baselines:update`, and "57" appears only at `:12`.
+   - **R8:** `useLayoutEffect` at `ColorPicker.tsx:9` and `:207`.
+5. **Stability: good.**
+   - **Ticket 158** (`~/.local/state/NotEnoughNotes/ci-logs/v1-visual-20261209-211100.log`): 3 consecutive `npm run e2e:baselines -- --workers=2` runs on the 4 WebKit projects. Each gave 19 passed, 15 skipped and 0 failed (47.9 s, 49.2 s and 52.1 s).
+   - **My direct runs at head:**
+     - `webkit-slim`: 3 passed (11.0 s);
+     - `webkit-landscape`: 13 passed, 2 skipped (1.4 min).
+
+     Both exited 0.
+6. **Merge check: clean.**
+   - `git merge-tree --write-tree refs/heads/Kav-1n/train-12 refs/heads/Kav-1n/v1-visual`, with train-12 at `bb9e71b`, exits 0.
+   - It gives tree `0ab5e9f50ecad3f0c926120651e333078eb231f8`.
+   - That tree differs from `77533de` only in `src/app/editor/selection/SelectionActionBar.test.tsx`, which is `bb9e71b`'s version.
+
+### Checked and fine
+
+- `c63d782` is a pure merge. V1's own change is `77533de`: the 10 files that R1 to R8 need, and no `src/engine` file.
+- At 100 % the Pen and Study Tape sheets look exactly as before round 2, at 320 and at 1180 (probe E, 0 px).
+- Prettier is clean on the 5 changed code files.
+
+### Unverified
+
+- **How users reach 102–117 % root text on a real iPad:** Safari's text-size or page-zoom controls, or the Home Screen app. Page zoom may scale the whole layout instead.
+- **Scrollbars and safe-area insets in narrow Split View and Slide Over on a real iPad:** I assume they take no width from the sheet, as in the test browser.
+- **Stage Manager windows narrower than 320 pt, if any:** at 315 px or narrower, the query matches at 100 %.
+
+### My shots
+
+These are in `.shots/V1-review/`, which is gitignored and not committed:
+
+- `recheck3-pen-320-110-row-vs-head.png`: the Pen sheet at 320 × 800, 110 % text (S1). Left: the no-container mutant (the row look). Middle: head. Right: the diff in red.
+- `recheck3-settings-slim-light.png` and `recheck3-settings-slim-dark.png`: `f756ceb`, `77533de` and the diff.
+- `recheck3-audio-light.png` and `recheck3-audio-dark.png`: `f756ceb`, `77533de` and the diff, cropped to the audio bar.
