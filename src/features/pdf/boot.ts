@@ -8,12 +8,15 @@ import type { Scheduler } from '@/lib/scheduler';
 import type { LibraryAccessor, ModelContext } from '@/model';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import type { PdfLibraryDeps } from './import';
+import type { PendingImportToast } from './importSweep';
 import type * as LateBoot from './lateBoot';
+import type { DeleteForever, PdfLockManager, PendingImportServices } from './pendingImports';
 import { bindPdf, type PdfBindings } from './runtime';
 
 export type { PdfLibraryDeps } from './import';
+export type { PendingImportToast } from './importSweep';
 
-/** What the text job reads from `AppServices` (created at compose step 7, after `installPdfBoot` runs). */
+/** What the text job and the pending-import sweep read from `AppServices` (created at compose step 7). */
 export interface PdfBootServices {
   readonly store: Pick<LocalStore, 'tx'>;
   readonly docStore: Pick<DocStore, 'open' | 'release' | 'recovered'>;
@@ -21,6 +24,10 @@ export interface PdfBootServices {
   readonly model: ModelContext;
   readonly scheduler: Pick<Scheduler, 'enqueue'>;
   readonly library: { readonly accessor: LibraryAccessor };
+  /** The device store: `pdf.pendingImports` is the pending-import journal (fix round 1). */
+  readonly device: PendingImportServices['device'] & {
+    get(key: 'pdf.pendingImports'): readonly unknown[];
+  };
 }
 
 /** The boot's deps; the `PdfBindings` (`assetBase`, `requestBlob`, `registerHost`) are bound as they are. */
@@ -33,6 +40,15 @@ export interface PdfBootDeps extends PdfBindings {
    * so until then the closure throws a `ReferenceError` (the binding's temporal dead zone).
    */
   readonly services: () => PdfBootServices;
+  /**
+   * Compose's permanent delete (`deleteFromTrash`), which the launch sweep uses to remove an import that an earlier
+   * session left unfinished (fix round 1).
+   */
+  readonly deleteForever: DeleteForever;
+  /** Shows the sweep's one notice (compose's `showToast`). */
+  readonly showToast: (toast: PendingImportToast) => void;
+  /** Test seam: the Web Locks manager (default `navigator.locks`; null runs without locks). */
+  readonly locks?: PdfLockManager | null;
   /** Test seam (default `TEXT_SCAN_DELAY_MS`). */
   readonly textScanDelayMs?: number;
 }
@@ -42,7 +58,8 @@ const loadLate = (): Promise<typeof LateBoot> => import('./lateBoot');
 /**
  * Installs the library side: binds pdf.js's worker factory and asset base, B11w's late `requestBlob` and compose's host
  * registrar at once (the editor may open a PDF before the first idle moment), then loads the lazy half after the first
- * idle moment and starts the library-wide text job (item 5). Returns the idempotent uninstall.
+ * idle moment, which sweeps the pending-import journal and starts the library-wide text job (item 5). Returns the
+ * idempotent uninstall.
  */
 export function installPdfBoot(deps: PdfBootDeps): () => void {
   const unbind = bindPdf(deps);
@@ -51,7 +68,7 @@ export function installPdfBoot(deps: PdfBootDeps): () => void {
   deps.idle
     .whenIdle(signal)
     .then(loadLate)
-    .then((late) => late.startPdfTextJob(deps, signal))
+    .then((late) => late.startPdfLaunchJobs(deps, signal))
     .catch((error: unknown) => {
       if (!signal.aborted) console.warn('[b7.pdf] the PDF text job did not start', error);
     });
@@ -65,6 +82,8 @@ export interface PdfLibraryImportRequest {
   readonly folderId: string | null;
   /** Opens the first imported notebook (`#/n/<id>`). */
   readonly open: (notebookId: string) => void;
+  /** Compose's permanent delete, which removes a failed or cancelled import's notebook (fix round 1). */
+  readonly deleteForever: DeleteForever;
 }
 
 /**

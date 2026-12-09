@@ -19,7 +19,7 @@ const late = vi.hoisted(() => {
   const leaseRelease = (): void => undefined;
   return {
     leaseRelease,
-    startPdfTextJob: vi.fn((_deps: unknown, _signal: AbortSignal) => Promise.resolve()),
+    startPdfLaunchJobs: vi.fn((_deps: unknown, _signal: AbortSignal) => Promise.resolve()),
     importPickedPdfs: vi.fn(
       async (_deps: unknown, picked: Promise<readonly File[]>, _request: unknown) =>
         (await picked).map((file) => `nb-${file.name}`),
@@ -29,7 +29,7 @@ const late = vi.hoisted(() => {
 });
 
 vi.mock('./lateBoot', () => ({
-  startPdfTextJob: late.startPdfTextJob,
+  startPdfLaunchJobs: late.startPdfLaunchJobs,
   importPickedPdfs: late.importPickedPdfs,
   holdInstalls: late.holdInstalls,
 }));
@@ -45,6 +45,8 @@ function bootDeps(idle: TestIdleGateHandle): PdfBootDeps {
     services: (): PdfBootServices => {
       throw new ReferenceError('services before compose step 7');
     },
+    deleteForever: vi.fn(() => Promise.resolve()),
+    showToast: vi.fn(),
   };
 }
 
@@ -73,22 +75,22 @@ describe('installPdfBoot', () => {
     uninstall();
     expect(pdfBindings()).toEqual({});
     await settle();
-    expect(late.startPdfTextJob).not.toHaveBeenCalled();
+    expect(late.startPdfLaunchJobs).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('starts the text job after the first idle moment, and the uninstall aborts it', async () => {
+  it('starts the launch jobs (the text job and the journal sweep) after the first idle moment, and the uninstall aborts them', async () => {
     const idle = createTestIdleGate(false);
     const deps = bootDeps(idle);
     const uninstall = installPdfBoot(deps);
     await settle();
-    expect(late.startPdfTextJob).not.toHaveBeenCalled();
+    expect(late.startPdfLaunchJobs).not.toHaveBeenCalled();
 
     idle.setIdle(true);
     await vi.waitFor(() => {
-      expect(late.startPdfTextJob).toHaveBeenCalledTimes(1);
+      expect(late.startPdfLaunchJobs).toHaveBeenCalledTimes(1);
     });
-    const [jobDeps, signal] = late.startPdfTextJob.mock.calls[0] ?? [];
+    const [jobDeps, signal] = late.startPdfLaunchJobs.mock.calls[0] ?? [];
     expect(jobDeps).toBe(deps);
     expect(signal?.aborted).toBe(false);
     uninstall();
@@ -98,14 +100,14 @@ describe('installPdfBoot', () => {
   it('warns when the text job does not start, but not for an abort after the uninstall', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const failure = new Error('the text chunk did not load');
-    late.startPdfTextJob.mockRejectedValueOnce(failure);
+    late.startPdfLaunchJobs.mockRejectedValueOnce(failure);
     const first = installPdfBoot(bootDeps(createTestIdleGate(true)));
     await vi.waitFor(() => {
       expect(warn).toHaveBeenCalledWith('[b7.pdf] the PDF text job did not start', failure);
     });
     first();
 
-    late.startPdfTextJob.mockImplementationOnce(
+    late.startPdfLaunchJobs.mockImplementationOnce(
       (_deps, signal) =>
         new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => {
@@ -115,7 +117,7 @@ describe('installPdfBoot', () => {
     );
     const second = installPdfBoot(bootDeps(createTestIdleGate(true)));
     await vi.waitFor(() => {
-      expect(late.startPdfTextJob).toHaveBeenCalledTimes(2);
+      expect(late.startPdfLaunchJobs).toHaveBeenCalledTimes(2);
     });
     second();
     await settle();
@@ -124,7 +126,11 @@ describe('installPdfBoot', () => {
 });
 
 describe('importPdfNotebooks', () => {
-  const request = { folderId: 'folder-1', open: vi.fn() };
+  const request = {
+    folderId: 'folder-1',
+    open: vi.fn(),
+    deleteForever: vi.fn(() => Promise.resolve()),
+  };
 
   it('opens the picker before any await and imports the chosen files through the lazy half', async () => {
     const files = [new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' })];

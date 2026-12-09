@@ -1,7 +1,7 @@
 /**
- * The lazy half of the PDF boot (B7 items 2 and 5, R5b): the library-wide text job, the Library import once files are
- * chosen and the installs lease for B4's PDF thumbnails. `boot.ts` loads it after the first idle moment, on the first
- * import or on the first thumbnail hold.
+ * The lazy half of the PDF boot (B7 items 2 and 5, R5b): the library-wide text job, the pending-import sweep (fix round
+ * 1), the Library import once files are chosen and the installs lease for B4's PDF thumbnails. `boot.ts` loads it after
+ * the first idle moment, on the first import or on the first thumbnail hold.
  */
 import { t } from '@/ui/strings';
 import type { PdfBootDeps, PdfBootServices, PdfLibraryImportRequest } from './boot';
@@ -21,6 +21,64 @@ function readServices(get: () => PdfBootServices): PdfBootServices | null {
   } catch (error) {
     if (error instanceof ReferenceError) return null;
     throw error;
+  }
+}
+
+/** Resolves after `ms`, or at once when `signal` aborts. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+/**
+ * The boot's jobs after the first idle moment: the pending-import sweep, which runs on its own and logs its failure,
+ * and the library-wide text job, whose start this resolves with.
+ */
+export function startPdfLaunchJobs(deps: PdfBootDeps, signal: AbortSignal): Promise<void> {
+  sweepInterruptedImports(deps, signal).catch((error: unknown) => {
+    if (!signal.aborted) console.warn('[b7.pdf] the interrupted-import sweep failed', error);
+  });
+  return startPdfTextJob(deps, signal);
+}
+
+/**
+ * Deletes the imports that an earlier session left unfinished (fix round 1, docs/notes/B7-review.md #1) once compose's
+ * `services` exist, at the next idle moment. Nothing more loads while the journal is empty; otherwise the sweep's chunk
+ * (`importSweep.ts`) runs it and shows one notice. `signal` stops the wait (the promise may then reject with an
+ * `AbortError`) and the sweep between entries.
+ */
+export async function sweepInterruptedImports(
+  deps: PdfBootDeps,
+  signal: AbortSignal,
+): Promise<void> {
+  // A function, not the property: the abort can land during any await below.
+  const stopped = (): boolean => signal.aborted;
+  while (!stopped()) {
+    await deps.idle.whenIdle(signal);
+    if (stopped()) return;
+    const services = readServices(deps.services);
+    if (services === null) {
+      await sleep(SERVICES_RETRY_MS, signal);
+      continue;
+    }
+    if (services.device.get('pdf.pendingImports').length === 0) return;
+    const { sweepPendingImports } = await import('./importSweep');
+    if (stopped()) return;
+    await sweepPendingImports({
+      services,
+      locks: deps.locks,
+      deleteForever: deps.deleteForever,
+      showToast: deps.showToast,
+      signal,
+    });
+    return;
   }
 }
 

@@ -1,7 +1,8 @@
 /**
  * The lazy half of the PDF boot (B7 items 2 and 5, R5b): the library text job waits for an idle moment, compose's
- * `services` and the scan delay, unless an import came first; the Library import loads its pipeline only for chosen
- * files; and the installs lease is one per compose `load`.
+ * `services` and the scan delay, unless an import came first; the pending-import sweep (fix round 1) loads its chunk
+ * only when the journal has entries; the Library import loads its pipeline only for chosen files; and the installs
+ * lease is one per compose `load`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAccessor } from '@/model';
@@ -14,7 +15,9 @@ import {
   holdInstalls,
   importPickedPdfs,
   SERVICES_RETRY_MS,
+  startPdfLaunchJobs,
   startPdfTextJob,
+  sweepInterruptedImports,
   TEXT_SCAN_DELAY_MS,
 } from './lateBoot';
 
@@ -39,10 +42,16 @@ const pipeline = vi.hoisted(() => ({
   importPdfFiles: vi.fn((..._args: unknown[]) => Promise.resolve(['nb-new'])),
 }));
 const host = vi.hoisted(() => ({ pdfHostStore: { kind: 'the app host store' } }));
+const sweep = vi.hoisted(() => ({
+  sweepPendingImports: vi.fn((_deps: unknown) => Promise.resolve(['a.pdf'])),
+}));
 
 vi.mock('./text', () => ({ createPdfTextJob: text.createPdfTextJob }));
 vi.mock('./import', () => ({ importPdfFiles: pipeline.importPdfFiles }));
 vi.mock('./hostStore', () => ({ pdfHostStore: host.pdfHostStore }));
+vi.mock('./importSweep', () => ({ sweepPendingImports: sweep.sweepPendingImports }));
+
+const journal = vi.hoisted(() => ({ entries: [] as unknown[] }));
 
 const services = {
   store: { name: 'store' },
@@ -51,6 +60,10 @@ const services = {
   model: { name: 'model' },
   scheduler: { name: 'scheduler' },
   library: { accessor: { name: 'accessor' } as unknown as LibraryAccessor },
+  device: {
+    get: (key: string) => (key === 'pdf.pendingImports' ? journal.entries : undefined),
+    set: () => Promise.resolve(),
+  },
 } as unknown as PdfBootServices;
 
 function bootDeps(
@@ -64,6 +77,8 @@ function bootDeps(
     idle,
     services: readServices,
     textScanDelayMs: 1000,
+    deleteForever: vi.fn(() => Promise.resolve()),
+    showToast: vi.fn(),
   };
 }
 
@@ -91,7 +106,74 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   text.jobs.length = 0;
+  journal.entries = [];
   resetPdfImportEventsForTests();
+});
+
+describe('sweepInterruptedImports (fix round 1)', () => {
+  it('loads nothing more while the journal is empty', async () => {
+    await sweepInterruptedImports(bootDeps(createTestIdleGate(true)), new AbortController().signal);
+    expect(sweep.sweepPendingImports).not.toHaveBeenCalled();
+  });
+
+  it('waits for an idle moment and the services, then runs the sweep with the boot deps', async () => {
+    journal.entries = [{ notebookId: 'nb-1', filename: 'a.pdf', startedAt: 1 }];
+    const idle = createTestIdleGate(false);
+    let composed = false;
+    const deps = bootDeps(idle, () => {
+      if (!composed) throw new ReferenceError('services is not defined yet');
+      return services;
+    });
+    const controller = new AbortController();
+    const running = sweepInterruptedImports(deps, controller.signal);
+    await vi.advanceTimersByTimeAsync(SERVICES_RETRY_MS * 2);
+    idle.setIdle(true);
+    await vi.advanceTimersByTimeAsync(SERVICES_RETRY_MS * 2);
+    expect(sweep.sweepPendingImports).not.toHaveBeenCalled();
+
+    composed = true;
+    await vi.advanceTimersByTimeAsync(SERVICES_RETRY_MS);
+    await running;
+    expect(sweep.sweepPendingImports).toHaveBeenCalledTimes(1);
+    expect(sweep.sweepPendingImports).toHaveBeenCalledWith({
+      services,
+      locks: undefined,
+      deleteForever: deps.deleteForever,
+      showToast: deps.showToast,
+      signal: controller.signal,
+    });
+  });
+
+  it('stops without sweeping when aborted while it waits for the services', async () => {
+    journal.entries = [{ notebookId: 'nb-1', filename: 'a.pdf', startedAt: 1 }];
+    const controller = new AbortController();
+    const running = sweepInterruptedImports(
+      bootDeps(createTestIdleGate(true), () => {
+        throw new ReferenceError('services is not defined yet');
+      }),
+      controller.signal,
+    );
+    await vi.advanceTimersByTimeAsync(SERVICES_RETRY_MS / 2);
+    controller.abort();
+    await expect(running).resolves.toBeUndefined();
+    expect(sweep.sweepPendingImports).not.toHaveBeenCalled();
+  });
+});
+
+describe('startPdfLaunchJobs', () => {
+  it('runs the sweep beside the text job and only logs a failed sweep', async () => {
+    journal.entries = [{ notebookId: 'nb-1', filename: 'a.pdf', startedAt: 1 }];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('the sweep chunk did not load');
+    sweep.sweepPendingImports.mockRejectedValueOnce(failure);
+    notifyPdfImported('nb-1', 'h1');
+    await startPdfLaunchJobs(bootDeps(createTestIdleGate(true)), new AbortController().signal);
+    expect(onlyJob().start).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('[b7.pdf] the interrupted-import sweep failed', failure);
+    });
+    expect(sweep.sweepPendingImports).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('startPdfTextJob', () => {
@@ -151,7 +233,13 @@ describe('startPdfTextJob', () => {
 
   it('cuts the default scan delay short when a PDF is imported meanwhile', async () => {
     const { createPdfWorker, idle, services: readServices } = bootDeps(createTestIdleGate(true));
-    const deps: PdfBootDeps = { createPdfWorker, idle, services: readServices };
+    const deps: PdfBootDeps = {
+      createPdfWorker,
+      idle,
+      services: readServices,
+      deleteForever: vi.fn(() => Promise.resolve()),
+      showToast: vi.fn(),
+    };
     const running = startPdfTextJob(deps, new AbortController().signal);
     await vi.advanceTimersByTimeAsync(TEXT_SCAN_DELAY_MS - 1);
     expect(text.createPdfTextJob).not.toHaveBeenCalled();
@@ -229,7 +317,11 @@ describe('startPdfTextJob', () => {
 
 describe('importPickedPdfs', () => {
   const libraryDeps = { name: 'library deps' } as unknown as PdfLibraryDeps;
-  const request = { folderId: 'folder-1', open: vi.fn() };
+  const request = {
+    folderId: 'folder-1',
+    open: vi.fn(),
+    deleteForever: vi.fn(() => Promise.resolve()),
+  };
 
   it('imports nothing and loads no pipeline for an empty pick', async () => {
     await expect(importPickedPdfs(libraryDeps, Promise.resolve([]), request)).resolves.toEqual([]);

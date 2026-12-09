@@ -218,6 +218,10 @@ export const editorStrings = {
   'state.pdfUnlock': 'Unlock',
   // src: docs/design/ia.md §4.2 S17 (ToastPill progress)
   'state.importProgress': 'Importing PDF · {done} of {total} pages',
+  // src: docs/notes/B7-review.md #1 (fix round 1: launch notice after an interrupted import was removed)
+  'state.pdfImportInterrupted': '“{name}” didn’t finish importing. Import it again.',
+  // src: docs/notes/B7-review.md #1 (fix round 1: the same notice for several files)
+  'state.pdfImportsInterrupted': '{count} PDFs didn’t finish importing. Import them again.',
   // src: docs/design/screens/05-pages-templates.md (page menu; More menu Page group)
   'pages.insertPdf': 'Insert PDF…',
   // src: docs/design/ia.md S2 (missing-blob placeholder; the uploading device is unknown)

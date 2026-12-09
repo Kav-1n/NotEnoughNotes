@@ -39,6 +39,7 @@ const FILLED_OWNER_BLOCKS = new Set([
   'B13',
   'B14',
   'B3x',
+  'B7',
 ]);
 
 const EXPECTED_OWNER_BLOCKS = [
@@ -63,7 +64,7 @@ const EXPECTED_OWNER_BLOCKS = [
   { id: 'B13', mentions: ['B13'] },
   { id: 'B14', mentions: ['pwa.installDismissed', 'pwa.installRemindAfter'] },
   { id: 'B3x', mentions: ['tape.lassoFilter', 'zoomBox.magnification', 'zoomBox.autoAdvance'] },
-  { id: 'B7', mentions: ['B7'] },
+  { id: 'B7', mentions: ['pdf.pendingImports'] },
 ] as const;
 
 describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
@@ -97,6 +98,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'tape.lassoFilter',
       'zoomBox.magnification',
       'zoomBox.autoAdvance',
+      'pdf.pendingImports',
     ]);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');

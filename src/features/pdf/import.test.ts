@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { EngineExtensionContext } from '@/engine';
 import type { Scheduler, Task } from '@/lib/scheduler';
 import { notebookDocId, notebookOf, type NotebookAccessor } from '@/model';
+import type { LocalStore } from '@/storage';
 import { createIsolatedIdb } from '@/test/data';
 import { getNodeFs, getNodePath } from '@/test/nodeFs';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
@@ -28,6 +29,7 @@ import {
 import { insertPdfPages, type PdfInsertDeps } from './insert';
 import { closeAllDocsForTests, configurePdfjs, setPdfjsForTests } from './pdfjs';
 import { resetPasswordsForTests, sessionPassword, setPasswordPrompter } from './passwords';
+import type { DeleteForever, PendingImportServices } from './pendingImports';
 import { looksLikePdf, normalizeRotation, preflightPdf, titleFromFilename } from './preflight';
 
 const LOCKED_PASSWORD = 'nen-pass-1234';
@@ -83,6 +85,30 @@ function inlineScheduler(afterSlice?: (slice: number) => void): Pick<Scheduler, 
   };
 }
 
+/**
+ * The device store's write of the journal key (`src/app/services/device/store.ts`): the `prefs` row, deleted when
+ * empty. `createTestServices`' device store keeps values in memory, so the journal gets this one. Logs
+ * `journal:<entries>` per write.
+ */
+function prefsDevice(
+  store: Pick<LocalStore, 'tx'>,
+  events: string[] = [],
+): PendingImportServices['device'] {
+  return {
+    set: (key, value) => {
+      events.push(`journal:${String(value.length)}`);
+      return store.tx(['prefs'], 'readwrite', async (tx) => {
+        if (value.length === 0) await tx.objectStore('prefs').delete(key);
+        else await tx.objectStore('prefs').put([...value], key);
+      });
+    },
+  };
+}
+
+/** No test here fails an import after its doc opened (`pendingImports.test.ts` covers those paths). */
+const unusedDelete: DeleteForever = () =>
+  Promise.reject(new Error('deleteForever was not expected'));
+
 /** The import's deps over real test services, logging the write order. */
 function libraryDeps(
   handle: TestServicesHandle,
@@ -92,6 +118,9 @@ function libraryDeps(
   const { services } = handle;
   const accessor = services.library.accessor;
   return {
+    store: services.store,
+    device: prefsDevice(services.store, events),
+    locks: null,
     bridge: services.bridge,
     blobStore: {
       put: (blob, mime) => {
@@ -336,7 +365,7 @@ describe('importPdfFiles', () => {
     await handle.dispose();
   });
 
-  it('writes blob, doc, flush, then the library entry, and opens the notebook (D5)', async () => {
+  it('writes blob, journal, doc, flush, then the library entry, and opens the notebook (D5)', async () => {
     const events: string[] = [];
     const host = createPdfHostStore();
     const open = vi.fn();
@@ -344,13 +373,14 @@ describe('importPdfFiles', () => {
     const ids = await importPdfFiles(
       libraryDeps(handle, events),
       [fileOf(fixture('hundred.pdf'), 'Hundred pages.pdf')],
-      { folderId: 'no-such-folder', open, host, onImported: imported },
+      { folderId: 'no-such-folder', open, host, onImported: imported, deleteForever: unusedDelete },
       'Untitled',
     );
     expect(ids).toHaveLength(1);
     const id = ids[0] ?? '';
-    // The second flush makes the new library entry durable; it never runs before the entry exists.
-    expect(events).toEqual(['blob', 'doc', 'flush', 'library', 'flush']);
+    // The journal entry (fix round 1) is durable before the doc opens and is cleared only once the library entry is
+    // durable (the second flush), so the doc never exists without one of the two.
+    expect(events).toEqual(['blob', 'journal:1', 'doc', 'flush', 'library', 'flush', 'journal:0']);
     expect(open).toHaveBeenCalledWith(id);
     expect(imported).toHaveBeenCalledWith(id, expect.stringMatching(/^[0-9a-f]{64}$/u));
     expect(host.get()).toEqual({ password: null, progress: null, error: null });
@@ -375,9 +405,15 @@ describe('importPdfFiles', () => {
     const pre = await preflightPdf(fileOf(fixture('hundred.pdf'), 'h.pdf'), 'h.pdf');
     const progress: number[] = [];
     try {
-      await writePdfNotebook(libraryDeps(handle, events), pre, null, 'H', (done, total) => {
-        expect(total).toBe(100);
-        progress.push(done);
+      await writePdfNotebook(libraryDeps(handle, events), pre, {
+        folderId: null,
+        title: 'H',
+        filename: 'h.pdf',
+        deleteForever: unusedDelete,
+        onProgress: (done, total) => {
+          expect(total).toBe(100);
+          progress.push(done);
+        },
       });
     } finally {
       pre.lease.release();
@@ -401,7 +437,12 @@ describe('importPdfFiles', () => {
       },
     };
     try {
-      await writePdfNotebook({ ...deps, docStore }, pre, null, 'H');
+      await writePdfNotebook({ ...deps, docStore }, pre, {
+        folderId: null,
+        title: 'H',
+        filename: 'h.pdf',
+        deleteForever: unusedDelete,
+      });
     } finally {
       pre.lease.release();
     }
@@ -429,7 +470,7 @@ describe('importPdfFiles', () => {
     const ids = await importPdfFiles(
       libraryDeps(handle, events),
       [fileOf(bytes(), 'Bad file.pdf')],
-      { folderId: null, open, host },
+      { folderId: null, open, host, deleteForever: unusedDelete },
       'Untitled',
     );
     expect(ids).toEqual([]);
@@ -450,7 +491,7 @@ describe('importPdfFiles', () => {
     const ids = await importPdfFiles(
       failing,
       [fileOf(fixture('links.pdf'), 'links.pdf')],
-      { folderId: null, open: vi.fn(), host },
+      { folderId: null, open: vi.fn(), host, deleteForever: unusedDelete },
       'Untitled',
     );
     expect(ids).toEqual([]);
@@ -461,7 +502,12 @@ describe('importPdfFiles', () => {
   it('picks files first, and returns nothing when the picker fails or is dismissed', async () => {
     const events: string[] = [];
     const deps = libraryDeps(handle, events);
-    const request = { folderId: null, open: vi.fn(), host: createPdfHostStore() };
+    const request = {
+      folderId: null,
+      open: vi.fn(),
+      host: createPdfHostStore(),
+      deleteForever: unusedDelete,
+    };
     const failing = { ...deps, bridge: { pickFiles: () => Promise.reject(new Error('no')) } };
     await expect(pickAndImportPdfs(failing, request, 'Untitled')).resolves.toEqual([]);
     const empty = { ...deps, bridge: { pickFiles: () => Promise.resolve([]) } };
@@ -496,7 +542,7 @@ describe('passwords never reach storage, logs or errors', () => {
       const ids = await importPdfFiles(
         libraryDeps(handle, []),
         [fileOf(fixture('locked.pdf'), 'locked.pdf')],
-        { folderId: null, open: vi.fn(), host: createPdfHostStore() },
+        { folderId: null, open: vi.fn(), host: createPdfHostStore(), deleteForever: unusedDelete },
         'Untitled',
       );
       expect(ids).toHaveLength(1);
@@ -563,6 +609,8 @@ async function storedText(factory: IDBFactory): Promise<string> {
 }
 
 interface FakeGroup {
+  /** `history.group()` calls: one insert opens exactly one group (review nit #5). */
+  created: number;
   runs: number;
   ended: number;
   cancelled: number;
@@ -574,7 +622,7 @@ function insertContext(
   currentId: string,
   readOnly = false,
 ): { ctx: EngineExtensionContext; group: FakeGroup; scrolled: ReturnType<typeof vi.fn> } {
-  const group: FakeGroup = { runs: 0, ended: 0, cancelled: 0 };
+  const group: FakeGroup = { created: 0, runs: 0, ended: 0, cancelled: 0 };
   const scrolled = vi.fn();
   const ctx = {
     notebookId: 'nb',
@@ -588,18 +636,21 @@ function insertContext(
     camera: { state: () => ({ zoom: 1, x: 0, y: 0 }) },
     selection: { toMeta: () => null },
     history: {
-      group: () => ({
-        run: (fn: () => void) => {
-          group.runs += 1;
-          transact(fn);
-        },
-        end: () => {
-          group.ended += 1;
-        },
-        cancel: () => {
-          group.cancelled += 1;
-        },
-      }),
+      group: () => {
+        group.created += 1;
+        return {
+          run: (fn: () => void) => {
+            group.runs += 1;
+            transact(fn);
+          },
+          end: () => {
+            group.ended += 1;
+          },
+          cancel: () => {
+            group.cancelled += 1;
+          },
+        };
+      },
     },
   } as unknown as EngineExtensionContext;
   return { ctx, group, scrolled };
@@ -660,7 +711,7 @@ describe('insertPdfPages', () => {
       { afterPageId: anchors[1], file: fileOf(fixture('links.pdf'), 'links.pdf') },
     );
     expect(ok).toBe(true);
-    expect(group).toEqual({ runs: 1, ended: 1, cancelled: 0 });
+    expect(group).toEqual({ created: 1, runs: 1, ended: 1, cancelled: 0 });
     const list = nb.pages.list();
     expect(list).toHaveLength(6);
     expect(list.map((page) => page.id).filter((id) => anchors.includes(id))).toEqual(anchors);
@@ -686,7 +737,7 @@ describe('insertPdfPages', () => {
       file: fileOf(fixture('hundred.pdf'), 'hundred.pdf'),
     });
     expect(ok).toBe(true);
-    expect(group).toEqual({ runs: 4, ended: 1, cancelled: 0 });
+    expect(group).toEqual({ created: 1, runs: 4, ended: 1, cancelled: 0 });
     expect(nb.pages.list()).toHaveLength(before + 100);
 
     // Cancel from the progress pill after the first batch: the group is cancelled, never ended.
@@ -700,6 +751,7 @@ describe('insertPdfPages', () => {
       file: fileOf(blank, 'blank.pdf'),
     });
     expect(cancelled).toBe(false);
+    expect(second.group.created).toBe(1);
     expect(second.group.ended).toBe(0);
     expect(second.group.cancelled).toBe(1);
     expect(cancelHost.get()).toEqual({ password: null, progress: null, error: null });
@@ -716,6 +768,7 @@ describe('insertPdfPages', () => {
     });
     expect(ok).toBe(false);
     expect(insert.writes).toEqual([]);
+    expect(group.created).toBe(0);
     expect(group.runs).toBe(0);
     expect(host.get().error?.filename).toBe('bad.pdf');
   });

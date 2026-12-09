@@ -42,7 +42,12 @@ import { hydrateTheme } from './theme/hydrateTheme'; // B13
 import { LibraryCoverThumbnailFill } from './library/coverThumbnail'; // B4
 import { registerThumbnailProvider } from './library/extensions'; // B4
 import { registerLibraryTemplates } from './library/templates'; // B4
-import { createInstallsLease, importPdfNotebooks, installPdfBoot } from '@/features/pdf/boot'; // B7
+import {
+  createInstallsLease,
+  importPdfNotebooks,
+  installPdfBoot,
+  type PdfBootDeps,
+} from '@/features/pdf/boot'; // B7
 import {
   exportLibraryNotebooks,
   exportPdfBackups,
@@ -144,6 +149,10 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   };
   // R5b: B4's PDF page thumbnails and covers hold the installs (the 'pdf' background) through a lingering lease.
   const holdPdfThumbnailInstalls = createInstallsLease(loadEditorInstalls);
+  // Fix round 1 (B7-review #1): a failed, cancelled or interrupted import's notebook is deleted for good through the
+  // Trash's delete, so its purge marker reaches Drive and the other devices.
+  const deleteForever: PdfBootDeps['deleteForever'] = (item) =>
+    import('@/app/library/trash').then(({ deleteFromTrash }) => deleteFromTrash(services, item));
   cleanups.push(
     installPdfBoot({
       createPdfWorker: () =>
@@ -152,6 +161,8 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         }),
       idle,
       services: () => services,
+      deleteForever,
+      showToast,
       requestBlob,
       registerHost: (Component) => {
         cleanups.push(registerSlotFill('app.overlay', { id: 'b7.pdfHost', Component }));
@@ -181,6 +192,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
         open: (notebookId) => {
           router.navigate({ kind: 'editor', notebookId });
         },
+        deleteForever,
       });
     }),
     registerLibraryExportAction((_context, notebookIds) => {

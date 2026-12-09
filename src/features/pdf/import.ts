@@ -1,7 +1,8 @@
 /**
  * PDF import as new notebooks (B7 item 2, `PDF-1`, ADR-0005 §2). Loaded by the PDF boot's `importPdfNotebooks` with a
  * literal `import()`. Writes follow `D5` (blob and asset before any page refers to them) and publish the library entry
- * last, after the notebook doc is durable, so a failed or interrupted import never shows a half-built notebook.
+ * last, after the notebook doc is durable, so a failed or interrupted import never shows a half-built notebook. The
+ * pending-import journal (`pendingImports.ts`, fix round 1) makes sure none of it stays behind either.
  */
 import { PAPER_TOKENS } from '@/design/tokens';
 import type { Scheduler } from '@/lib/scheduler';
@@ -20,6 +21,16 @@ import { PDF_ASSET_KIND, PDF_IMPORT_BATCH, PDF_MIME } from './constants';
 import { isPdfError, PdfError, toPdfError } from './errors';
 import type { PdfHostStore } from './hostStore';
 import { pageOrders } from './orders';
+import {
+  defaultPdfLocks,
+  discardPendingImport,
+  holdImportLock,
+  pendingImportJournal,
+  type DeleteForever,
+  type PdfLockManager,
+  type PendingImportServices,
+  type PendingPdfImport,
+} from './pendingImports';
 import { preflightPdf, type Preflight } from './preflight';
 
 export interface IdleBlockerLike {
@@ -28,7 +39,8 @@ export interface IdleBlockerLike {
   subscribe(listener: () => void): () => void;
 }
 
-export interface PdfLibraryDeps {
+/** What the import reads from `AppServices` (`store` and `device` hold the pending-import journal). */
+export interface PdfLibraryDeps extends PendingImportServices {
   readonly bridge: Pick<PlatformBridge, 'pickFiles'>;
   readonly blobStore: Pick<BlobStore, 'put'>;
   readonly docStore: Pick<DocStore, 'open' | 'release' | 'flush'>;
@@ -38,6 +50,8 @@ export interface PdfLibraryDeps {
   readonly idle: { registerBlocker(blocker: IdleBlockerLike): () => void };
   readonly library: { readonly accessor: LibraryAccessor };
   readonly prefs: { readonly accessor: { get(key: string): unknown } };
+  /** Test seam: the Web Locks manager (default `navigator.locks`; null runs without locks). */
+  readonly locks?: PdfLockManager | null;
 }
 
 export interface PdfImportRequest {
@@ -48,6 +62,10 @@ export interface PdfImportRequest {
   readonly host: PdfHostStore;
   /** After each notebook is published (the text job extracts its pages first). */
   readonly onImported?: (notebookId: string, blobHash: string) => void;
+  /** Compose's permanent delete, which removes a failed or cancelled import's notebook. */
+  readonly deleteForever: DeleteForever;
+  /** Cancels the import: the notebook being written is removed and the remaining files are skipped. */
+  readonly signal?: AbortSignal;
 }
 
 /** Runs `write(start, end)` over `[0, total)` in batches on the scheduler's visible lane (one batch per slice). */
@@ -101,30 +119,65 @@ export function importDefaults(
 
 export type WriteProgress = (done: number, total: number) => void;
 
+function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw new PdfError('cancelled');
+}
+
+export interface WritePdfOptions {
+  readonly folderId: string | null;
+  readonly title: string;
+  /** The picked file's name: the journal keeps it for the next launch's notice. */
+  readonly filename: string;
+  readonly deleteForever: DeleteForever;
+  readonly onProgress?: WriteProgress;
+  readonly signal?: AbortSignal;
+}
+
 /**
- * Writes one preflighted PDF as a new notebook and returns its id. Order: blob → notebook doc (meta and asset, then
- * pages in batches) → flush → library entry, so the Library never lists a partial notebook. A blob written before a
- * failure is unreferenced and blob GC collects it. A failure or reload after the first doc write leaves an unlisted
- * `nb:` doc that keeps its blob: storage has no call that discards an unpublished doc, and ADR-0003 §10's orphan rule
- * may later re-link it as "Recovered notebook" (docs/notes/B7.md, open issues).
+ * Writes one preflighted PDF as a new notebook and returns its id. Order: blob → journal entry (read back) → notebook
+ * doc (meta and asset, then pages in batches) → flush → library entry → flush → journal entry dropped, so the Library
+ * never lists a partial notebook and no notebook doc is ever left without either a durable library entry or a journal
+ * entry (nothing for ADR-0003 §10's orphan rule to re-link). On a failure or a cancel the doc handle is released and
+ * the notebook deleted for good before the error is rethrown; after a reload the next launch's sweep (`importSweep.ts`)
+ * deletes it, unless the Library lists it (the reload came after the library entry was written). Either way the blob
+ * is left unreferenced and blob GC collects it. The notebook's import lock is held throughout, so no other tab's sweep
+ * touches a running import. The notebook opens only after its journal entry is gone, so no sweep can delete what the
+ * user has written in it.
  */
 export async function writePdfNotebook(
   deps: PdfLibraryDeps,
   pre: Preflight,
-  folderId: string | null,
-  title: string,
-  onProgress?: WriteProgress,
+  options: WritePdfOptions,
 ): Promise<string> {
+  throwIfCancelled(options.signal);
   let blobHash: string;
   try {
     blobHash = await deps.blobStore.put(new Blob([pre.bytes], { type: PDF_MIME }), PDF_MIME);
   } catch (error) {
     throw toPdfError(error, 'storage');
   }
+  const locks = deps.locks === undefined ? defaultPdfLocks() : deps.locks;
+  const journal = pendingImportJournal(deps, locks);
   const id = deps.ids.newId();
   const docId = notebookDocId(id);
-  const doc = await deps.docStore.open(docId);
+  const pending: PendingPdfImport = {
+    notebookId: id,
+    filename: options.filename,
+    startedAt: deps.model.clock.now(),
+  };
+  const releaseLock = await holdImportLock(locks, id);
+  let opened = false;
+  let released = false;
+  let published = false;
+  const releaseDoc = (): void => {
+    if (!opened || released) return;
+    released = true;
+    deps.docStore.release(docId);
+  };
   try {
+    await journal.put(pending);
+    const doc = await deps.docStore.open(docId);
+    opened = true;
     const nb = notebookOf(doc, deps.model);
     const first = pre.pages[0];
     const defaults = importDefaults(deps.prefs.accessor, first ? first.size : DEFAULT_PAGE_SIZE);
@@ -137,36 +190,73 @@ export async function writePdfNotebook(
     }, 'local');
     const total = pre.pages.length;
     const orders = pageOrders(null, null, total);
-    await runInBatches(deps.scheduler, total, (start, end) => {
-      doc.transact(() => {
-        for (let index = start; index < end; index++) {
-          const page = pre.pages[index];
-          const order = orders[index];
-          if (page === undefined || order === undefined) continue;
-          nb.pages.create(
-            {
-              order,
-              size: page.size,
-              pdf: { blob: blobHash, pageIndex: index, rotation: page.rotation },
-            },
-            'local',
-          );
-        }
-      }, 'local');
-      onProgress?.(end, total);
-    });
+    await runInBatches(
+      deps.scheduler,
+      total,
+      (start, end) => {
+        doc.transact(() => {
+          for (let index = start; index < end; index++) {
+            const page = pre.pages[index];
+            const order = orders[index];
+            if (page === undefined || order === undefined) continue;
+            nb.pages.create(
+              {
+                order,
+                size: page.size,
+                pdf: { blob: blobHash, pageIndex: index, rotation: page.rotation },
+              },
+              'local',
+            );
+          }
+        }, 'local');
+        options.onProgress?.(end, total);
+      },
+      options.signal === undefined ? {} : { signal: options.signal },
+    );
     // The pages must be durable before the notebook appears in the library.
     await deps.docStore.flush();
+    throwIfCancelled(options.signal);
     const lib = deps.library.accessor;
+    const { folderId } = options;
     const folder =
       folderId !== null && lib.folders.list().some((entry) => entry.id === folderId)
         ? folderId
         : null;
-    lib.create({ id, title, folder, cover: { kind: 'page1' }, pageCount: total }, 'local');
-    deps.docStore.flush().catch(() => undefined);
+    lib.create(
+      { id, title: options.title, folder, cover: { kind: 'page1' }, pageCount: total },
+      'local',
+    );
+    published = true;
+    // The journal entry goes once the library entry is durable. A failure here keeps the notebook: if the library
+    // entry never lands, the worst left is a complete notebook doc that the orphan rule re-links.
+    await deps.docStore.flush().catch(() => undefined);
+    await journal.remove(id).catch(() => undefined);
     return id;
+  } catch (error) {
+    releaseDoc();
+    if (!published) {
+      try {
+        if (opened) {
+          await discardPendingImport(
+            {
+              journal,
+              library: deps.library.accessor,
+              model: deps.model,
+              deleteForever: options.deleteForever,
+            },
+            pending,
+          );
+        } else {
+          await journal.remove(id);
+        }
+      } catch {
+        // The entry stays in the journal, and the next launch's sweep deletes the notebook.
+      }
+    }
+    throw error;
   } finally {
-    deps.docStore.release(docId);
+    releaseDoc();
+    releaseLock();
   }
 }
 
@@ -203,7 +293,11 @@ export async function withImportBlocker<T>(
   }
 }
 
-/** Imports the given files, one notebook each, in order. Returns the ids of the notebooks created. */
+/**
+ * Imports the given files, one notebook each, in order, and opens the first one created. Returns the ids of the
+ * notebooks created. The progress pill's Cancel (or `request.signal`) stops the import: the notebook being written is
+ * removed, the other files are skipped and nothing opens (the notebooks already imported stay in the Library).
+ */
 export async function importPdfFiles(
   deps: PdfLibraryDeps,
   files: readonly File[],
@@ -211,17 +305,51 @@ export async function importPdfFiles(
   untitled: string,
 ): Promise<string[]> {
   const created: string[] = [];
-  await withImportBlocker(deps.idle, async () => {
+  const cancel = new AbortController();
+  const stop = (): void => {
+    cancel.abort();
+  };
+  if (request.signal?.aborted === true) stop();
+  request.signal?.addEventListener('abort', stop, { once: true });
+  try {
+    await importEach(deps, files, request, untitled, cancel.signal, stop, created);
+  } finally {
+    request.signal?.removeEventListener('abort', stop);
+  }
+  const first = created[0];
+  if (first !== undefined && !cancel.signal.aborted) request.open(first);
+  return created;
+}
+
+function importEach(
+  deps: PdfLibraryDeps,
+  files: readonly File[],
+  request: PdfImportRequest,
+  untitled: string,
+  signal: AbortSignal,
+  stop: () => void,
+  created: string[],
+): Promise<void> {
+  // A function, not the property: the cancel can land during any await below.
+  const stopped = (): boolean => signal.aborted;
+  return withImportBlocker(deps.idle, async () => {
     for (const file of files) {
+      if (stopped()) break;
       const filename = file.name;
       let pre: Preflight | null = null;
       try {
         pre = await preflightPdf(file, filename);
-        const progress = request.host.startProgress(pre.pages.length);
+        const progress = request.host.startProgress(pre.pages.length, stop);
         try {
-          const title = pre.title.length > 0 ? pre.title : untitled;
-          const id = await writePdfNotebook(deps, pre, request.folderId, title, (done) => {
-            progress.update(done);
+          const id = await writePdfNotebook(deps, pre, {
+            folderId: request.folderId,
+            title: pre.title.length > 0 ? pre.title : untitled,
+            filename,
+            deleteForever: request.deleteForever,
+            onProgress: (done) => {
+              progress.update(done);
+            },
+            signal,
           });
           created.push(id);
           request.onImported?.(id, pre.blobHash);
@@ -229,6 +357,7 @@ export async function importPdfFiles(
           progress.end();
         }
       } catch (error) {
+        if (stopped()) break;
         if (isPdfError(error, 'password-cancelled') || isPdfError(error, 'cancelled')) continue;
         request.host.showError(filename, () => {
           void pickAndImportPdfs(deps, request, untitled);
@@ -238,9 +367,6 @@ export async function importPdfFiles(
       }
     }
   });
-  const first = created[0];
-  if (first !== undefined) request.open(first);
-  return created;
 }
 
 /** The Library's "Import PDF" action: pick one or more PDFs, then import them. */
