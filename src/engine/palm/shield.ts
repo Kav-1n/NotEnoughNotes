@@ -2,7 +2,10 @@
  * The palm shield (B12 item 2; ADR-0006 §1–§2, invariants `E2`–`E4`). It sees every pointer event before the router
  * routes it and decides per touch: `pass`, `hold` (the grazing buffer) or `reject` (palm). The eight rules:
  *
- * 1. **Contact size** — `max(width, height) > contactSizePt` on down or on any move is palm.
+ * 1. **Contact size** — `max(width, height) > contactSizePt` on down is palm; on move, only during the first
+ *    `PALM_GROWTH_WINDOW_MS` (150 ms) after down and only above `contactSizePt + PALM_GROWTH_MARGIN_PT` (+12 pt) so a
+ *    fingertip flattening during a scroll, pan, pinch or tap stays a finger while a palm that lands small and grows
+ *    past finger size is still rejected and rolled back (HF4b).
  * 2. **Pen lockout** — a touch that starts while the pen is down or hovering, or within `penLockoutMs` after the last
  *    pen event (lift, hover, hover-leave), is palm.
  * 3. **Grazing buffer** — a new touch is held for `grazingMs` from its own down. A touch that lands while a member of a
@@ -123,6 +126,21 @@ interface Ease {
   readonly ms: number;
   cancel: TimerCancel | null;
 }
+
+/**
+ * Extra diameter headroom (pt) allowed on `pointermove` above `contactSizePt` before an accepted finger is
+ * reclassified as a palm (HF4b). UIKit quantises `UITouch.majorRadius` in steps of ~5.21 pt (~10.42 pt diameter), so
+ * +12 pt sits between step 9 (93.8 pt: a 72.9 pt fingertip flattening by two steps) and step 10 (104.2 pt: a palm
+ * settling onto the glass) at the 88 pt default.
+ */
+const PALM_GROWTH_MARGIN_PT = 12;
+
+/**
+ * Duration (ms) after touch-down during which `touchMove` re-checks contact size (HF4b). Covers the 50 ms grazing
+ * buffer plus 100 ms of initial gesture / camera claim (when a palm that lands small settles past finger size); after
+ * this window, a contact driving a gesture is committed as a finger for size checks (pen rules 2 and 4 still apply).
+ */
+const PALM_GROWTH_WINDOW_MS = 150;
 
 /** About one display frame; the ease restores the camera at most this often. */
 const EASE_FRAME_MS = 16;
@@ -380,8 +398,13 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     const id = e.pointerId;
     if (palms.has(id)) return 'reject';
     const k = touches.get(id);
-    if (k === undefined || Math.max(e.width, e.height) <= cfg.contactSizePt) return 'pass';
-    // Palms often land small and grow (rule 1 is re-checked on every move).
+    if (
+      k === undefined ||
+      e.t - k.startT > PALM_GROWTH_WINDOW_MS ||
+      Math.max(e.width, e.height) <= cfg.contactSizePt + PALM_GROWTH_MARGIN_PT
+    )
+      return 'pass';
+    // Palms that land small grow clearly past finger size soon after touch-down (rule 1; HF4b).
     touches.delete(id);
     if (k.state === 'held') {
       // The router turns the held contact into a palm on this verdict; its buffered events are dropped.
