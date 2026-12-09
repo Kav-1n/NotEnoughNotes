@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestServices } from '@/test/services';
-import { announce, resetLiveRegion } from '@/ui/a11y';
+import { announce, getLiveRegionSnapshot, resetLiveRegion, subscribeLiveRegion } from '@/ui/a11y';
 import { registerTipDispatcher } from '../editor/hud/fingerDrawTip';
 import { createIdleGate, IDLE_QUIET_MS } from '../pwa/idleGate';
 import { createTipScheduler, TIP_QUIET_MS } from './tips';
@@ -442,6 +442,35 @@ describe('[ONB-2] T11c: a tip waits for a quiet live region', () => {
     } finally {
       scheduler.dispose();
       other.scheduler.dispose();
+      vi.useRealTimers();
+      await handle.dispose();
+    }
+  });
+
+  it('a wait stopped by an earlier listener while an announcement is delivered is not re-armed by its own', async () => {
+    const handle = await createTestServices();
+    const { scheduler, showToast } = createScheduler(handle);
+    vi.useFakeTimers();
+    // Subscribed before the wait starts, so the bus calls it first: it learns the tip mid-delivery, which stops the
+    // wait while the bus's copy of its listeners still holds the wait's listener.
+    const stopLearning = subscribeLiveRegion(() => {
+      if (getLiveRegionSnapshot().message === 'Undid stroke') {
+        scheduler.recordShortcutOverlayOpened();
+      }
+    });
+
+    try {
+      scheduler.recordHardwareKeypress();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(vi.getTimerCount()).toBe(1);
+      announce('Undid stroke');
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(TIP_QUIET_MS * 2);
+      expect(showToast).not.toHaveBeenCalled();
+      expect(handle.services.device.get('tips.shown')).toEqual(['tipShortcuts']);
+    } finally {
+      stopLearning();
+      scheduler.dispose();
       vi.useRealTimers();
       await handle.dispose();
     }
