@@ -328,3 +328,145 @@ spec is kept for re-takes at
 4. The ring is drawn with `--border-accent`; if the theme tokens change, the pulse follows them.
 5. A user who relied on snapping small shapes by holding (for example a small checkbox) now needs the Shapes tool,
    which still fits any size. Watch for feedback; the floors are constants in one file.
+
+## Copy round (2026-12-09)
+
+Kavin approved both items on 2026-12-09 at 21:11 UTC, through Elilarasi: "pulse OK, the ring stays as shown" and
+"title and hint OK". This round puts the approved Exercise 4 copy in the app. HF3 ships with HF4a and HF4b at about
+04:00 UTC.
+
+### What changed
+
+- **Exercises card** (`src/ui/strings/en.ts:261-263`), word for word, em dash included:
+  - `onboarding.ex4Title`: "Draw a big circle and pause briefly"
+  - `onboarding.ex4Hint`: "Hold your tip still for half a second to snap clean lines, rectangles, and circles drawn
+    bigger than your writing — or use the Shapes tool."
+- **Seeded Welcome note: keeps the v1 text** (coordinator's decision, option B). `welcomeContent.ts` used to build the
+  Exercise 4 text box on page 2 from the same two en.ts keys, so changing the copy would have changed the shipped
+  `welcome-v1` seed. It now builds that text from two frozen strings that only the seed uses, in
+  `src/app/onboarding/strings.ts:20-31` (`onboarding.seedV1Ex4Title`, `onboarding.seedV1Ex4Hint`, the v1 wording word
+  for word). They sit next to `typoWord` and `secretNote`, with a comment that cites ADR-0003 §1 and the golden hash.
+  The golden-hash test is unchanged and passes.
+- **Docs:**
+  - `docs/design/ia.md:606-607`: the two rows, word for word, so the parity test holds.
+  - `ia.md:259`: one amendment line saying the seeded Welcome note keeps the v1 Exercise 4 wording until a Welcome v2
+    seed.
+  - `docs/design/screens/10-onboarding.md:24`: "rough circle" becomes "big circle".
+- **Tests:** no existing test checked the old wording (`git grep` for it finds only the frozen strings, the new tests,
+  the mockup, one research doc and older notes). Two tests are new:
+  - `welcomeSeed.test.ts`, "HF3 copy round / ADR-0003 §1: …". It checks that the frozen strings equal the v1 wording,
+    and that the Exercise 4 text on the built seed's page 2 is exactly the v1 title and hint, not the en.ts copy.
+  - `WelcomeOverlay.test.tsx`, "HF3 copy round: the Exercise 4 card shows the approved title and hint".
+
+### Why option B: the seed would diverge
+
+ADR-0003 §1 says a shipped seed never changes. Every device builds the Welcome notebook from the same seed bytes under
+a reserved client id, so seeded devices merge into one document. If the seed text changed, devices on the same account
+would hold two different updates that both claim to be the seed. I tested this in a merge experiment (a scratch test,
+not committed): the v1 seed went on one device, the edited seed on another, and the two then exchanged updates.
+
+- Only `pg:WelcomePage00002` changed (9,406 → 9,435 bytes).
+- After a full exchange the state vectors matched but the page texts did not (no convergence).
+- After a user edited the text on the device with the old seed, the other device showed corrupted text such as
+  "4. Draw a rcle and pause briefly" and lost "— or use the Shapes tool.".
+- The golden SHA-256 in `welcomeSeed.test.ts` (`5cb56f5c…ad44`) fails.
+
+So the note keeps the v1 text for now. The card reads en.ts live, so it shows the approved copy on every install. The
+coordinator tells Kavin about the note text in the release message.
+
+### Existing installs (from the seeding code)
+
+- `loadDevice` (`src/storage/boot.ts:138-223`) returns early when `meta.device` exists (`firstRun: false`) and never
+  calls `loadSeed`.
+- The seed is applied only inside the strict transaction that creates the device record. `applySeedInTx` skips when the
+  marker `meta['seed.welcome-v1']` exists.
+- Seed operations are `local: false, userEdit: false` and are never pushed.
+- Reopen (`src/app/onboarding/reopen.ts`) tries four paths, in order:
+  1. open the live Welcome notebook;
+  2. restore it from Trash;
+  3. open the newest copy listed in `onboarding.welcomeCopies`;
+  4. build a fresh copy with new random ids through `populateWelcomeNotebook`.
+
+  It never re-seeds, and fresh copies also get the frozen v1 text.
+- **Result:** an existing Welcome note keeps its text and ink, and nothing is re-seeded, migrated or lost.
+
+### Layout check
+
+All shots were taken in WebKit (landscape project) at DPR 2. The card was checked at 100 % and 200 % text. Pass means:
+no clipping, no overlap with the next exercise, and no new scroll.
+
+| Config | Card hint lines, before → after | Panel content / visible height, before → after |
+|---|---|---|
+| 1180×820 | 3 → 3 | 715 / 628 → same (already scrolled) |
+| 820×1180 | 3 → 3 | 715 / 715 → same (no scroll) |
+| 320×800 | 3 → 4 | 780 → 796 of 608 (already scrolled); the 8 px gap to row 5 stays |
+| 1180×820, 200 % text | 5 → 6 | 1585 → 1616 of 628 |
+| 820×1180, 200 % text | 5 → 6 | 1585 → 1616 of 988 |
+| 320×800, 200 % text | 6 → 8 | 1858 → 1920 of 608 |
+
+- **Card: pass in all six configs.**
+  - The title wraps the same as before.
+  - Exercise 4 never overlaps Exercise 5, and nothing is clipped.
+  - The page never scrolls, and every panel scrolls exactly as before (the same five configs scrolled before the
+    change).
+- **Seeded note, page 2: pixel-identical before and after** in landscape and portrait, 0 of 3,870,400 pixels
+  different, and 0 in the Exercise 4 clips.
+- **Pre-existing and unchanged, in the card:**
+  - At 200 % text the bottom of the panel is below the viewport (869 > 820 and 1229 > 1180).
+  - At 320 pt with 200 % text the panel scrolls sideways (332 vs 302 px).
+  - At 320 pt the open panel covers the lower half of the top toolbar.
+- **Pre-existing in the v1 seed, and unchanged** (flagged for the coordinator; I changed no layout):
+  - On page 2 the Exercise 4 text (Inter 14 pt, three lines) runs from y 292 to 352.9 pt. That is past its 48 pt frame
+    (292-340) and 6.9 pt into the drawing zone, which starts at 346 pt.
+  - So the last line, "circles — or use the Shapes tool.", sits on the zone's top border (see the `*-note-page2-*`
+    shots).
+  - Exercise 3's two lines fit (48-88.6 pt in a 48-96 frame).
+  - A fix needs a new text frame, which would change the seed, so it belongs with the Welcome v2 seed.
+  - Measured in WebKit on Linux; not checked on iPad (unverified).
+
+### Runs
+
+| Check | Result |
+|---|---|
+| `check-changed.sh -b HEAD -V` on the 8 changed files: Prettier `--check`, ESLint (`--max-warnings 0`), incremental `tsc` for all four projects | pass |
+| `npx vitest related --run --maxWorkers=2` on `strings.ts`, `welcomeContent.ts` and the two test files | 44 files, 389 tests passed (golden hash included) |
+| `npx vitest run --maxWorkers=2 src/ui/strings/strings.test.ts` (ia.md ↔ en.ts parity) | 7/7 passed |
+
+- I left `en.ts` out of `vitest related` on purpose. Nearly every UI test imports the catalogue, so its related set is
+  close to the full suite, which the release-candidate CI runs.
+- E2E: one fresh `npm run build:e2e` at 21:28:44 UTC, then `e2e/b13/onboarding.spec.ts` against it, one project per
+  direct command (`--workers=2`, `nice -n 10`, `dbus-run-session`, port 5948):
+
+| Project | Result |
+|---|---|
+| chromium-landscape | 5/5 passed (17.7 s) |
+| webkit-landscape | 5/5 passed (20.7 s) |
+| webkit-portrait | 5/5 passed (21.5 s) |
+
+### Shots
+
+All in `.shots/HF3/`, WebKit landscape project, DPR 2.
+
+- **Configs:** `<cfg>` is `1180x820`, `820x1180` or `320x800`, each also with `-text200`.
+- **Builds:** the "before" shots come from a build of HEAD 59794dc, and the "after" shots from the working tree.
+
+| Files | What they show |
+|---|---|
+| `copy-ex4-{before,after}-<cfg>-full.png` | The whole screen on Welcome page 1 with the exercises panel open. In 1180×820, row 4 reads "Draw a big circle and pause / briefly" with a three-line hint ending "…drawn bigger than your / writing — or use the Shapes tool."; row 5 is cut off by the panel's own scroll edge, as before. In 320×800 the panel covers the lower half of the toolbar in both shots; after the change, row 4's hint takes four lines and row 5 moves below the panel's fold. |
+| `copy-ex4-{before,after}-<cfg>-card.png`, `copy-ex4-compare-<cfg>.png` | The panel, and before \| after sheets of it. In 820×1180 rows 1-5 fit with no scroll and the same height. In 1180×820 the hint is three lines in both. |
+| `copy-ex4-{before,after}-<cfg>-ex4row.png`, `copy-ex4-compare-<cfg>-ex4row.png` | The panel scrolled so Exercise 4 is in view, for the five configs where the panel scrolls. The title and "Snap circle" button sit inside the card, with a clear gap before row 5. Hint lines go 3 → 3 (1180×820), 3 → 4 (320×800), 5 → 6 (1180×820 and 820×1180 at 200 %), and 6 → 8 (320×800 at 200 %, title four lines in both). |
+| `copy-ex4-{before,after}-note-page2-{1180x820,820x1180}.png` and `…-ex4.png`, `copy-ex4-compare-note-page2-<tag>-ex4.png` | The Welcome note at page 2 (navigator "2 of 3"), the Exercise 4 clip, and before \| after sheets of the clip. The note shows "4. Draw a rough circle and pause briefly" and the v1 hint above the zone with the lavender ring. Before and after are byte-identical. |
+| `copy-ex4-note-page2-compare.json` | 0 differing pixels for all four note shots. |
+| `copy-ex4-{before,after}-metrics.json`, `copy-ex4-{before,after}-note-positions.json` | The card metrics, and the page box, scale and text positions in page pt. Only the after file has the text positions. |
+
+### Follow-ups from this round
+
+1. **Welcome v2 seed (option A), to show the approved wording in the note too:**
+   - It needs a new seed id, a new reserved client id (v1's stays reserved), and new notebook and page ids.
+   - First run, Reopen, `isWelcomeNotebookId` and the overlay must recognise both seeds.
+   - An account with both v1 and v2 devices would list two Welcome notebooks.
+   - The Exercise 4 text frame needs more height and the zone must move down. The approved hint would probably wrap
+     to three lines at 499 pt (four with the title, about 81 pt; estimate) against the 48 pt frame. This also fixes the
+     pre-existing overlap above.
+2. `docs/design/mockups/onboarding.html:382,387` still shows the v1 wording. It was not in this round's file list.
+3. `docs/KNOWN_ISSUES.md` (coordinator's call): record the v1 seed's Exercise 4 text running into its zone.

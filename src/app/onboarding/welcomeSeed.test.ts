@@ -5,9 +5,11 @@ import { isReservedClientId, WELCOME_NOTEBOOK_ID, WELCOME_SEED_CLIENT_ID } from 
 import { applySeed, loadDevice, openLocalStore } from '@/storage';
 import { createFakeClock, createIsolatedIdb } from '@/test/data';
 import { createTestServices } from '@/test/services';
+import { t } from '@/ui/strings';
 import { createBootLoadDeviceOptions } from '../services/boot';
 import { shouldAutoOpenWelcome } from './firstRun';
 import { reopenWelcome } from './reopen';
+import { onboardingStrings } from './strings';
 import { WELCOME_TYPO_STROKES } from './welcomeContent';
 import {
   WELCOME_LAYOUT,
@@ -62,6 +64,37 @@ describe('[ONB-1] Welcome seed determinism, ARCH §5 step 4 / D9 / ADR-0003 §4,
     expect(checksumA).toBe(checksumB);
     expect(checksumA).toBe(EXPECTED_WELCOME_SEED_SHA256);
     expect(WELCOME_SEED_CREATED_AT.ms).toBe(1_796_688_000_000);
+  });
+
+  it('HF3 copy round / ADR-0003 §1: page 2 Exercise 4 keeps the frozen v1 wording; the card copy lives in en.ts', async () => {
+    const v1Title = 'Draw a rough circle and pause briefly';
+    const v1Hint =
+      'Hold your tip still for half a second to snap clean lines, rectangles, and circles — or use the Shapes tool.';
+    expect(onboardingStrings['onboarding.seedV1Ex4Title']).toBe(v1Title);
+    expect(onboardingStrings['onboarding.seedV1Ex4Hint']).toBe(v1Hint);
+
+    const bundle = buildWelcomeSeedBundle();
+    const handle = await createTestServices();
+    try {
+      for (const item of bundle.updates) {
+        await handle.services.docStore.applyRemote(item.docId, item.updateV2, (sync) => sync);
+      }
+      const p2Doc = await handle.services.docStore.open(pageDocId(WELCOME_PAGE_IDS[1]));
+      try {
+        const frag = pageOf(p2Doc, handle.services.model).textFragment(
+          `${WELCOME_PAGE_IDS[1]}-ex4-prompt`,
+        );
+        expect(frag).not.toBeNull();
+        const xml = frag?.toJSON() ?? '';
+        expect(xml).toBe(`<paragraph>4. ${v1Title}</paragraph><paragraph>${v1Hint}</paragraph>`);
+        expect(xml).not.toContain(t('onboarding.ex4Title'));
+        expect(xml).not.toContain(t('onboarding.ex4Hint'));
+      } finally {
+        handle.services.docStore.release(pageDocId(WELCOME_PAGE_IDS[1]));
+      }
+    } finally {
+      await handle.dispose();
+    }
   });
 
   it('ARCH §5 step 4 / D9 / ADR-0003 §4: loadDevice applies seed idempotently with local:false and userEdit:false', async () => {
