@@ -5,7 +5,7 @@ claude-opus-5-5 (Orca dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UT
 train 9, Phase 4 feature-complete, 2026-12-09) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed to `origin`) ·
 **Target:** tested PWA ≈ 2026-12-10 midday (± 1 day)
 
-## Server state (2026-12-09 ≈ 06:19 UTC)
+## Server state (2026-12-09 ≈ 07:00 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
   fixes (`f4775a1`), AM3b (`663924b`), B1b-fix Stage A (`1f4e771`), B9 (`d2f69d5`) with B9-fix3 (`d063374`, CP-8), B9i
@@ -55,16 +55,21 @@ train 9, Phase 4 feature-complete, 2026-12-09) · **Branch:** `Kav1n/feat-noteno
 
 | Task | Worker (model, dispatch) | Worktree / port | State |
 |---|---|---|---|
-| D4a tokens, Inter, design docs (early start) | gemini-4-neon `ctx_c89122652fc9` (fix round `ctx_d83b82fc176a`, follow-up `ctx_f712f8e00f1e`); review claude-opus-5-5 `ctx_2d36eb387a5e` (re-check `ctx_8f29d1f20161`) | `d4a-tokens` / 5910 | started 23:10 on train 9 (`63cc156`) → built (`28801fe`) → review FIX NEEDED (`80617fe`: 0 blockers, 1 major (two E2E specs that D4a breaks, neither updated nor listed), 6 minors, 4 nits) → fix round 1 done (`5b28d67`) → re-check 1 PASS (`83533b2`: 0 blockers, 0 majors, 0 minors, 1 nit) → follow-up on the CP-19 tree (merges `3e87139`; the CSS variable lists, the frozen fixture, the chrome assertions the merge breaks, the before set re-taken on the CP-19 tree, one queued gate run (ticket 5 on `d7ba0fc`: the 11 stages before E2E green, 312 of 316 `chromium-landscape` tests; one D4a fault fixed in `a49d1ef`, one B10 locator bug to fix, two load flakes), then the CP-19 main merged and the changed specs alone on the 3 full-suite projects; due about 09:30) → claude-opus-5-5 re-check → train 10; D4b and D4c start from its head |
+| D4a tokens, Inter, design docs (early start) | gemini-4-neon `ctx_c89122652fc9` (fix round `ctx_d83b82fc176a`, follow-up `ctx_f712f8e00f1e`); review claude-opus-5-5 `ctx_2d36eb387a5e` (re-check 1 `ctx_8f29d1f20161`, re-check 2 `ctx_d56311d1d336`) | `d4a-tokens` / 5910 | started 23:10 on train 9 (`63cc156`) → built (`28801fe`) → review FIX NEEDED (`80617fe`: 0 blockers, 1 major (two E2E specs that D4a breaks, neither updated nor listed), 6 minors, 4 nits) → fix round 1 done (`5b28d67`) → re-check 1 PASS (`83533b2`: 0 blockers, 0 majors, 0 minors, 1 nit) → follow-up on the CP-19 tree done (`9a13438`: merges `3e87139` and main `6091088`; the CSS variable lists, the frozen fixture, the chrome assertions the merge broke, B10's locator bug (`7de2698`), the before and after sets on the CP-19 tree; gate ticket 5 on `d7ba0fc`: the 11 stages before E2E green and 312 of 316 `chromium-landscape` tests, the 4 failures fixed or load flakes that pass alone; the changed specs pass alone on the 3 full-suite projects; library entry 192.8 KB, editor chunk 223.4 KB) → claude-opus-5-5 re-check 2 `ctx_d56311d1d336` (due about 08:15) → train 10; D4b and D4c started from `9a13438` |
 | Q3 fault-injection audit (early start) | gemini-4-hydrogen `ctx_3e0f9f45608e`; review claude-opus-5-5 `ctx_b78e8b96f759`; fix round 1 claude-opus-5-5 `ctx_95d160c836ff` (after the VM restart `ctx_d68c449e8f51`); re-check gemini-4-neon `ctx_50607c841751` | `q3-faults` / 5897 | started on train 9 (`5e0bc0d`) → built early (`82d0997`: the D1–D11 and S1–S10 suites, audio and backup interruption, `e2e/q3-faults.spec.ts`, the R2 orphan-page repair sweep; the author reported the 1,000-run gate passed) → claude-opus-5-5 review `ctx_b78e8b96f759` FIX NEEDED (`664271c`: 1 blocker (the E2E suite loaded 0 tests), 11 majors (among them a recovery-copy loop that resurrects purged pages, checks that pass with the invariant broken, and gate metrics hard-coded from an old run), 3 minors) → out of train 9 → fix round 1 by the reviewer, claude-opus-5-5 `ctx_95d160c836ff`, resumed as `ctx_d68c449e8f51` after the VM restart (done at `a0fb8bf`: every review issue fixed or verified; also fixes two base D8 losses, review issue 3 and Q3-F4, ruled 00:27; Q3-F5 stays open with two `it.fails` tests, ruling option 2; its `test:faults` gate lost 0 of 9,608 strokes in 1,000 S10 and 1,000 D6 runs, and its E2E spec passed 6/6 on the three full-suite projects) → gemini-4-neon re-check 1 `ctx_50607c841751` PASS (`e6bee1e`: 0 new issues, all 15 fixed, 14 mutations red) → train 10; the B10, B7 and B3e cases follow on the CP-19 tree |
-| B7f PDF export size (owner decision 1A) | claude-opus-5-5 `ctx_6d2f76ad710f` (B7's fix-round worker `ctx_82318feda40d`, handed off); review gemini-4-neon | `b7-pdf` (branch `Kav-1n/b7f-pdf-size`) / 5944 | started about 03:25 on the CP-19 candidate (`3e87139`): the constant-width pens as stroked centrelines, RDP ε 0.15 → 0.3 pt, measured (due about 09:00) → gemini-4-neon review → the PRD §5.8 PDF-2 budget set to the measured sizes → train 10 |
+| B7f PDF export size (owner decision 1A) | claude-opus-5-5 `ctx_6d2f76ad710f` (B7's fix-round worker `ctx_82318feda40d`, handed off); review gemini-4-neon `ctx_b1a49bfc3232` | `b7-pdf` (branch `Kav-1n/b7f-pdf-size`) / 5944 | started about 03:25 on the CP-19 candidate (`3e87139`): the constant-width pens as stroked centrelines, RDP ε 0.15 → 0.3 pt, measured; the parity shots showed the polyline centrelines faceted at 200 % (small loops as octagons), so ruled 06:48: smooth C1 cubic centrelines that keep sharp corners, inside ε 0.3 and the 0.4 pt parity bound (due about 11:30; if the fit misses, the polyline output stays and smooth centrelines become a follow-up) → gemini-4-neon review → the PRD §5.8 PDF-2 budget set to the measured sizes → train 11 |
 | Q1 ink latency and frame-time benchmarks, HUD | claude-opus-5-5 `ctx_611afd8bbaeb`; review gemini-4-neon (owner UI rule: the HUD is UI) | `q1-perf` / 5895 | started about 03:20 on the CP-19 candidate (`3e87139`; due about 13:00) → gemini-4-neon review → train 11 |
 | S1 security review | claude-opus-5-5 `ctx_7c6217e1eb0b`; review gemini-4-carbon, and gemini-4-neon checks any UI change (owner UI rule) | `s1-security` / 5898 | started about 03:20 on the CP-19 candidate (`3e87139`; due about 12:00) → gemini-4-carbon review → train 11 |
-| T9a triage of train 9 CI failure #350 | claude-opus-5-5 `ctx_ca595e14842d`; a product fix gets a Gemini review (other family), UI copy changes need Kavin | `t9a-anothertab` / 5946 | started 05:25 on the CP-19 candidate (`3e87139`): `e2e/b11w-sync-status.spec.ts:350` timed out once on `webkit-portrait` because the "updated in another tab" banner blocked the device page's sync-chip click for 12 min; phase 1 is evidence, cause and a fix proposal (due about 08:00) → coordinator ruling → any fix in train 10 |
+| T9a fix for train 9 CI failure #350 | claude-opus-5-5 `ctx_ca595e14842d`; review by a Gemini model (other family); UI copy changes need Kavin | `t9a-anothertab` / 5946 | started 05:25 on the CP-19 candidate (`3e87139`) → phase 1 done (`61c1a99`): on a freshly signed-in second device the library's idle sheet warm-up (a 1.5 s timer on WebKit) fires inside the test's offline window, four sheet chunks fail to load, and each `vite:preloadError` set the "updated in another tab" banner, which covers the header sync chip at portrait width → ruled about 06:25: while offline a preload error is neither reported nor prevented (B14 §2 amended), a failed cold open closes the panel with a toast and the sheets warm again on `online`, and the tests check the banner count; the banner placement goes to D4b → fix due about 08:30 → Gemini review → train 10 |
+| D4b Library shell and sidebar restyle (direction 3) | gemini-4-neon `ctx_56a34133fc13`; review claude-opus-5-5 | `d4b-library` / 5911 | started 06:36 from D4a `9a13438` (due about 11:30); also places the status banners so that none covers a library header control at any width (T9a P3) → claude-opus-5-5 review → train 11 |
+| D4c editor chrome, toolbar and primitives restyle | gemini-4-neon `ctx_4df609538236`; review claude-opus-5-5 | `d4c-editor` / 5912 | started 06:36 from D4a `9a13438` (due about 12:30); also fixes the colour square's undefined `--surface-canvas` → claude-opus-5-5 review → train 11 |
+| T10a Notifications landmark | gemini-4-neon `ctx_1cd1018a989c`; review claude-opus-5-5 | `t10a-toasts` / 5947 | started 06:41 from main `6091088` (due about 09:30): one "Notifications" region, rendered only while it has content, around the toasts, the safety banners and the PDF import and backup pills (a shared `NotificationsRegion` in `src/ui/overlays/`, approved 06:48); the axe `region` exception in `e2e/gestures-touch.spec.ts` removed → claude-opus-5-5 review → train 10 |
+| T10b Elements popover leftovers (B3e RC3-3, RC4-1 to RC4-4) | gemini-4-neon `ctx_a159f607f208` (B3e's fix round 4 worker `ctx_456d58742582`, handed off); review claude-opus-5-5 `ctx_0eae2b752a1b` | `b3e-elements` (branch `Kav-1n/t10b-elements`) / 5948 | started 06:42 from main `6091088` (due about 09:30) → claude-opus-5-5 review → train 10 |
+| T10c test and small fixes (the CSP unit test stops scanning `dist/`; B8 Ru1, Ru3 and Ru4; one late request blob in `compose.ts`) | gemini-4-neon `ctx_b2ad5e29701a` (B8's fix round 3 worker `ctx_7274c1e9cab2`, handed off); review claude-opus-5-5 `ctx_f531c482a7fc` | `b8-audio` (branch `Kav-1n/t10c-tests`) / 5949 | started 06:42 from main `6091088` (due about 09:30) → claude-opus-5-5 review → train 10 |
 
-- **Specs ruled, waiting on dependencies:** wave 4's Q2, V1 and H1 (ports 5896, 5899 and 5900), D4b and D4c (after the
-  D4a follow-up; ports 5911 and 5912) and D4d. B7f, Q1 and S1 run (table above); Q3 started early. Models, reviewers and
-  ports in `docs/TASKS.md`.
+- **Specs ruled, waiting on dependencies:** wave 4's Q2, V1 and H1 (ports 5896, 5899 and 5900) and D4d (after D4b
+  and D4c). D4b, D4c, T10a, T10b, T10c, B7f, Q1 and S1 run (table above). Models, reviewers and ports in
+  `docs/TASKS.md`.
 - **Re-review rule (owner):** work after 13:05 on 2026-12-07 that one model family both built and reviewed gets a
   re-review by the other family; findings are fixed as normal tasks (B1b → B1b-fix).
 
@@ -104,28 +109,17 @@ train 9, Phase 4 feature-complete, 2026-12-09) · **Branch:** `Kav1n/feat-noteno
 
 ## Exact next steps
 
-1. D4a: its follow-up on the CP-19 tree runs (gemini-4-neon `ctx_f712f8e00f1e`, `d4a-tokens`, port 5910; due about
-   09:30). Its queued gate (ticket 5 on `d7ba0fc`) passed the 11 stages before E2E and 312 of 316 `chromium-landscape`
-   tests (one D4a fault, fixed in `a49d1ef`; one B10 locator bug it fixes; two load flakes). Next: merge the CP-19
-   main and run the changed specs alone on the 3 full-suite projects → claude-opus-5-5 re-check (`ctx_8f29d1f20161`)
-   → train 10. D4b and D4c (gemini-4-neon builds, claude-opus-5-5 reviews, in parallel; ports 5911 and 5912) start
-   from its head.
-2. B7f (owner decision 1A) runs (claude-opus-5-5 `ctx_6d2f76ad710f`, worktree `b7-pdf`, branch `Kav-1n/b7f-pdf-size`,
-   port 5944; due about 09:00): the constant-width pens as stroked centrelines and outlines simplified more (RDP
-   ε 0.15 → 0.3 pt), measured → gemini-4-neon review → the coordinator sets the PRD §5.8 PDF-2 budget to the measured
-   sizes → train 10.
-3. Wave 4 runs on the CP-19 candidate (`3e87139`): Q1 (claude-opus-5-5 `ctx_611afd8bbaeb`, reviewer gemini-4-neon, port
-   5895; due about 13:00) and S1 (claude-opus-5-5 `ctx_7c6217e1eb0b`, reviewer gemini-4-carbon and a gemini-4-neon check
-   of any UI change, port 5898; due about 12:00).
-4. T9a (claude-opus-5-5 `ctx_ca595e14842d`, worktree `t9a-anothertab`, port 5946; phase 1 due about 08:00): why the
-   "updated in another tab" banner showed on the device page in train 9's final CI (#350, `webkit-portrait`); then the
-   coordinator rules on a fix for train 10, reviewed by a Gemini model.
-5. Train 10 (states in the table above): Q3 (claude-opus-5-5 fix round 1 `ctx_d68c449e8f51`, then its gemini-4-neon
-   re-check), the D4a follow-up, B7f and any T9a fix; one full CI, then merge. It may also take small follow-ups: B11w
-   disabling "Export PDF backups" during a Drive Reconnect, one `createLateRequestBlob` shared by B8 and B11w, the
-   colour square's undefined `--surface-canvas` token, a landmark for the toast host (B13's tips now raise axe `region`
-   in unrelated tests), and review leftovers from `docs/KNOWN_ISSUES.md` (B3e RC4-1, RC4-3 and RC3-3; B8 Ru3).
-6. Train 11: Q1, S1, D4b and D4c. Then D4d, Q2, V1 Phase B and H1.
+1. D4a: the follow-up on the CP-19 tree is done (`9a13438`) → claude-opus-5-5 re-check 2 (`ctx_d56311d1d336`, due
+   about 08:15) → train 10. If it finds anything to fix, the fixes go to `ctx_f712f8e00f1e`, and D4b and D4c merge
+   them.
+2. T9a fix (claude-opus-5-5 `ctx_ca595e14842d`, due about 08:30) → Gemini review → train 10.
+3. T10a, T10b and T10c (gemini-4-neon, due about 09:30) → claude-opus-5-5 reviews (T10b `ctx_0eae2b752a1b`, T10c
+   `ctx_f531c482a7fc`) → train 10.
+4. Train 10 (about 11:00 to 12:00): Q3 (`e6bee1e`), D4a, T9a, T10a, T10b and T10c; `docs/KNOWN_ISSUES.md` updated on
+   the train branch after the merges; one full CI, then CP-20 and the merge.
+5. B7f (smooth centrelines, due about 11:30) → gemini-4-neon review → the PRD §5.8 PDF-2 budget → train 11.
+6. Train 11: Q1 (due about 13:00), S1 (due about 12:00), D4b (due about 11:30), D4c (due about 12:30) and B7f. Then
+   D4d, Q2, V1 Phase B and H1.
 7. Then the R7 picks: C2, C8, C4, then C3 with C6 (specs, rulings and models on main since `c2d9813`; C6a, the codec
    flag bits C6 needs, merged with train 9).
 

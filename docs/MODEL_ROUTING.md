@@ -63,6 +63,10 @@
 - **T9a (2026-12-09 05:25 UTC):** claude-opus-5-5 triages train 9's final-CI failure #350 (the B11w quarantine E2E test
   blocked on `webkit-portrait` by the "updated in another tab" banner, B14 behaviour); a product fix gets a Gemini
   review, and any UI copy change goes to Kavin.
+- **Train 10 follow-ups, D4b and D4c (2026-12-09 06:36 to 06:42 UTC):** gemini-4-neon builds T10a (a new worker),
+  T10b (B3e's fix round 4 worker, handed off) and T10c (B8's fix round 3 worker, handed off), and claude-opus-5-5
+  reviews each (T10b by B3e's re-check 4 reviewer, T10c by B8's re-check 3 reviewer), per the owner UI rule. D4b
+  and D4c are new gemini-4-neon builds from D4a's head, reviewed by claude-opus-5-5.
 
 ## Concurrency
 - **Owner rule (2026-12-07 16:25 EST): no fixed worker cap** for this project or the other one on the server. Add a
@@ -100,3 +104,4 @@
 | 2026-12-07 12:25 | all buckets 100% | — | Wind-down on the laptop for the move to the Google Cloud server; the server re-checks quota |
 | 2026-12-08 15:55 | all buckets 100% | — | Server: train 8 CI in E2E; B10, B7 and C6a builds, B11v fix round, B3e review live; owner UI rule (20:51 UTC) recorded |
 | 2026-12-09 01:19 | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-19 (train 9 merged, Phase 4 feature-complete); 16 vCPU after the 04:05 UTC restart; live: D4a follow-up, Q1, S1, B7f, T9a; Q3 re-check 1 PASS, waits for train 10 |
+| 2026-12-09 07:00 | no limit hit (no quota errors from any worker; not measured on the server) | — | live: D4a re-check 2, T9a fix, T10a to T10c, B7f (smooth centrelines), D4b, D4c, Q1, S1; Q3 waits for train 10 |
