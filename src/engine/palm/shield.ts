@@ -477,11 +477,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     }
     const c = claim?.ids.has(id) === true ? claim : null;
     if (c !== null) claim = null;
-    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3). After the growth
-    // window, roll back only while the claim is still young (`e.t - c.since < penArrivalMs`, matching `arrive()`);
-    // older scrolls end where they are without a camera jump.
+    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3) only while the
+    // claim is still young (`e.t - c.since < penArrivalMs`, matching `arrive()`); older scrolls end where they are
+    // without jumping back when a palm joins or settles late (HF4b R1).
     hooks?.reclassifyAsPalm(id);
-    if (c !== null && (early || e.t - c.since < cfg.penArrivalMs)) rollback(c, true);
+    if (c !== null && e.t - c.since < cfg.penArrivalMs) rollback(c, true);
     return reject(id, 'size');
   }
 

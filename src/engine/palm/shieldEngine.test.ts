@@ -899,4 +899,32 @@ describe('[GEST-1] HF4d: pen-window palm policy and relaxed-touch limits (real e
     expect(r.engine.getSnapshot('selection').bounds).toEqual(selBefore.bounds);
     await r.destroy();
   });
+
+  it('R1 (probe G1): a palm joining a >750 ms scroll and growing within 150 ms is rejected without undoing the scroll', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    // Open pen window so 104.2 pt is above the strict 100 pt early growth cap.
+    r.pen('down', -410);
+    r.pen('up', -400);
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 62.5, { x: 300, y: 600 });
+    r.at(60);
+    r.touch('move', 1, 60, 62.5, { x: 300, y: 580 });
+    for (let t = 100; t <= 1000; t += 100) {
+      r.at(t);
+      r.touch('move', 1, t, 62.5, { x: 300, y: 580 - (t / 1000) * 200 });
+    }
+    const scrolled = r.camera().topPt;
+    expect(scrolled).toBeGreaterThan(top0 + 150);
+    // Palm joins at 1000 ms at 62.5 pt, moves with the finger, and reaches 104.2 pt at 1100 ms (100 ms after its down).
+    r.touch('down', 2, 1000, 62.5, { x: 380, y: 380 });
+    r.at(1060);
+    r.touch('move', 1, 1060, 62.5, { x: 300, y: 365 });
+    r.touch('move', 2, 1060, 83.4, { x: 380, y: 365 });
+    r.at(1100);
+    r.touch('move', 2, 1100, 104.2, { x: 380, y: 355 });
+    r.at(1350);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 2 }]);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 150);
+    await r.destroy();
+  });
 });
