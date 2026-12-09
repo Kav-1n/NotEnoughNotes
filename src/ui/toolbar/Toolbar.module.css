@@ -424,7 +424,7 @@
   width: var(--space-10);
   height: var(--space-10);
   padding-block: var(--space-0-5);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--icon-primary);
@@ -511,13 +511,13 @@
   color: var(--text-disabled);
 }
 
-/* Idle preset slots on dark chrome (#202025) use --glass-rt-border (#32323c, 1.28:1; Q2 decides on a stronger idle boundary) */
+/* Idle preset slots and add well keep a >= 3:1 control boundary in light (3.39:1) & dark (3.68:1) (WCAG 1.4.11, Q2). */
 @media (prefers-color-scheme: dark) {
   :where(:root:not([data-theme='light']):not([data-contrast='more'])) .presetAddWell,
   :where(:root:not([data-theme='light']):not([data-contrast='more']))
     .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
     .presetFace {
-    border-color: var(--glass-rt-border);
+    border-color: var(--border-control);
   }
 }
 
@@ -525,7 +525,7 @@
 :where(:root[data-theme='dark']:not([data-contrast='more']))
   .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
   .presetFace {
-  border-color: var(--glass-rt-border);
+  border-color: var(--border-control);
 }
 
 @media (prefers-reduced-motion: reduce) {

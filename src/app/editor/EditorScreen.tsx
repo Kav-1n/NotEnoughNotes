@@ -50,6 +50,9 @@ function NotebookEditor({
   const hand = services.device.get('handedness');
   const focusMode = useToolsUiStore((s) => s.focusMode);
   const presetFeedback = useToolsUiStore((s) => s.presetFeedback);
+  const openToolPopoverId = useToolsUiStore((s) =>
+    s.popover?.kind === 'tool' ? s.popover.toolId : null,
+  );
   const presenting = usePresentStore((s) => s.presenting);
   const puckCornerSetting = services.device.get('toolbar.puckCorner');
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
@@ -188,6 +191,7 @@ function NotebookEditor({
     selectionFiltersActive: selectionSnap?.filtersActive === true,
     readOnly: status?.readOnly === true,
     presetFeedback,
+    openToolPopoverId,
   });
   // Slot fills mount only against an installed engine, never the stub state before `docs.open` settles.
   const slotProps =
