@@ -169,3 +169,41 @@ The builder's decision to make **no hot-path edits** under R4 is well-justified:
 - **`docs/perf/ipad-protocol.md`:** Covers all 5 owner steps (240 fps tip-to-ink, R4a 120 Hz vs 60 Hz & WebKit Bug 284852, 500-page PDF + HWR Jetsam, 30-min audio battery delta, ClipboardItem PNG) plus Step 0 trace export, optional quick checks, and fill-in summary table. All real-iPad paths/figures are properly marked **(unverified)** or blank for H1.
 - **`src/ui/strings/` parity:** Every Q1 key is preceded by a `// src:` comment and placed in `// region Q1`.
 - **Unverified (requires real iPad in H1):** 240 fps tip-to-ink latency, ProMotion 120 Hz vs 60 Hz cadence & WebKit Bug 284852 coalescing under palm, real-iPad GPU pan/pinch fps, 500-page PDF Jetsam stability, 30-minute audio battery delta, `ClipboardItem` PNG paste into Apple Notes/Freeform, and iPadOS trace download destination.
+
+---
+
+## Re-check 1 (2026-12-09 — `8d91bde..9bf662f`)
+
+**VERDICT: PASS (Re-check 1).** 0 blockers, 0 majors, 0 new findings. Both Minor #1 and Nit #3 from the initial review are cleanly resolved and pinned by unit tests and mutations.
+
+### Items Verified
+
+1. **Minor #1 (`2d4a631`, `src/app/keyboard/SettingsRows.tsx:366-367,516`):**
+   - `GestureSettingsSection` now subscribes to `subscribeHudForced` / `isHudForced` via `useSyncExternalStore` and gates `q1-row-prediction` and `q1-row-export-trace` on `hudShown = hud || hudForced`, while the `Diagnostics HUD` switch still reads only `diagnostics.hud`.
+   - Verified a session force (`?hud=1` or `setHudForcedByHook`) never writes `diagnostics.hud`, and both rows appear/disappear live when the force changes.
+   - The two new tests in `src/app/keyboard/SettingsRows.test.tsx:296-334` pin both `?hud=1` (switch `aria-checked="false"`, rows dropped on `clearHudForced()`) and live `setHudForcedByHook(true/false)`.
+   - **Mutation M1 (`/tmp/nen-q1r-mut`, `{hudShown ? (` → `{hud ? (`):** `SettingsRows.test.tsx` exited 1 (`2 failed | 15 passed`), failing the exact two new tests (`:306` and `:327`).
+2. **Nit #3 (`460f3f7`, `src/engine/diagnostics/diagnostics.ts:18-24,148-158`):**
+   - `Display cadence` now uses median `p50 < 12.5 ms` (`CADENCE_120HZ_MS`) instead of `p10 < 12.5 ms`.
+   - **Judgment:** Acceptable for H1's iPad protocol. Under steady ProMotion (8.3 ms) or 60 Hz (16.7 ms) cadence the median is unambiguous, and eliminating false `120 Hz` reads on janky 60 Hz displays is strictly better for H1; reading `60 Hz` while > 50% of frames on a 120 Hz screen run long accurately reflects the effective cadence. `docs/perf/ipad-protocol.md:63` documents this rule truthfully.
+   - **Mutation M2 (`/tmp/nen-q1r-mut`, `p50 < CADENCE_120HZ_MS` → `rank(sorted, 0.1) < CADENCE_120HZ_MS`):** `diagnostics.test.ts` exited 1 (`2 failed | 10 passed`), failing the exact two new tests (`:207` and `:214`).
+3. **`docs/perf/ipad-protocol.md` (`2d4a631`, `460f3f7`):** Lines 46–50 and 63 now match the app (`?hud=1` shows both rows while the switch stays off; `⌥⇧⌘D` behaviour clarified; median cadence rule documented).
+4. **`e2e/perf/ink-and-app.perf.spec.ts:1018-1022` (`2d4a631`):** No longer clicks `b12-row-hud`; asserts `b12-row-hud` switch has `aria-checked="false"` while `q1-row-prediction` and `q1-export-trace` are visible and download a valid `.nentrace.json`. Confirmed nothing else in the file changed.
+5. **UI strings:** Zero new or changed UI strings (`src/ui/strings/` untouched in `8d91bde..9bf662f`).
+6. **1024 pt `?hud=1` Settings shots (`.shots/Q1-recheck1/settings-1024-{light,dark}.png`, both inspected):**
+   - Both light and dark shots show the HUD active in the editor behind Settings, `Diagnostics HUD` switch off (`aria-checked="false"`, `52×44 pt`), `Stroke prediction` on (`52×44 pt`), and `Export ink trace` (`167×44 pt`) cleanly rendered below it; `overflowX: false`, axe clean in both themes.
+
+### Checks Run on `9bf662f` (`nice -n 10`, `timeout`, `E2E_PORT=5895`)
+
+| Check | Result |
+|---|---|
+| `check-changed.sh -b 8d91bde` | **PASS** (Prettier, ESLint `--cache`, 4× incremental `tsc`, `vitest related` 54/54 files, 519/519 tests, 7m 9s) |
+| `npx vitest run src/app/keyboard/SettingsRows.test.tsx src/engine/diagnostics/diagnostics.test.ts --maxWorkers=2` | **PASS** (2 files, 29/29 tests, 4.88s) |
+| Mutations M1 & M2 in `/tmp/nen-q1r-mut` (deleted after) | **BOTH KILLED** (M1: 2 failed / 15 passed; M2: 2 failed / 10 passed) |
+| `npm run build:e2e` | **PASS** (`precache 409 entries (10173.42 KiB)`) |
+| `e2e/gestures-hud.spec.ts` (`chromium-landscape`, `--workers=2`) | **PASS** (`5 passed, 1 skipped`, 34.6s) |
+| `e2e/b13/settings.spec.ts` (`chromium-landscape`, `--workers=2`) | 6 passed + 1 load-72.6 timeout on unrelated `settings-update-status` (`About renders branding`); single-test rerun **PASS** (`1 passed`, 18.8s) |
+| `NEN_PERF=1 e2e/perf/ink-and-app.perf.spec.ts --project=perf-chromium -g 'HUD and Export ink trace'` | **PASS** (`1 passed`, 15.9s) |
+| Temporary probe `e2e/__probe__q1r1.spec.ts` (1024 pt `?hud=1` light/dark shots + axe + targets; deleted after) | **PASS** (`1 passed`, 28.2s) |
+
+Out-of-scope items from initial review remain unchanged: Minor #2 (`Open page docs` flag at 14), Nit #4 (`Frame time` label wrap, V1), Nit #5 (pre-existing B12/B13 dark Test Pad, D4d).
