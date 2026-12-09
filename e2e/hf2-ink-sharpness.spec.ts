@@ -497,11 +497,14 @@ test('[HF2] settled tiles map 1:1 to device pixels at fit width, non-grid zoom, 
       `over ${String(zoomCmp.unionInkPixels)} ink pixels`,
   ).toBeGreaterThanOrEqual(0.95);
 
-  // 3. Scroll by a fractional amount
+  // 3. Scroll by a fractional amount (two-finger pan avoids the post-pen single-finger palm window).
   const beforeTop = (await editorViewport(page))?.topPt ?? 0;
   await fingerDrag(
     viewport,
-    [{ x: box.width / 2, y: box.height * 0.65 }],
+    [
+      { x: box.width / 2 - 40, y: box.height * 0.65 },
+      { x: box.width / 2 + 40, y: box.height * 0.65 },
+    ],
     { x: 0, y: -73.7 },
     { steps: 6 },
   );
