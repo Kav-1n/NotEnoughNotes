@@ -1,7 +1,8 @@
 /* v8 ignore file -- @preserve: a benchmark, never part of coverage. */
 /**
  * P-COMMIT (Q1, PRD §10): the DocStore commit path and the boot sweeps on `fake-indexeddb` in Node, labelled
- * "before Q3" (Q3 reworks the commit path; re-run this file after it). Run alone:
+ * "after Q3". Q3 changed only `src/storage/purge.ts`, so of these rows only `reconcilePurges` times code it changed.
+ * Run alone:
  *
  *   npx vitest bench --run src/test/bench/store.bench.ts --project "node*"
  *
@@ -36,7 +37,7 @@ import {
 import { seedBenchNotebook } from './seed';
 
 const BENCH_TIMEOUT_MS = 600_000;
-const LABELS = ['before Q3'] as const;
+const LABELS = ['after Q3'] as const;
 const REPLAY_OPS = 1000;
 
 /** A scheduler whose frames are macrotasks on the real clock, so lane slices run back to back. */
@@ -54,7 +55,7 @@ function timerScheduler(): Scheduler {
   });
 }
 
-describe('P-COMMIT: DocStore commit and replay (before Q3)', () => {
+describe('P-COMMIT: DocStore commit and replay (after Q3)', () => {
   test(
     'stroke commit latency',
     async () => {
