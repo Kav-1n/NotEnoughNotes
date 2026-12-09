@@ -1363,6 +1363,56 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
     }
   });
 
+  it('starts the click suppressor timeout only on the arming pointerId pointerup, not at arming or on another pointerId (T11a fix2 N1)', () => {
+    vi.useFakeTimers();
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Card One',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+    services.library.accessor.elements.create({
+      name: 'Card Two',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. With Card One's menu open, pointerDown on Card Two with pointerId 7, advance 1500 ms (slow press)
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Card One' }));
+      const cardTwoBtn = screen.getByRole('button', { name: 'Card Two' });
+      fireEvent.pointerDown(cardTwoBtn, { pointerId: 7 });
+      vi.advanceTimersByTime(1_500);
+
+      // 2. Unrelated pointerId 8 lifts (e.g. a finger that was already down), advance 1050 ms
+      fireEvent.pointerUp(cardTwoBtn, { pointerId: 8 });
+      vi.advanceTimersByTime(1_050);
+
+      // 3. Arming pointerId 7 lifts, advance 200 ms, click Card Two: still swallowed once
+      fireEvent.pointerUp(cardTwoBtn, { pointerId: 7 });
+      vi.advanceTimersByTime(200);
+      act(() => {
+        cardTwoBtn.click();
+      });
+      expect(env.editCalls).toEqual([]);
+      expect(screen.getByRole('dialog', { name: 'Elements' })).toBeTruthy();
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      vi.useRealTimers();
+      ext.destroy();
+    }
+  });
+
   it('positions ElementsPopover with width={340} so a 507 pt viewport keeps the 20 pt right edge band (T11a Issue 5)', () => {
     const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
     const origW = window.innerWidth;
