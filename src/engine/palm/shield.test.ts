@@ -178,6 +178,56 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
   });
 });
 
+describe('[GEST-1] palm shield: rule 1 at real iPad contact sizes (HF1)', () => {
+  // WebKit on iOS reports `PointerEvent.width/height` as 2 × `UITouch.majorRadius` (PointerEventIOS.cpp), which UIKit
+  // reports in steps of about 5.21 pt: fingertips arrive about 41.7 to 62.5 pt wide, palms from about 83.4.
+  it.each([
+    [41.7, 'hold'],
+    [52.1, 'hold'],
+    [62.5, 'hold'],
+    [73.0, 'hold'],
+    [83.4, 'reject'],
+    [104.2, 'reject'],
+  ] as const)('a %s pt touch-down is %s', (size, verdict) => {
+    const r = rig();
+    expect(r.touch('down', 1, { size })).toBe(verdict);
+    expect(r.palms).toEqual(verdict === 'reject' ? [['size', 1]] : []);
+  });
+
+  it('keeps a live finger that grows from 41.7 to 62.5 pt mid-drag, and its camera claim', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 41.7 });
+    const since = r.clock.monotonic();
+    r.shield.noteCameraClaim([1], since);
+    r.moveCamera(PAGE_B);
+    for (const size of [41.7, 46.9, 52.1, 57.3, 62.5]) {
+      r.clock.advance(8);
+      expect(r.touch('move', 1, { size })).toBe('pass');
+    }
+    expect(r.hooks.reclassifyAsPalm).not.toHaveBeenCalled();
+    expect(r.hooks.rollbackCamera).not.toHaveBeenCalled();
+    expect(r.restored).toEqual([]);
+    expect(r.palms).toEqual([]);
+    expect(r.camera()).toEqual(PAGE_B);
+    // The claim is still the finger's: a pen landing inside penArrivalMs rolls the pan back to its start (rule 4).
+    r.pen('down');
+    expect(r.hooks.rollbackCamera).toHaveBeenCalledWith(since);
+  });
+
+  it('reclassifies a live finger that grows to 90 pt mid-drag and rolls its camera claim back', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 41.7 });
+    r.shield.noteCameraClaim([1], r.clock.monotonic());
+    r.moveCamera(PAGE_B);
+    expect(r.touch('move', 1, { size: 62.5 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 90 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.palms).toEqual([['size', 1]]);
+    r.clock.advance(200);
+    expect(r.camera()).toEqual(PAGE_A);
+  });
+});
+
 describe('[GEST-1] palm shield: rule 2, pen lockout', () => {
   it('rejects touches while the pen is down', () => {
     const r = rig();
