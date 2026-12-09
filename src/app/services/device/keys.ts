@@ -346,6 +346,10 @@ export const DEVICE_KEY_SPECS = {
   'palm.fingerDrawTipShown': booleanSpec(false),
   'diagnostics.hud': booleanSpec(false),
   // endregion B12
+  // region Q1
+  // Q1: diagnostics.prediction (true; the Stroke prediction switch under the HUD switch, read only while the HUD shows)
+  'diagnostics.prediction': booleanSpec(true),
+  // endregion Q1
   // region B13
   // B13: settings / onboarding device-only state
   'appearance.theme': enumSpec(['system', 'light', 'dark'] as const, 'system'),

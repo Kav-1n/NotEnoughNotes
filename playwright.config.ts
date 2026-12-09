@@ -27,6 +27,41 @@ const base = normalizeBase(process.env.NEN_BASE);
 const baseURL = `http://localhost:${String(port)}${base}`;
 
 /**
+ * Q1 `@perf` benchmarks (`e2e/perf/**`, ADR-0007 §9) stay out of the 8 default projects (R5): every default project
+ * ignores the folder and inverts `@perf`. `perf-chromium` and `perf-webkit` exist only when `NEN_PERF=1`, which
+ * `npm run bench` (`scripts/bench.ts`) sets, so `npm run e2e` and CI never list them. The perf projects match only
+ * `*.perf.spec.ts`, so the folder's helpers are never loaded as test files, and record no Playwright trace, which
+ * would add its own work to every timed frame.
+ */
+const PERF_SPECS = '**/perf/**';
+const PERF_TESTS = '**/perf/**/*.perf.spec.ts';
+const PERF_USE = {
+  viewport: { width: 1180, height: 820 },
+  deviceScaleFactor: 2,
+  hasTouch: true,
+  trace: 'off',
+} as const;
+const perfProjects =
+  process.env.NEN_PERF === '1'
+    ? [
+        {
+          name: 'perf-chromium',
+          testMatch: PERF_TESTS,
+          grep: /@perf/,
+          timeout: 900_000,
+          use: { browserName: 'chromium' as const, ...PERF_USE },
+        },
+        {
+          name: 'perf-webkit',
+          testMatch: PERF_TESTS,
+          grep: /@perf/,
+          timeout: 900_000,
+          use: { browserName: 'webkit' as const, ...PERF_USE },
+        },
+      ]
+    : [];
+
+/**
  * Playwright configuration implementing the exact 8 projects from ADR-0007 §5.
  */
 export default defineConfig({
@@ -65,7 +100,8 @@ export default defineConfig({
     // Full-suite touch projects (DPR 2, hasTouch: true; skip @desktop-only tests)
     {
       name: 'webkit-landscape',
-      grepInvert: /@desktop/,
+      testIgnore: PERF_SPECS,
+      grepInvert: /@desktop|@perf/,
       use: {
         browserName: 'webkit',
         viewport: { width: 1180, height: 820 },
@@ -75,7 +111,8 @@ export default defineConfig({
     },
     {
       name: 'webkit-portrait',
-      grepInvert: /@desktop/,
+      testIgnore: PERF_SPECS,
+      grepInvert: /@desktop|@perf/,
       use: {
         browserName: 'webkit',
         viewport: { width: 820, height: 1180 },
@@ -85,7 +122,8 @@ export default defineConfig({
     },
     {
       name: 'chromium-landscape',
-      grepInvert: /@desktop/,
+      testIgnore: PERF_SPECS,
+      grepInvert: /@desktop|@perf/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1180, height: 820 },
@@ -97,7 +135,9 @@ export default defineConfig({
     // @layout responsive matrix projects (DPR 2, hasTouch: true)
     {
       name: 'webkit-pro13',
+      testIgnore: PERF_SPECS,
       grep: /@layout/,
+      grepInvert: /@perf/,
       use: {
         browserName: 'webkit',
         viewport: { width: 1366, height: 1024 },
@@ -107,7 +147,9 @@ export default defineConfig({
     },
     {
       name: 'webkit-1024',
+      testIgnore: PERF_SPECS,
       grep: /@layout/,
+      grepInvert: /@perf/,
       use: {
         browserName: 'webkit',
         viewport: { width: 1024, height: 768 },
@@ -117,7 +159,9 @@ export default defineConfig({
     },
     {
       name: 'webkit-split',
+      testIgnore: PERF_SPECS,
       grep: /@layout/,
+      grepInvert: /@perf/,
       use: {
         browserName: 'webkit',
         viewport: { width: 507, height: 1180 },
@@ -127,7 +171,9 @@ export default defineConfig({
     },
     {
       name: 'webkit-slim',
+      testIgnore: PERF_SPECS,
       grep: /@layout/,
+      grepInvert: /@perf/,
       use: {
         browserName: 'webkit',
         viewport: { width: 320, height: 800 },
@@ -139,7 +185,9 @@ export default defineConfig({
     // @desktop pointer/keyboard project (1440x900, no touch, DPR 1)
     {
       name: 'chromium-desktop',
+      testIgnore: PERF_SPECS,
       grep: /@desktop/,
+      grepInvert: /@perf/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1440, height: 900 },
@@ -147,5 +195,8 @@ export default defineConfig({
         hasTouch: false,
       },
     },
+
+    // Q1 @perf benchmarks, only with NEN_PERF=1 (see PERF_SPECS above)
+    ...perfProjects,
   ],
 });

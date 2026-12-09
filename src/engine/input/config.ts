@@ -85,8 +85,11 @@ export const INPUT_CONFIG = Object.freeze({
   webHapticPulseMs: entry(120),
 
   // --- Prediction (ADR-0002 §6); no ranges documented. ---
-  /** Source: ADR-0002 §6 (predicted tail capped at 2 samples). */
-  predictionMaxSamples: entry(2),
+  /**
+   * Source: ADR-0002 §6 (predicted tail capped at 2 samples). Q1 widens the range to 0–2 (default unchanged) so the
+   * diagnostics HUD can A/B the horizon on a real iPad (`?hud=1&predict=0|1|2`, Settings › Stroke prediction; R4a).
+   */
+  predictionMaxSamples: entry(2, 0, 2),
   /** Source: ADR-0002 §6 (predicted tail capped at 16 ms). */
   predictionMaxMs: entry(16),
 });
@@ -129,4 +132,18 @@ export function resolveInputConfig(
     out[name] = clampConfig(name, overrides[name]);
   }
   return Object.freeze(out);
+}
+
+/**
+ * The router's config: the device's palm thresholds plus the diagnostics HUD's `predictionMaxSamples` override (Q1,
+ * R7), clamped like every other entry. `null` (no override, which is always the case while the HUD is hidden) gives
+ * exactly `resolveInputConfig(palm)`.
+ */
+export function resolveRouterConfig(
+  palm: Partial<Record<InputConfigName, number>>,
+  predictionOverride: number | null,
+): Readonly<Record<InputConfigName, number>> {
+  return resolveInputConfig(
+    predictionOverride === null ? palm : { ...palm, predictionMaxSamples: predictionOverride },
+  );
 }

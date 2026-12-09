@@ -144,6 +144,10 @@ export interface TestDeviceSettingValueMap {
   readonly 'palm.fingerDrawTipShown': boolean;
   readonly 'diagnostics.hud': boolean;
   // endregion B12
+  // region Q1
+  // Q1: diagnostics.prediction (true)
+  readonly 'diagnostics.prediction': boolean;
+  // endregion Q1
   // region B13
   // B13: settings / onboarding device-only state
   readonly 'appearance.theme': 'system' | 'light' | 'dark';
@@ -485,6 +489,10 @@ const TEST_DEVICE_RULES: {
   'palm.fingerDrawTipShown': testBoolRule(false),
   'diagnostics.hud': testBoolRule(false),
   // endregion B12
+  // region Q1
+  // Q1: diagnostics.prediction (true)
+  'diagnostics.prediction': testBoolRule(true),
+  // endregion Q1
   // region B14
   'pwa.installDismissed': testBoolRule(false),
   'pwa.installRemindAfter': {
