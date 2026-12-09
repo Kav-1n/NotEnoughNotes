@@ -189,12 +189,73 @@ All 8 device-pixel crops (252×88 device px upscaled 4× nearest-neighbour to 10
 - `before-dark-portrait.png` vs `after-dark-portrait.png`: Before shows blurred stroke edges and a visibly smeared
   horizontal ruled line across 3–4 device pixels; after shows sharp stroke contours and a clean, crisp ruled line.
 
+## O1 test race fix (commit `28bfa3d`)
+
+Investigation (`o1.md`, at
+`/home/kav1nraavii/.gemini/antigravity-cli/brain/d4b39bf1-080e-441f-a295-8f5722781a55/scratch/dotted/o1.md`) showed that
+the review F1 / O1 polyline commits were caused by the 450 ms wall-clock **draw-and-hold shape snap**
+firing while `page.screenshot({ clip })` ran between the last `pointermove` and `pointerup`, not by timestamps or
+`MIN_DT_MS`. Changes (test and note only; no `src/` edit):
+
+- `e2e/hf2-ink-sharpness.spec.ts`:
+  - Call `services.prefs.accessor.setGesture('snap.enabled', false)` (`disablePenSnap`) before every pen stroke.
+  - Turn off the highlighter's `"Hold to snap straight line"` switch (`disableHighlighterStraight`) before the
+    highlighter stroke (the highlighter ignores `snap.enabled`).
+  - Guard every `measureWetVsCommitted` stroke by comparing `__nen.editor.snapshot('gesture').seq` before `pointerdown`
+    and after `pointerup`; any change fails with `draw-and-hold snap fired (<kind>, gap=<ms>)`.
+  - Record the `performance.now()` gap between the last `pointermove` and `pointerup` via `testInfo.annotations` and
+    failure messages.
+
+### Fail-first proofs (`/tmp/hf2-o1-proofs`, `chromium-landscape`, `--workers=1`, deleted afterwards)
+
+- **(a) `a4ee9c6` spec + forced 600 ms wait before `pointerup`**: 2 failed / 2:
+  - Test 1 (`e2e/hf2-ink-sharpness.spec.ts:499`): `Non-grid zoom wet-vs-committed ink match: 31.82%` over 3677 ink
+    pixels (expected `>= 95%`).
+  - Test 2 (`e2e/hf2-ink-sharpness.spec.ts:547`): `Pen wet-vs-committed ink match: 43.53% over 4273 ink pixels`
+    (expected `>= 95%`).
+- **(b) Updated spec + forced 600 ms wait**: 2 passed / 2 (9.8 s; snap disabled for both pen and highlighter).
+- **(c) Updated spec + forced 600 ms wait + steps 1–2 removed**: 2 failed / 2 at the new guard
+  (`e2e/hf2-ink-sharpness.spec.ts:479`):
+  - Test 1: `Error: draw-and-hold snap fired (holdShape, gap=741.6 ms)` (expected `0`, received `1`).
+  - Test 2: `Error: draw-and-hold snap fired (holdShape, gap=775.0 ms)` (expected `0`, received `1`).
+
+### Checks and Queued CI Run
+
+- `check-changed.sh -b a4ee9c6`: **PASS** (Prettier, ESLint `--cache`, all 4 `tsc` projects, `vitest related`).
+- **Queued CI ticket**: `140` (port 5956, commit `28bfa3d`), log
+  `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/ipad-hotfix2-20261209-181840.log`:
+  - `chromium-landscape` + `webkit-landscape` (`--repeat-each=3`): **12 passed, 0 failed** (28.1 s).
+  - `webkit-portrait` (`--repeat-each=10`): **20 passed, 0 failed** (49.8 s) — **10 of 10 runs passed**.
+  - **Total**: **32 passed, 0 failed**.
+- `git merge-tree --write-tree` against `refs/heads/Kav-1n/train-12` and `refs/heads/Kav-1n/release-hf2`: both
+  **CLEAN**.
+
+### Audit of other E2E specs (read-only, list only)
+
+Checked all other `e2e/*.spec.ts` files for held pen contacts across a screenshot or `>= 100 ms` await that compare
+wet vs committed ink or check stroke shape:
+
+1. `e2e/b3x-ink-extras.spec.ts:315-368` (Pencil `wet=committed`): holds Pencil down across 2 rAFs + `probe()` loop
+   inside one `page.evaluate` (~32 ms, no screenshot), then compares wet vs committed pixels. **Snap can fire** if the
+   main thread stalls `>= 450 ms` (`snap.enabled` is not disabled), though low risk in normal runs.
+2. `e2e/editor-lifecycle.spec.ts:210-237` (`penDownAndMove` → `purgeFromSibling` → `penUp`): holds pen down across a
+   sibling-tab purge (`>= 100 ms`). **Snap can fire** if purge takes `>= 450 ms`, but harmless because the test checks
+   op IDs after unmount, not wet-vs-committed ink or shape.
+3. `e2e/q3-faults.spec.ts:241-250` (`holdPen` / `liftPen`): holds pen down across fault-injection awaits. **Snap can
+   fire** if held `>= 450 ms` before reload, but the test checks stroke persistence, not wet-vs-committed ink or shape.
+4. `e2e/b3x-ink-extras.spec.ts:883-940` (ZoomBox deferred overview redraw): `pointerdown` with no moves, 300 ms wait,
+   `pointerup`. **Snap cannot fire** (no `pointermove` > 4 pt, and checks overview deferral only).
+5. `e2e/b13/onboarding.spec.ts:437-473`: `pointerdown` on `documentElement` with no moves, `>= 1000 ms` wait. **Snap
+   cannot fire** (no moves, not on `.viewport`, checks toast suppression only).
+
 ## Open Issues and Follow-ups
 
 - **F6 (audio replay snap)**: `src/features/audio/replay.ts:551,576-618` still uses unsnapped page origin; follow-up to
   apply `pageSnapOffsetPx` so audio replay strokes align 1:1 with snapped tiles.
-- **O1 (fast synthetic input polyline on commit)**: Pre-existing behaviour with sub-ms synthetic sample gaps
-  (`src/ink/stabilizer.ts:83` lead); out of scope for HF2.
+- **O1 (draw-and-hold snap firing on hold/pause)**: Root cause identified as the 450 ms wall-clock draw-and-hold shape
+  snap (`src/engine/tools/drawHold.ts:436-531`, `src/engine/tools/pen.ts:222-251`), not timestamps or `MIN_DT_MS` (see
+  `/home/kav1nraavii/.gemini/antigravity-cli/brain/d4b39bf1-080e-441f-a295-8f5722781a55/scratch/dotted/o1.md`). Fixed
+  in the HF2 spec above; product options (gating/delay/cue) wait on Kavin.
 - **O2 (highlighter on dark paper colour shift on lift)**: Pre-existing wet-layer `screen` compositing without a paper
   backdrop (`src/engine/wet/wetLayer.ts:137-142`); out of scope for HF2.
 - The "dotted" stroke issue at light pressure remains out of scope awaiting Kavin's ink trace.
