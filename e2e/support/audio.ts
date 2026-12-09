@@ -403,6 +403,10 @@ export async function startToolbarRecording(page: Page): Promise<void> {
     await recBtn.click();
     return;
   }
+  // Ru3: wait for a narrow-only toolbar row before opening More options (the wide layout also renders More)
+  await page
+    .locator('[data-toolbar-row^="compact-"], [data-toolbar-row^="medium-"]')
+    .waitFor({ state: 'visible', timeout: 5000 });
   const moreBtn = page.getByRole('button', { name: 'More options', exact: true }).first();
   await moreBtn.waitFor({ state: 'visible', timeout: 5000 });
   await moreBtn.click();

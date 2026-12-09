@@ -355,7 +355,7 @@ export async function compose(input: ComposeInput): Promise<Composition> {
     ids: services.ids,
     announce,
     showToast,
-    requestBlob: createLateRequestBlob(() => services.sync),
+    requestBlob,
   });
   servicesRuntime.setAudio(audio);
   let pillFillRegistered = false;
