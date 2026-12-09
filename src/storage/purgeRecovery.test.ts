@@ -780,35 +780,114 @@ describe("a purged page's own work survives its notebook's purge (Q3 fix round 1
   /**
    * Q3-F3 (review issue 3). Page pg-p of notebook X is purged while its `pg:` doc still holds unuploaded
    * strokes, as when another device deletes the page and then the notebook forever and both markers arrive in
-   * one pull. The notebook-level recovery copy leaves the validly purged page out and then purges its doc with
-   * the notebook, so the strokes are lost. Base 5e0bc0d loses them the same way.
+   * one pull. The notebook-level recovery copy left the validly purged page out and then purged its doc with
+   * the notebook, so the strokes were lost (base 5e0bc0d too). It now keeps the page, as a visible page.
    */
-  it.fails(
-    "Q3-F3: copies a purged page with unuploaded strokes into the notebook's recovery copy, as a visible page",
-    async () => {
-      const rig = createRig();
-      const inst = await rig.bootInstance('ipad-q3-f3');
-      await createNotebook(inst, 'nb-x', 'Notebook X', [
-        { id: 'pg-a', stroke: ['s-a', 11] },
-        { id: 'pg-p', stroke: ['s-p', 22] },
-      ]);
-      rig.clock.advance(50);
-      await purgePageInNotebook(inst, 'nb-x', 'pg-p');
-      rig.clock.advance(50);
-      await purgeNotebookInLib(inst, 'nb-x');
+  it("Q3-F3: copies a purged page with unuploaded strokes into the notebook's recovery copy, as a visible page", async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-q3-f3');
+    await createNotebook(inst, 'nb-x', 'Notebook X', [
+      { id: 'pg-a', stroke: ['s-a', 11] },
+      { id: 'pg-p', stroke: ['s-p', 22] },
+    ]);
+    rig.clock.advance(50);
+    await purgePageInNotebook(inst, 'nb-x', 'pg-p');
+    rig.clock.advance(50);
+    await purgeNotebookInLib(inst, 'nb-x');
 
-      const res = await sweep(rig, inst);
+    const res = await sweep(rig, inst);
 
-      expect(res.purged).toEqual(['nb-x']);
-      expect(res.recovered).toHaveLength(1);
-      const copyId = res.recovered[0] ?? 'missing';
-      expect((await libEntry(inst, copyId))?.pageCount).toBe(2);
-      const pages = await notebookPages(inst, copyId);
-      expect(pages.visible).toHaveLength(2);
-      expect(pages.all).toEqual(pages.visible);
-      expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[11]], [[22]]]);
-    },
-  );
+    expect(res.purged).toEqual(['nb-x']);
+    expect(res.recovered).toHaveLength(1);
+    const copyId = res.recovered[0] ?? 'missing';
+    expect((await libEntry(inst, copyId))?.pageCount).toBe(2);
+    const pages = await notebookPages(inst, copyId);
+    expect(pages.visible).toHaveLength(2);
+    expect(pages.all).toEqual(pages.visible);
+    expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[11]], [[22]]]);
+    expect(await storedDocIds(inst.store)).toEqual(
+      [notebookDocId(copyId), ...pages.all.map((id) => pageDocId(id))].sort(),
+    );
+  });
+
+  it('leaves a purged page with nothing unuploaded and nothing later than its own marker out of the copy', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-q3-f3-out');
+    await purgedNotebookWithUploadedPurgedPage(rig, inst);
+
+    const res = await sweep(rig, inst);
+
+    const copyId = res.recovered[0] ?? 'missing';
+    expect(res.recovered).toHaveLength(1);
+    const strokes = strokeSets(await copyContent(inst, copyId)).flat(2);
+    expect(strokes).toContain(11);
+    expect(strokes).not.toContain(22);
+    expect(await storedDocIds(inst.store)).not.toContain(pageDocId('pg-p'));
+  });
+
+  it("makes a copy for a purged page whose uploaded work is later than its own marker, though older than the notebook's", async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-q3-f3-later');
+    await createNotebook(inst, 'nb-x', 'Notebook X', [
+      { id: 'pg-a', stroke: ['s-a', 11] },
+      { id: 'pg-p', stroke: ['s-p', 22] },
+    ]);
+    rig.clock.advance(50);
+    await purgePageInNotebook(inst, 'nb-x', 'pg-p');
+    rig.clock.advance(50);
+    // Written after the page's marker (another device's offline stroke would arrive the same way).
+    await addStroke(inst, 'pg-p', 's-p2', 23);
+    await markUploaded(inst.store, [notebookDocId('nb-x'), pageDocId('pg-a'), pageDocId('pg-p')]);
+    rig.clock.advance(50);
+    await purgeNotebookInLib(inst, 'nb-x');
+
+    const res = await sweep(rig, inst);
+
+    expect(res.purged).toEqual(['nb-x']);
+    expect(res.recovered).toHaveLength(1);
+    const copyId = res.recovered[0] ?? 'missing';
+    const pages = await notebookPages(inst, copyId);
+    expect(pages.visible).toHaveLength(2);
+    expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[11]], [[22], [23]]]);
+  });
+
+  it('finishes an interrupted copy with the purged page it chose, even when that page was uploaded in between', async () => {
+    const rig = createRig();
+    const first = await rig.bootInstance('ipad-q3-f3-resume');
+    await createNotebook(first, 'nb-x', 'Notebook X', [
+      { id: 'pg-a', stroke: ['s-a', 11] },
+      { id: 'pg-p', stroke: ['s-p', 22] },
+    ]);
+    rig.clock.advance(50);
+    await purgePageInNotebook(first, 'nb-x', 'pg-p');
+    rig.clock.advance(50);
+    await purgeNotebookInLib(first, 'nb-x');
+    const crashing = crashBeforeLibEntry(first.docStore, notebookDocId('nb-x'));
+    await expect(
+      rig.drive(
+        reconcilePurges(
+          { ...depsOf(first, rig.scheduler), docStore: crashing.docStore },
+          { recoveredTitle: RECOVERED },
+        ),
+      ),
+    ).rejects.toBeInstanceOf(SimulatedCrash);
+    const copyId = (crashing.openedCopies[0] ?? 'nb:missing').slice('nb:'.length);
+    first.closeInstance();
+
+    const second = await rig.bootInstance('ipad-q3-f3-resume');
+    // pg-p's work now counts as uploaded and is older than its marker: only the intent keeps it.
+    await markUploaded(second.store, [notebookDocId('nb-x'), pageDocId('pg-a'), pageDocId('pg-p')]);
+    const res = await sweep(rig, second);
+
+    expect(res.recovered).toEqual([copyId]);
+    expect(res.purged).toEqual(['nb-x']);
+    const pages = await notebookPages(second, copyId);
+    expect(pages.visible).toHaveLength(2);
+    expect(strokeSets(await copyContent(second, copyId))).toEqual([[[11]], [[22]]]);
+    expect(await storedDocIds(second.store)).toEqual(
+      [notebookDocId(copyId), ...pages.all.map((id) => pageDocId(id))].sort(),
+    );
+  });
 });
 
 describe('data-loss findings of Q3 fix round 1 (R5)', () => {

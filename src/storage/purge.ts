@@ -281,6 +281,12 @@ interface RecoveryCopyResume {
    * never paired this way.
    */
   readonly pairOrphanPages?: boolean;
+  /**
+   * Validly purged pages of the source that a notebook-level copy keeps as visible pages (Q3 fix round 1,
+   * ruling 3; D8): their own `pg:` doc holds unuploaded work or work later than their own purge marker, or an
+   * interrupted attempt of this copy already chose them. Every other validly purged page stays out.
+   */
+  readonly keepPurgedPageIds?: ReadonlySet<string>;
 }
 
 function isPurgeRecoveryIntent(raw: unknown): raw is PurgeRecoveryIntent {
@@ -797,7 +803,12 @@ async function writeCopiedNotebookDoc(
   newNotebookId: string,
   pageIdPairs: readonly PageIdPair[],
   model: ModelContext,
-  options: { readonly clearPageTrash: boolean; readonly origin: WriteOrigin },
+  options: {
+    readonly clearPageTrash: boolean;
+    /** Old page ids whose trash and purge markers the copy clears even when `clearPageTrash` is off. */
+    readonly clearTrashOf?: ReadonlySet<string>;
+    readonly origin: WriteOrigin;
+  },
 ): Promise<void> {
   const newNbDocId = notebookDocId(newNotebookId);
   const newNbDoc = await docStore.open(newNbDocId);
@@ -821,8 +832,9 @@ async function writeCopiedNotebookDoc(
         if (rawPage instanceof Y.Map) {
           const clonedPage = deepCloneYValue(rawPage) as Y.Map<unknown>;
           dstPages.set(newPageId, clonedPage);
-          if (options.clearPageTrash) {
-            // Recovering specific purged/trashed pages into a live notebook: clear trash/purge markers.
+          if (options.clearPageTrash || options.clearTrashOf?.has(oldPageId) === true) {
+            // Recovering specific purged/trashed pages, or a purged page whose own work a notebook copy
+            // keeps (ruling 3), into a live notebook: clear trash/purge markers.
             clonedPage.delete('deletedAt');
             clonedPage.delete('purgedAt');
             clonedPage.delete('purgeOf');
@@ -951,10 +963,13 @@ async function copyNotebookWithNewIdsInternal(
     const sourceNbAcc = notebookOf(sourceNbScratch, model);
     const sourcePagesMap = sourceNbScratch.getMap<unknown>('pages');
     const explicitFilter = options.pageIds !== undefined ? new Set(options.pageIds) : null;
+    const keepPurged = resume.keepPurgedPageIds ?? new Set<string>();
+    // Validly purged pages this notebook-level copy restores as visible pages (ruling 3).
+    const restoredPurged = new Set<string>();
 
     const orderedPages = sourceNbAcc.pages.list({
       includeTrashed: true,
-      includePurged: explicitFilter !== null,
+      includePurged: explicitFilter !== null || keepPurged.size > 0,
     });
 
     for (const p of orderedPages) {
@@ -963,7 +978,10 @@ async function copyNotebookWithNewIdsInternal(
           continue;
         }
       } else if (isPurgeValid(p)) {
-        continue;
+        if (!keepPurged.has(p.id)) {
+          continue;
+        }
+        restoredPurged.add(p.id);
       }
       if (sourcePagesMap.get(p.id) instanceof Y.Map) {
         pageIdPairs.push({
@@ -1035,6 +1053,7 @@ async function copyNotebookWithNewIdsInternal(
     // Step 2: write `nb:<newNotebookId>` SECOND (re-keying pages, keeping `recordingId`s and unknown fields).
     await writeCopiedNotebookDoc(docStore, sourceNbScratch, newNotebookId, pageIdPairs, model, {
       clearPageTrash: explicitFilter !== null,
+      clearTrashOf: restoredPurged,
       origin,
     });
   } finally {
@@ -1275,6 +1294,41 @@ async function hasUnuploadedOrLaterLocalChanges(
   return false;
 }
 
+/**
+ * Q3 fix round 1, ruling 3 (D8; review issue 3, finding Q3-F3): the validly purged pages of a swept notebook
+ * whose own `pg:` doc holds work this device must keep, judged against the page's own purge marker, as the
+ * page path judges them: unuploaded ops, or a `lastLocalAt` later than the page's `deletedAt`. Reads only the
+ * notebook summary the sweep already decoded and, per purged page with a stored doc, its sync record and ops.
+ */
+async function purgedPagesWithLocalWork(
+  deps: PurgeDeps,
+  sweepIndex: SweepIndex,
+  nbDocId: `nb:${string}`,
+  docIds: readonly DocId[],
+): Promise<Set<string>> {
+  const keep = new Set<string>();
+  if (!sweepIndex.nbSummaries.has(nbDocId) && !(await docHasStoredData(deps.store, nbDocId))) {
+    return keep;
+  }
+  const owned = new Set<string>(docIds);
+  const { pages } = await getNbSummary(deps, sweepIndex, nbDocId, true);
+  for (const page of pages) {
+    if (!isPurgeValid(page) || page.deletedAt === undefined) {
+      continue;
+    }
+    const pgDocId = pageDocId(page.id);
+    if (!owned.has(pgDocId) || !(await docHasStoredData(deps.store, pgDocId))) {
+      continue;
+    }
+    if (
+      await hasUnuploadedOrLaterLocalChanges(deps.store, deps.docStore, [pgDocId], page.deletedAt)
+    ) {
+      keep.add(page.id);
+    }
+  }
+  return keep;
+}
+
 function hasNewerOpsThanRecovery(
   currentMaxOpByDoc: ReadonlyMap<string, number>,
   recoveryMeta: PurgeRecoveryMetaEntry,
@@ -1499,13 +1553,19 @@ export async function reconcilePurges(
       }
 
       const preWatermarks = await snapshotNewestOpKeys(store, docIds);
-      const changedHere = await hasUnuploadedOrLaterLocalChanges(
-        store,
-        docStore,
-        docIds,
-        deletedAt,
-      );
+      // Ruling 3 (D8): a validly purged page's own work is judged against its own marker, and makes a copy
+      // even when it is older than the notebook's marker.
+      const keepPurgedPageIds = await purgedPagesWithLocalWork(deps, sweepIndex, nbDocId, docIds);
+      const changedHere =
+        keepPurgedPageIds.size > 0 ||
+        (await hasUnuploadedOrLaterLocalChanges(store, docStore, docIds, deletedAt));
       const pendingIntent = await settleRecoveryIntent(nbEntry.id);
+      if (pendingIntent !== undefined && resumesPurge(pendingIntent, deletedAt)) {
+        // A resumed copy keeps the purged pages its interrupted attempt chose, even if uploaded since.
+        for (const oldPageId of Object.keys(pendingIntent.pageIds)) {
+          keepPurgedPageIds.add(oldPageId);
+        }
+      }
       // Ruling 2: only this device's own recovery record can make its copy unnecessary. A copy
       // another device made (its `recoveredFrom` in the synced `lib`) never holds this device's
       // later changes, so it never suppresses this device's copy; two copies beat a loss.
@@ -1532,6 +1592,7 @@ export async function reconcilePurges(
             reuse: pendingIntent,
             forDeletedAt: deletedAt,
             pairOrphanPages: options.scanOrphanPages === true,
+            keepPurgedPageIds,
           },
         );
         cachedRecoveryMap = null;
