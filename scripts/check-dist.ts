@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extractPrecacheUrlsFromSw } from './check-bundle.ts';
-import { CSP_POLICY, formatHeadersFile } from './csp.ts';
+import { CSP_POLICY, formatHeadersFile, HTTP_SECURITY_HEADERS } from './csp.ts';
 import { SP1_DIST_MARKER } from '../src/app/sync/sp1/marker.ts'; // B11w
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +72,14 @@ export function hasNoReferrerMeta(html: string): boolean {
 }
 
 const CLIENT_SECRET_LITERAL_RE = /\bclient_?secret\b\s*["']?\s*[:=]\s*["'][^"'\r\n]{16,}["']/i;
+// region S1: more secret shapes (PRD §10: 0 bundled secrets)
+/** A Google API key: `AIza` and 35 key characters. */
+const GOOGLE_API_KEY_RE = /AIza[0-9A-Za-z_-]{35}/;
+/** A Google OAuth access token (`ya29.` and its body) or refresh token (`1//0` and its body). */
+const GOOGLE_TOKEN_RE = /\bya29\.[0-9A-Za-z_-]{20,}|\b1\/\/0[0-9A-Za-z_-]{30,}/;
+/** A PEM private key of any kind (`RSA`, `EC`, `OPENSSH`, `ENCRYPTED`, PKCS #8). */
+const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
+// endregion S1
 
 /**
  * Scans a text asset in `dist/` for forbidden test hooks and leaked OAuth/API secrets.
@@ -95,8 +103,72 @@ export function scanTextForForbiddenTokens(relPath: string, content: string): st
     // B11w: the SP1a check page is development-only (built only with VITE_NEN_SP1=1)
     errors.push(`${relPath}: contains the SP1a check page; build without VITE_NEN_SP1.`); // B11w
   } // B11w
+  // region S1
+  if (GOOGLE_API_KEY_RE.test(content)) {
+    errors.push(`${relPath}: contains a Google API key ("AIza…") (S1, PRD §10).`);
+  }
+  if (GOOGLE_TOKEN_RE.test(content)) {
+    errors.push(`${relPath}: contains a Google OAuth token ("ya29.…" or "1//0…") (S1, PRD §10).`);
+  }
+  if (PRIVATE_KEY_RE.test(content)) {
+    errors.push(`${relPath}: contains a PEM private key (S1, PRD §10).`);
+  }
+  // endregion S1
   return errors;
 }
+
+// region S1
+const SCRIPT_ELEMENT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const SCRIPT_SRC_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
+const START_TAG_RE = /<[a-z][\w:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+/** An inline event handler attribute (`onerror=`, `onload =`) outside any quoted attribute value. */
+const EVENT_HANDLER_ATTR_RE = /\son[a-z]+\s*=/i;
+/** A `javascript:` URL in a URL-bearing attribute (any case, leading spaces allowed). */
+const SCRIPT_URL_ATTR_RE =
+  /\s(?:href|src|action|formaction|xlink:href|data)\s*=\s*["']?\s*(?:javascript|vbscript):/i;
+
+/** `tag` with every quoted attribute value blanked, so text inside values cannot look like an attribute. */
+function withoutAttributeValues(tag: string): string {
+  return tag.replace(/"[^"]*"|'[^']*'/g, '""');
+}
+
+/**
+ * S1 (PRD §10, ADR-0002 §10): an HTML file in `dist/` runs no inline script. Every `<script>` loads a same-origin file
+ * (`src` root-relative or relative, no `//host` or scheme) and has no body; no start tag carries an inline event
+ * handler (`onload=`) or a `javascript:` / `vbscript:` URL. The meta CSP would block them anyway; this keeps the
+ * shipped markup from depending on that.
+ */
+export function findInlineScriptProblems(relPath: string, html: string): string[] {
+  const errors: string[] = [];
+  for (const match of html.matchAll(SCRIPT_ELEMENT_RE)) {
+    const attrs = match[1] ?? '';
+    const body = match[2] ?? '';
+    const src = SCRIPT_SRC_RE.exec(attrs);
+    const url = (src?.[1] ?? src?.[2] ?? src?.[3] ?? '').trim();
+    if (src === null || url === '') {
+      errors.push(`${relPath}: inline <script> (no src), which the CSP forbids (S1, PRD §10).`);
+      continue;
+    }
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) {
+      errors.push(`${relPath}: <script src="${url}"> is not a same-origin file (S1, PRD §10).`);
+    }
+    if (body.trim() !== '') {
+      errors.push(`${relPath}: <script> with an inline body (S1, PRD §10).`);
+    }
+  }
+  for (const match of html.matchAll(START_TAG_RE)) {
+    const tag = match[0];
+    const bare = withoutAttributeValues(tag);
+    if (EVENT_HANDLER_ATTR_RE.test(bare)) {
+      errors.push(`${relPath}: inline event handler in ${tag.slice(0, 80)} (S1, PRD §10).`);
+    }
+    if (SCRIPT_URL_ATTR_RE.test(tag)) {
+      errors.push(`${relPath}: script URL in ${tag.slice(0, 80)} (S1, PRD §10).`);
+    }
+  }
+  return errors;
+}
+// endregion S1
 
 interface ManifestIconEntry {
   readonly src?: unknown;
@@ -220,6 +292,8 @@ const EXPORT_WORKER_RE = /^assets\/export-[\w-]+\.m?js$/;
 const EXPORT_WORKER_URL_RE =
   /new Worker\(\s*new URL\(\s*['"`](?:[^'"`]*\/)?(export-[\w-]+\.m?js)['"`]/g;
 const JS_CHUNK_RE = /^assets\/[^/]+\.m?js$/;
+/** S1: any script file anywhere in `dist/`. */
+const SCRIPT_FILE_RE = /\.(?:m?js|cjs)$/i;
 const FONT_CHUNK_RE =
   /^assets\/(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/;
 /** The export's inline font chunks: Inter, JetBrains Mono and Newsreader in four cuts, Patrick Hand in one. */
@@ -260,6 +334,8 @@ export function unguardedStringEval(source: string): string[] {
  * B7 `[PDF-1]` (ambiguity 53): the header CSP's `script-src` has no `'unsafe-eval'`, so the built pdf.js and PDF
  * chunks, the export worker chunk and the inline font chunks must never evaluate strings. A chunk that is missing (or
  * renamed, so it would pass unscanned) fails too: the pdf.js worker and main builds, one export worker, 13 fonts.
+ * S1 (PRD §10: 0 `eval` / `new Function`): every other script in `dist/` is scanned the same way (app and worker
+ * chunks, `sw.js`, the Workbox runtime, `theme-hint.js`).
  */
 export function auditStringEval(
   allFiles: readonly string[],
@@ -317,6 +393,17 @@ export function auditStringEval(
       'Missing the pdf.js main build (a pdf chunk with "GlobalWorkerOptions.workerSrc") in dist/ (B7).',
     );
   }
+  // region S1
+  const scanned = new Set([...pdf, ...exportWorker, ...fonts]);
+  for (const relPath of allFiles) {
+    if (scanned.has(relPath) || !SCRIPT_FILE_RE.test(relPath)) continue;
+    for (const site of unguardedStringEval(source(relPath))) {
+      errors.push(
+        `${relPath}: evaluates a string (eval or Function), which the CSP blocks (S1, PRD §10): …${site}…`,
+      );
+    }
+  }
+  // endregion S1
   return errors;
 }
 // endregion B7
@@ -353,6 +440,18 @@ export function validateHeadersFile(
   if (!/^\s*Referrer-Policy: no-referrer\s*$/m.test(content)) {
     errors.push('_headers: missing "Referrer-Policy: no-referrer".');
   }
+  // region S1: the `/*` block carries every H1 security header (COOP included, R2).
+  const globalBlock = (content.split(/\n[ \t]*\n/)[0] ?? '').split('\n');
+  if (globalBlock[0]?.trim() !== '/*') {
+    errors.push('_headers: the first block must apply to "/*" (S1, H1).');
+  }
+  for (const header of HTTP_SECURITY_HEADERS) {
+    if (!globalBlock.some((line) => line.trim() === header)) {
+      const name = header.slice(0, header.indexOf(':'));
+      errors.push(`_headers: the "/*" block lacks the exact "${name}" header (S1, H1).`);
+    }
+  }
+  // endregion S1
   if (precacheUrls.some((u) => /(?:^|\/)_headers(?:\?|$)/.test(u))) {
     errors.push('sw.js: "_headers" must never be precached.');
   }
@@ -442,6 +541,17 @@ export function auditDistDirectory(
       );
     }
 
+    // region S1
+    if (/^\.env(?:\.|$)/i.test(baseName)) {
+      errors.push(`${relPath}: environment file must never ship in dist/ (S1, PRD §10).`);
+    }
+    if (relPath.endsWith('.map')) {
+      errors.push(
+        `${relPath}: source map in dist/; vite.config.ts builds without source maps (S1, PRD §10).`,
+      );
+    }
+    // endregion S1
+
     if (relPath.endsWith('.map')) {
       const rawMap = fs.readFileSync(fullPath, 'utf-8');
       try {
@@ -463,6 +573,7 @@ export function auditDistDirectory(
 
       if (ext === '.html') {
         htmlFilesChecked.push(relPath);
+        errors.push(...findInlineScriptProblems(relPath, text)); // S1
         const cspMetas = extractCspMetaContents(text);
         if (cspMetas.length === 0) {
           errors.push(`${relPath}: missing <meta http-equiv="Content-Security-Policy"> tag.`);
