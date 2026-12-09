@@ -395,6 +395,10 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
   });
 });
 
+// Mirrors TIP_QUIET_MS in src/app/onboarding/tips.ts (T11c; tips.test.ts pins its value): a tip shows only once the
+// live region has been quiet this long, so each check that no tip shows waits that long plus a second.
+const TIP_QUIET_MS = 1_500;
+
 test.describe('[ONB-2] Contextual one-time tips', () => {
   test('[ONB-2] shows once on trigger, never on second trigger, never while pen contact is held, and never with tips off (Ruling 8)', async ({
     page,
@@ -410,7 +414,7 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
     await page.reload();
     await waitForAppReady(page);
     await page.keyboard.press('k');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(TIP_QUIET_MS + 1_000);
     await expect(toast).toBeHidden();
   });
 
@@ -444,7 +448,7 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
       );
     });
     await page.keyboard.press('k');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(TIP_QUIET_MS + 1_000);
     await expect(page.getByTestId('nen-toast-pill')).toBeHidden();
 
     // Release pen contact -> tip now shows after 150 ms quiet window
@@ -486,7 +490,7 @@ test.describe('[ONB-2] Contextual one-time tips', () => {
     await page.reload();
     await waitForAppReady(page);
     await page.keyboard.press('k');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(TIP_QUIET_MS + 1_000);
     await expect(page.getByTestId('nen-toast-pill')).toBeHidden();
   });
 });
