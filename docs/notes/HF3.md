@@ -332,8 +332,8 @@ spec is kept for re-takes at
 ## Copy round (2026-12-09)
 
 Kavin approved both items on 2026-12-09 at 21:11 UTC, through Elilarasi: "pulse OK, the ring stays as shown" and
-"title and hint OK". This round puts the approved Exercise 4 copy in the app. HF3 ships with HF4a and HF4b at about
-04:00 UTC.
+"title and hint OK". This round puts the approved Exercise 4 copy in the app. HF3 ships in the first hotfix release
+after HF2 (branch `Kav-1n/release-hf4`); HF4a follows in a later one.
 
 ### What changed
 
