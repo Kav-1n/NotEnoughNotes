@@ -28,7 +28,8 @@
     "icons": "node scripts/icons.ts",
     "fetch:models": "node scripts/fetch-models.ts",
     "gen:licenses": "node scripts/gen-licenses.ts",
-    "ci": "node scripts/ci.ts"
+    "ci": "node scripts/ci.ts",
+    "bench": "node scripts/bench.ts"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "2.11.1",
