@@ -195,11 +195,14 @@ export function ElementsPopover({
     readonly left: number;
     readonly top: number;
     readonly portalTarget: HTMLElement | null;
+    readonly triggerEl: HTMLElement | null;
   } | null>(null);
   const menuFloatRef = useRef<HTMLDivElement>(null);
   const [draftName, setDraftName] = useState('');
   const [prevRenamingId, setPrevRenamingId] = useState<string | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameHandledRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const themeMode = useThemeMode();
 
   if (prevRenamingId !== ui.renamingId) {
@@ -225,18 +228,36 @@ export function ElementsPopover({
   }, [services.library.accessor]);
 
   // Focus inline rename input when renamingId activates (e.g. from E3 toast Rename action or card menu).
+  // RC4-1: dismiss pending B3e save toasts so they don't cover the field at 320 pt, and scroll the field into view.
   useEffect(() => {
     if (!ui.open || ui.renamingId === null) {
       return;
     }
+    renameHandledRef.current = false;
+    for (const el of services.library.accessor.elements.list()) {
+      dismissSaveToast(el.id);
+    }
+    dismissSaveToast(ui.renamingId);
     const raf = requestAnimationFrame(() => {
-      renameInputRef.current?.focus();
-      renameInputRef.current?.select();
+      const input = renameInputRef.current;
+      if (input === null) return;
+      input.focus();
+      input.select();
+      if (typeof input.scrollIntoView === 'function') {
+        input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     });
     return () => {
       cancelAnimationFrame(raf);
     };
-  }, [ui.open, ui.renamingId]);
+  }, [ui.open, ui.renamingId, services.library.accessor]);
+
+  // RC4-3: claim Escape in the app keymap while the inline rename field is open so Escape cancels
+  // only the rename instead of closing the whole popover or Sheet.
+  useEffect(() => {
+    if (!ui.open || ui.renamingId === null) return;
+    return services.keymap.registerEscapeOwner(() => true);
+  }, [ui.open, ui.renamingId, services.keymap]);
 
   const dragBackdropRef = useRef<HTMLElement | null>(null);
 
@@ -255,6 +276,53 @@ export function ElementsPopover({
       restoreDragBackdrop();
     };
   }, []);
+
+  // RC4-2: dismiss the transient card menu on viewport resize/rotation or Popover <-> Sheet switch
+  // so it never stays off-screen, detached from its trigger, or behind a newly mounted Sheet scrim.
+  const [prevCompact, setPrevCompact] = useState(compact);
+  if (prevCompact !== compact) {
+    setPrevCompact(compact);
+    if (menuState !== null) {
+      setMenuState(null);
+    }
+  }
+  useEffect(() => {
+    if (menuState === null) return;
+    const onResize = (): void => {
+      setMenuState(null);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+    };
+  }, [menuState]);
+
+  // RC4-4: close the card menu on any pointerdown outside it (including inside the popover/Sheet
+  // body or header) and return focus to its "…" trigger.
+  useEffect(() => {
+    if (menuState === null) return;
+    const onPointerDown = (ev: PointerEvent): void => {
+      const target = ev.target as Node | null;
+      if (target === null) return;
+      if (menuFloatRef.current?.contains(target)) return;
+      // Let the trigger button's own onClick toggle the menu closed without re-opening it.
+      if (menuState.triggerEl?.contains(target)) return;
+      const dialogEl = menuState.triggerEl?.closest('[role="dialog"]') ?? null;
+      const insideDialog = dialogEl?.contains(target) ?? false;
+      if (insideDialog) {
+        ev.preventDefault();
+      }
+      const trigger = menuState.triggerEl;
+      setMenuState(null);
+      if (insideDialog && trigger?.isConnected) {
+        trigger.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [menuState]);
 
   // RC3-1: measure the rendered card menu and clamp with the 20 pt edge band, flipping upward if needed.
   useLayoutEffect(() => {
@@ -321,6 +389,13 @@ export function ElementsPopover({
       colorMode: ui.colorMode,
     });
     closeElementsPopover();
+  };
+
+  const focusCardOptions = (id: string): void => {
+    const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+      `[data-element-id="${CSS.escape(id)}"] button[aria-haspopup="menu"]`,
+    );
+    btn?.focus();
   };
 
   const commitRename = (id: string): void => {
@@ -511,6 +586,7 @@ export function ElementsPopover({
       anchorRect={anchorRect}
       hand={hand}
       compact={compact}
+      width={340}
       showHeader={false}
       className={styles.popover ?? ''}
     >
@@ -558,6 +634,7 @@ export function ElementsPopover({
           />
         ) : (
           <div
+            ref={gridRef}
             className={[styles.grid, compact ? styles.gridCompact : ''].filter(Boolean).join(' ')}
             data-testid="elements-grid"
           >
@@ -600,7 +677,8 @@ export function ElementsPopover({
                           top: rect.top,
                           bottom: rect.bottom,
                         };
-                        const dialogEl = ev.currentTarget.closest<HTMLElement>('[role="dialog"]');
+                        const triggerEl = ev.currentTarget;
+                        const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
                         const portalTarget =
                           dialogEl?.getAttribute('aria-modal') === 'true' ? dialogEl : null;
                         const initial = computeCardMenuPosition(
@@ -617,6 +695,7 @@ export function ElementsPopover({
                                 left: initial.left,
                                 top: initial.top,
                                 portalTarget,
+                                triggerEl,
                               },
                         );
                       }}
@@ -634,16 +713,24 @@ export function ElementsPopover({
                           setDraftName(ev.target.value);
                         }}
                         onBlur={() => {
+                          if (renameHandledRef.current) {
+                            renameHandledRef.current = false;
+                            return;
+                          }
                           commitRename(el.id);
                         }}
                         onKeyDown={(ev: KeyboardEvent<HTMLInputElement>) => {
                           if (ev.key === 'Enter') {
                             ev.preventDefault();
+                            renameHandledRef.current = true;
                             commitRename(el.id);
+                            focusCardOptions(el.id);
                           } else if (ev.key === 'Escape') {
                             ev.preventDefault();
                             ev.stopPropagation();
+                            renameHandledRef.current = true;
                             setElementsRenamingId(null);
+                            focusCardOptions(el.id);
                           }
                         }}
                       />
