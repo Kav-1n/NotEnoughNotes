@@ -59,6 +59,39 @@ interface NenBridge {
   };
 }
 
+interface GestureSnapshotView {
+  readonly seq: number;
+  readonly last: { readonly kind: string } | null;
+}
+
+/** Copied from `e2e/hf2-ink-sharpness.spec.ts:119` (HF3): the gesture topic's sequence counter. */
+async function gestureSnapshot(page: Page): Promise<GestureSnapshotView> {
+  return page.evaluate(() => {
+    const g = globalThis as unknown as {
+      __nen?: {
+        editor?: { snapshot(topic: 'gesture'): GestureSnapshotView };
+      };
+    };
+    return g.__nen?.editor?.snapshot('gesture') ?? { seq: 0, last: null };
+  });
+}
+
+/** Copied from `e2e/hf2-ink-sharpness.spec.ts:130` (HF3): turns the draw-and-hold snap off for this page. */
+async function disablePenSnap(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      __nen?: {
+        services?: {
+          services?: {
+            prefs?: { accessor?: { setGesture(key: string, value: unknown): void } };
+          };
+        };
+      };
+    };
+    g.__nen?.services?.services?.prefs?.accessor?.setGesture('snap.enabled', false);
+  });
+}
+
 /** Copied from `e2e/gestures-keyboard.spec.ts:116` (ruling 5): returns the platform's command key. */
 async function keymapMod(page: Page): Promise<ModKey> {
   return page.evaluate(async () => {
@@ -308,6 +341,12 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
   const box = await viewport.boundingBox();
   if (!box) throw new Error('viewport missing');
 
+  // HF3 (the HF2 snap guard, from e2e/hf2-ink-sharpness.spec.ts): R1 compares wet with committed ink, and its 160 px
+  // line is still a deliberate line for the draw-and-hold snap, which fires under any stall of 450 ms or more on a
+  // loaded runner and replaces the stroke between the wet and the committed probes. Snap is not under test here.
+  await disablePenSnap(page);
+  const gestureBeforeR1 = await gestureSnapshot(page);
+
   // R1 (Pencil wet equals committed): hold Pencil down after last move, sample wet layer via
   // __nen.editor.probe(x, y), lift, and compare committed ink pixels at the same points.
   // Tolerance: <= 16 per RGB channel (anti-aliasing / subpixel DPR rounding between wet & tile).
@@ -355,6 +394,9 @@ test('[INK-1][INK-2] Pencil: Pen Type segment, Nib angle fountain-only, wet=comm
   );
   await expect.poll(() => strokeCount(page)).toBe(1);
   expect(wetSamples.length).toBeGreaterThan(0);
+  expect((await gestureSnapshot(page)).seq, 'no draw-and-hold snap during R1').toBe(
+    gestureBeforeR1.seq,
+  );
 
   for (const ws of wetSamples) {
     await expect.poll(async () => (await probePoint(page, ws.x, ws.y)).top?.layer).toBe('ink');
