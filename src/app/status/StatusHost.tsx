@@ -90,9 +90,11 @@ export function StatusHost(): JSX.Element {
 
     const measure = (entries?: readonly ResizeObserverEntry[]): void => {
       const entry = entries?.[0];
-      const boxHeight = entry?.borderBoxSize?.[0]?.blockSize;
+      const boxHeight = entry?.borderBoxSize[0]?.blockSize;
       const height =
-        typeof boxHeight === 'number' && boxHeight > 0 ? boxHeight : el.getBoundingClientRect().height;
+        typeof boxHeight === 'number' && boxHeight > 0
+          ? boxHeight
+          : el.getBoundingClientRect().height;
       publishStatusHeight(height);
     };
 

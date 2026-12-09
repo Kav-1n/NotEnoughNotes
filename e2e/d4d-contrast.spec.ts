@@ -13,9 +13,9 @@ interface RgbColor {
 }
 
 function parseRgb(raw: string): RgbColor {
-  const m = raw
-    .trim()
-    .match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/);
+  const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/.exec(
+    raw.trim(),
+  );
   if (!m) {
     throw new Error(`Unable to parse RGB colour "${raw}"`);
   }
@@ -234,12 +234,30 @@ test('[SET-1] D4 colour pairs meet WCAG 2.2 AA in light, dark, high contrast and
       const appBg = c['--bg-app'] ?? '';
 
       // Text primary, secondary, tertiary on sidebar panel and app background (>= 4.5:1)
-      expect(contrastRatio(c['--text-primary'] ?? '', panelBg), `${tag} text.primary/panel`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(c['--text-secondary'] ?? '', panelBg), `${tag} text.secondary/panel`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(c['--text-tertiary'] ?? '', panelBg), `${tag} text.tertiary/panel`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(c['--text-primary'] ?? '', appBg), `${tag} text.primary/app`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(c['--text-secondary'] ?? '', appBg), `${tag} text.secondary/app`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(c['--text-tertiary'] ?? '', appBg), `${tag} text.tertiary/app`).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(c['--text-primary'] ?? '', panelBg),
+        `${tag} text.primary/panel`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(c['--text-secondary'] ?? '', panelBg),
+        `${tag} text.secondary/panel`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(c['--text-tertiary'] ?? '', panelBg),
+        `${tag} text.tertiary/panel`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(c['--text-primary'] ?? '', appBg),
+        `${tag} text.primary/app`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(c['--text-secondary'] ?? '', appBg),
+        `${tag} text.secondary/app`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(c['--text-tertiary'] ?? '', appBg),
+        `${tag} text.tertiary/app`,
+      ).toBeGreaterThanOrEqual(4.5);
 
       // Accent text on selected nav row (>= 4.5:1)
       expect(
@@ -313,7 +331,9 @@ test('[SET-1] D4 colour pairs meet WCAG 2.2 AA in light, dark, high contrast and
     const dateInputBorder = await svDialog
       .locator('input[type="date"]')
       .first()
-      .evaluate((el) => (globalThis as unknown as GlobalDomLike).getComputedStyle(el).borderTopColor ?? '');
+      .evaluate(
+        (el) => (globalThis as unknown as GlobalDomLike).getComputedStyle(el).borderTopColor ?? '',
+      );
     expect(dateInputBorder, `${scheme} Ruling 16 SmartViews .dateInput`).toBe(
       tokens['--border-control'],
     );
@@ -336,9 +356,10 @@ test('[SET-1] D4 colour pairs meet WCAG 2.2 AA in light, dark, high contrast and
       const cs = (globalThis as unknown as GlobalDomLike).getComputedStyle(el);
       return { bg: cs.backgroundColor ?? '', color: cs.color ?? '' };
     });
-    expect(contrastRatio(tileStyle.color, tileStyle.bg), `${scheme} live Pen tile icon`).toBeGreaterThanOrEqual(
-      4.5,
-    );
+    expect(
+      contrastRatio(tileStyle.color, tileStyle.bg),
+      `${scheme} live Pen tile icon`,
+    ).toBeGreaterThanOrEqual(4.5);
     expect(
       contrastRatio(tileStyle.bg, tokens['--glass-bg'] ?? ''),
       `${scheme} live Pen tile vs island`,

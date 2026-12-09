@@ -569,19 +569,17 @@ describe('src/ui/status & src/app/status', () => {
     }
 
     globalThis.ResizeObserver = StubResizeObserver;
-    const getBcrSpy = vi
-      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockReturnValue({
-        x: 0,
-        y: 0,
-        width: 400,
-        height: 61.2,
-        top: 0,
-        right: 400,
-        bottom: 61.2,
-        left: 0,
-        toJSON: () => ({}),
-      });
+    const getBcrSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 61.2,
+      top: 0,
+      right: 400,
+      bottom: 61.2,
+      left: 0,
+      toJSON: () => ({}),
+    });
 
     try {
       const { unmount } = render(

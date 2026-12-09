@@ -252,7 +252,10 @@ async function seedLibraryNotebooks(
   );
 }
 
-async function measureBandState(page: Page, containerSel: string): Promise<{
+async function measureBandState(
+  page: Page,
+  containerSel: string,
+): Promise<{
   readonly hostTop: number;
   readonly hostHeight: number;
   readonly expectedBand: number;
@@ -273,8 +276,9 @@ async function measureBandState(page: Page, containerSel: string): Promise<{
     const rootScrollPadBottom = Number.parseFloat(
       g.getComputedStyle(g.document.documentElement).scrollPaddingBottom,
     );
-    const publishedHeightVar =
-      g.document.documentElement.style.getPropertyValue('--nen-status-height').trim();
+    const publishedHeightVar = g.document.documentElement.style
+      .getPropertyValue('--nen-status-height')
+      .trim();
     return {
       hostTop: hostRect.top,
       hostHeight: hostRect.height,
@@ -340,17 +344,19 @@ test('[GEST-1][TOOL-1] @layout capsule at each edge, Focus puck in each corner a
 
   const minRest = v1MinCanvasPctFor(vw, 'resting');
   const restLight = await measureCanvasShare(page, 'resting');
-  expect(restLight.passed, `light resting canvas ${restLight.canvasPct.toFixed(2)}% >= ${String(minRest)}%`).toBe(
-    true,
-  );
+  expect(
+    restLight.passed,
+    `light resting canvas ${restLight.canvasPct.toFixed(2)}% >= ${String(minRest)}%`,
+  ).toBe(true);
   expect(restLight.audit.errors, restLight.audit.errors.join('\n')).toEqual([]);
 
   await setColorScheme(page, 'dark');
   await settleTransitions(page);
   const restDark = await measureCanvasShare(page, 'resting');
-  expect(restDark.passed, `dark resting canvas ${restDark.canvasPct.toFixed(2)}% >= ${String(minRest)}%`).toBe(
-    true,
-  );
+  expect(
+    restDark.passed,
+    `dark resting canvas ${restDark.canvasPct.toFixed(2)}% >= ${String(minRest)}%`,
+  ).toBe(true);
   expect(restDark.audit.errors, restDark.audit.errors.join('\n')).toEqual([]);
 
   // Capsule docked at each edge in light and dark
@@ -525,8 +531,13 @@ test('[LIB-1][TOOL-1] 200% text keeps the sidebar, drawer and islands free of ov
 
     const islandOverflows = await page.evaluate(() => {
       const g = globalThis as unknown as GlobalDomLike;
-      const results: { label: string; scrollWidth: number; clientWidth: number; right: number; vw: number }[] =
-        [];
+      const results: {
+        label: string;
+        scrollWidth: number;
+        clientWidth: number;
+        right: number;
+        vw: number;
+      }[] = [];
       for (const el of g.document.querySelectorAll('[role="toolbar"]')) {
         const r = el.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
@@ -545,9 +556,7 @@ test('[LIB-1][TOOL-1] 200% text keeps the sidebar, drawer and islands free of ov
       expect(isl.scrollWidth, `${isl.label} @ ${String(vp.width)}`).toBeLessThanOrEqual(
         isl.clientWidth + 1,
       );
-      expect(isl.right, `${isl.label} right @ ${String(vp.width)}`).toBeLessThanOrEqual(
-        isl.vw + 1,
-      );
+      expect(isl.right, `${isl.label} right @ ${String(vp.width)}`).toBeLessThanOrEqual(isl.vw + 1);
     }
   }
 });
