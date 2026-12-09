@@ -278,6 +278,7 @@ Addressed `docs/notes/D4a-review.md` (`80617fe`): fixed **1 major** (Issue 1), *
     - `chromium-landscape` → **PASS** (`5 passed, 6 skipped`, 27.3s)
     - `webkit-landscape` → **PASS** (`1 passed, 10 skipped`, 14.6s)
     - `webkit-portrait` → **PASS** (`0 passed, 11 skipped`)
+- **Re-check 2 minor #13 (commit `test(e2e): assert data-reduce-transparency in the Find bar RT loop (D4a review #13)`):** asserted `data-reduce-transparency="true"` on `<html>` after `setReduceTransparency(page, true)` and inside the dark/light theme loop in `e2e/b10-search.spec.ts` (with updated comment); `check-changed.sh -V` PASS, `e2e/b10-search.spec.ts -g 'Find bar'` `1 passed` (13.5s) on `chromium-landscape` and `1 skipped` (exit 0) on `webkit-landscape`.
 
 ### `.shots/` Folders on VM Disk (Gitignored, Needed for D4b/D4c/D4d)
 

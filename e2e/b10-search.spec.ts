@@ -1092,13 +1092,15 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
   await expectNoAxeViolations(page);
   await shot(page, testInfo, 'find-bar-dark');
   await setColorScheme(page, 'light');
-  // Reduce Transparency: a solid bar without blur. It stays solid when the system theme changes, which re-applies the
-  // root attributes from the theme store.
+  // Reduce Transparency: keeps `data-reduce-transparency="true"` and a solid bar without blur when the system theme
+  // changes, which re-applies the root attributes from the theme store.
   await setReduceTransparency(page, true);
+  await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');
   await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
   for (const scheme of ['dark', 'light'] as const) {
     await setColorScheme(page, scheme);
     await settleTransitions(page);
+    await expect(page.locator('html')).toHaveAttribute('data-reduce-transparency', 'true');
     await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
   }
   await setReduceTransparency(page, false);
