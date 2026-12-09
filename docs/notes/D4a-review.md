@@ -1,0 +1,549 @@
+VERDICT: FIX NEEDED
+
+# D4a review: D4 apply part A, tokens, Inter and design docs
+
+- Reviewer: Antigravity, Claude Opus 5.5 (the builder was gemini-4-neon). Review work: 2026-12-09, 00:14 to 01:35 UTC.
+- Issues: **0 blocker, 1 major, 6 minor, 4 nit.** The major alone makes this FIX NEEDED. D4a's tokens break two more
+  E2E specs (`e2e/b13/settings.spec.ts`, `e2e/u2-presets.spec.ts`), and the note neither fixes nor lists them
+  (Ruling 12), so the merge-gate CI would fail. The fix is a few exact value swaps.
+- Everything else I checked holds: tokens exact, paper/ink/brand frozen, every guard row caught, Inter loading on
+  Chromium and WebKit from the precache, axe clean, bundle +67 / −36 B gzip. See "Checked and fine".
+
+## 1. Head, base and start state
+
+- Head reviewed: `28801fe` on `Kav-1n/d4a-tokens` ("docs(design): add D4a hand-off note"). The last code commit is
+  `4046bc8`; `28801fe` adds only `docs/notes/D4a.md`.
+- Base `63cc156`: `git merge-base HEAD Kav1n/train-9-stage` printed `63cc15610aab684b99da88de9029b4ef062d8e49`. OK.
+  The stage moved during the review (`c8ac422` at 00:46, Prettier only; `81f4fa9` at 01:15:59, the B8 merge). The
+  merge base did not change.
+- `git status --short` at the start: empty. `git log --merges --oneline 63cc156..HEAD`: empty.
+- `git diff --stat 63cc156 HEAD`: 27 files, +2879 / −740, in seven commits (2026-12-08):
+
+| Commit | Time | Subject |
+|---|---|---|
+| `1c629d1` | 23:13:34 | test(design): add D4 shot harness and frozen palette fixture at base 63cc156 (3 files, +1189) |
+| `e727525` | 23:19:59 | feat(design): apply D4a neutral tokens, Inter UI face, brand-mark pin, and contrast/CSS-var guards |
+| `7349b3f` | 23:24:37 | test(design): add D4a token, material, Inter, brand-mark, and axe E2E suite |
+| `7d51fa7` | 23:24:37 | docs(design): update design docs for D4a neutral chrome, Inter UI face, and D4 chrome decisions |
+| `460c017` | 23:31:42 | fix(design): align nodeFs utf8 literal and e2e DOM typing for strict typecheck |
+| `4046bc8` | 23:37:31 | test(design): accept minified #fff for --glass-bg in high-contrast E2E check |
+| `28801fe` | 23:44:18 | docs(design): add D4a hand-off note |
+
+- The before set (`.shots/D4/before/`, 11 PNGs, 23:10:42–49) predates commit 1 and the token commit. The after set
+  (`.shots/D4/after-d4a/`, 11 PNGs, 23:42:09–17) was taken on `4046bc8`. I wrote nothing into either set.
+
+## 2. Runs
+
+### 2.1 The note's runs (`docs/notes/D4a.md:88–109`)
+
+| Note item | Note's result | Head it ran on |
+|---|---|---|
+| 1 `npm run tokens && git diff --exit-code` on the generated files | PASS, no diff | not named |
+| 2 `contrast.py` | 320/320 | not named |
+| 3 `npm run typecheck`, 4 `npm run lint` | PASS | not named |
+| 5 Vitest, the 8 paths, `--maxWorkers=2` | 9 files, 77 tests, 6.48s | not named |
+| 6–9 build, `check:bundle`, `check:dist`, `build:e2e` | PASS | `4046bc8` for the bundle table (:57); others not named |
+| 10 chromium-landscape: d4a-tokens, shell, pwa-shell, u1, b5-text, b3s | 5, 6, 17, 13, 12 + 2 skipped, 21 | not named |
+| 10 `D4_SHOTS=before` | 1 passed, 11 PNGs | `63cc156` plus the harness (PNG times are before commit 1) |
+| 10 `D4_SHOTS=after-d4a` | 1 passed, 11 PNGs | `4046bc8` |
+
+The unnamed runs probably ran on `4046bc8`: `460c017` and `4046bc8` are fix-and-rerun commits (unverified, nit 11).
+No queued run and no `npm run ci`, as the early-start rulings say. That is not a finding.
+
+### 2.2 My light runs: the spec's "Checks to run", all on `28801fe`
+
+Every command ran in the foreground, one at a time, under `nice -n 10` and `timeout`, with `E2E_PORT=5910` and
+`E2E_WORKERS=2`. `$P` is `npx playwright test --project chromium-landscape --workers=2`.
+
+| # | Command | Exit | Output tail |
+|---|---|---|---|
+| 1 | `git log --oneline -1; git status --short; git merge-base HEAD Kav1n/train-9-stage` | 0 | `28801fe (HEAD -> Kav-1n/d4a-tokens) docs(design): add D4a hand-off note`; empty; `63cc15610aab…` |
+| 2 | `git log 63cc156..HEAD`; `git log --merges --oneline 63cc156..HEAD` | 0 | the 7 commits above; empty |
+| 3 | `git diff --name-only 63cc156...HEAD \| grep -vxE "$A"` | 1 | nothing printed (no file outside Allowed paths) |
+| 4 | `git diff --stat 63cc156...HEAD -- scripts/tokens.ts src/design/fonts.css scripts/csp.ts … src/design/global.css` | 0 | nothing printed |
+| 5 | `npm run typecheck` | 0 | `All 4 TypeScript projects passed.` |
+| 6 | `npm run lint` | 0 | `> eslint . --max-warnings 0`, no findings (11 min at load 30–58) |
+| 7 | `npx prettier --check --ignore-unknown $(git diff --name-only --diff-filter=ACMR 63cc156...HEAD)` | 0 | `All matched files use Prettier code style!` |
+| 8 | `npm run tokens && git diff --exit-code` | 0 | `Wrote src/design/tokens.css and src/design/tokens.ts.`; no diff |
+| 9 | `python3 docs/design/tools/contrast.py \| tail -n 5` | 0 | `SUMMARY: 320/320 checks PASSED, 0 FAILED` |
+| 10 | `npx vitest run --maxWorkers=2 src/design scripts/tokens.test.ts … src/ui/strings/strings.test.ts` | 0 | `Test Files 9 passed (9)`, `Tests 77 passed (77)`, 16.31s |
+| 11 | `npm run build && npm run check:dist && npm run check:bundle` | 0 | `check:dist passed (322 files checked; CSP verified in index.html).`; initial 189.6 KB, editor 183.6 KB, precache 6.13 MB, all PASS |
+| 12 | `npm run build:e2e` | 0 | precache 343 entries (6310.37 KiB) |
+| 13 | `$P e2e/d4a-tokens.spec.ts` | 0 | `5 passed (26.5s)` |
+| 14 | `$P e2e/shell.spec.ts` | 0 | `6 passed (28.2s)`; the known `:29` axe flake did not occur |
+| 15 | `$P e2e/pwa-shell.spec.ts` | 0 | `17 passed (1.0m)` |
+| 16 | `$P e2e/u1-a11y-and-shell.spec.ts` | 0 | `13 passed (2.0m)` |
+| 17 | `$P e2e/b5-text.spec.ts` | 0 | `2 skipped`, `12 passed (59.9s)` |
+| 18 | `$P e2e/b3s-selection-fix.spec.ts` | 0 | `21 passed (1.5m)` |
+| 19 | `$P e2e/d4-shots.spec.ts` (no `D4_SHOTS`) | 0 | `1 skipped` |
+| 20 | `D4_SHOTS=review-d4a $P e2e/d4-shots.spec.ts` | not run | no shot looked wrong |
+| 21 | WebKit, the one run: `e2e/d4a-tokens.spec.ts` on `webkit-landscape`, probe-config form | 0 | `6 passed (45.7s)`: the spec's 5 tests plus my face-load test |
+| 22 | the 11 `git merge-tree --write-tree --name-only` commands | 0 or 1 | §5 |
+
+- The counts equal the note's. The durations are longer (Vitest 16.31s against 6.48s) because the server load was 30
+  to 58 on 8 vCPUs.
+- WebKit form: `/tmp/nen-d4ar/webkit/playwright.webkit.config.ts` spreads `playwright.config.ts` (same projects and
+  `webServer`, with `cwd` set to the worktree). It sets `testDir` to `/tmp/nen-d4ar/webkit`, which holds a copy of the
+  spec with absolute `e2e/support` imports plus one face-load test. It also sets `reporter: [['list']]`. Run once,
+  00:57:37 to 00:58:27.
+
+### 2.3 Extra runs (single files, `28801fe`)
+
+| Command | Exit | Output tail |
+|---|---|---|
+| `vitest related` (`--maxWorkers=2`) on `src/design/tokens.ts`, `src/design/tokens.css`, `src/ui/brand/Wordmark.module.css` | 0 | `Tests 3427 passed (3427)`, 282 files, 428.75s |
+| `$P e2e/b13/settings.spec.ts` | 1 | `1 failed`: `:54` "[SET-1] System/Light/Dark persists with theme-color…", at `141:53` `Expected: true`, `Received: false`; `6 passed (55.1s)` |
+| `$P e2e/u2-presets.spec.ts` | 1 | `1 failed`: `:536` "[TOOL-2] large text badge cap … ring specificity", at `664:35` `Expected: "rgb(245, 243, 250)"`, `Received: "rgb(244, 244, 246)"`; `3 passed (28.5s)` |
+| probe config, chromium-landscape: axe ×10, Inter face load, brand lockups, focus walk | 0 | `4 passed (39.2s)` |
+| probe config: axe incomplete nodes, manual contrast | 0 | `1 passed (11.4s)` |
+| failure proofs, unit rows (§8) | n/a | 00:39:17–00:41:45; `git status` and `git diff --stat` empty after |
+| failure proofs, E2E mutants (§8), built into `/tmp/nen-d4ar/dist-e2e-mut` | n/a | 00:59:50–01:01:02; tree clean after |
+
+## 3. Probe table
+
+| # | Property | Probe | Expected | Actual | Result |
+|---|---|---|---|---|---|
+| P1 | Fixture is the base snapshot | `buildFrozenSnapshot` on `63cc156`'s `tokens.json` and `tokens.ts`, against the committed fixture | identical | identical; `git diff 1c629d1 HEAD -- src/design/frozenPalette.fixture.json` is empty | OK |
+| P2 | `PAPER_TOKENS`, `INK_TOKENS` | the `tokens.ts` exports at base and head | byte-identical | byte-identical | OK |
+| P3 | Token delta set | key-by-key diff of `tokens.json`, base to head | the spec table, the paper repoint, 4 brand keys, meta | exactly that; no `color.primitive.*` change; meta 1.1.0 (:5), 2026-12-08 (:6) | OK |
+| P4 | Light `border.control` (ruling 1) | contrast | ≥ 3:1 on surfaceSubtle, surface, app | `#848A93` (:112) 3.04 / 3.39 / 3.33; README's `#858B94` would be 2.9989; dark `#747885` (:174) | OK |
+| P5 | RT and HC rows (ruling 2) | read `tokens.json:421–434` | the neutral mapping | as the table: HC borders `#111114` / `#F4F4F6`, HC focus rings kept | OK |
+| P6 | Paper aliases (Deliverable 3) | resolve the repointed aliases | `#F0EEF7`, `#8C85A3`, `#1D1C24`, `#7A748F` | equal (light :211–212, :227–228, :243–244; dark :259–260, :275–276) | OK |
+| P7 | Generated names | declared names in `src/design/tokens.css`, base and head | only the 4 brand names added | `--bg-brand-mark-fold`, `--bg-brand-mark-sheet`, `--border-brand-mark`, `--border-brand-mark-container`; none removed | OK |
+| P8 | `KNOWN_UNDEFINED` exact | my scanner (the test's rule) on the base and head `src` trees | the base hits | 6 files / 22 names on both, equal to `cssVars.test.ts:22` | OK |
+| P9 | `RUNTIME_SET_VARS` (10 names) | find each name's `setProperty` in TS | a real setter each | all 10 found, e.g. `--vv-height` in `src/app/layout/viewport.ts`; the four `--nen-hl-*` / `--nen-text-*` in text `render.ts` / `schema.ts` | OK |
+| P10 | Inter loads, Chromium | the latin normal `FontFace.status` after `document.fonts.ready`, Library and editor; request log; CSP listener | `loaded`, same origin, no violation | `loaded` on both screens; woff2 200 same-origin; 206 requests, 0 cross-origin; 0 CSP violations | OK |
+| P11 | Inter from the precache | reload with the HTTP cache off (the SW serves), then an offline reload | the face loads | `loaded` both times | OK |
+| P12 | Inter loads, WebKit | the same probe in the one webkit-landscape run | `loaded` | `loaded` (woff2-variations accepted); woff2 200; cross-origin `[]`; CSP `[]` | OK |
+| P13 | Inter changes metrics | canvas `measureText` of one string, the UI font against serif | different widths | 598.6 against 649.4 px | OK |
+| P14 | `document.fonts.check` as a guard | `check('16px NoSuchFamily')` | false | true, so it cannot guard the face load (issue 3) | note |
+| P15 | Brand mark radii | computed `border-radius` of `.mark` in `#/__gallery/wordmark` (inline, compact, hero), light and dark | 12 / 8 / 20 px | 12 / 8 / 20 px | OK |
+| P16 | Hero shadow | computed `box-shadow` | light `--shadow-md` | `rgba(0, 0, 0, 0.08) 0px 2px 6px 0px` | OK |
+| P17 | Brand colours, light / dark | computed fills and strokes | pre-D4 (ruling 3) | container `rgb(235,228,250)` / `rgb(46,35,74)`, hero container `rgb(113,81,184)`; container stroke `rgba(147,115,209,0.22)` / `rgba(188,165,242,0.18)`; sheet `rgb(255,255,255)` / `rgb(34,33,41)`; fold `rgb(240,238,247)` / `rgb(29,28,36)`; sheet, fold and rule strokes `rgb(214,210,227)` / `rgb(50,47,63)` | OK |
+| P18 | axe beyond the spec's screens | drawer 820×1180 light and dark, New menu, sheet light and dark, `data-contrast=more`, reduced transparency, editor 320×800 light and dark | 0 violations | 0 in all 10 scans | OK |
+| P19 | axe incomplete nodes | manual contrast of each `bgOverlap` node | ≥ 4.5:1 | sheet chips checked 6.21 / 8.98, unchecked 18.37 / 14.77; end card 5.88 / 8.88; "Choose template…" 16.47 / 12.96 | OK |
+| P20 | Focus rings | Tab walk of Library, drawer and editor: computed ring, clipping, contrast | a ring on every stop, ≥ 3:1, unclipped | 104 samples: 96 rings (91 outline, 5 box-shadow), 0 clipped; lowest 5.14 light (`#7151B8` on `#EDF0F2`), 6.64 dark; the other 8 are Tab wrapping to `<body>`; one stop per toolbar island (roving) | OK |
+| P21 | Ring on hover and pressed | the matrix (§7) | ≥ 3:1 | light 5.14 / 4.68, dark 6.45 / 5.56 | OK |
+| P22 | New contrast rows (Deliverable 6) | `contrast.py` diff and output | the 14 pairs at the spec's ratios | 13 new rows per theme plus the existing `icon.onAccent` on `accent.solid` (`contrast.py:298`); every value matches; the diff only adds lines; 294 + 26 = 320 | OK |
+| P23 | tokens.md §7 | fresh output against `tokens.md:270` | equal | the block is a substring of the fresh output | OK |
+| P24 | Old palette literals | 30 old hexes and 35 rgb triples (alias-resolved base values) in `src`, `e2e`, `public`, `scripts`, the html files, `vite.config.ts` | only kept ink and paper literals, the fixture, primitives | also `public/theme-hint.js:6`; `e2e/b13/settings.spec.ts:141,170`; `e2e/u2-presets.spec.ts:664,665,722,723,747` (comments :615, :701, :725); the `Toolbar.module.css:514` comment | DEFECT (issues 1, 2, 7) |
+| P25 | Pre-JS colours | `index.html`, `harness.html`, `vite.config.ts` against `THEME_COLORS` | equal; lower case in the splash | metas `#F9FAFB` / `#101011` (:7–8); splash `#f9fafb` / `#111114`, dark `#101011` / `#f4f4f6`, secondary `#4e545c` / `#b8bbc4`; 88px mark (:58–59), 22px radius (:60); `harness.html:6–7`; `vite.config.ts:216–217` | OK |
+| P26 | CSP | built meta and `dist/_headers` | `font-src 'self' data:`, unchanged | as expected; `scripts/csp.ts` not in the diff | OK |
+| P27 | Harness | read `e2e/d4-shots.spec.ts` | self-contained, no injection, settled theme switches | imports (:4–8) exist on `63cc156` and on the stage; skip guard :80–82; seed :105–107; `setColorScheme` at :97, :218, :228, :273, each followed by `settleTransitions` (:101, :219, :229, :274); no `addStyleTag`, `bypassCSP` or `addInitScript` | OK |
+| P28 | Fonts, dependencies, licence | `git diff 63cc156 HEAD -- package.json package-lock.json src/design/fonts.css`; licence files | empty; licence cell updated | empty; `THIRD_PARTY_LICENSES.md:47`; `src/app/settings/licenses.json:11` (OFL-1.1, 5.3.1) | OK |
+| P29 | Kept literals | read | unchanged | `src/ink/color.ts:125` `DEFAULT_DARK_PAPER = '#222129'`; `src/features/text/style.ts:22` `#191820` | OK |
+| P30 | Accent (AGENTS.md) | `tokens.json` primitives and accent | `#9373D1` / `#BCA5F2` untouched | untouched (and fixture-guarded) | OK |
+| P31 | No model, storage, sync or schema code | D4a's 27 files | none | `src` changes are `src/design/*` and `Wordmark.module.css` only | OK |
+| P32 | Focus claim, `components.md:19` | contrast | true | ≥ 5.63 on `#F9FAFB` / `#FCFCFC`, ≥ 7.57 on `#202025` / `#101011`: true for those backgrounds | OK |
+| P33 | Placeholder claim, `components.md:170` | contrast on the shipped `SearchField` | ≥ 5.23:1 | 4.78:1 on `bg.surfaceSubtle` `#EDF0F2` (still AA) | DEFECT (nit 8) |
+| P34 | `$description` ratios | recompute | as written | `tokens.json:434` 12.66 is 11.84; `:87` 7.31 is 7.32; `:96` 14.68 is 14.69 | DEFECT (nit 8) |
+
+## 4. Shot table
+
+On Linux the old UI stack (`-apple-system, BlinkMacSystemFont, Inter Variable, …`) already fell through to Inter, so
+no pair can show the font change. Card order differs between the two sets because several cards tie on "Last
+edited" (nit 9). Paper and ink look identical in every editor pair.
+
+| Shot | Expected changes seen | Regressions | Legibility in its theme | Closed by | Result |
+|---|---|---|---|---|---|
+| `library-light-1180x820` | lavender to neutral app, sidebar and cards; neutral search border; smaller card radius; brand tile and selected nav pill keep lavender (`bg.selected` frozen) | none | secondary and tertiary text read clearly | D4b: the sidebar is still a floating inset card | OK |
+| `library-dark-1180x820` | `#101011` app, `#202025` sidebar and cards; brand tile pre-D4 | none | legible | D4b (sidebar) | OK |
+| `library-light-1024x768` | neutral, tighter card corners | none | tags and dates legible | D4b (sidebar inset) | OK |
+| `library-light-820x1180` | neutral; neutral search border | none ("1 notebooks" is on the base too) | legible | neither (the plural bug is not D4's) | OK |
+| `library-drawer-light-820x1180` | lavender scrim to neutral `#11111433`; opaque drawer | none | the drawer reads clearly over the scrim | neither (drawer unchanged by design) | OK |
+| `sheet-light-1180x820` | opaque neutral dialog; corners about 20 to 10 px; field borders visible | none (the bars inside the Title input are on the base too) | the Title focus ring is visible | D4b (overlays) | OK |
+| `sheet-dark-1180x820` | dialog about `#202025`; darker scrim (corner pixel `#070708`) | none | chip borders, focus ring and the accent "Create notebook" legible | D4b | OK |
+| `editor-light-1180x820` | desk `#F0EEF7` to `#EDF0F2` (as in the approved shot); white islands with a neutral hairline; flatter shadow | none | icons legible | D4c: islands are still pills, the active tool is still a lavender circle | OK |
+| `editor-dark-1180x820` | desk `#1D1C24` to `#2A2A32` (as in the approved shot); islands `#202025` | none (the tile seams are on the base too) | island edges subtle over the desk, clear over the paper; icons legible; the white page is a light-paper notebook, unchanged | D4c | OK |
+| `editor-light-320x800` | neutral desk; island hairline | none | "Add new page" (accent) and "Choose template…" (outline) unchanged and legible | D4c | OK |
+| `tool-options-light-1180x820` | opaque white panel with a hairline; neutral segmented controls | none ("Ballpoint" touching the Fountain glyph is on the base too, `docs/KNOWN_ISSUES.md:334`) | legible | D4c (10px panel, 8px option tiles) | OK |
+
+## 5. Composition table
+
+Run at 01:30:26 UTC: stage `81f4fa9`, b3e `4dcd09f`, b7 `1183a69`, b8 `cfb97ff`, b10 `56a11f1`, q3 `e0b1aab`, head
+`28801fe`. "With D4a" is `git merge-tree --write-tree --name-only HEAD <branch>` (the stage row: `Kav1n/train-9-stage
+HEAD`); "without" is the same against the stage. Undefined names come from my scanner, which applies the test's rule
+(a `var()` with no declaration anywhere in `src/**/*.css`, `RUNTIME_SET_VARS` excluded). I resolved nothing.
+
+| Branch | Conflicts with D4a | Conflicts without D4a | Conflicts D4a causes | Names undefined in the merged tree | Follow-up |
+|---|---|---|---|---|---|
+| `Kav1n/train-9-stage` (`81f4fa9`, B8 merged at 01:15:59) | `docs/design/ia.md` (exit 1) | n/a (the base side) | `docs/design/ia.md` :172–179: D4a's S12 wording ("Quiet opaque chrome") against B8's S13 edit and new S13b | 7 files / 24 names: the 22 below plus B8's `--nen-audio-banner-top` (`src/features/audio/ui/Audio.module.css`) and `--nen-editor-bottom-clearance` (`src/ui/overlays/Overlays.module.css`) | merge-main follow-up: keep the stage's S13 and S13b and D4a's S12; add B8's 2 names to `RUNTIME_SET_VARS` (set in `src/features/audio/ui/bottomClearance.ts:34,46`), not to `KNOWN_UNDEFINED` |
+| `Kav-1n/b3e-elements` (`4dcd09f`) | none | none | none | 6 / 22 with D4a; 7 / 24 on the stage (B8's 2) | none |
+| `Kav-1n/b7-pdf` (`1183a69`) | none | none | none | 6 / 22; 7 / 24 | none |
+| `Kav-1n/b8-uifix` (`cfb97ff`, now in the stage) | `docs/design/ia.md` (exit 1) | none | `docs/design/ia.md` (the same hunk) | 7 / 24 (B8's 2) | as the stage row |
+| `Kav-1n/b10-search` (`56a11f1`) | none | none | none | 6 / 22; 7 / 24 | none; B10's five earlier conflicts are gone |
+| `Kav-1n/q3-faults` (`e0b1aab`) | none | none | none | 6 / 22; 7 / 24 | none |
+
+- The 22 names (`KNOWN_UNDEFINED`, exact at the base): `ZoomBoxPane.module.css` `--z-base`; `ToolsUi.module.css`
+  `--accent-soft --duration-snappy --ease-snappy --font-mono --glass-blur --surface-canvas --surface-elevated
+  --text-sm --text-xs --z-overlay`; `SmartViews.module.css` `--border-default --dur-fast --ease-standard
+  --radius-pill --text-footnote --text-subheadline --weight-medium`; `Audio.module.css` `--accent-highlight`;
+  `text.module.css` `--surface-raised`; `FormatBar.module.css` `--surface-glass --surface-raised`.
+- Earlier runs at 01:10:16, 01:17:13 and 01:22:00, on older heads of b3e, b7, b8, b10 and q3, gave the same
+  results, except that at 01:10:16 the stage was `c8ac422` (before B8 joined it): stage + D4a merged clean, and
+  every stage-side tree had 6 / 22. The ia.md conflict is the one the brief calls D4a's; it moved into the stage row
+  when B8 merged.
+- No branch changes `tokens.json`, `tokens.css`, `tokens.ts`, the fixture, `Wordmark.module.css` or `index.html`. No
+  branch touches the b13 or u2 specs, `public/theme-hint.js` or `themePersistence.test.ts`, so issues 1 and 2
+  survive every merge. B10's auto-merges of `THIRD_PARTY_LICENSES.md`, `vite.config.ts` and `ia.md` keep both sides.
+
+## 6. Bundle table
+
+Head figures: my `check:bundle` on `28801fe`, with the exact bytes from `checkBundleBudgets('dist')`. Base figures:
+the spec's train 9 at `63cc156` (189.5 / 183.7 KB, the note's 194,061 and 188,058 B). My head bytes equal the note's
+after column, so I did not run `bundle-report`.
+
+| Metric | Base `63cc156` | Head `28801fe` | Delta | Cap | Result |
+|---|---|---|---|---|---|
+| Initial library JS, gzip | 194,061 B (189.5 KB) | 194,128 B (189.6 KB) | +67 B (+0.07 KB) | 200 KB | PASS, 10.4 KB headroom |
+| Editor chunk JS, gzip | 188,058 B (183.7 KB) | 188,022 B (183.6 KB) | −36 B (−0.04 KB) | 250 KB | PASS |
+| Precache raw total, 318 files | 6,423,878 B | 6,423,530 B | −348 B | 12 MB | PASS |
+
+| Inter file in the precache (`dist/sw.js`) | Bytes | Spec's base size (Deliverable 8) |
+|---|---|---|
+| `assets/inter-latin-wght-normal-Dx4kXJAl.woff2` | 48,256 | 48,256 |
+| `assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2` | 85,068 | 85,068 |
+| `assets/inter-latin-wght-italic-DpCbqKDY.woff2` | 51,832 | 51,832 |
+| `assets/inter-latin-ext-wght-italic-0pjOp8NU.woff2` | 91,900 | 91,900 |
+
+The four files total 277,056 B, as in the spec, so zero font bytes were added. The −348 B is token text in CSS and JS.
+
+## 7. Contrast
+
+- `contrast.py`: **320/320** checks pass (294 at the base, plus 13 rows × 2 themes). Gate mutant: row 14 in §8.
+- My matrix sets every text, icon, border, focus and accent token against the 10 chrome backgrounds per theme: app,
+  surface, surfaceElevated, surfaceSubtle, hover, pressed, selected, the RT, HC and glass backgrounds. 88 pairs fall
+  under their threshold (4.5 for text, 3 for the rest).
+  - 40 by design: `text.onAccent` and `icon.onAccent` (`#FFFFFF` light, `#101011` dark) on the 10 backgrounds in
+    both themes. They render only on `accent.solid`: 5.88:1 light, 8.88:1 dark (`contrast.py` rows).
+  - 40 exempt: `text.disabled` and `icon.disabled` (`#8C85A3` / `#B8B2CA` light, `#6B657D` / `#585369` dark). They
+    are inactive components, exempt under WCAG 1.4.3 and 1.4.11.
+  - The other 8:
+
+| Theme | Pair | Ratio (base) | Origin | What renders it |
+|---|---|---|---|---|
+| light | `text.tertiary` on `bg.pressed` | 4.35 (4.30) | pre-existing, improved | `.menuShortcut` (`Overlays.module.css:315–319`) in a pressed `.menuItem` (:232–233), shown only with a fine pointer (:327–331); transient |
+| light | `text.tertiary` on `bg.selected` | 4.43 (4.30) | pre-existing, improved | the TagChip count `.tagChipCount` (`Indicators.module.css:91–94`, `TagChip.tsx:27,38`) inside `.tagChipGroupActive` (:63–64); lasting (follow-up, Q2 or D4c) |
+| light | `text.accentLarge` on `bg.pressed` | 2.98 (3.03) | D4a | not rendered (no CSS uses `--text-accent-large`) |
+| light | `icon.accent` on `bg.pressed` | 2.98 (3.03) | D4a | not rendered on pressed: `.emptyIcon` (`Overlays.module.css:441–446`) sits on `bg.selected`, `.star` (`Library.module.css:253–264`) on `surfaceElevated` |
+| light | `border.control` on `bg.pressed` | 2.77 (2.84) | pre-existing | the border against the control's own pressed fill: `.btn:active` (`Button.module.css:32–34`) on `.secondary` (:58–61), `.stepperBtn:active` (`Forms.module.css:185`); transient; against the surrounding surface the boundary stays ≥ 3.04 |
+| light | `border.control` on `bg.selected` | 2.82 (2.84) | pre-existing | none found: selected choices switch to `--border-accent` (`Library.module.css:734–736`) (unverified) |
+| dark | `text.tertiary` on `bg.pressed` | **4.13 (4.93)** | **D4a** | as the light row: `.menuShortcut` in a pressed menu item, fine pointer only, transient (issue 6) |
+| dark | `border.control` on `bg.pressed` | **2.70 (3.24)** | **D4a** | as the light row: border against the pressed fill, transient; the outer boundary stays ≥ 3.23 (issue 6) |
+
+D4a also raises some pairs, e.g. dark `text.tertiary` on hover 4.44 to 4.79. No lasting text pair under 4.5:1, and no
+lasting boundary or focus ring under 3:1, comes from D4a.
+
+## 8. Failure-proof table
+
+Each row: one mutation, the named test run alone, then a restore from a byte copy and an empty `git diff --stat`.
+Generated-value rows ran `npm run tokens` and restored all three files. E2E rows were built into
+`/tmp/nen-d4ar/dist-e2e-mut` and served through a probe config.
+
+| # | Requirement | Mutation | Test run alone | Result |
+|---|---|---|---|---|
+| 1 | Paper frozen | `paper.white.ruleLine` `#E4E1EE` → `#E4E1EF` (`tokens.json:204`) | `src/design/frozenPalette.test.ts` | CAUGHT |
+| 2 | Ink frozen | `ink.pen.obsidian.light` → `#191821` (:284) | same | CAUGHT |
+| 3a | Accent frozen | light `accent.solid` → `#7152B8` (:106) | same | CAUGHT |
+| 3b | Primitives frozen | `lavender.600` hex changed (:19) | same | CAUGHT |
+| 4 | Size frozen | `size.touchMin` `44px` → `40px` (:487) | same | CAUGHT |
+| 5 | No new undefined var | `color: var(--nen-review-undefined);` in `src/ui/primitives/Button.module.css` | `src/design/cssVars.test.ts` | CAUGHT; the message names the file and the var |
+| 6 | `KNOWN_UNDEFINED` exact | `--text-xs` dropped from the ToolsUi entry (`cssVars.test.ts:33`) | same | CAUGHT |
+| 7 | `RUNTIME_SET_VARS` needed | `--vv-height` dropped (:13) | same | CAUGHT |
+| 8a | Inter first (unit) | the old `typography.fontFamily.ui` order (`tokens.json:336`) | `scripts/tokens.test.ts` | CAUGHT by "[SET-1] --font-ui starts with Inter Variable…" and the specimen test |
+| 8b | Inter first (E2E) | the same, mutant build | `e2e/d4a-tokens.spec.ts` | CAUGHT: "[SET-1] UI chrome computes Inter Variable…" expected `/^["']?Inter Variable["']?/`, received `-apple-system, BlinkMacSystemFont, "Inter Variable", …`; the other 4 passed |
+| 9 | Opaque material | `material.glass.light.backdropFilter` → `blur(20px) saturate(160%)` (:408) | `scripts/tokens.test.ts` | CAUGHT |
+| 10 | Radius scale | `radius.md` `8px` → `12px` (:380) | same | CAUGHT |
+| 11 | Brand keys pre-D4 | dark `bg.brandMarkFold` → `#2A2A32` (:145) | same | CAUGHT |
+| 12 | Brand radius pinned | `Wordmark.module.css:24` and `:33` back to `var(--radius-md)` / `var(--radius-sm)`, mutant build | `e2e/d4a-tokens.spec.ts` | CAUGHT: `Expected: "12px"`, `Received: "8px"`; 4 passed |
+| 13 | Splash equals `THEME_COLORS` | light splash `#f9fafb` → `#f8f7fc` (`index.html:45`) | `scripts/prejs-splash.test.ts` | CAUGHT |
+| 14 | Contrast gate | light `border.control` → `#8A9099` (`tokens.json:112`) | `python3 docs/design/tools/contrast.py` | CAUGHT: exit 1, 319/320 |
+| C (own) | Paper TS export frozen | `PAPER_TOKENS` `#E8B8C8` → `#E8B8C9` in `src/design/tokens.ts` only | `frozenPalette.test.ts` | CAUGHT |
+| D (own) | A name declared only in another module | `Button.module.css` reads `var(--nen-hz)`, declared only in `src/features/text/text.module.css` | `cssVars.test.ts` | STAYS GREEN: the spec's global rule (issue 5) |
+| E (own) | Inline `var()` in TSX | `{ color: "var(--nen-review-tsx-undefined)" }` exported from `src/ui/overlays/Popover.tsx` | `cssVars.test.ts` | STAYS GREEN: the test scans CSS only (issue 5) |
+| F (own) | Hero mark radius | `.hero .mark` `20px` → `10px` (`Wordmark.module.css:40`), mutant build | `e2e/d4a-tokens.spec.ts` | STAYS GREEN, 5 passed: only the first lockup is read (issue 4) |
+
+All 14 spec rows fail as required, the seven guard rows included. Own mutants D, E and F show coverage limits that
+the spec itself expects (its likely follow-ups); they are not guards that cannot fail.
+
+## 9. Issues
+
+### 1. MAJOR: two E2E specs that D4a breaks are neither updated nor listed (Ruling 12)
+
+- **File:line:** `e2e/b13/settings.spec.ts:141`, `:170`; `e2e/u2-presets.spec.ts:664`, `:665`, `:722`, `:723`, `:747`
+  (stale comments at :615, :701, :725); the Ruling 12 list `docs/notes/D4a.md:78–86`.
+- **What is wrong:** these assertions pin chrome tokens that D4a changed: dark `bg.app` `#191820` (b13:141 metas,
+  b13:170 first-frame `<html>` background), dark `--glass-hc-border` `#F5F3FA` (u2:664–723) and light
+  `--glass-hc-border` `#191820` (u2:747). Ruling 12 (D4a spec :289–290) says each part fixes the assertions its
+  restyle breaks and lists each one. The early-start brief (:25–26) says to ask before editing outside Allowed paths.
+  The note does neither and says the change has no other effect, so the merge-gate CI would fail.
+- **Evidence:** on `28801fe`, chromium-landscape, each spec alone:
+  - b13: exit 1. `:54` "[SET-1] System/Light/Dark persists with theme-color…" fails at `141:53` (`Expected: true`,
+    `Received: false`); 6 passed. `:170` comes later in the same test, so its failure is derived: the background
+    under stored Dark is now `rgb(16, 16, 17)`.
+  - u2: exit 1. `:536` "[TOOL-2] … dark/high-contrast ring specificity" fails at `664:35`
+    (`Expected: "rgb(245, 243, 250)"`, `Received: "rgb(244, 244, 246)"`); 3 passed. :665, :722, :723 and :747 come
+    later in the same test (derived).
+  - The old literals equal the base tokens, so both specs passed on the base (inferred, not run there). No train 9
+    branch touches either file (§5).
+  - These are chrome values, not the ink and paper literals that Deliverable 7 keeps "in the preset tests". The ring
+    is `--glass-hc-border`, which D4a changed, as the received value shows.
+- **Suggested fix** (exact swaps only, after the coordinator widens Allowed paths):
+  - `b13:141` `'#191820'` → `'#101011'`; `b13:170` `'rgb(25, 24, 32)'` → `'rgb(16, 16, 17)'`.
+  - `u2:664`, `:665`, `:722`, `:723` `'rgb(245, 243, 250)'` → `'rgb(244, 244, 246)'`; `u2:747` `'rgb(25, 24, 32)'`
+    → `'rgb(17, 17, 20)'`.
+  - Comments: `u2:615` `#4b4561` → `#32323c`; `:701` `#f5f3fa, not #4b4561` → `#f4f4f6, not #32323c`; `:725`
+    `#191820` → `#111114`.
+  - List each swap in the note's Ruling 12 section with its reason, then run both specs alone on chromium-landscape.
+  - My e2e grep found no other D4a-sensitive literal (blur, radius px, old rgb); the full suite was not run here.
+
+### 2. MINOR: `public/theme-hint.js:6` still writes the old theme-color pair before JS runs
+
+- **File:line:** `public/theme-hint.js:6` (`var color = hint === 'dark' ? '#191820' : '#F8F7FC';`), loaded at
+  `index.html:21`; pinned by `src/app/settings/themePersistence.test.ts:238,245`.
+- **What is wrong:** with a stored `nen.themeHint` (an explicit Light or Dark choice), the script overwrites
+  index.html's new metas (`#F9FAFB` / `#101011`, :7–8) with the old colours. They stay until `applyTheme`
+  (`src/app/theme/applyTheme.ts:28–29`) writes `THEME_COLORS` after boot. Deliverable 7 and Allowed paths do not name
+  the file, but it is an old palette literal, and the brief says to ask about such files.
+- **Evidence:** grep; `dist/theme-hint.js` ships `#191820`; the unit test expects the old pair, so nothing fails.
+  The effect on the iPad status bar is unverified.
+- **Suggested fix:** `'#101011' : '#F9FAFB'`, and update the two expectations. Add a test that compares the script
+  with `THEME_COLORS`, as `scripts/prejs-splash.test.ts` does for the splash. D4a's fix round with widened paths,
+  or B13.
+
+### 3. MINOR: the Inter E2E checks only the computed `font-family`, not that the face loads
+
+- **File:line:** `e2e/d4a-tokens.spec.ts:221–263`.
+- **What is wrong:** the test passes even if the woff2 never loads (a CSP, service worker or `unicode-range` change).
+- **Evidence:** my probe shows the face does load on Chromium and WebKit (P10–P12), so this is a gap in the guard
+  only. `document.fonts.check()` cannot close it, because it returns true for a family that does not exist (P14).
+- **Suggested fix:** after `document.fonts.ready`, assert that a FontFace with family `Inter Variable` has
+  `status === 'loaded'`, on the Library and the editor; or compare a canvas width against a generic fallback. D4d.
+
+### 4. MINOR: the brand-mark E2E reads only the first lockup
+
+- **File:line:** `e2e/d4a-tokens.spec.ts:265–329`.
+- **What is wrong:** only the first `[data-wordmark-variant]` (the Library's inline mark) is read. The hero mark (20px,
+  `--shadow-md`, accent container) and the compact mark (8px) have no guard.
+- **Evidence:** own mutant F (hero 20px → 10px) stays green; row 12 is caught only through the first lockup.
+- **Suggested fix:** also read all three variants in `#/__gallery/wordmark`, in light and dark (radius, hero shadow,
+  container fill and stroke), as my probe did (P15–P17). D4d.
+
+### 5. MINOR: the scope of `src/design/cssVars.test.ts`
+
+- **File:line:** `src/design/cssVars.test.ts` (rule at :50–51, test at :73).
+- **What is wrong:** (a) a declaration anywhere in `src/**/*.css` satisfies every use, though a module-local custom
+  property reaches only its own subtree; (b) `var()` in TS and TSX inline styles and in `index.html` is not scanned;
+  (c) there is no staleness check (by design, so D4b and D4c can fix names without editing the test).
+- **Evidence:** own mutants D and E stay green. All three follow Deliverable 9 as written, so they are limits, not
+  defects of D4a.
+- **Suggested fix:** D4d adds a `var()` scan of TS and TSX and, if wanted, a per-module check for names declared
+  only inside one CSS module.
+
+### 6. MINOR: two pressed-state pairs drop in dark (transient)
+
+- **File:line:** `src/ui/overlays/Overlays.module.css:315–319` with `:232–233`;
+  `src/ui/primitives/Button.module.css:32–34` with `:58–61`; `src/ui/primitives/Forms.module.css:185`.
+- **What is wrong:** dark `text.tertiary` on `bg.pressed` falls from 4.93 to 4.13:1. It shows on `.menuShortcut`
+  inside a pressed menu item, only with a fine pointer, for the length of the press. Dark `border.control` on
+  `bg.pressed` falls from 3.24 to 2.70:1, but that is the border against the control's own pressed fill. Against the
+  surrounding surface the boundary stays ≥ 3.23:1, so WCAG 1.4.11 still holds.
+- **Evidence:** §7 matrix. Neither is a lasting state, so neither is a blocker under the review spec.
+- **Suggested fix:** use `--text-secondary` for the shortcut in a pressed item, as `.menuItemActive .menuShortcut`
+  already does (:323–324). D4c or Q2.
+
+### 7. MINOR: `src/ui/toolbar/Toolbar.module.css:514`: stale comment, and the idle preset ring drops further
+
+- **File:line:** comment at `src/ui/toolbar/Toolbar.module.css:514`; the rules at :516–521 and :524–529.
+- **What is wrong:** the comment names `#2c273c`, `#322f3f` and `#4b4561` and calls `--glass-rt-border` a step up.
+  With D4a the idle preset slot and add-well ring is `#32323C` on the `#202025` island, 1.28:1 (base `#4B4561` on
+  `#2C273C`, 1.59:1). Both are under 3:1, so the problem is older than D4a, but D4a lowers it and the comment's
+  reasoning no longer holds.
+- **Evidence:** contrast calculation; the swatch colour or the "+" glyph still identifies each control (not checked
+  on a device).
+- **Suggested fix:** D4c owns this file: update the comment, and if Q2 wants a visible idle boundary use
+  `--border-control` (3.68:1 on `#202025`) or a dedicated token.
+
+### 8. NIT: ratios written into the docs are slightly off
+
+- **File:line:** `docs/design/tokens.json:434`, `:87`, `:96`; `docs/design/components.md:170`.
+- **What is wrong:** `darkFocusRing` says "12.66:1 on #101011" but the ratio is 11.84:1. `text.secondary` 7.31 and
+  `icon.primary` 14.68 are truncated (7.316 and 14.688 round to 7.32 and 14.69). The `SearchField` placeholder claim
+  "≥ 5.23:1 on light chrome" holds on `#F9FAFB` but not on the field's own `bg.surfaceSubtle` (4.78:1, still AA).
+- **Evidence:** recomputed with the WCAG formula (P33, P34). The focus claim at `components.md:19` is correct.
+- **Suggested fix:** correct the four numbers. D4a's fix round or D4d.
+
+### 9. NIT: the order of cards in the shot harness is not deterministic
+
+- **File:line:** `e2e/d4-shots.spec.ts:105–107` (the seed).
+- **What is wrong:** library cards that tie on "Last edited" change order between runs: one card is 2nd in the before
+  set and 6th in the after set.
+- **Evidence:** the two sets of library shots.
+- **Suggested fix:** seed distinct timestamps, so D4d's sets and V1's baselines compare like with like. D4d.
+
+### 10. NIT: the main padding in screen 01 does not match the built gutter
+
+- **File:line:** `docs/design/screens/01-library.md:20–21` (`padding: 20 pt 24 pt 0 312 pt` / `292 pt`).
+- **What is wrong:** D4a's new values assume a 24 pt gutter beside the flush 288 / 268 sidebar. The base doc used the
+  same 24 pt on the right, but the built `.main` pads with `--size-edge-band` (20px, `Library.module.css:22`).
+- **Evidence:** read both. The inconsistency is older than D4a; D4a carried it into the new values.
+- **Suggested fix:** D4b picks one gutter when it builds the flush sidebar, and the doc follows it.
+
+### 11. NIT: the note names no head for most runs and claims a visible font change
+
+- **File:line:** `docs/notes/D4a.md:88–109`; `:117`.
+- **What is wrong:** only the bundle table (:57) and the shots (:108–109) name a head. Also, :117 lists "Inter
+  Variable UI typography" as a visible change, which the Linux shots cannot show (§4).
+- **Evidence:** read the note; §4.
+- **Suggested fix:** name the head per run in the fix round, and qualify the Inter sentence.
+
+## 10. Missing deliverables, deviations and proposals
+
+- **Missing:** part of Deliverable 7, namely `public/theme-hint.js` (issue 2) and the b13 and u2 assertions under
+  Ruling 12 (issue 1). Nothing else is missing.
+- **`.markRule` pinned to `--border-brand-mark`:** OK. It keeps the pre-D4 `#D6D2E3` / `#322F3F`, which ruling 3
+  intends; the alternative (following `--border-subtle`) would change the mark.
+- **`RUNTIME_SET_VARS` with 10 names, not 6:** OK. The four extra text-box names have real setters (P9); without them
+  the test would flag live code.
+- **`KNOWN_UNDEFINED` with 6 files, not 4:** OK. It is exact at `63cc156` (P8); ZoomBoxPane and Audio joined after
+  `d700294`, and both are in D4c's paths.
+- **13 new contrast rows per theme against 14 pairs:** OK. `icon.onAccent` on `accent.solid` already existed
+  (`contrast.py:298`) at the same ratios.
+- **The HC check accepting `#FFF` or `#FFFFFF` (`4046bc8`):** OK. lightningcss minifies the value in the build. The
+  check is D4a's own new test, and no older assertion was loosened.
+- **Proposals (`docs/notes/D4a.md:132–134`):** all three match Hand-off extras and Ruling 10 (AGENTS.md line, PRD
+  §7.3/§8/§10, reference split). They wait for Kavin; nothing was edited early.
+- **Dispositions (:125–128):** match Deliverable 11 and rulings 7 and 8.
+- **"Zero deviations":** true for the tokens, but it misses the b13, u2 and theme-hint hits.
+
+## 11. Checked and fine
+
+- Scope: every changed file is inside Allowed paths; the "Not yours" diff is empty; no model, storage, sync, schema,
+  ink, paper, template, icon or brand-art change; no dependency, lockfile, `fonts.css`, CSP or generator change.
+- Tokens: the delta set is exactly the spec table plus the paper repoint, the four brand keys and meta. The generated
+  files are in sync. `PAPER_TOKENS` / `INK_TOKENS` and the fixture equal the base. Ruling 1 and 2 values are right.
+- Guards: `frozenPalette.test.ts`, `cssVars.test.ts`, `tokens.test.ts`, `prejs-splash.test.ts` and `contrast.py` all
+  fail on their mutations (§8); both maps are exact.
+- Inter: first in `--font-ui`; loads from the same origin on Chromium and WebKit, from the precache, and offline;
+  no CSP violation; zero added bytes; licence cell updated.
+- Brand mark: the old radii, colours and hero shadow in light and dark, for all three variants (P15–P17).
+- Accessibility: axe clean on the spec's screens and on 10 more scans; focus rings ≥ 5.14:1 and unclipped; one tab
+  stop per toolbar island; incomplete nodes pass by hand.
+- Pre-JS: splash, metas, harness and manifest equal `THEME_COLORS`; the 22px and 88px checks are untouched.
+- Docs: "D4 chrome" (`components.md:38–43` plus the corrections at :46–47, :56–57, :64, :66), tokens.md (§3
+  material rename :167–169, Inter first :204, §5 exception :237, §7 :270), screens 01–03, README:79, ia.md (:86–87,
+  :172, :205; §8 from :251 untouched).
+- Shots: all 11 pairs show the expected neutral chrome with no legibility regression.
+- Harness: self-contained, no CSS injection, settled theme switches, skipped without `D4_SHOTS`.
+- Bundle: +67 B and −36 B gzip, far under the caps. Composition: one listed docs conflict, with B8.
+- The 9 Vitest files and 77 tests, and 3427 related tests, pass; typecheck, lint and Prettier are clean.
+
+## 12. Follow-ups for KNOWN_ISSUES
+
+- (D4a) `public/theme-hint.js:6` still writes the old theme-color pair (`#191820` / `#F8F7FC`) before JS runs for a
+  stored Light or Dark choice, until `applyTheme` sets `THEME_COLORS`;
+  `src/app/settings/themePersistence.test.ts:238,245` pins the old pair, and no test compares the script with
+  `THEME_COLORS`. D4a fix round (paths widened) or B13.
+- (D4a) `e2e/d4a-tokens.spec.ts:221–263` checks only the computed `font-family`, so it passes if the Inter face fails
+  to load; assert the FontFace `status` after `document.fonts.ready` (not `document.fonts.check`). D4d.
+- (D4a) `e2e/d4a-tokens.spec.ts:265–329` reads only the first wordmark lockup; the hero mark (20px, `--shadow-md`,
+  accent container) and the compact mark have no E2E guard (a 20px → 10px hero mutant stays green). D4d.
+- (D4a) `src/design/cssVars.test.ts` counts a declaration anywhere in `src/**/*.css` and skips TS/TSX inline `var()`
+  and `index.html`; add a TS/TSX `var()` scan and, if wanted, a per-module check for module-local names. D4d.
+- (D4a) Dark `text.tertiary` on `bg.pressed` is 4.13:1 on `.menuShortcut` in a pressed menu item
+  (`src/ui/overlays/Overlays.module.css:315–319`, :232–233; fine pointer only, transient); use `--text-secondary`
+  there, as `.menuItemActive` does (:323–324). D4c or Q2.
+- (D4a) Dark `border.control` on `bg.pressed` is 2.70:1 inside pressed secondary buttons and steppers
+  (`src/ui/primitives/Button.module.css:32–34`, `Forms.module.css:185`); the outer boundary stays ≥ 3.23:1, so
+  Q2 confirms the 1.4.11 reading. Q2.
+- (D4a) `src/ui/toolbar/Toolbar.module.css:514` names the old `#2c273c` / `#322f3f` / `#4b4561`; the idle preset ring
+  (`--glass-rt-border`, :516–529) is now `#32323C` on `#202025`, 1.28:1 (base 1.59:1). D4c.
+- (D4a) Light `text.tertiary` on `bg.selected` is 4.43:1 on the active TagChip count
+  (`src/ui/primitives/Indicators.module.css:63–64`, :91–94); older than D4a, which raised it from 4.30. Q2 or D4c.
+- (D4a) `docs/design/tokens.json:434` gives `darkFocusRing` 12.66:1 on `#101011` (it is 11.84); `:87` and `:96`
+  truncate 7.316 and 14.688; `docs/design/components.md:170` claims ≥ 5.23:1 for the placeholder, which is 4.78:1
+  on the field's `bg.surfaceSubtle`. D4a fix round or D4d.
+- (D4a) `e2e/d4-shots.spec.ts:105–107` seeds cards that tie on "Last edited", so the card order changes between runs
+  and between shot sets; seed distinct timestamps. D4d.
+- (D4a) `docs/design/screens/01-library.md:20–21` gives a 24 pt main gutter (312 / 292 pt), but `.main` pads with
+  `--size-edge-band` 20px (`src/app/library/Library.module.css:22`). D4b.
+- (D4a) After CP-19, B8's `--nen-audio-banner-top` and `--nen-editor-bottom-clearance` (set in
+  `src/features/audio/ui/bottomClearance.ts:34,46`) go into `RUNTIME_SET_VARS`, not `KNOWN_UNDEFINED`, and the
+  `docs/design/ia.md` S12 / S13 / S13b conflict with B8 is resolved by keeping both sides. D4a merge-main follow-up.
+- (D4a) After CP-19, check that `src/design/frozenPalette.fixture.json` still matches the feature-complete tree
+  unchanged, and re-take the before set. D4a merge-main follow-up.
+- (D4a) Inter replaces SF Pro as the UI face on iPad: check the cold-boot font swap and label widths at 320 pt and in
+  Split View (for example the Pen options segmented labels, `docs/KNOWN_ISSUES.md:334`). H1.
+
+## 13. Unverified
+
+- Real-iPad behaviour: the cold-boot font swap, label widths with Inter instead of SF Pro, glare and contrast on the
+  device, VoiceOver, and the status-bar colour from the theme-color metas (issue 2).
+- The full E2E suite: only the specs above ran; other D4a-sensitive assertions were looked for by grep only.
+- That b13 and u2 pass on the base (inferred from the literals); the b13:170 and u2:665–747 failures (derived).
+- The heads of the note's unnamed runs; a render site for light `border.control` on `bg.selected`.
+- WebKit beyond the one run (the coordinator allowed one).
+
+## 14. Rulings
+
+- 1: done. Light `border.control` `#848A93` (`tokens.json:112`), 3.04 / 3.39 / 3.33.
+- 2: done. RT and HC rows on the neutral mapping (`tokens.json:421–434`).
+- 3: done. Mark pinned (`Wordmark.module.css:23–24`, `:32–33`, `:39–40`), four keys (`tokens.json:82–83`,
+  `:115–116`, `:144–145`, `:177–178`); brand art untouched.
+- 4: done (`components.md:39`). 5: done (`tokens.md:237`). 6: done (`components.md:40`, `:66`).
+- 7: done (note :127). 8: done (note :126).
+- 9: n/a. No T1 or S1 conflict; the one conflict is `ia.md` with B8, listed in §5.
+- 10: done. Proposals only (note :132–134); AGENTS.md, PRD and the reference image untouched.
+- 11: n/a. D4a makes no baselines.
+- 12: partly. The listed swaps (note :81–86) are exact and correct; b13 and u2 are missing (issue 1).
+- 13: done (`components.md:42`, screen 01). 14: done (268 / 288, `components.md:42`; `size.sidebar*` frozen).
+- 15: done (2px HC divider, `components.md:42`, `:46`). 16: done (`components.md:47`).
+- 17: done. No edits to H1.md, V1.md or Q2.md; the note gives the new total, 320 (:93).
+- Early start, "merge base" means `63cc156`: done (fixture, `KNOWN_UNDEFINED`, before set).
+- Early start, commit 1 holds the harness and the fixture, before set there: done (`1c629d1`; PNGs 23:10:42–49).
+- Early start, self-contained harness importing only existing `e2e/support/**`: done (P27).
+- Early start, `KNOWN_UNDEFINED` exactly the base hits: done (P8).
+- Early start, no queued run and no `npm run ci`: done (not a finding).
+- Early start, ask before editing outside Allowed paths: not followed for b13, u2 and `theme-hint.js`: the author
+  neither asked nor listed them (issues 1 and 2).
+- Early start, list non-D4a failures on the base: done (note :128). The b13 and u2 failures are D4a's, not the base's.
+- Early start, look at every shot: done (note :113–121); the Inter sentence at :117 is not visible (nit 11).
+
+## 15. Deliverables and acceptance
+
+- D1: done. `e2e/d4-shots.spec.ts` (skip :80–82, seed :105–107), fixture, before set, all in commit 1.
+- D2: done. Deltas exact (P3), meta `tokens.json:5–6`; three description ratios off (nit 8).
+- D3: done. Paper aliases repointed (P6); `src/design/frozenPalette.test.ts:116`.
+- D4: done. Mark rules only (`Wordmark.module.css:23–40`); four keys; hero shadow follows the tokens.
+- D5: done. Generated files in sync; `scripts/tokens.test.ts` (`#19182052` case :38, specimen :266, [SET-1] tests
+  :314, :339, :355, :367); specimen CSS updated.
+- D6: done. 13 rows per theme plus the existing one; §7 regenerated (`tokens.md:270`); total 320 (note :93).
+- D7: partly. `index.html`, `harness.html`, `vite.config.ts` and the three named specs are done;
+  `public/theme-hint.js:6` and the b13 and u2 assertions are missed (issues 1, 2).
+- D8: done. Inter first (`tokens.json:336`); zero bytes; licence `THIRD_PARTY_LICENSES.md:47`; loads on both engines.
+- D9: done. `src/design/cssVars.test.ts:73`, both maps exact; scope limits in issue 5.
+- D10: done. `components.md:38–43` and the corrections.
+- D11: done (note :123–128).
+- D12: done. tokens.md, components.md, screens 01–03, README:79, ia.md; nits 8 and 10.
+- Acceptance, commit 1 and the before set: done.
+- Acceptance, every token row applied, output committed, nothing else changed: done (P3, P7).
+- Acceptance, frozen palette passes, no ink, golden or paper diff, brand mark old radii and colours: done (P1, P2,
+  P15–P17).
+- Acceptance, `contrast.py` passes, §7 matches, total given: done (320/320; note :93).
+- Acceptance, splash, metas, manifest and the three E2E specs use the new pair, 22px checks unedited: done for the
+  named items; partly overall, because `theme-hint.js` and two more specs still use the old pair (issues 1, 2).
+- Acceptance, `--font-ui` starts with Inter, no dependency, `fonts.css` or CSP change, precache bytes unchanged:
+  done (font files byte-equal in size; total −348 B of token text).
+- Acceptance, `cssVars.test.ts` passes with the base hits: done.
+- Acceptance, docs updated and the diff inside Allowed paths: done.
+- Acceptance, axe in light and dark, both CI runs green, after set captured: axe and after set done; CI is replaced
+  by the post-CP-19 gate (coordinator ruling), and that gate would fail today on issue 1.
+
+## 16. Clean-up
+
+- No mutation, `__probe__` file or build change remains in the worktree. `dist/` and `dist-e2e/` were rebuilt from
+  the clean head, and the mutant build lived only in `/tmp/nen-d4ar/dist-e2e-mut`.
+- At the end I delete `/tmp/nen-d4ar` (spec copies, logs, probe, WebKit and mutant configs and outputs, merge-tree
+  trees, the mutant build), per Kavin's disk rule of 01:14 UTC. The three `node_modules` entries inside it are
+  symlinks to this worktree's `node_modules`; I unlink them first and leave the worktree's `node_modules` in place.
+  The evidence this review needs is quoted above.
