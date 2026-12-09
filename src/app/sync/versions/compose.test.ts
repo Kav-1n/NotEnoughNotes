@@ -88,9 +88,14 @@ describe('composeSync with B11v', () => {
     expect(versionsRuntime.get()).toMatchObject({ appVersion: '9.9.9', drive: null });
     expect(versionHistoryEntry.get()).toBeTypeOf('function');
     expect(backupExportEntry.get()).toBeTypeOf('function');
-    await vi.waitFor(() => {
-      expect(libraryImportAction.get().notebook).toBeTypeOf('function');
-    });
+    // The import action registers after a dynamic import of the library chunk, which took 2.8 s cold at a load
+    // average near 50 (train 9, 2026-12-09), so wait longer than vi.waitFor's 1 s default.
+    await vi.waitFor(
+      () => {
+        expect(libraryImportAction.get().notebook).toBeTypeOf('function');
+      },
+      { timeout: 15_000 },
+    );
     expect(codes(composition)).toEqual([]);
 
     const first = composition.dispose();
