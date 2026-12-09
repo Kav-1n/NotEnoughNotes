@@ -4,7 +4,7 @@
 - **Base:** `8cb83a9` (`Kav-1n/train-12`, merging D4b `5608e95`, V1 Phase B part 1 `e80a85b`, V1 Phase A `135a15c`, and train 11)
 - **Date:** 2026-12-09 (UTC)
 - **E2E port:** `5913` (`E2E_PORT=5913`, `E2E_WORKERS=2`)
-- **Outcome:** All Deliverables 1–7 and Items 8–10 implemented and verified; stopped at the owner stop point awaiting Kavin's approval of `.shots/D4/after2/`.
+- **Outcome:** All Deliverables 1–7 and Items 8–10 implemented and verified; Kavin approved all 11 shots in `.shots/D4/after2/` with no change requests (2026-12-09 13:58 UTC).
 
 ## 1. Files Changed (All Inside Allowed Paths)
 
@@ -164,7 +164,7 @@ Re-captured on `chromium-landscape` after adding `waitForSharpInkTiles` to `e2e/
   1. **Ruling 3 (Pinned brand mark):** The brand mark keeps its pre-D4 radii (`12px` / `8px` / `20px`) and colours (`bg.brandMarkSheet`, `bg.brandMarkFold`, `border.brandMark`, `border.brandMarkContainer`); brand identity does not follow a chrome restyle without a real-size sheet for Kavin.
   2. **Ruling 13 (Sidebar lockup offset):** The pinned sidebar nav shares the drawer's `52px` top padding so the lockup clears the 72×44 window controls (R10), sitting about 35 pt lower than in the approved shot.
   3. **Deterministic card order (`e2e/d4-shots.spec.ts`):** Distinct seeded timestamps eliminate "Last edited" ties, so card order in the Library shots differs from the `before` set.
-- **Kavin's answer:** *Pending — coordinator stopped at 13:58 UTC before relaying Kavin's review of `.shots/D4/after2/` (`msg_a08f0eda2b1e`); no approval assumed (Ruling 10 holds). Ready for Kavin's sign-off or change request.*
+- **Kavin's answer:** **Approved** (2026-12-09 13:58 UTC) — Kavin approved the D4 restyle as shown across all 11 shots in `.shots/D4/after2/` with no change requests (he also noted `"1 notebooks"` on the Fall 2026 folder card, which is tracked separately under T12b).
 
 | Shot | Before (`d4a-tokens`) | Approved (`ui-directions`) | After (`d4d-handoff`) | Visual Verification |
 |---|---|---|---|---|
