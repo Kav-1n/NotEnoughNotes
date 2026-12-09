@@ -49,6 +49,25 @@
  *  7. `drawDot` keeps its 13 segments but takes the radius directly; the chisel dot lives in
  *     the caller.
  *  8. This folder imports nothing.
+ *
+ * Changes (NotEnoughNotes task HF4a, 2026-12-09): white cuts across strokes. Raw Pencil input is
+ * denser and noisier than upstream's streamlined points, and a turn back shorter than the
+ * stroke's half-width (tremor, whole-CSS-px coordinates, a hairpin) swapped the two sides
+ * without a cap, so the nonzero fill cancelled to 0 right across the stroke.
+ *  9. A corner cap turns from this point's own vector (or the reference vector of change 11),
+ *     not the last regular point's, and leaves `prevV` reversed, as the cap leaves the sides.
+ * 10. A regular point turning more than 60° (`nextDpr < 0.5`) offsets along the normalised
+ *     bisector of its two vectors, not upstream's lerp, which is up to 16 % short there and
+ *     swings to the next vector alone towards 90°, so the side lands on the incoming segment's
+ *     line and pinches the stroke at every step of a whole-px staircase.
+ * 11. A turn back within one radius spread over several points (each under 90°) is a corner:
+ *     the caller passes a reference vector (`rvx`, `rvy`) pointing back to the latest point at
+ *     least a radius behind (not past the last cap, `capI`), and a next vector against it caps.
+ * 12. The first point after a cap adds both sides, whatever their distance to the cap's ends.
+ * 13. The caller passes `minDistance` as `min((width × smoothing)², radius²)` (upstream's alone
+ *     for the fountain and the highlighter, whose radius follows each point's direction): the
+ *     upstream spacing exceeds the radius² of a light ballpoint line and let one side lag a
+ *     whole radius behind on diagonal staircases.
  */
 
 /** Rotation tables: `arc*` = π·k/13 (k = 0..13), `end*` = π·k/10 (k = 0..29), `dot*` = 2π·k/13 (k = 0..13). */
@@ -85,6 +104,8 @@ export interface OutlineCursor {
   prevVX: number
   prevVY: number
   isPrevSharp: boolean
+  /** Index of the last point that drew a corner cap (-1: none yet). Change 11. */
+  capI: number
   radius: number
   firstRadius: number
 }
@@ -100,6 +121,7 @@ export function createCursor(): OutlineCursor {
     prevVX: 0,
     prevVY: 0,
     isPrevSharp: false,
+    capI: -1,
     radius: 0,
     firstRadius: NaN,
   }
@@ -148,8 +170,10 @@ function taperEndEase(t: number): number {
 /**
  * Processes kept point `i` at (px, py) with vector (vx, vy) (unit, pointing back to the
  * previous point; point 0 uses point 1's) and the next point's vector (nvx, nvy), ignored when
- * `isLast`. `radius` is the untapered half-width; tapers and end noise use the running and
- * total lengths. Upstream's main loop body, one point at a time.
+ * `isLast`. (rvx, rvy) is the unit reference vector of change 11, from this point back to the
+ * latest point at least a radius behind it and not before the last cap (this point's own
+ * vector when there is none). `radius` is the untapered half-width; tapers and end noise use
+ * the running and total lengths. Upstream's main loop body, one point at a time.
  */
 export function stepOutlinePoint(
   cur: OutlineCursor,
@@ -162,6 +186,8 @@ export function stepOutlinePoint(
   vy: number,
   nvx: number,
   nvy: number,
+  rvx: number,
+  rvy: number,
   isLast: boolean,
   untaperedRadius: number,
   runningLength: number,
@@ -208,11 +234,19 @@ export function stepOutlinePoint(
 
   const isPointSharpCorner = prevDpr < 0 && !cur.isPrevSharp
   const isNextPointSharpCorner = nextDpr < 0
+  // Change 11: a reversal spread over several points, each turning less than a right angle,
+  // is a corner too when the path turns back within the radius.
+  const isReversal = !isLast && rvx * nextX + rvy * nextY < 0
 
-  if (isPointSharpCorner || isNextPointSharpCorner) {
-    // Sharp corner: draw a rounded cap (per(prevVector) × radius, rotated both ways)
-    const ox = cur.prevVY * radius
-    const oy = -cur.prevVX * radius
+  if (isPointSharpCorner || isNextPointSharpCorner || isReversal) {
+    // Sharp corner: draw a rounded cap (per(cap vector) × radius, rotated both ways). Change 9:
+    // a corner at this point turns from this point's own vector (upstream: the last regular
+    // point's, which is off by up to a right angle after a near-right-angle turn and reversed
+    // after another cap); a turn already behind it keeps the previous vector.
+    const cvx = isNextPointSharpCorner ? vx : isReversal ? rvx : cur.prevVX
+    const cvy = isNextPointSharpCorner ? vy : isReversal ? rvy : cur.prevVY
+    const ox = cvy * radius
+    const oy = -cvx * radius
     for (let k = 0; k <= CORNER_CAP_SEGMENTS; k++) {
       const c = tables.arcCos[k]!
       const s = tables.arcSin[k]!
@@ -227,9 +261,17 @@ export function stepOutlinePoint(
     cur.prevLY = bufs.left[(cur.leftLen - 1) * 2 + 1]!
     cur.prevRX = bufs.right[(cur.rightLen - 1) * 2]!
     cur.prevRY = bufs.right[(cur.rightLen - 1) * 2 + 1]!
-    if (isNextPointSharpCorner) {
+    if (isNextPointSharpCorner || isReversal) {
       cur.isPrevSharp = true
     }
+    cur.capI = i
+    // Change 9: the cap ends with the sides swapped (left at point + offset), so the side
+    // orientation is now that of the reversed cap vector. Upstream keeps the stale vector, and
+    // a second cap right after this one (a zigzag, a backtrack shorter than the stroke width)
+    // sweeps round the wrong side and twists the outline into a bowtie that the nonzero fill
+    // leaves empty across the whole stroke.
+    cur.prevVX = -cvx
+    cur.prevVY = -cvy
     return
   }
 
@@ -244,8 +286,15 @@ export function stepOutlinePoint(
   }
 
   // Regular point: offset = per(lerp(nextVector, vector, nextDpr)) × radius
-  const lx = nextX + (vx - nextX) * nextDpr
-  const ly = nextY + (vy - nextY) * nextDpr
+  let lx = nextX + (vx - nextX) * nextDpr
+  let ly = nextY + (vy - nextY) * nextDpr
+  if (nextDpr < 0.5) {
+    const bx = vx + nextX
+    const by = vy + nextY
+    const bl = Math.sqrt(bx * bx + by * by)
+    lx = bx / bl
+    ly = by / bl
+  }
   const ox = ly * radius
   const oy = -lx * radius
 
@@ -253,7 +302,9 @@ export function stepOutlinePoint(
   const tly = py - oy
   const dlx = cur.prevLX - tlx
   const dly = cur.prevLY - tly
-  if (i <= 1 || dlx * dlx + dly * dly > minDistance) {
+  // Change 12: the first point after a corner cap always adds both sides.
+  const afterCap = cur.capI === i - 1
+  if (i <= 1 || afterCap || dlx * dlx + dly * dly > minDistance) {
     pushLeft(bufs, cur, tlx, tly)
     cur.prevLX = tlx
     cur.prevLY = tly
@@ -263,7 +314,7 @@ export function stepOutlinePoint(
   const try_ = py + oy
   const drx = cur.prevRX - trx
   const dry = cur.prevRY - try_
-  if (i <= 1 || drx * drx + dry * dry > minDistance) {
+  if (i <= 1 || afterCap || drx * drx + dry * dry > minDistance) {
     pushRight(bufs, cur, trx, try_)
     cur.prevRX = trx
     cur.prevRY = try_

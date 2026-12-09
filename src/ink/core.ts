@@ -455,17 +455,58 @@ function stepPoint(core: InkCore, cur: OutlineCursor, k: number, isLast: boolean
       taperEnd = 0;
     }
   }
+  // Reference direction (HF4a): back to the latest point at least a radius behind, but not past
+  // the last corner cap.
+  const px = core.kx[k] ?? 0;
+  const py = core.ky[k] ?? 0;
+  let rvx = core.kvx[k] ?? 1;
+  let rvy = core.kvy[k] ?? 0;
+  if (k > 0) {
+    const lo = Math.max(0, cur.capI);
+    const krun = core.krun;
+    // The latest j in [lo, k - 1] with run - krun[j] >= radius, else lo (krun strictly increases):
+    // gallop back from k - 1, then bisect, so slow dense input costs O(log n), not O(n), per point.
+    let j = k - 1;
+    if (j > lo && run - (krun[j] ?? 0) < radius) {
+      let hi = j;
+      let step = 1;
+      let a = hi - step;
+      while (a > lo && run - (krun[a] ?? 0) < radius) {
+        hi = a;
+        step *= 2;
+        a = hi - step;
+      }
+      if (a < lo) a = lo;
+      while (hi - a > 1) {
+        const m = (a + hi) >> 1;
+        if (run - (krun[m] ?? 0) < radius) hi = m;
+        else a = m;
+      }
+      j = a;
+    }
+    if (j >= lo) {
+      const dx = (core.kx[j] ?? 0) - px;
+      const dy = (core.ky[j] ?? 0) - py;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len > 0) {
+        rvx = dx / len;
+        rvy = dy / len;
+      }
+    }
+  }
   stepOutlinePoint(
     cur,
     core.bufs,
     CAP_TABLES,
     k,
-    core.kx[k] ?? 0,
-    core.ky[k] ?? 0,
+    px,
+    py,
     core.kvx[k] ?? 1,
     core.kvy[k] ?? 0,
     isLast ? 0 : (core.kvx[k + 1] ?? 1),
     isLast ? 0 : (core.kvy[k + 1] ?? 0),
+    rvx,
+    rvy,
     isLast,
     radius,
     run,
@@ -474,7 +515,12 @@ function stepPoint(core: InkCore, cur: OutlineCursor, k: number, isLast: boolean
     taperEnd,
     // Never skips point 0: below the end-noise length the stroke keeps its two end points.
     Math.min(profile.endNoise, total),
-    core.minDistance,
+    // Change 13 (HF4a, `freehand/outline.ts`): a side skips points closer than the radius at
+    // most. Not on the fountain and the highlighter, whose radius follows the direction of each
+    // dense, noisy kept point: upstream's wider spacing evens out those jumps.
+    core.cfg.tool === TOOL.fountain || core.cfg.tool === TOOL.highlighter
+      ? core.minDistance
+      : Math.min(core.minDistance, radius * radius),
   );
   if (core.grain !== null) {
     core.grain.kl[k] = cur.leftLen;
