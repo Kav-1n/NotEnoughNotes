@@ -117,8 +117,8 @@ export const PLACEHOLDER_VALUE_RE = /\b(?:lorem|ipsum|coming soon|todo|tbd|place
 
 export function findPlaceholderValues(
   catalog: Readonly<Record<string, string>>,
-): Array<{ key: string; value: string; match: string }> {
-  const hits: Array<{ key: string; value: string; match: string }> = [];
+): { key: string; value: string; match: string }[] {
+  const hits: { key: string; value: string; match: string }[] = [];
   for (const [key, value] of Object.entries(catalog)) {
     const m = PLACEHOLDER_VALUE_RE.exec(value);
     if (m) {
