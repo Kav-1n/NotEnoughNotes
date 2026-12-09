@@ -55,6 +55,14 @@
 - **Q3 fix round (2026-12-09 00:06 UTC):** Q3's fix round went to claude-opus-5-5 (its reviewer) instead of the
   gemini-4-hydrogen author, because the review found vacuous checks and hard-coded gate metrics; its re-check goes
   to gemini-4-neon.
+- **B7f (2026-12-09 03:25 UTC):** B7's fix-round worker (claude-opus-5-5 `ctx_82318feda40d`) carries on as B7f by
+  hand-off (`ctx_6d2f76ad710f`), because it knows the PDF export code; gemini-4-neon reviews it, as it reviewed B7.
+- **Wave 4 on the CP-19 candidate (2026-12-09 03:20 UTC):** claude-opus-5-5 builds Q1 and S1. Q1 goes to gemini-4-neon
+  for review (the HUD is UI); S1 goes to gemini-4-carbon, and gemini-4-neon checks any UI change S1 makes. The D4a
+  follow-up stays with its author, gemini-4-neon, and claude-opus-5-5 re-checks it; D4b and D4c follow the same pairing.
+- **T9a (2026-12-09 05:25 UTC):** claude-opus-5-5 triages train 9's final-CI failure #350 (the B11w quarantine E2E test
+  blocked on `webkit-portrait` by the "updated in another tab" banner, B14 behaviour); a product fix gets a Gemini
+  review, and any UI copy change goes to Kavin.
 
 ## Concurrency
 - **Owner rule (2026-12-07 16:25 EST): no fixed worker cap** for this project or the other one on the server. Add a
@@ -68,6 +76,12 @@
   `maxWorkers` at 1. Builders check only changed files while building (`scripts/check-changed.sh`); full lint,
   typecheck and CI run once at the pre-review or pre-merge gate. WebKit only where Safari behaviour matters. Full
   rules in `AGENTS.md` (Environment). When the queue is long, prefer workers that run no browsers.
+- **Pre-review gate (coordinator, 2026-12-09, recorded at CP-19):** merge trains are the only full CIs (all 8 Playwright
+  projects). A task's gate before its review is one queued run of the CI stages without E2E (format, lint, typecheck,
+  tokens, coverage, build with the dist and bundle checks, deps, audit) plus its own E2E specs on the three full-suite
+  projects (`webkit-landscape`, `webkit-portrait`, `chromium-landscape`; reviews run them there too, since two B3e tests
+  that assumed landscape first failed in train 9's final CI); D4a, D4b and D4c add the whole `chromium-landscape`
+  project. After a review's fix round, targeted checks only.
 - Each build worker gets its own `new-child` worktree and a fixed E2E port (see build specs). Keep `df -h /home`
   above 10 GB and release each finished worker.
 
@@ -85,3 +99,4 @@
 | 2026-12-07 09:55 | all buckets 100% | — | B1a and B2 fix loops, B2w and B1b builds, B6/B8 rulings, U1 P5; the 09:31 "no progress" escalations were model waits under load, not quota |
 | 2026-12-07 12:25 | all buckets 100% | — | Wind-down on the laptop for the move to the Google Cloud server; the server re-checks quota |
 | 2026-12-08 15:55 | all buckets 100% | — | Server: train 8 CI in E2E; B10, B7 and C6a builds, B11v fix round, B3e review live; owner UI rule (20:51 UTC) recorded |
+| 2026-12-09 01:19 | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-19 (train 9 merged, Phase 4 feature-complete); 16 vCPU after the 04:05 UTC restart; live: D4a follow-up, Q1, S1, B7f, T9a; Q3 re-check 1 PASS, waits for train 10 |
