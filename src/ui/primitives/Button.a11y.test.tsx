@@ -16,10 +16,17 @@ describe('[TOOL-1] Q2 Stage 2 Part 1 CSS accessibility regressions', () => {
     );
   });
 
-  it('Toolbar.module.css uses --border-control (>= 3:1) on idle preset faces and add well in light and dark (WCAG 1.4.11)', () => {
+  it('Toolbar.module.css gives low-contrast idle preset faces and add well --border-control (>= 3:1) in light and dark (WCAG 1.4.11)', () => {
     const css = readRepoFile('src/ui/toolbar/Toolbar.module.css');
-    expect(css).toMatch(/\.presetFace\s*\{[^}]*border:\s*1px solid var\(--border-control\);/);
-    expect(css).not.toMatch(/\.presetFace\s*\{\s*border-color:\s*var\(--glass-rt-border\)/);
+    expect(css).toMatch(
+      /\.presetAddWell\s*\{[^}]*border:\s*1\.5px dashed var\(--border-control\);/,
+    );
+    expect(css).toMatch(
+      /\.presetFace\[data-low-contrast-light='true'\]\s*\{[^}]*border-color:\s*var\(--border-control\);/,
+    );
+    expect(css).toMatch(
+      /\.presetFace\[data-low-contrast-dark='true'\]\s*\{[^}]*border-color:\s*var\(--border-control\);/,
+    );
   });
 
   it('Forms.module.css sizes SegmentedControl segments by label width (flex: 1 1 auto) (KNOWN_ISSUES:300)', () => {
