@@ -5,6 +5,38 @@ dispatch `ctx_40af21d8fb33`, since 2026-12-07 ≈ 20:10 UTC) · **Last checkpoin
 8: B11 and B11w Drive sync, B8 audio, 2026-12-08) · **Branch:** `Kav1n/feat-notenoughnotes-ipad-app` (pushed
 to `origin`) · **Target:** feature-complete ≈ 2026-12-09 evening, tested PWA ≈ 2026-12-10 midday (± 1 day each)
 
+## Paused for the VM shutdown (2026-12-09 ≈ 03:50 UTC) — resume list
+
+Kavin is shutting the server VM down (relayed by Elilarasi at 03:45 UTC): every task committed its work and paused.
+**Do not resume until Kavin says so (through Elilarasi).** Each live task's branch was pushed to `origin` as a backup
+(plain push) at the head below. Each worker's note in `docs/notes/` ends with a "Wind-down state" section.
+Screenshots stay in the gitignored `.shots/` folders on the VM disk. Nothing below is merged into this branch yet.
+
+| Task | Model, dispatch | Worktree / branch | Head at pause | Step | First after restart |
+|---|---|---|---|---|---|
+| Train 9 → CP-19 | coordinator | `train9` / `Kav1n/train-9-stage`; candidate `Kav1n/cp19-candidate` | `50038de`; candidate `3e87139` | final full CI (queue ticket 239, port 5941, from 03:19) cut off in `test:coverage` | requeue the final CI on `50038de` (below) |
+| Q1 perf HUD and bench | claude-opus-5-5 `ctx_cd72695fb4f8` | `q1-perf` / `Kav-1n/q1-perf` (base `3e87139`) | `a0761e8` (WIP) | HUD core half written (diagnostics rewrite, `diagnostics.prediction`, perf projects behind `NEN_PERF=1`); does not typecheck yet; scope answered 03:45 (trace ring, `engine.ts` wiring, HUD keys in an `editor.ts` Q1 region) | re-open by handoff: resume from its note's wind-down state; then gemini-4-neon review |
+| S1 security review | claude-opus-5-5 `ctx_f0efebea17cd` | `s1-security` / `Kav-1n/s1-security` (base `3e87139`) | `1068e9a` (WIP) | step 2 of 8 done (COOP header, `check:dist` S1 gates, 38 tests pass); next the `check-deps` licence parity; `dist/` stale | re-open by handoff; then gemini-4-carbon review and a gemini-4-neon UI check |
+| B7f PDF size | claude-opus-5-5 `ctx_cc97809c9af6` | `b7-pdf` / `Kav-1n/b7f-pdf-size` (base `3e87139`; `Kav-1n/b7-pdf` stays `412baa3`) | `53cce83` (WIP) | step 3 of 9: centreline export, `OUTLINE_EPSILON_PT` 0.3 and the parity metric written, not yet tested | re-open by handoff; then gemini-4-neon review; the coordinator then amends PRD §5.8 PDF-2 |
+| D4a follow-up | gemini-4-neon `ctx_6a92632d1885` | `d4a-tokens` / `Kav-1n/d4a-tokens` | `d7ba0fc` | steps 1–6 done; the queued gate (step 7; queue ticket 241 was waiting) and the note (step 8) left | re-open by handoff; then claude-opus-5-5 re-check `ctx_8f29d1f20161`; then D4b and D4c start from its head |
+| Q3 fix round 1 | claude-opus-5-5 `ctx_95d160c836ff` | `q3-faults` / `Kav-1n/q3-faults` | `5430a70` (WIP) | issues 1–7 and 9–15 fixed with mutation proof; issue 8 half done (WebKit runs, two mutations); the `test:faults` gate (ticket 240 was waiting) and the note left | re-open by handoff; then gemini-4-neon re-check; train 10 |
+
+Idle, nothing to do: `Kav-1n/b10-search` `896c898`, `Kav-1n/b7-pdf` `412baa3`, `Kav-1n/b3e-elements` `f14cafa`,
+`Kav-1n/b8-uifix` `351ffc0` and `Kav-1n/b7-int` `82e617b` (all merged in train 9 except their review notes).
+
+After Kavin's go, in order:
+1. `df -h /` (at least 10 GB free) and `git worktree prune` (`/tmp` may be empty after the reboot). The coordinator's
+   drafts (D4b and D4c briefs, hand-offs, `make-candidate.sh`) are backed up in its scratch folder
+   `~/.gemini/antigravity-cli/brain/d4b39bf1-080e-441f-a295-8f5722781a55/scratch/tmp-backup-0350/`.
+2. Requeue train 9's final CI in `train9` at `50038de`:
+   `scripts/ci-slot.sh -F -p 5941 -r "$PWD" -c 'git log --oneline -1; timeout 25200 npm run ci'`.
+3. Re-open the five paused workers above by handoff (each reopens under a new dispatch), one at a time, watching
+   the load.
+4. On a green CI: this pause commit moved the integration branch, so re-make the candidate (merge of the new head
+   and `50038de`; its non-docs diff against `50038de` stays empty, so the CI result holds), fast-forward to it, record
+   CP-19 (restore this file's pre-pause text first: `git show 089574c:docs/STATUS.md`) and push. Tell Q1, S1, B7f
+   and D4a what to merge.
+
 ## Server state (2026-12-09 ≈ 00:55 UTC)
 
 - **Merged and green:** B0, B0t, U1 (+ P1–P3, P5), B1a, LX1, B2, B2w, B1b (wave 1), B14 (CP-6, `3ae30bc`), the Codex
