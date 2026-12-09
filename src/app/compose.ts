@@ -150,9 +150,9 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // R5b: B4's PDF page thumbnails and covers hold the installs (the 'pdf' background) through a lingering lease.
   const holdPdfThumbnailInstalls = createInstallsLease(loadEditorInstalls);
   // Fix round 1 (B7-review #1): a failed, cancelled or interrupted import's notebook is deleted for good through the
-  // Trash's delete, so its purge marker reaches Drive and the other devices.
+  // Trash's delete, so its purge marker reaches Drive and the other devices. Not destructured, as below: smaller entry.
   const deleteForever: PdfBootDeps['deleteForever'] = (item) =>
-    import('@/app/library/trash').then(({ deleteFromTrash }) => deleteFromTrash(services, item));
+    import('@/app/library/trash').then((trash) => trash.deleteFromTrash(services, item));
   cleanups.push(
     installPdfBoot({
       createPdfWorker: () =>
