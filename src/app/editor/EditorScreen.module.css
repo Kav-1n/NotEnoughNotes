@@ -23,6 +23,12 @@
   outline-offset: calc(-1 * var(--space-1));
 }
 
+@media (max-width: 599px) {
+  :global([data-welcome-overlay='true']) .canvas {
+    margin-block-start: 92px;
+  }
+}
+
 .dockedPane:empty,
 .banners:empty {
   display: none;

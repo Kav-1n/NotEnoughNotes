@@ -154,6 +154,14 @@ export function WelcomeOverlay({
 
   const isWelcome = isWelcomeNotebookId(notebookId, welcomeCopies) && !hiddenByCompletion;
 
+  useEffect(() => {
+    if (!isWelcome) return;
+    document.documentElement.dataset.welcomeOverlay = 'true';
+    return () => {
+      delete document.documentElement.dataset.welcomeOverlay;
+    };
+  }, [isWelcome]);
+
   const markComplete = useCallback(
     (id: WelcomeExerciseId): void => {
       if (completedSetRef.current.has(id)) return;

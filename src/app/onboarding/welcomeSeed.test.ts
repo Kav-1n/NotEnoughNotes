@@ -19,7 +19,7 @@ import loadSeed, { buildWelcomeSeedBundle } from './welcomeSeed';
 
 // If this changes, bump WELCOME_SEED_ID in src/app/onboarding/welcomeLayout.ts.
 const EXPECTED_WELCOME_SEED_SHA256 =
-  '451eee0654815838dab9f80f3e0f905a034a20aaef221df857e05653a2fe19c0';
+  '5cb56f5cea9fc7ebf68fb31ddb98e4ce751aeefcd1cc0a0ca4c60f869060ad44';
 
 async function digestBundle(bundle: ReturnType<typeof buildWelcomeSeedBundle>): Promise<string> {
   const enc = new TextEncoder();

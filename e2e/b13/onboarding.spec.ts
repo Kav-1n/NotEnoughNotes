@@ -15,18 +15,27 @@ interface Rect {
 const WELCOME_PAGE_W = 595;
 const WELCOME_PAGE_H = 842;
 
-// Mirrors src/app/onboarding/welcomeLayout.ts
-const MASTHEAD_TITLE_RECT: Rect = { x: 48, y: 270, w: 499, h: 34 };
+// Mirrors src/app/onboarding/welcomeLayout.ts (train-12 8cbdda0 values, unchanged)
 const PAGE1_PROTECTED: readonly Rect[] = [
-  { x: 48, y: 270, w: 499, h: 86 }, // masthead (title + byline + sub)
-  { x: 48, y: 390, w: 499, h: 116 }, // ex1Zone
-  { x: 48, y: 576, w: 499, h: 132 }, // ex2Zone
+  { x: 48, y: 120, w: 499, h: 94 }, // masthead (title + byline + sub)
+  { x: 48, y: 262, w: 499, h: 160 }, // ex1Zone
+  { x: 48, y: 494, w: 499, h: 160 }, // ex2Zone
 ];
 const PAGE2_PROTECTED: readonly Rect[] = [
   { x: 48, y: 102, w: 499, h: 176 }, // ex3Zone
   { x: 48, y: 346, w: 499, h: 184 }, // ex4Zone
 ];
-const EX1_ZONE: Rect = { x: 48, y: 390, w: 499, h: 116 };
+// Measured against train-12 8cbdda0 (welcomeLayout.ts 120 pt top reserve, no compact chrome inset at >= 600 px).
+// Real rendered masthead title and first exercise prompt top edges must stay no lower than these baselines (+8 px).
+const BASE_WELCOME_TOP_LIMITS: Readonly<
+  Record<number, { readonly mastheadTop: number; readonly ex1PromptTop: number }>
+> = {
+  1180: { mastheadTop: 265, ex1PromptTop: 460 },
+  820: { mastheadTop: 185, ex1PromptTop: 320 },
+};
+const BASE_TOP_TOLERANCE_PX = 8;
+
+const EX1_ZONE: Rect = { x: 48, y: 262, w: 499, h: 160 };
 const EX3_ZONE: Rect = { x: 48, y: 102, w: 499, h: 176 };
 const EX4_ZONE: Rect = { x: 48, y: 346, w: 499, h: 184 };
 const EX5_ZONE: Rect = { x: 48, y: 128, w: 499, h: 240 };
@@ -165,12 +174,45 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
             ).toBe(false);
           }
         }
+        const baseLimits = BASE_WELCOME_TOP_LIMITS[sz.width];
+        if (baseLimits) {
+          const mastheadDom = await page
+            .getByText('NotEnoughNotes', { exact: true })
+            .first()
+            .boundingBox();
+          const ex1PromptDom = await page
+            .getByText('1. Write your name with Apple Pencil')
+            .first()
+            .boundingBox();
+          expect(mastheadDom).not.toBeNull();
+          expect(ex1PromptDom).not.toBeNull();
+          if (mastheadDom && ex1PromptDom) {
+            expect(
+              mastheadDom.y,
+              `rendered masthead top (${mastheadDom.y.toFixed(1)}px) sank below train-12 baseline (${String(baseLimits.mastheadTop)}+${String(BASE_TOP_TOLERANCE_PX)}px) at ${sz.tag}`,
+            ).toBeLessThanOrEqual(baseLimits.mastheadTop + BASE_TOP_TOLERANCE_PX);
+            expect(
+              ex1PromptDom.y,
+              `rendered ex1 prompt top (${ex1PromptDom.y.toFixed(1)}px) sank below train-12 baseline (${String(baseLimits.ex1PromptTop)}+${String(BASE_TOP_TOLERANCE_PX)}px) at ${sz.tag}`,
+            ).toBeLessThanOrEqual(baseLimits.ex1PromptTop + BASE_TOP_TOLERANCE_PX);
+          }
+        }
         if (sz.width === 320) {
           const tbBox = await page.locator('[role="toolbar"]').first().boundingBox();
+          const mastheadDom = await page
+            .getByText('NotEnoughNotes', { exact: true })
+            .first()
+            .boundingBox();
           expect(tbBox).not.toBeNull();
-          if (tbBox) {
+          expect(mastheadDom).not.toBeNull();
+          if (tbBox && mastheadDom) {
             const tbRect: Rect = { x: tbBox.x, y: tbBox.y, w: tbBox.width, h: tbBox.height };
-            const mastheadScreen = pageRectToScreen(page1Box, MASTHEAD_TITLE_RECT);
+            const mastheadScreen: Rect = {
+              x: mastheadDom.x,
+              y: mastheadDom.y,
+              w: mastheadDom.width,
+              h: mastheadDom.height,
+            };
             expect(
               rectsIntersect(tbRect, mastheadScreen),
               `toolbar capsule intersects Welcome masthead title at ${sz.tag}`,
@@ -336,11 +378,12 @@ test.describe('[ONB-1] Clean first run, overlay geometry, rotation, synthetic ex
     expect(doneRowCheck.iconColor).toBe(doneRowCheck.expected);
     await pill.click();
 
-    // ex2: 2-finger tap for Undo
+    // ex2: 2-finger tap for Undo (wait past post-pen palm handover window)
+    await page.waitForTimeout(300);
     if (canvasBox && p1Box) {
       const ex1Screen = pageRectToScreen(p1Box, EX1_ZONE);
       const cx = ex1Screen.x - canvasBox.x + ex1Screen.w / 2;
-      const cy = Math.min(ex1Screen.y - canvasBox.y + ex1Screen.h / 2, canvasBox.height - 80);
+      const cy = ex1Screen.y - canvasBox.y + ex1Screen.h / 2;
       await fingerTap(canvas, [
         { x: cx - 30, y: cy },
         { x: cx + 30, y: cy },
