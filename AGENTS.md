@@ -77,13 +77,17 @@ excellent Apple Pencil handwriting. Learn from Notability, Goodnotes, Apple Note
 - Playwright browsers live in `~/.cache/ms-playwright` (`npx playwright install chromium webkit`).
 - There is **no Mac and no Xcode**. Other projects (fitnessAppAttempt) run agents on this machine: use the ports your
   spec gives you.
-- **Disk (owner, 2026-12-08 06:25 and 06:26 UTC):** workers delete nothing (no `node_modules`, build output,
-  worktrees or workspaces). Only the coordinator cleans up, and each clean-up needs the owner's OK: regenerable output
-  only (`node_modules`, `dist`, `dist-e2e`, `coverage`, `test-results`, `playwright-report`, `.vite` and similar
-  caches), only in workspaces whose task is merged, whose worker has stopped and that no review, fix round or CI
-  uses. Worktrees, branches, commits, untracked source and screenshots the owner has not seen (`.shots`) stay. If
-  `df -h /` shows under 10 GB free, start no new workspace, `npm ci`/`npm install` or heavy run; let running work
-  finish, and resume when free space is back above 10 GB. The coordinator checks `df -h /` before each new workspace.
+- **Disk (owner, 2026-12-08 06:25 and 06:26 UTC; standing rule 2026-12-09 01:14 UTC, when the owner handed storage
+  decisions to Elilarasi):** workers delete nothing except the copies they made under `/tmp` for their own work
+  (probe, mutation, review or dry-run copies, temporary specs, build output), which they remove when they finish. The
+  coordinator deletes, without asking each time, regenerable output (`node_modules`, `dist`, `dist-e2e`, `coverage`,
+  `test-results`, `playwright-report`, `.vite`, `.cache` and similar caches) in workspaces whose task is merged into
+  the integration branch, and `/tmp` copies whose work has merged. Before each deletion it checks that the head is in
+  the integration branch, that no process runs inside it, and that no CI ticket, queued run or live worker uses it.
+  Worktrees, branches, commits, unmerged or unpushed work, live workspaces, CI folders in use and screenshots the owner
+  has not seen (`.shots`) stay; anything outside these limits needs Elilarasi's OK. If `df -h /` shows under 10 GB
+  free, start no new workspace, `npm ci`/`npm install` or heavy run; let running work finish, and resume when free
+  space is back above 10 GB. The coordinator checks `df -h /` before each new workspace.
 - Any `.ps1`/PowerShell instruction in older specs and briefs means the bash equivalent above.
 
 ## Safety & access (user's rules)
