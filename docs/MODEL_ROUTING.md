@@ -67,6 +67,10 @@
   T10b (B3e's fix round 4 worker, handed off) and T10c (B8's fix round 3 worker, handed off), and claude-opus-5-5
   reviews each (T10b by B3e's re-check 4 reviewer, T10c by B8's re-check 3 reviewer), per the owner UI rule. D4b
   and D4c are new gemini-4-neon builds from D4a's head, reviewed by claude-opus-5-5.
+- **B7g (2026-12-09 12:31 UTC):** claude-opus-5-5 (`ctx_00514ebc92a2`) builds B7g, the refit of the PDF export's outline
+  contours that B7f follow-up 2 recommends; gemini-4-neon (`ctx_e24388f3a917`), who reviewed B7f, reviews it.
+- **T12a (2026-12-09 13:20 UTC):** claude-sonnet-5-5 (`ctx_8810feee7ca2`) fixes the lost second audio segment that the
+  train 11 CI found (M2 dedupes segments by blob hash alone); gemini-4-carbon reviews it.
 
 ## Concurrency
 - **Owner rule (2026-12-07 16:25 EST): no fixed worker cap** for this project or the other one on the server. Add a
@@ -106,3 +110,4 @@
 | 2026-12-09 01:19 | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-19 (train 9 merged, Phase 4 feature-complete); 16 vCPU after the 04:05 UTC restart; live: D4a follow-up, Q1, S1, B7f, T9a; Q3 re-check 1 PASS, waits for train 10 |
 | 2026-12-09 07:00 | no limit hit (no quota errors from any worker; not measured on the server) | — | live: D4a re-check 2, T9a fix, T10a to T10c, B7f (smooth centrelines), D4b, D4c, Q1, S1; Q3 waits for train 10 |
 | 2026-12-09 05:40 (10:40 UTC) | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-20 (train 10 merged: Q3, D4a, T9a, T10c, T10b); live: T10a, T11a, T11c and Q1 ready for train 11; S1 in its gemini-4-carbon review; D4b and D4c in fix rounds; B7f in its gate run (queue ticket 26) |
+| 2026-12-09 08:48 (13:48 UTC) | no limit hit (no quota errors from any worker; not measured on the server) | — | CP-21 (train 11 merged: T10a, T11a, T11c, Q1, B7f, D4c, S1); live: D4d (gemini-4-neon `ctx_fdd371afa537`; its after shots wait for Kavin's approval, asked at 13:45), the Q2 review (claude-opus-5-5 `ctx_8e482c71a6a9`), B7g (claude-opus-5-5 `ctx_00514ebc92a2`) and the T12a review (gemini-4-carbon `ctx_76c6b059df23`); V1 Phase B part 2 waits for Q2, and H1 (gemini-4-argon) and T12b start after CP-21 |
