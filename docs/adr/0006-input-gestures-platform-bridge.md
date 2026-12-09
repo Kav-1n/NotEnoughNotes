@@ -91,7 +91,7 @@ finger", with a button that switches the mode (ONB-2). The first pen event sets 
 
 | Rule | Default | Range |
 |---|---|---|
-| **Contact size:** a touch whose `max(width, height)` exceeds the limit at any moment is palm | 40 pt | 32–56 |
+| **Contact size:** a touch whose `max(width, height)` exceeds the limit at any moment is palm | 80 pt | 64–112 |
 | **Pen lockout:** touches that start while the pen is down or hovering, or within the cooldown after it lifts or leaves hover range, are palm | 300 ms | 100–600 |
 | **Grazing buffer:** a new touch stays `pending` this long; it cannot pan, draw or tap until it survives | 50 ms | 0–120 |
 | **Pen arrival:** touches still down when the pen touches down or starts hovering become palm; pan/zoom from those that started less than this long ago is rolled back (120 ms ease, instant with reduced motion) | 750 ms | 300–1500 |
@@ -101,10 +101,14 @@ finger", with a button that switches the mode (ONB-2). The first pen event sets 
 | **Draw-mode handover:** a second finger within this time of the first finger's down cancels the provisional finger stroke and starts a 2-finger gesture; later second fingers are ignored until the first lifts | 250 ms | 150–400 |
 
 Rationale:
-- **Contact size.** Fingertips report about 16–32 pt, palms and hand edges 40–100+ pt (R3, R4a). R3's 24 pt
-  rejects large fingertips; R4a's 36 px sits close to them. 40 pt rejects palms and keeps fingertips. Whether
-  WebKit's `width` is the full contact diameter (2 × `majorRadius`) is **unverified**; H1 calibrates with the Test
-  Pad and may move the default within the range. Size is re-checked on every move because palms often land small
+- **Contact size.** The limit is a diameter. WebKit on iOS sets `PointerEvent.width` and `height` to 2 × the touch
+  radius (`m_width(2 * event.radiusXAtIndex(index))`, `Source/WebCore/dom/ios/PointerEventIOS.cpp` lines 114-115),
+  and that radius is `UITouch.majorRadius` (`Source/WebKit/UIProcess/ios/WKTouchEventsGestureRecognizer.mm` line
+  267; https://github.com/WebKit/WebKit, `main`). The R3 and R4a figures (fingertips about 16–32 pt, palms and hand
+  edges 40–100+ pt) are radii, so a fingertip reports about 42–63 pt wide and a palm more than about 83 pt (UIKit
+  steps the radius by about 5.21 pt; exact values **unverified**, from developer reports). 80 pt rejects palms and
+  keeps fingertips; the first default, 40 pt, rejected every fingertip on a real iPad (HF1). H1 calibrates with the
+  Test Pad and may move the default within the range. Size is re-checked on every move because palms often land small
   and grow.
 - **Pen lockout.** 300 ms (R4a) over 180 ms (R3): a palm-triggered undo is worse than a missed deliberate 2-finger
   tap right after writing, which the user simply repeats.
