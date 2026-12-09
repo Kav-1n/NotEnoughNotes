@@ -2,6 +2,8 @@ VERDICT: FIX NEEDED
 
 # Q2-review — Independent review of Q2 (WCAG 2.2 AA audit and remediation)
 
+- **Round A re-review** (head `3246f74`): FIX NEEDED, with 0 blockers, 1 major, 2 minors and 6 nits. See
+  "Round A re-review" at the end of this file.
 - **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). The builder was gemini-4-neon. Date: 2026-12-09 (UTC).
 - **Change:** branch `Kav-1n/q2-a11y`, head `d9ee692`, reviewed as `git diff 8cb83a9...HEAD`: 43 files, +2,189/−104.
   First-parent history, 16 commits:
@@ -746,3 +748,428 @@ No failure is a flake.
 - **Not rerun:** the builder's `b7-pdf` Split View run on `webkit-split` and the `d4b-library` pressed-shortcut run. I
   checked only that both tests are listed in the right projects.
 - **507 pt:** how the changed overlays behave at 507 pt (`webkit-split`), beyond the builder's 4-project audit run.
+
+---
+
+# Round A re-review
+
+**VERDICT for round A (head `3246f74`): FIX NEEDED.**
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). The builder was gemini-4-neon. Date: 2026-12-09 (UTC).
+- **Change:** `git diff ee1e20b..3246f74`, 22 files, +1,200/−252. Four commits on `Kav-1n/q2-a11y`:
+  - `0bdb3dd` (15:14): PageNavigator fixes 1–6 and `toolOptions.clearPage`;
+  - `1f7d355` (15:14): the editor overlay landmark, the gallery landmark and the locator edits;
+  - `893cdd8` (15:14): the empty Elements scroller, Settings' compact back button, and nits 11, 13 and 16;
+  - `3246f74` (15:23): the note.
+- **Contract:**
+  - the round-A brief, `/tmp/coordmsg/train12/handoff-Q2-roundA.md`;
+  - the coordinator's re-review message;
+  - the builder's "Fix round A" section, `docs/notes/Q2.md:12–113`.
+- **Scope:**
+  - Reviewed: issues 1, 2, 3, 7 and 10; nits 11, 13, 16 and 17; and the `'Clear page'` literal moved from V1.
+  - Not re-raised: the round-B items (issues 4–6, minors 8 and 9, nits 12, 14 and 18) and nit 15.
+- **`npm run ci`:** not run, as in the first review.
+  - My one queued run was ticket 62.
+  - Everything else ran directly, one spec and one project per command, under `nice -n 10` and `timeout`, on port
+    5896.
+  - Mutations and probes ran in `/tmp` copies, which I deleted at the end.
+- **Evidence kept**, in the gitignored `.shots/Q2-review/round-a/`: eight screenshots of the final code, listed under
+  "Screenshots".
+
+## Summary (round A)
+
+**FIX NEEDED: 0 blockers, 1 major, 2 minors and 6 nits.**
+
+- **The seven broken cases now pass.** They pass in my queued run (ticket 62) and in the builder's (ticket 52, 190 of
+  190).
+- **The product fixes are right.**
+  - Every round-A item is done as briefed.
+  - Beyond the brief, I found no change to pointer, Pencil, Escape or stacking behaviour. A5 is a side effect of fix 4
+    as briefed.
+- **The new navigator test (c) is flaky on WebKit (A1, major).**
+  - It failed in ticket 62 on `webkit-landscape` and passed on a direct rerun.
+  - It uses fixed 250 ms waits with hard floors against a rAF loop.
+  - It runs with `retries: 0` on two WebKit projects, so it can turn train 12's CI red at random.
+- **Two proofs are weaker than the note says (A2, A3).**
+  - Nothing guards fix 3, and test (b)'s order check never runs.
+  - CropOverlay's new `typeof engine.subscribe` guard is product code that exists only for a stale test mock.
+- **Guards:** 11 of the 13 product changes have a test that fails without them. The two without are fix 3 and nit 16's
+  zero-size guard.
+- **No new strings.**
+  - `en.ts` and `ia.md` are unchanged.
+  - Kavin's veto window for `editor.pageIndicatorZoomA11y` closed at 16:00. I know of no veto.
+- **Seams are clean** against train-12 and six open branches.
+  - V1 (`f070be6`) now shares `CropOverlay.tsx`.
+  - On the merged tree, CropOverlay's two unit test files pass, 17 of 17.
+- **One residual from issue 10, outside the round-A brief:** at 320 pt the "Scroll (recommended)" label still overflows
+  by 13 px (see "Residual").
+- **Outside Q2:** `tokens.guard.test.ts` fails on train 12, at base `8cb83a9` too, since D4b's `df819c3`. Train 12's unit
+  stage will be red until someone fixes it (see "Outside Q2").
+
+## Checks run (round A)
+
+| Check | Where | Result |
+|---|---|---|
+| Read the 22 changed files, the brief and the note's "Fix round A" | worktree | findings below |
+| Vitest, `--maxWorkers=1`, 30 files around the changed sources: overlays, PageNavigator and Pages UI, CropOverlay, the pill, Elements, EditorScreen and selection, Settings and its guards | `/tmp` copy of the head | 248 tests: 247 pass, 1 fails (`tokens.guard.test.ts`, which fails the same way at `8cb83a9`) |
+| Queued run, ticket 62: `b4-pages` and `q2-navigator` on `webkit-landscape`; `d4c-editor`, `b3s-anatomy`, `u1-a11y-and-shell` and the audit on `chromium-landscape` | worktree | 48 tests: 47 passed, 1 failed (`q2-navigator` (c), A1) |
+| Direct rerun of `q2-navigator` on `webkit-landscape` | worktree | 3 passed (9.7 s) |
+| rAF cadence probe: a bottom-edge `dragover` in the grid, headless WebKit | `/tmp` copy | 1–2 frames per 260 ms; first frame 72–153 ms after the `dragover`; load about 17 on 16 cores |
+| The builder's ticket 52 log, on the final code | log | 190 passed, 0 failed |
+| Mutations: 8 unit plus a baseline, 9 E2E | `/tmp` copies | table below |
+| Probes on the final code: Settings header and body at 320 and 375 pt in both themes; the gallery More menu at 1180×820 and 320×800 | `/tmp` copy, `webkit-slim` | see "Screenshots" and "Residual" |
+| `git merge-tree --write-tree` at 16:00 against train-12 and six branches | worktree | all clean |
+| CropOverlay's two unit test files on the merged Q2 + V1 tree | `/tmp` copy | 17 passed |
+| `tokens.guard.test.ts` at base `8cb83a9` | `/tmp` copy | fails the same way |
+
+## Issues (round A)
+
+### A1. major: the new test (c) is timing-flaky on WebKit
+
+- **File:line:**
+  - `e2e/q2-navigator.spec.ts:239–290`, test (c). It fires a bottom-edge `dragover`, then waits a fixed 250 ms (`:277`,
+    `:282`, `:287`).
+  - After each wait it asserts a hard floor: `scrollTop > 50` (`:279`), then a further +50 (`:284`) and +50 again
+    (`:289`).
+  - The scroll comes from the rAF loop at `src/features/templates/ui/PageNavigator.tsx:581–618`.
+- **What is wrong:**
+  - The test asserts how far a rAF loop gets in a fixed wall-clock time. On a loaded host, headless WebKit runs few
+    frames, so the floors can miss.
+  - `playwright.config.ts:89` sets `retries: 0`. The test has no `@layout` tag, so it runs on `chromium-landscape`,
+    `webkit-landscape` and `webkit-portrait`: two WebKit chances to fail in every CI run.
+  - The builder's queued run (ticket 52) ran it on `chromium-landscape` only, which is the run shape the brief asked
+    for. Nobody had run it on WebKit before ticket 62.
+  - It also misses one form of the stall stop it guards. With a loop-only 150 ms stop (m6c1), it stays green; `b4-pages`
+    R12 catches that one.
+- **Evidence:**
+  - Ticket 62, `webkit-landscape`: it failed at `:279` with "Expected: > 50, Received: 0".
+  - A direct rerun on the same build passed 3 of 3.
+  - The trace was lost when a later run cleared `test-results`.
+  - My probe on the same project: headless WebKit ran 1–2 frames per 260 ms, the first one 72–153 ms after the
+    `dragover`, at a load of about 17 on 16 cores.
+  - A received value of 0 means that no frame moved the list within 250 ms. The exact cause is **unverified**: a starved
+    rAF loop, a grid still laying out after it opened, or a `dragover` that did not register.
+- **Suggested fix:**
+  - Wait until the grid can scroll (`scrollHeight − clientHeight > 1000`).
+  - Then fire one bottom-edge `dragover` and `expect.poll(() => scrollTop).toBeGreaterThan(800)`, as test (b) already
+    does at `:167–169`. Use no fixed waits.
+  - The poll still catches both stall stops. At `bottom − 16` the loop moves 1,160 px/s (`:597–605`). Any 150 ms stall
+    stop caps one burst at about 174 px, or at most 290 px with the 0.25 s `dt` cap. So the poll fails on m6c1 and on
+    m6c2.
+  - Optionally, fire a second `dragover` after the poll and poll for a further rise.
+  - Run it on `webkit-landscape` and `webkit-portrait` as well as `chromium-landscape`.
+
+### A2. minor: nothing guards fix 3, and test (b)'s order check never runs
+
+- **File:line:**
+  - Fix 3:
+    - `PageNavigator.tsx:1133–1136`: the card's `onDragEnd` clears `draggedPageId`;
+    - `:620–644`: the document's `dragend` and `drop` listener clears it through `setTimeout(0)`.
+  - Test (b): `e2e/q2-navigator.spec.ts:132–237`. Its foreign drop uses `types: ['Files']` (`:197–216`). Its order
+    check is at `:218–229`.
+  - The note's proof rows: `docs/notes/Q2.md:68–70`.
+- **What is wrong:**
+  - **Nothing fails without fix 3.** With both `clearDraggedPage()` calls removed (m6b3), test (b) and unit test 3 stay
+    green. The type gate at `:1139` rejects (b)'s `['Files']` drop before the stale id matters, so (b) cannot see
+    whether the id was cleared.
+  - **A stale id still has effects that the gate does not stop:**
+    - The body's `onDragOver` (`:1035–1041`) auto-scrolls during any later `text/plain` drag, because
+      `hasPageDragType(ev, true)` accepts it.
+    - A drop with empty `types` or no `dataTransfer` falls back to the stale id (`:1143–1144`) and reorders that page.
+    - The pinned card stays mounted off-screen until the navigator closes.
+  - **(b)'s order check is dead.** `__nen.editor` has no `pages` (`src/app/editor/e2e.ts:5–10`). So `currentOrder` is
+    always `[]`, and the `if` at `:227` skips its only assertion (`:228`). Only `:234–236` checks the order.
+  - **The note's proof table overstates.**
+    - The rows at `Q2.md:68–70` were run with the whole file at `ee1e20b`. There, (b) fails at `:169`, before its
+      foreign drop.
+    - Reverting one fix at a time gives a different picture:
+      - fix 1 is guarded by `b4-pages` R1, not by (a) (m6a; see A4);
+      - fix 2 is guarded by R12 (m6c1) and by (c) (m6c2);
+      - fix 3 is guarded by nothing.
+- **Suggested fix:**
+  - After the cancel in (b), add a check that sees the stale id, and show that it fails on m6b3. Either:
+    - dispatch a `drop` with no `dataTransfer` (or empty `types`) on a visible card, and assert that the order does not
+      change; or
+    - fire a bottom-edge `dragover` with no `dataTransfer`, and assert that `scrollTop` does not move.
+  - Remove the dead check at `:218–229`, or read the order from the DOM as `:234–236` does.
+  - Correct the rows at `Q2.md:68–70`.
+
+### A3. minor: CropOverlay's `typeof engine.subscribe` guard exists only for a stale test mock
+
+- **File:line:** `src/features/images/ui/CropOverlay.tsx:568–575`. The note discloses it at `docs/notes/Q2.md:47`.
+- **What is wrong:**
+  - A real `Engine` always has `subscribe`, so the guard never fires in production.
+  - It was added so that `CropOverlay.test.tsx` passes. That file's mock engine has no `subscribe`.
+  - That test has failed 13 of 14 since Stage 1's `3776c1f` added the effect (u16x).
+  - So the guard hides a stale mock in product code. All 14 cases now run with the exit-on-selection effect
+    (KNOWN_ISSUES :261) switched off.
+  - Side note: nit 16's zero-size guard (`:307–315`) is harmless, but no test fails without it (u16a). The `NaN`
+    warning went away because of the `toClient` mock fix in `CropOverlay.a11y.test.tsx`.
+- **Suggested fix:**
+  - Give the mock in `CropOverlay.test.tsx` a `subscribe`, and a `getSnapshot` that returns the selection and the page.
+  - Drop the guard.
+  - Add one case that exits crop mode when the selection becomes non-empty.
+  - V1's new case in the same file uses the same `setup()`, so it is covered too.
+
+### A4. nit: the second half of test (a) does not test fix 1
+
+- **File:line:** `e2e/q2-navigator.spec.ts:117–129`; `PageNavigator.tsx:494`.
+- **What is wrong:**
+  - The test scrolls the grid to the very bottom, so `anchorAtBottom` decides where the drawer lands (`:494`), whatever
+    the focus refs hold.
+  - With fix 1 removed (m6a), (a) stays green. `b4-pages` R1 is the real guard.
+- **Suggested fix:** scroll the grid to a middle offset, then assert that the drawer lands at the anchor page and not at
+  the old focused card. Show that it fails on m6a.
+
+### A5. nit: cards no longer cancel a foreign `dragover`, so a file dropped on a card may open in the tab
+
+- **File:line:** `PageNavigator.tsx:188–192`. The card cancels a `dragover` only when `canAcceptDragOver` holds; at
+  `8cb83a9:150–152` it always cancelled.
+- **What is wrong:**
+  - Fix 4, which I prescribed, makes cards accept only page drags. A foreign `dragover` is no longer cancelled, so its
+    `drop` falls to the browser's default action.
+  - There is no document-level drop guard. Only the canvas cancels drops (`src/features/images/extension.ts:481–482`,
+    `src/app/editor/elements/extension.ts:355–356`).
+  - On desktop browsers, a file dropped on a card can open in the tab and leave the app. iPadOS is **unverified**.
+- **Suggested fix:**
+  - For foreign types, cancel `dragover` and `drop` and do nothing else: no reorder and no auto-scroll.
+  - Or add an app-level drop guard, with a KNOWN_ISSUES entry.
+
+### A6. nit: the pinned card is `aria-hidden`, but its buttons stay focusable
+
+- **File:line:**
+  - `PageNavigator.tsx:161`: the card is `aria-hidden` while `pinnedOffscreen`;
+  - `:162–175`: the style moves it to `position: fixed` at −9999 px with `opacity: 0`;
+  - `:200` and `:246`: its two buttons have no `tabIndex`.
+- **What is wrong:**
+  - During a drag, Tab can reach two buttons inside an `aria-hidden` subtree that is off-screen and transparent.
+  - That is axe's `aria-hidden-focus` pattern, and the focus would not be visible (2.4.7, 2.4.11).
+  - It lasts only while a drag is in progress, hence a nit.
+- **Suggested fix:** set `inert` on the pinned card, or `tabIndex={-1}` on both buttons, while `pinnedOffscreen`.
+
+### A7. nit: the overlay region's name repeats the selection menu's group name, and the region renders empty
+
+- **File:line:**
+  - `src/app/editor/EditorScreen.tsx:389–393`: the region, named by `t('a11y.menuControls')`, "Additional options";
+  - `src/ui/overlays/ContextMenu.tsx:246–253`: the bottom group's default name is the same key;
+  - `src/app/editor/selection/SelectionMoreMenu.tsx:218`: it passes `bottomSlot` with no `bottomSlotLabel`.
+- **What is wrong:**
+  - With the selection More menu open, VoiceOver hears an "Additional options" region. Inside it is a menu with an
+    "Additional options" group.
+  - The coordinator's rule (the landmark's name repeats no menu's name) holds, and axe passes. But the two names are
+    the same string.
+  - The region is rendered whenever `slotProps` exists, so at rest it is an empty named landmark in the rotor.
+- **Suggested fix:**
+  - Give the selection menu's steppers their own `bottomSlotLabel`, from an existing key if one fits, or give the region
+    its own name.
+  - Render the region only when the slot has content.
+
+### A8. nit: the shots miss the gallery More menu, and the "after" shots predate the final commits
+
+- **File:line:** brief `:38–39` asks for shots of the gallery's ToolbarFixture More menu; `.shots/Q2/` has none.
+- **What is wrong:**
+  - The "after" shots were taken at 15:03, before the three source commits at 15:14.
+  - So the shots do not prove the final state.
+  - I took the missing shots on the final code (see "Screenshots"). They show the expected result, so nothing more is
+    needed.
+- **Suggested fix:** none for round A. Next time, take the shots after the last source commit.
+
+### A9. nit: the KNOWN_ISSUES text overstates its tests, and :226 has no line
+
+- **File:line:** `docs/notes/Q2.md:75–88`, the replacement text for :221.
+- **What is wrong:**
+  - The replacement describes the fixes accurately.
+  - Its "Covered by" line names `PageNavigator.a11y.test.tsx` and `q2-navigator.spec.ts`. But fix 3 has no guard (A2),
+    and fix 2's main guard is `b4-pages` R12.
+  - KNOWN_ISSUES :226 (focus restore) gets no text, although Stage 1 plus fix 1 resolve it. R1 and the first half of
+    (a) guard it.
+- **Suggested fix:**
+  - Add `b4-pages` R1 and R12 to "Covered by", and drop the claim for fix 3 until A2 lands.
+  - Write a resolved line for :226.
+  - Coordinator: move both to Resolved (`docs/KNOWN_ISSUES.md:4`, `:872`).
+
+## The seven cases
+
+| Case | Test | Ticket 62 | Ticket 52 |
+|---|---|---|---|
+| R1 | `b4-pages.spec.ts:195` | passed (`webkit-landscape`) | passed (`chromium-landscape`) |
+| R12 | `b4-pages.spec.ts:695` | passed (`webkit-landscape`) | passed |
+| The pill's name | `b4-pages.spec.ts:126` (locator `:165`) | passed (`webkit-landscape`) | passed |
+| SEL-1 | `d4c-editor.spec.ts:821` | passed (`chromium-landscape`) | passed |
+| F4 | `u1-a11y-and-shell.spec.ts:462` | passed (`chromium-landscape`) | passed |
+| Canvas menu, landscape | `b3s-anatomy.spec.ts:403` (was `:401`) | passed (`chromium-landscape`) | passed |
+| Canvas menu, portrait | `b3s-anatomy.spec.ts:403` | passed (`chromium-landscape`) | passed |
+
+## Fix guards: mutation table
+
+Each row is one change in a `/tmp` copy of the head.
+
+| Copy | Mutation | Result |
+|---|---|---|
+| base | none; four unit files: `overlays.a11y`, `PageNavigator.a11y`, `CropOverlay` and `CropOverlay.a11y` | 25 of 25 pass, no `NaN` |
+| u13 | nit 13: OverlayHost's 1 s age check removed | `overlays.a11y.test.tsx` test 6 fails |
+| ucp | the `'Clear page'` literal back | `PageNavigator.a11y.test.tsx` test 1 fails |
+| uf5 | fix 5: the `try/catch` removed | test 2 fails: `page.reorder` not invoked |
+| upin | fix 4: the pin disabled | test 3 fails: "expected null to be <div…>" |
+| ugate | fix 4: the type gate always true | test 3 fails at `:270` (`defaultPrevented`) |
+| u16a | nit 16: the zero-size guard removed | 16 of 16 pass, no `NaN`: **unguarded** |
+| u16b | the `typeof subscribe` guard removed | `CropOverlay.test.tsx`: 13 of 14 fail, "engine.subscribe is not a function" (A3) |
+| u16x | `CropOverlay.tsx` and its a11y test at `ee1e20b` | 13 of 14 fail, plus a `NaN` line |
+| m6a | fix 1: `else if (!inList)` removed | (a) passes; `b4-pages` R1 fails at `:324` |
+| m6c1 | fix 2: a loop-only 150 ms stall stop | (c) passes; R12 fails at `:747` |
+| m6c2 | fix 2: the `ee1e20b` stall stop, which also nulls the id | (c) fails at `:284` (174, not > 224) |
+| m6b1 | fix 4: the pin disabled | (b) fails at `:172` |
+| m6b3 | fix 3: both `clearDraggedPage()` calls removed | (b) passes, and unit test 3 passes: **unguarded** (A2) |
+| m6b2 | fix 4: the gate always true | (b) passes; unit test 3 catches it |
+| m2 | issue 2: the `EditorScreen` region removed | the audit's "Editor resting" fails at `:296`: axe `[moderate] region` on `._menuList_…` |
+| m7 | issue 7: `ElementsPopover` and its CSS at `ee1e20b` | the audit fails at `:232` |
+| m10 | issue 10: `SettingsScreen` and `Settings.module.css` at `ee1e20b`, on `webkit-slim` | the audit fails at `:384` (`backOverflow` 27) |
+
+The E2E rows ran on `chromium-landscape` unless noted. Of the 13 product changes, 11 are guarded. Fix 3 and the
+zero-size guard are not. The `subscribe` guard counts as guarded only because the mock is stale (A3).
+
+## Screenshots
+
+- **The builder's 20 shots in `.shots/Q2/`.** The "before" shots are from 14:53 and the "after" shots from 15:03, both
+  before the 15:14 commits (A8).
+  - **12 overlay shots** (the canvas context menu, the selection bar with its More menu, and crop mode, at 1180×820 and
+    320×800):
+    - stacking is unchanged;
+    - the 320 canvas-menu pair is byte-identical;
+    - the crop shots were caught mid-fade, before and after alike, which is not caused by round A.
+  - **8 Settings header shots:** before, "Settings" runs into the title; after, an icon-only chevron, and the title is
+    ellipsised.
+  - **No gallery More-menu shots** (A8).
+- **My eight shots of the final code** (`webkit-slim`), in `.shots/Q2-review/round-a/`:
+  - `settings-head-{320,375}-{light,dark}-webkit-slim.png`:
+    - the back button sits at x=20 and is 44 wide;
+    - the title starts at x=72 and is 150.5 wide at 320 pt and 205.5 wide at 375 pt;
+    - the back button's overflow is 0, and its accessible name is "Settings";
+    - it reads: chevron, "General & ap…" (320) or "General & appeara…" (375), "Done".
+  - `gallery-more-1180x820-webkit-slim.png`: the popover sits below the toolbar, unclipped, with one menu.
+  - `gallery-more-320x800-webkit-slim.png`: a bottom sheet over a scrim, with one menu. The gallery is E2E-only.
+  - `settings-body-320-dark-{general,pencil}.png`: the residual below.
+- **The ellipsised title is acceptable.** The original issue 10 allowed an ellipsis. The brief's "without truncating the
+  title" (`:50–51`) applies to the other layout it offers, not to the icon-only button.
+
+## Queued runs
+
+- **Ticket 62 (mine)**, slot 2, 15:29:35. Log:
+  `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/q2-a11y-20261209-152934.log`.
+  - `webkit-landscape` (`b4-pages` and `q2-navigator`): 13 passed and 1 failed, 54.2 s. The failure is (c) at `:279`
+    (A1).
+  - `chromium-landscape` (`d4c-editor`, `b3s-anatomy`, `u1-a11y-and-shell` and `q2-a11y-audit`): 34 passed, 1.9 min.
+  - Total: 47 of 48.
+- **Ticket 52 (the builder's)**, 15:14:38, on the final code. Log: `…/ci-logs/q2-a11y-20261209-151437.log`.
+  - `chromium-landscape`, 19 specs: 184 passed, 6.9 min. The note's count of 19 is right; my earlier count of 20 was
+    wrong.
+  - `webkit-slim`: 6 passed, 58 s.
+  - Total: 190 of 190.
+  - It never ran `q2-navigator` or `b4-pages` on WebKit.
+
+## Seams
+
+Checked with `git merge-tree --write-tree` at 16:00. Every merge is clean (rc 0).
+
+| Branch | Head | Files shared with Q2 |
+|---|---|---|
+| train-12 | `dab7741` (B7g merged; D4d not yet) | none |
+| `d4d-handoff` | `a1c7157` | `Settings.module.css`, different rules; `ToolbarCapsule.tsx`, Stage 2 part 1 lines only |
+| `t12b-ui` | `bca34b9` | `Forms.module.css` and `en.ts`; round A touched neither |
+| `v1-visual` | `f070be6` | **new:** `CropOverlay.tsx`. V1 only swaps two icons: `zoom-out` for `minus` and `zoom-in` for `plus` |
+| `b7g-pdf-refit` | `a02c1bc` (merged into train-12) | none |
+| `h1-deploy` | `033eb9c` | none |
+| `t12a-audio-segment` | `0b36130` | none |
+
+- **D4d and `Settings.module.css`:** D4d changes `.stack`'s `padding-block-end` (`b7d66f6`). Q2 changes
+  `.stackHeader`, `.stackBody`, `.backButton` and `.backLabel`, and adds the 599 px query.
+- **D4d and Settings geometry:** D4d's compact-Settings `d4d-geometry` test does not target the back button. Run it
+  again once both branches have landed.
+- **V1 and `CropOverlay.test.tsx`:** V1 adds a case that uses the same mock `setup()`. On the merged Q2 + V1 tree,
+  `CropOverlay.test.tsx` and `CropOverlay.a11y.test.tsx` pass 17 of 17.
+
+## Fences and scope
+
+- Round A did not touch the fenced files:
+  - `ToolbarCapsule.tsx`;
+  - T12b's files;
+  - V1's files;
+  - `en.ts` or `ia.md`.
+- **The locator edits match the brief and change locators only:**
+  - `region` became `getByRole('menu', { name }).locator('xpath=..')` at `d4c-editor` :835, :879 and :904, and at
+    `b3s-anatomy` :64 and :386;
+  - `b4-pages:165` became `/of 3\b.*page navigator/i`;
+  - `b3s-anatomy:401` is now `:403`.
+- **One extra file:** `src/app/editor/selection/CanvasContextMenu.test.tsx:49–51,138`.
+  - It is within the Stage 1 paths, and the change is locator-only.
+  - The file was broken since Stage 1.
+  - The note discloses it (`Q2.md:35`).
+
+## Round A items: status
+
+| Item | Status | Guard |
+|---|---|---|
+| Issue 1, fixes 1–5 | done and correct | fix 1: R1; fix 2: R12 and (c); fix 3: none (A2); fix 4: (b) and unit test 3; fix 5: unit test 2 |
+| Issue 1, fix 6 (tests) | done, with gaps | A1, A2, A4 |
+| Issue 1, the :221 text | done | A9 |
+| Issue 2 | done | the audit (m2) and its step 8 (`q2-a11y-audit.spec.ts:280–339`), light and dark |
+| Issue 3 | done | `b4-pages:126` |
+| Issue 7 | done | the audit, `:232–234` (m7) |
+| Issue 10 | done; the title ellipsis is acceptable | the audit, `:361–388`, on `webkit-slim` in light (m10). One residual, outside the brief (below) |
+| Nit 11 | done: the prop is dropped from Sheet, Dialog and Popover; OverlayHost keeps its own | typecheck |
+| Nit 13 | done | `overlays.a11y.test.tsx` test 6 (`:186`) |
+| Nit 16 | done; the `NaN` warning is gone | see A3 |
+| Nit 17 | done | none needed |
+| `'Clear page'` became `t('toolOptions.clearPage')` (`PageNavigator.tsx:926`) | done | `PageNavigator.a11y.test.tsx` test 1 (`:136`) |
+
+## Residual from issue 10, outside the round-A brief
+
+- **The overflow.** At 320 pt, in both themes, a segment label in Settings → Pencil & touch still overflows its segment
+  by 13 px and runs into "Draw".
+  - The label is "Scroll (recommended)", `settings.oneFingerScroll`, at `src/app/keyboard/SettingsRows.tsx:187`.
+  - Shot: `.shots/Q2-review/round-a/settings-body-320-dark-pencil.png`.
+  - At 375 pt, nothing in General or Pencil & touch is truncated (`findTruncatedControls`, both themes).
+- **Why it is not a round-A finding.**
+  - My first review listed it only as evidence under issue 10: 14 px at `ee1e20b`, 11 px with the base CSS.
+  - The round-A brief did not ask for it.
+  - Q2's edge band still adds about 2 px to it.
+- **Suggested route:** Q2b, or a KNOWN_ISSUES line. The fix is to let the segmented control wrap its labels, or stack
+  its segments, at compact widths.
+
+## Outside Q2: the token guard fails on train 12
+
+- **The failure.** `src/app/settings/tokens.guard.test.ts` fails on "every var(--x) in src/app/settings/\*\* and
+  src/app/onboarding/\*\* is defined in tokens.css or locally".
+  - `Settings.module.css:148` and `:150` use `--nen-status-band`.
+  - The variable is defined in `src/app/status/StatusHost.module.css:42`, which the guard does not read.
+- **Where it fails.** It fails the same way at base `8cb83a9` and on train-12 `dab7741`.
+  - The cause is D4b's `df819c3` (09:48, "reserve docked banner band for Library, toast, and Settings").
+  - D4d's `a1c7157` adds a third use (`:164`).
+- **Why no CI log shows it yet.** No full CI has run on train 12 since D4b merged. The train-11 run at 11:59 ran on a
+  tree without `df819c3`.
+- **Fix,** for D4b's owner or the coordinator: either let the guard accept the custom properties that `StatusHost`
+  sets, or move a default for `--nen-status-band` into `tokens.css`.
+
+## Checked and fine (round A)
+
+- **Issue 2.**
+  - The `editor.overlay` slot sits inside one region. ContextMenu's outer `div` has no role or name, so the U1 P4 fix
+    stays.
+  - The gallery's ToolbarFixture More menu is inside a landmark.
+- **Issue 7:** there is no scroll container when the list is empty, and no `Elements` region (`:232–234`).
+- **Issue 10's check** asserts that the back button ends before the title starts, and that the back button has no
+  overflow (`q2-a11y-audit.spec.ts:370–384`).
+- **The `onBlur` handler** (`PageNavigator.tsx:1073–1078`) still clears the ref only for a related target outside the
+  list. Fix 1, in the tracking effect, covers the unmount case, so I do not raise it.
+- **The note's ticket 52 totals** match the log.
+- **Fix 4's pin** keeps the dragged card's own `dragend` firing after it scrolls out of the window. m6b1 and upin
+  prove it.
+
+## Unverified (round A)
+
+- On a real iPad:
+  - how often iPadOS fires `dragover` while the pointer is still, and whether test (c)'s premise matches it;
+  - what a file dropped on a navigator card does in iPadOS Safari (A5);
+  - how VoiceOver reads the "Additional options" region and group (A7).
+- The cause of the 0 that (c) received in ticket 62, because the trace was lost (A1).
+- D4d's compact-Settings geometry once both branches have landed.
