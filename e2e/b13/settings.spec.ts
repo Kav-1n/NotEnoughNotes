@@ -162,9 +162,13 @@ test.describe('[SET-1] [SET-2] [TOOL-2] [GEST-3] Settings screen, themes, defaul
     await page.reload();
     await waitForAppReady(page);
 
-    const firstFrame = await page.evaluate(
-      () => (globalThis as unknown as BrowserGlobals).__nenFirstFrame ?? null,
-    );
+    // WebKit runs the first requestAnimationFrame callback only when it renders, and under load that can come after
+    // the app reports ready, so wait for the recorder instead of reading it once. It still holds what the first frame
+    // saw.
+    const readFirstFrame = (): Promise<BrowserGlobals['__nenFirstFrame'] | null> =>
+      page.evaluate(() => (globalThis as unknown as BrowserGlobals).__nenFirstFrame ?? null);
+    await expect.poll(readFirstFrame).not.toBeNull();
+    const firstFrame = await readFirstFrame();
     expect(firstFrame).not.toBeNull();
     expect(firstFrame?.theme).toBe('dark');
     expect(firstFrame?.bg).toBe('rgb(16, 16, 17)');

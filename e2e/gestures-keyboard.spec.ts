@@ -536,6 +536,8 @@ test('[GEST-4] @layout the shortcut overlay fits the layout matrix and passes R1
 }, testInfo) => {
   test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
   await openEditor(page);
+  // As in the untagged test: ⌘/ queues B13's shortcuts tip, whose toast sits outside any landmark (axe `region`).
+  await setDevice(page, 'tips.enabled', false);
   const mod = await keymapMod(page);
   await page.keyboard.press(`${mod}+Slash`);
   const dialog = overlay(page);

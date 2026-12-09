@@ -6,6 +6,7 @@ import { setColorScheme, settleTransitions } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, type Page } from './support/test.ts';
+import { selectTextTool } from './support/text.ts';
 
 interface NenBridge {
   readonly __nen?: {
@@ -120,8 +121,8 @@ test.describe('B3e — Elements (stickers)', () => {
     ]);
     await expect.poll(() => strokeCount(page)).toBe(2);
 
-    // Insert a text box on the same page so selection includes non-ink
-    await page.getByRole('button', { name: 'Text box', exact: true }).click();
+    // Insert a text box on the same page so selection includes non-ink (the tool sits in More at portrait widths)
+    await selectTextTool(page);
     await page.mouse.click(box.x + rx + 80, box.y + ry);
     await page.keyboard.type('Skip me');
     // Switch to Lasso and select all
@@ -676,7 +677,14 @@ test.describe('B3e — Elements (stickers)', () => {
 
     // Export .nenbackup from Settings -> Sync & storage (works offline)
     await page.goto('/#/');
-    await page.getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 10_000 });
+    // Settings sits in the sidebar, which portrait widths keep closed behind Open sidebar.
+    const settingsBtn = page.getByRole('button', { name: 'Settings', exact: true });
+    const openSidebarBtn = page.getByRole('button', { name: 'Open sidebar', exact: true });
+    await expect(settingsBtn.or(openSidebarBtn).first()).toBeVisible({ timeout: 10_000 });
+    if (!(await settingsBtn.isVisible())) {
+      await openSidebarBtn.click();
+    }
+    await settingsBtn.click({ timeout: 10_000 });
     await page
       .getByRole('button', { name: 'Sync & storage', exact: true })
       .click({ timeout: 10_000 });

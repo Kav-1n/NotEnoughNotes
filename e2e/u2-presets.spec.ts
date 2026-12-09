@@ -26,8 +26,21 @@ interface PresetsBridge {
           setPreset(id: string, value: Record<string, unknown>, order?: string): void;
         };
       };
+      readonly device: { set(key: string, value: unknown): Promise<void> };
     };
   };
+}
+
+/**
+ * Turns B13's one-time tips off. Three distinct tool picks queue the radial palette tip, whose toast sits outside any
+ * landmark (axe `region`, a known issue since train 9; b10-search and gestures-keyboard do the same).
+ */
+async function tipsOff(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const hooks = (globalThis as unknown as { __nen?: PresetsBridge }).__nen?.services;
+    if (!hooks) throw new Error('Missing services hooks');
+    await hooks.services.device.set('tips.enabled', false);
+  });
 }
 
 async function setPenWidthAndColor(
@@ -59,6 +72,7 @@ test('[TOOL-2] preset slots collapse, save up to 4 with keyboard focus hand-off,
 }) => {
   await page.setViewportSize({ width: 1366, height: 820 });
   await openEditor(page);
+  await tipsOff(page);
 
   // 0 presets: exactly one add slot, correctly labelled; zero filled preset buttons
   const addSlots = page.getByRole('button', { name: 'Save current pen as preset', exact: true });
@@ -215,6 +229,7 @@ test('[TOOL-2] at 375 pt compact width, one-line More rows, visible toast confir
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openEditor(page);
+  await tipsOff(page);
 
   // No preset buttons in the compact bar
   expect(await page.locator('[data-preset-kind]').count()).toBe(0);
@@ -489,6 +504,7 @@ test('[TOOL-2] portrait 820x1180 (k = 2) and 1180x820 off-bar toast confirmation
   // Ruling 8: portrait 820x1180 shows k = 2 preset slots in the bar
   await page.setViewportSize({ width: 820, height: 1180 });
   await openEditor(page);
+  await tipsOff(page);
   await page.evaluate(() => {
     const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
     const acc = nen?.services?.services.prefs.accessor;
@@ -538,6 +554,7 @@ test('[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring 
 }) => {
   await page.setViewportSize({ width: 1366, height: 820 });
   await openEditor(page);
+  await tipsOff(page);
 
   await page.evaluate(() => {
     const nen = (globalThis as unknown as { __nen?: PresetsBridge }).__nen;
