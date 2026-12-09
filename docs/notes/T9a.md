@@ -1,13 +1,19 @@
-# T9a — triage: the false "updated in another tab" banner in the B11w quarantine test (webkit-portrait)
+# T9a — triage and fix: the false "updated in another tab" banner in the B11w quarantine test (webkit-portrait)
 
 Task `task_eef80dabdb0c` (2026-12-09). Investigator: Antigravity (Claude Opus 5.5). Branch `Kav-1n/t9a-anothertab`
-at `3e87139`, the CP-19 candidate. Its non-docs tree equals train 9's head `50038de`. This was debugging only. The
-diagnostics in `e2e/b11w-sync-status.spec.ts` and `e2e/b11w-sync-layout.spec.ts` were temporary and have been
-reverted. This note is the only file committed. Main at `6091088` (CP-19) was merged afterwards; it changes only docs
-and four other spec files, so the findings hold. `docs/KNOWN_ISSUES.md` line numbers below are after that merge.
+at `3e87139`, the CP-19 candidate. Its non-docs tree equals train 9's head `50038de`. The triage was debugging only.
+Its diagnostics in `e2e/b11w-sync-status.spec.ts` and `e2e/b11w-sync-layout.spec.ts` were temporary and have been
+reverted, and its commit holds only this note. Main at `6091088` (CP-19) was merged afterwards; it changes only docs
+and four other spec files, so the findings hold. `docs/KNOWN_ISSUES.md` line numbers below are after that merge. The
+fix you ruled on afterwards is described in "Fix (train 10)", right after the executive summary. The triage sections
+that follow it describe the code at `3e87139`.
 
 ## Executive summary
 
+- **Fixed for train 10.** P1b, P2 and T3 are in `6b22573`, `809dad5` and `c6e77b9`. Every check passes on the final
+  tree. The one failure during verification was the keymap's offline log, which the P1 test now allows (`6b22573`).
+  The library's initial JS is 192.9 KB gzip (+0.15 KB). "Fix (train 10)" gives the changes, the test results and the
+  bundle numbers.
 - **Root cause.** On the second device's fresh boot after sign-in, the library's idle sheet warm-up fired inside the
   test's offline window, which is about 0.5 s long. The warm-up is `warmLibrarySheetsWhenIdle` from P1 slice B. On
   WebKit it is a 1.5 s `setTimeout`, because WebKit has no `requestIdleCallback`. The test blocks service workers, so
@@ -48,6 +54,217 @@ and four other spec files, so the findings hold. `docs/KNOWN_ISSUES.md` line num
     fail today, so they land with P1. A wait for every lazy boot load is needed only if P1 is refused.
   - **P3:** a design ruling on the banner covering the header in portrait.
   - **P4:** follow-ups.
+
+## Fix (train 10)
+
+Built from your ruling `msg_7baf2440d338` (P1b, P2 with the close-and-toast addition, and T3) on
+`Kav-1n/t9a-anothertab`, starting at `61c1a99`. Each fix is its own commit and comes with its tests. Nothing is
+pushed.
+
+| Commit    | Message                                                                  |
+| --------- | ------------------------------------------------------------------------ |
+| `6b22573` | `fix(pwa): do not report an offline chunk failure as an update (T9a)`    |
+| `809dad5` | `fix(library): lazy sheets recover from a failed load (T9a)`             |
+| `c6e77b9` | `test(e2e): fail fast on the another-tab banner in the B11w tests (T9a)` |
+| this note | `docs(notes): T9a fix`                                                   |
+
+### P1b: offline, `vite:preloadError` claims no update (`6b22573`)
+
+- **`src/app/pwaEvents.ts:133-146`.** `notifyPreloadError()` now returns a `boolean`:
+  - While `navigator.onLine` is false, it reports nothing and returns `false`.
+  - Otherwise it reports `preloadError` as before and returns `true`.
+  - A `navigator` without `onLine` counts as online, the same rule as `src/features/images/runtime.ts`.
+- **`src/main.tsx:24-28`.** The listener is now `if (pwaStatus.notifyPreloadError()) event.preventDefault();`. Offline,
+  the event is not prevented, so the import rejects to its caller instead of resolving `undefined`.
+- **Online behaviour is unchanged.** The existing test (`e2e/pwa-shell.spec.ts:526`) still expects `[true, true]` at
+  `:537`.
+- **Not changed.** `src/app/pwa/e2e.ts` did not need to change: its `preloadError()` already dispatches a real event
+  and returns `defaultPrevented`. `docs/task-specs/B14.md` is left for you to amend.
+- **Unit tests: `src/app/pwaEvents.test.ts` (new, 6 cases).**
+  - Offline: no report, the call returns `false`, and nothing is buffered before composition.
+  - Online: a report, the call returns `true`, and the report is buffered and replayed once the controller binds.
+  - No `onLine` counts as online.
+  - A report after reconnecting still raises the banner.
+- **E2E test: `e2e/pwa-shell.spec.ts:548` (new).**
+  - Offline, two `preloadError()` calls return `[false, false]`, and no banner appears within 1 s.
+  - Online again, the call returns `true`, the banner shows, and nothing reloads.
+- **Error allowance, `OFFLINE_LOAD_ERROR` (`e2e/pwa-shell.spec.ts:51-56`).** It allows the browser's failed-fetch
+  line, and the keymap's own log of a failed load (see the verification finding below).
+
+### P2: lazy sheets recover from a failed load (`809dad5`)
+
+- **`src/app/library/lazySheets.tsx`:**
+  - **`:19-23` `ClosableSheetProps`.** Every library sheet closes through `close` or `onClose`.
+  - **`:25-34` `isComponent`.** A function, or an object with `$$typeof` (`memo`, `forwardRef`).
+  - **`:49-67` `warm()`.** It returns `Promise<boolean>`. A rejection, or a result that is not a component, resets
+    `pending` and leaves `loaded` at `null`, so the next call loads again.
+  - **`:69-97` `LazySheet`.** A cold open whose load fails, while the sheet is still mounted, shows
+    `library.operationFailed` (danger), then calls `close ?? onClose`. A ref that a layout effect refreshes holds the
+    handler, so the latest one runs. A sheet unmounted before its load fails does nothing.
+  - **`:128-149` `warmLibrarySheetsWhenIdle`.** It also warms again on every `window` `online` event (a no-op once the
+    sheets are loaded). The cancel function removes that listener along with the idle callback or timer.
+- **`src/app/library/index.tsx:246-248`.** The warm-up effect's code is unchanged; its comment now mentions the
+  `online` re-warm.
+- **KNOWN_ISSUES (P1, Q2).** The entry at `docs/KNOWN_ISSUES.md:291-295` matched the base code, so I made the
+  close-and-toast change rather than skipping it.
+- **No new strings.** `library.operationFailed` is the existing "Couldn’t complete the library action. Try again."
+- **Unit tests: `src/app/library/lazySheets.test.tsx` (new, 11 cases).**
+  - A warm-up that fails (`undefined` or a rejection) leaves the sheet cold, and the next warm-up loads it.
+  - A cold open renders nothing while loading, then the sheet.
+  - A failed cold open, in 4 combinations of failure mode and close prop, closes its panel and shows the toast once.
+    A later warm-up does not reopen it, and the next tap shows the sheet at once.
+  - A sheet unmounted before its load fails shows nothing.
+  - Timing: the 1.5 s timer without `requestIdleCallback`, idle with a 4 s timeout, the `online` re-warm until the
+    sheets are loaded, and that cancel removes everything.
+  - Every case also checks for no page error and no `console.error`.
+- **E2E test: `e2e/pwa-shell.spec.ts:660-749` (new describe, service workers blocked).**
+  - The three sheet chunk requests are held until the context is offline, then failed with `internetdisconnected`.
+  - It expects at least 5 `vite:preloadError` events, all offline and none prevented.
+  - A cold open of New notebook while still offline shows the toast and no dialog, and adds at least one more event.
+  - Back online, the Library fetches `NewNotebookSheet-` again within 15 s. No event happens online, and no dialog
+    opens by itself.
+  - New notebook then opens, Escape closes it, and there is no banner.
+
+### T3: fail fast on the banner (`c6e77b9`)
+
+`await expect(<page>.locator('[data-safety-banner="anotherTab"]')).toHaveCount(0)` at three points:
+
+- `e2e/b11w-sync-status.spec.ts:200-201`, at the end of "offline and back";
+- `e2e/b11w-sync-status.spec.ts:429-430`, before the quarantine test's `openSyncPanel(device.page)`;
+- `e2e/b11w-sync-layout.spec.ts:203-204`, after the `library-offline` checks of `[SYNC-3]`.
+
+### Found while verifying: the keymap's offline log (fixed in `6b22573`)
+
+- **What failed.** The full `pwa-shell.spec.ts` run on webkit-portrait at 06:58 (load about 70) failed the new P1
+  test once. Going offline right after boot made the keymap's idle chunk load fail, and `lazyKeymap.ts:174` logged
+  `[keymap] load failed TypeError: Importing a module script failed.` The error guard flagged that line.
+- **Not new with P1b.** Before, the prevented import resolved `undefined`, destructuring it threw a `TypeError`, and
+  the same `catch` logged it (checked in `dist-e2e/assets/main-*.js`).
+- **Fix.** `OFFLINE_LOAD_ERROR` now also allows that one log line, with both engines' messages. I folded the change
+  into the P1b commit (`503bdba` became `6b22573`; neither was pushed).
+- **Open point.** The B11w specs' `EXPECTED_OFFLINE_ERRORS` (`e2e/sync/app.ts:80`) does not allow the line either.
+  T9a does not change that, and the file is outside my paths.
+
+### Commands and results
+
+Every command ran after `. scripts/env.sh`, under `nice -n 10` and `timeout`, outside the queue. Playwright used port
+5946 and `--workers=2`, with one spec file per command and never two runs at once. The server load was about 40 to 70
+on 16 vCPUs. The runs cover every test that "Proposed fixes" lists for P1 and P2, including T3's check at the end of
+"offline and back", which is P1's natural-path regression test.
+
+- **Changed-file checks** on the final tree, 07:07 to 07:10: the project's `check-changed.sh` → **PASS**.
+  - It covered the 10 files changed since `6091088`.
+  - Prettier, ESLint (`--cache`) and the incremental `tsc` on the 4 projects were clean.
+  - `vitest related` passed 46 files and 395 tests.
+- **Unit tests:** `npx vitest run src/app/pwaEvents.test.ts src/app/library/lazySheets.test.tsx --maxWorkers=2` →
+  **17 of 17 passed** (6 + 11). An earlier run that also included `src/app/pwa/updateController.test.tsx` passed 40
+  of 40.
+- **Unit mutation check.** I made temporary edits to the source and restored them after each run; `git diff` was clean
+  afterwards. Every mutation failed at least one test:
+
+  | Mutation                                              | Tests that failed |
+  | ----------------------------------------------------- | ----------------- |
+  | M1: a result that is not a component counts as loaded | 3                 |
+  | M2: a failed cold open does not close the panel       | 4                 |
+  | M3: a failed cold open shows no toast                 | 4                 |
+  | M4: no warm-up on `online`                            | 1                 |
+  | M5: the sheet still acts after it has unmounted       | 1                 |
+  | M6: `notifyPreloadError()` reports while offline      | 3                 |
+
+- **E2E build:** `npm run build:e2e` → passed at 06:48:57 (408 precache entries). `src/` has not changed since, so
+  every E2E run below used that build.
+- **E2E, each spec file on its own** (06:56 to 07:07):
+  `npx playwright test e2e/<spec>.spec.ts --project=<project> --workers=2`.
+
+  | Spec file          | Project                                 | Result                                         |
+  | ------------------ | --------------------------------------- | ---------------------------------------------- |
+  | `pwa-shell`        | chromium-landscape                      | 19 passed                                      |
+  | `pwa-shell`        | webkit-landscape                        | 18 passed, 1 skipped                           |
+  | `pwa-shell`        | webkit-portrait, 06:58                  | 17 passed, **1 failed**, 1 skipped (see above) |
+  | `pwa-shell`        | webkit-portrait, 07:06, after the fix   | 18 passed, 1 skipped                           |
+  | `b11w-sync-status` | chromium-landscape                      | 10 passed                                      |
+  | `b11w-sync-status` | webkit-landscape                        | 10 passed                                      |
+  | `b11w-sync-status` | webkit-portrait                         | 10 passed                                      |
+  | `b11w-sync-layout` | the 7 projects that run it, one command | 14 passed (2 tests on each)                    |
+
+  - The skipped `pwa-shell` test needs a real service worker and runs on Chromium only.
+  - `--list` shows `b11w-sync-layout` on webkit-landscape, webkit-portrait, chromium-landscape, webkit-pro13,
+    webkit-1024, webkit-split and webkit-slim. chromium-desktop runs only `@desktop` tests.
+
+- **E2E repeats of the changed tests:** `--repeat-each=5`, one command per spec file and project (9 commands).
+
+  | Tests                               | chromium-landscape | webkit-landscape | webkit-portrait |
+  | ----------------------------------- | ------------------ | ---------------- | --------------- |
+  | `pwa-shell.spec.ts:548 :664`        | 10 passed          | 10 passed        | 10 passed       |
+  | `b11w-sync-status.spec.ts:171 :352` | 10 passed          | 10 passed        | 10 passed       |
+  | `b11w-sync-layout.spec.ts:143`      | 5 passed           | 5 passed         | 5 passed        |
+
+  The 9 commands ran from 07:07 to 07:16, after the webkit-portrait rerun of the whole `pwa-shell` spec.
+
+- **Forced hold** (a temporary edit of the quarantine test, never committed):
+  - Device 2's `NewNotebookSheet`, `OperationSheet`, `SmartViewSheet` and `FolderPicker` chunk requests were held
+    until the device went offline, then aborted. Back online, the test opened New notebook before `openSyncPanel`.
+  - `e2e/b11w-sync-status.spec.ts:352` on webkit-portrait with `--repeat-each=3` → **3 of 3 passed**.
+  - Offline, all 4 chunks failed in each run, with 5 to 6 `vite:preloadError` events, every one with `onLine` false
+    and none prevented.
+  - Back online, New notebook opened every time, with no new event, no banner and no device error.
+- **Production build and bundle:** see "Bundle".
+- **The 06:20:08 kill** stopped no run in this section; see "Open points".
+
+### Bundle
+
+`npm run build` → passed (Vite 8.4.1, 3,033 modules), then `npm run check:bundle` → **PASS** on all three budgets:
+
+| Budget                           | Measured     | Limit    |
+| -------------------------------- | ------------ | -------- |
+| Initial JS (library entry, gzip) | **192.9 KB** | 200.0 KB |
+| Editor chunk JS (gzip)           | 223.3 KB     | 250.0 KB |
+| Precache raw total (383 files)   | 9.89 MB      | 12.00 MB |
+
+`node scripts/bundle-report.ts --base 6091088` builds both trees in a temporary directory, which it removes afterwards:
+
+- **The library's initial JS** goes from 192.7 KB to **192.9 KB gzip (+0.15 KB real)**.
+- **All of the growth is `src/app/library/lazySheets.tsx`** (+0.14 KB estimated), which `src/app/library/index.tsx`
+  imports statically.
+- **P1b's change** to `pwaEvents.ts` and `main.tsx` is below the report's 48 B per-module threshold.
+- **The editor chunk** stays at 223.3 KB.
+- **No package or Lucide icon was added** (61 icons before and after).
+
+### Open points
+
+- **P1b residual risk.** Behind a captive portal or on Wi-Fi without internet, `navigator.onLine` stays true, so the
+  false banner can still appear there. So can a load that fails in the instant before `onLine` turns true again. P1d,
+  which you are logging, closes both.
+- **Production exposure is narrower than in CI.** With a service worker in control, the sheet chunks come from the
+  precache, both offline and online. A warm-up can fail offline only on a page no worker controls: the first session,
+  given `clientsClaim: false`, or after the storage is cleared.
+- **The `online` re-warm runs at once.** If the network is not usable yet at that moment, a failing load reports an
+  update. Any lazy load at that moment does the same, and P1d would cover it too.
+- **External browser kill.** At 06:20:08 UTC, three `chrome-headless-shell` processes stopped from outside, and my two
+  WebKit pages closed in the same second. The only run of mine that failed then was the triage's P1b emulation of
+  "offline and back" on webkit-portrait (see "P1b, emulated without a rebuild"). Its rerun passed 2 of 2. No run in
+  this section was going at that time.
+- **Comments in `src/app/compose.ts:215,449`.** They say a failed chunk resolves `undefined`. That is still true
+  online, and both call sites have a `catch`, so I left them (outside my paths).
+- **P4 follow-ups**, which you are logging:
+  - retries in B10 (`client.ts`) and B7 (`lateBoot.ts`) after a failed lazy load;
+  - a root error boundary (design and copy);
+  - optionally, a global Playwright `actionTimeout`, so that a covered control fails fast.
+
+### Suggested `docs/KNOWN_ISSUES.md` lines (I did not edit the file)
+
+- **`:756-760` (#350).** Mark it fixed in T9a: the library sheet warm-up failed inside the offline window. P1b, P2 and
+  T3 are in `6b22573`, `809dad5` and `c6e77b9`.
+- **`:291-295` (P1, Q2).** P2 resolves it; remove the entry.
+- **`:421-427` (B14, U1).** Add "online" to "A lazy chunk that fails to load resolves `undefined`": offline it rejects
+  since T9a, and the lazy sheets treat `undefined` as a failure. The screen loaders and `preloadScreen` are still
+  exposed online, so the rest of the entry stays.
+- **`:434-436` (B14).** The first sentence is fixed by P1b: offline, a missing chunk raises no banner and rejects to
+  its caller. Keep the second sentence (no retry without an `online` event) for loaders other than the sheets.
+- **`:545-549` (B13, B14).** Add "online" to "every failed dynamic import in the app resolves `undefined`".
+- **New (optional, test).** `EXPECTED_OFFLINE_ERRORS` (`e2e/sync/app.ts:80`) does not allow the keymap's
+  `[keymap] load failed …` line. A B11w device that goes offline before its keymap chunk loads fails on the error
+  guard. This was the same before T9a, with a different message; I have not seen it happen.
 
 ## Root cause: the chain, with file and line at `3e87139`
 
@@ -389,7 +606,11 @@ pass through unchanged.
       reading; not captured).
     - The test runs in 7 projects: the three main ones and the four `@layout` ones (`playwright.config.ts`).
 
-## Proposed fixes (no code written; each needs your ruling and allowed paths)
+## Proposed fixes (as written before your ruling)
+
+Your ruling (`msg_7baf2440d338`) approved P1b, P2 with the close-and-toast addition, and T3. P1a and P1c were refused
+for train 10, and P1c and P1d are logged as follow-ups. P3 goes to D4b, and T2 is not needed. What was built is in
+"Fix (train 10)".
 
 ### P1 — an offline `vite:preloadError` claims no update (product; changes B14 §2, so it needs your ruling)
 
@@ -524,7 +745,7 @@ window-control and skip-link overlaps, but not banners covering controls, so it 
 - **Optional:** an `actionTimeout` in `playwright.config.ts`, so that a covered control fails fast in every spec. This
   is a global change, so I am only flagging it.
 
-## Commands run (all `. scripts/env.sh` first, `nice -n 10`, `timeout`, foreground, port 5946, one spec)
+## Commands run during the triage (all `. scripts/env.sh` first, `nice -n 10`, `timeout`, port 5946, one spec)
 
 - **Natural run:** `E2E_PORT=5946 E2E_WORKERS=2 nice -n 10 timeout 1800 npx playwright test
   e2e/b11w-sync-status.spec.ts:<line> --project=webkit-portrait --repeat-each=3 --workers=2` → 1 failed, 2 passed.
@@ -555,11 +776,12 @@ window-control and skip-link overlaps, but not banners covering controls, so it 
   --is-ancestor` for the merge table.
 - **Not run:** no `src/` change and no rebuild, so `dist-e2e/` is untouched; no Vitest; nothing through the queue.
 
-## Files changed
+## Files changed by the triage
 
 - `docs/notes/T9a.md` (this note). Nothing else. The spec diagnostics (in the quarantine test, in "offline and
   back" and in the `[SYNC-3]` layout test) were reverted with `git checkout`.
-- **Suggested for the coordinator's files** (I did not edit them), in `docs/KNOWN_ISSUES.md`:
+- **Suggested for the coordinator's files** (I did not edit them), in `docs/KNOWN_ISSUES.md`. The suggestions at the
+  end of "Fix (train 10)" replace these:
   - line 435: mark "whether it shows only once" as answered (once, and it stays: no dismiss);
   - line 421: add the lazy sheets to the group that crashes the page;
   - lines 756-760: replace the guess with the cause (the sheet warm-up in the offline window; see this note), and add
