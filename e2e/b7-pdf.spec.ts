@@ -537,6 +537,145 @@ async function servicesSnapshotJson(page: Page): Promise<string> {
   });
 }
 
+interface PendingImportRow {
+  readonly notebookId: string;
+  readonly filename: string;
+}
+
+/** The notebook doc that `holdAfterFirstNotebookCommit` stopped, and its stored rows (`docs` and `ops`) then. */
+interface HeldNotebookDoc {
+  readonly docId: string;
+  readonly rows: number;
+}
+
+/**
+ * Fix round 1 (review #1): when the first notebook-doc commit is broadcast on `nen-docs` (an import's first pages are
+ * durable), holds a read-write transaction on the app database's `docs` and `ops` stores, kept alive by chained reads
+ * until the page goes. The import's later commits wait behind it, and so does its library entry, as if the tab went
+ * mid-import. Holding from the start instead stalls the import before its journal entry: other stores' transactions
+ * queue behind the held ones. `heldNotebookDoc` reports what was stopped.
+ */
+async function holdAfterFirstNotebookCommit(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    interface RequestLike<T> {
+      result: T;
+      onsuccess: (() => void) | null;
+      onerror: (() => void) | null;
+    }
+    interface StoreLike {
+      get(key: string): RequestLike<unknown>;
+      getAll(): RequestLike<{ docId?: unknown }[]>;
+    }
+    interface DbLike {
+      transaction(stores: string[], mode: 'readwrite'): { objectStore(name: string): StoreLike };
+    }
+    interface ChannelLike {
+      onmessage: ((event: { data: unknown }) => void) | null;
+      close(): void;
+    }
+    const g = globalThis as unknown as {
+      indexedDB: { open(name: string): RequestLike<DbLike> };
+      BroadcastChannel: new (name: string) => ChannelLike;
+      __e2eHeldNotebookDoc?: { docId: string; rows: number };
+    };
+    const db = await new Promise<DbLike>((resolve, reject) => {
+      const request = g.indexedDB.open('notenoughnotes');
+      request.onsuccess = () => {
+        resolve(request.result);
+      };
+      request.onerror = () => {
+        reject(new Error('IndexedDB open failed'));
+      };
+    });
+    const channel = new g.BroadcastChannel('nen-docs');
+    channel.onmessage = ({ data }) => {
+      const message = data as { type?: unknown; docIds?: unknown };
+      if (message.type !== 'committed' || !Array.isArray(message.docIds)) return;
+      const docId = (message.docIds as unknown[]).find(
+        (id): id is string => typeof id === 'string' && id.startsWith('nb:'),
+      );
+      if (docId === undefined) return;
+      channel.close();
+      const tx = db.transaction(['docs', 'ops'], 'readwrite');
+      const docs = tx.objectStore('docs');
+      const doc = docs.get(docId);
+      doc.onsuccess = () => {
+        const ops = tx.objectStore('ops').getAll();
+        ops.onsuccess = () => {
+          const own = ops.result.filter((op) => op.docId === docId).length;
+          g.__e2eHeldNotebookDoc = { docId, rows: (doc.result === undefined ? 0 : 1) + own };
+          const spin = (): void => {
+            docs.get('e2e-hold').onsuccess = spin;
+          };
+          spin();
+        };
+      };
+    };
+  });
+}
+
+async function heldNotebookDoc(page: Page): Promise<HeldNotebookDoc | null> {
+  return page.evaluate(
+    () =>
+      (globalThis as unknown as { __e2eHeldNotebookDoc?: HeldNotebookDoc }).__e2eHeldNotebookDoc ??
+      null,
+  );
+}
+
+/** The pending-import journal (`prefs` row `pdf.pendingImports`) and the stored rows of each journalled notebook. */
+async function pendingImports(
+  page: Page,
+  notebookId?: string,
+): Promise<{ rows: PendingImportRow[]; docRows: number }> {
+  return page.evaluate(async (id) => {
+    interface RequestLike<T> {
+      result: T;
+      onsuccess: (() => void) | null;
+      onerror: (() => void) | null;
+    }
+    interface DbLike {
+      transaction(
+        stores: string[],
+        mode: 'readonly',
+      ): {
+        objectStore(name: string): {
+          get(key: string): RequestLike<unknown>;
+          getAll(): RequestLike<{ docId?: unknown }[]>;
+        };
+      };
+      close(): void;
+    }
+    const g = globalThis as unknown as { indexedDB: { open(name: string): RequestLike<DbLike> } };
+    const settle = <T>(request: RequestLike<T>): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => {
+          resolve(request.result);
+        };
+        request.onerror = () => {
+          reject(new Error('IndexedDB request failed'));
+        };
+      });
+    const db = await settle(g.indexedDB.open('notenoughnotes'));
+    try {
+      const raw = await settle(
+        db.transaction(['prefs'], 'readonly').objectStore('prefs').get('pdf.pendingImports'),
+      );
+      const rows = (Array.isArray(raw) ? raw : []) as PendingImportRow[];
+      if (id === undefined) return { rows, docRows: 0 };
+      const docId = `nb:${id}`;
+      const tx = db.transaction(['docs', 'ops'], 'readonly');
+      const doc = await settle(tx.objectStore('docs').get(docId));
+      const ops = await settle(tx.objectStore('ops').getAll());
+      return {
+        rows,
+        docRows: (doc === undefined ? 0 : 1) + ops.filter((op) => op.docId === docId).length,
+      };
+    } finally {
+      db.close();
+    }
+  }, notebookId);
+}
+
 /** The paper fill that opens a page's content stream (`r g b rg` then `0 0 W H re f`). */
 function firstFill(content: string): string | null {
   const match = /(\S+) (\S+) (\S+) rg\s+0 0 [\d.]+ [\d.]+ re f/.exec(content);
@@ -800,6 +939,42 @@ test.describe('[PDF-1] import and annotate', () => {
     await expect
       .poll(async () => (await notebookSummaries(page)).length, { timeout: 60_000 })
       .toBe(before + 1);
+  });
+
+  test('[PDF-1] an import cut off by a reload is deleted at the next launch, with one notice (review #1)', async ({
+    page,
+  }, testInfo) => {
+    onlyOn(testInfo, WITH_WEBKIT);
+    await openLibrary(page);
+    const before = await notebookSummaries(page);
+    await holdAfterFirstNotebookCommit(page);
+    await importPdfFromLibrary(page, 'hundred.pdf');
+    // The journal entry and the first pages are durable; the rest wait behind the held transaction when the tab goes.
+    await expect.poll(async () => heldNotebookDoc(page), { timeout: 30_000 }).not.toBeNull();
+    const held = await heldNotebookDoc(page);
+    const { rows } = await pendingImports(page);
+    expect(rows.map((row) => row.filename)).toEqual(['hundred.pdf']);
+    const [pending] = rows;
+    if (pending === undefined || held === null) throw new Error('Expected a journalled import');
+    expect(held.docId).toBe(`nb:${pending.notebookId}`);
+    expect(held.rows).toBeGreaterThan(0);
+    await page.reload();
+    await waitForAppReady(page);
+    // The boot's sweep deletes it through compose's Delete forever at the first idle moment and says so once.
+    const notice = page
+      .getByTestId('nen-toast-pill')
+      .filter({ hasText: '“hundred.pdf” didn’t finish importing. Import it again.' });
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(notice).toHaveCount(1);
+    await shot(page, testInfo, 'interrupted-import-notice');
+    await expect
+      .poll(async () => pendingImports(page, pending.notebookId), { timeout: 30_000 })
+      .toEqual({ rows: [], docRows: 0 });
+    const after = await notebookSummaries(page);
+    expect(after.map((notebook) => notebook.notebookId).sort()).toEqual(
+      before.map((notebook) => notebook.notebookId).sort(),
+    );
+    expect(after.map((notebook) => notebook.title)).not.toContain('Recovered notebook');
   });
 });
 
