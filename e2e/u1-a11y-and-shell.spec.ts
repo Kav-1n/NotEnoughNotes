@@ -118,11 +118,11 @@ test('[SET-1] supports theme modes, reduced transparency, high contrast, and red
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
     'content',
-    '#191820',
+    '#101011',
   );
   await expect(page.locator('meta[name="theme-color"]').nth(1)).toHaveAttribute(
     'content',
-    '#191820',
+    '#101011',
   );
 
   await page.evaluate(() => {
@@ -136,11 +136,11 @@ test('[SET-1] supports theme modes, reduced transparency, high contrast, and red
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
     'content',
-    '#F8F7FC',
+    '#F9FAFB',
   );
   await expect(page.locator('meta[name="theme-color"]').nth(1)).toHaveAttribute(
     'content',
-    '#F8F7FC',
+    '#F9FAFB',
   );
 
   await page.evaluate(() => {

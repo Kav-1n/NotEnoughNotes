@@ -822,7 +822,7 @@ test.describe('[PDF-1] import and annotate', () => {
     onlyOn(testInfo, CHROMIUM);
     await setColorScheme(page, 'dark');
     const { pageIds } = await importFixture(page, 'links.pdf', 3);
-    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(25, 24, 32)');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(16, 16, 17)');
     const p1 = nth(pageIds, 0);
     const square = await pagePoint(page, p1, P1, 330, 360);
     const blank = await pagePoint(page, p1, P1, 200, 270);

@@ -90,7 +90,7 @@ test.describe('pre-JS splash', () => {
       await expect(page.getByText('Made by Kav1n')).toBeVisible();
       await expect(main.locator('div[role="status"]')).toHaveAttribute('aria-live', 'polite');
 
-      const expectedBg = scheme === 'light' ? 'rgb(248, 247, 252)' : 'rgb(25, 24, 32)';
+      const expectedBg = scheme === 'light' ? 'rgb(249, 250, 251)' : 'rgb(16, 16, 17)';
       const metrics = await page.evaluate(() => {
         const g = globalThis as unknown as {
           getComputedStyle(el: unknown): { backgroundColor: string; borderRadius: string };
@@ -116,7 +116,7 @@ test.describe('pre-JS splash', () => {
       const themeColor = await page
         .locator(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`)
         .getAttribute('content');
-      expect(themeColor?.toUpperCase()).toBe(scheme === 'light' ? '#F8F7FC' : '#191820');
+      expect(themeColor?.toUpperCase()).toBe(scheme === 'light' ? '#F9FAFB' : '#101011');
       await shot(page, testInfo, `prejs-splash-${scheme}`);
     });
   }

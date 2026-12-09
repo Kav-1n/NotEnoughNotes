@@ -20,7 +20,8 @@
 .mark {
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-md);
+  /* Pinned pre-D4 brand mark radius (docs/task-specs/D4a.md Deliverable 4). */
+  border-radius: 12px;
   flex-shrink: 0;
   display: block;
 }
@@ -28,42 +29,44 @@
 .compact .mark {
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-sm);
+  /* Pinned pre-D4 brand mark radius (docs/task-specs/D4a.md Deliverable 4). */
+  border-radius: 8px;
 }
 
 .hero .mark {
   width: 88px;
   height: 88px;
-  border-radius: var(--radius-xl);
+  /* Pinned pre-D4 brand mark radius (docs/task-specs/D4a.md Deliverable 4). */
+  border-radius: 20px;
   box-shadow: var(--shadow-md);
 }
 
 .markContainer {
   fill: var(--bg-selected);
-  stroke: var(--border-glass);
+  stroke: var(--border-brand-mark-container);
   stroke-width: 1;
 }
 
 .hero .markContainer {
   fill: var(--accent-solid);
-  stroke: var(--border-glass);
+  stroke: var(--border-brand-mark-container);
 }
 
 .markSheet {
-  fill: var(--bg-surface);
-  stroke: var(--border-subtle);
+  fill: var(--bg-brand-mark-sheet);
+  stroke: var(--border-brand-mark);
   stroke-width: 1;
 }
 
 .markFold {
-  fill: var(--bg-surface-subtle);
-  stroke: var(--border-subtle);
+  fill: var(--bg-brand-mark-fold);
+  stroke: var(--border-brand-mark);
   stroke-width: 1;
   stroke-linejoin: round;
 }
 
 .markRule {
-  stroke: var(--border-subtle);
+  stroke: var(--border-brand-mark);
   stroke-width: 1.25;
   stroke-linecap: round;
 }

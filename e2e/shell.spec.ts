@@ -43,7 +43,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
     };
     return g.getComputedStyle(g.document.body).backgroundColor;
   });
-  expect(lightBg).toBe('rgb(248, 247, 252)'); // #F8F7FC
+  expect(lightBg).toBe('rgb(249, 250, 251)'); // #F9FAFB
 
   // System dark preference without data-theme
   await setColorScheme(page, 'dark');
@@ -54,7 +54,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
     };
     return g.getComputedStyle(g.document.body).backgroundColor;
   });
-  expect(darkBg).toBe('rgb(25, 24, 32)'); // #191820
+  expect(darkBg).toBe('rgb(16, 16, 17)'); // #101011
   await waitForAnimations(page); // axe samples steady-state colours, not mid-transition
   await expectNoAxeViolations(page);
 
@@ -72,7 +72,7 @@ test('[APP-1] passes WCAG 2.2 AA axe checks in light, dark, and reduced-motion m
     };
     return g.getComputedStyle(g.document.body).backgroundColor;
   });
-  expect(forcedLightBg).toBe('rgb(248, 247, 252)');
+  expect(forcedLightBg).toBe('rgb(249, 250, 251)');
 
   // Reduced motion + explicit dark theme
   await setReducedMotion(page, 'reduce');

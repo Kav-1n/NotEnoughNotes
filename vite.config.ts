@@ -217,8 +217,8 @@ export default defineConfig(({ mode }) => {
           id: base,
           scope: base,
           start_url: base,
-          background_color: '#F8F7FC',
-          theme_color: '#F8F7FC',
+          background_color: '#F9FAFB',
+          theme_color: '#F9FAFB',
           lang: 'en',
           icons: [
             {

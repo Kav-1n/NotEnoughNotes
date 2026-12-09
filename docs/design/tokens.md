@@ -1,6 +1,6 @@
 # NotEnoughNotes Design Tokens
 
-*Source of truth: [`docs/design/tokens.json`](./tokens.json) (W3C DTCG format, v1.0.0 · 2026-12-06)*  
+*Source of truth: [`docs/design/tokens.json`](./tokens.json) (W3C DTCG format, v1.1.0 · 2026-12-08)*  
 *CSS mirror: [`docs/design/specimen/tokens.css`](./specimen/tokens.css) · Audit tool: [`docs/design/tools/contrast.py`](./tools/contrast.py)*
 
 Every visual value in NotEnoughNotes derives from `tokens.json`. Expressing tokens in platform-neutral W3C DTCG format lets the web/TypeScript client consume CSS custom properties directly while keeping a clean 1:1 mapping to SwiftUI `Color`/`Font`/`Spring` definitions if native sheets or widgets are added later.
@@ -12,12 +12,12 @@ Every visual value in NotEnoughNotes derives from `tokens.json`. Expressing toke
 ### 1.1 Fixed Brand Anchors
 | Role | Token | Hex | Allowed Usage | Never Use For |
 |---|---|---|---|---|
-| **Brand Light Lavender** | `color.primitive.lavender.300` | `#BCA5F2` | Primary dark-mode accent (text, icons, buttons, focus rings: **7.44:1** on `#222129`, **8.22:1** on `#191820` AAA); light-mode decorative wash or pastel highlighter only. | Light-mode text, icons, or control borders (**2.01–2.14:1 FAIL**). |
-| **Brand Lavender** | `color.primitive.lavender.500` | `#9373D1` | Icons, selection borders, focus halos, large headings (≥ 18 pt / 14 pt bold), diagrams, brand mark (**3.51:1** on `#F8F7FC`, **3.74:1** on `#FFFFFF`, **4.26:1** on `#222129`). | Normal-size body text on light surfaces or white-on-`#9373D1` buttons (**3.74:1 FAIL**). |
-| **Accessible Light Lavender** | `color.primitive.lavender.600` | `#7151B8` | Light-mode accent text, links, active tab labels, solid primary CTA fills with `#FFFFFF` text (**5.52:1** on `#F8F7FC`, **5.88:1** on `#FFFFFF`), light focus rings. | Dark-mode text on `#222129` (too dark; use `#BCA5F2`). |
-| **Light App Background** | `color.primitive.neutral.50` | `#F8F7FC` | Light-mode outer canvas backdrop behind paper pages and sidebar chrome. | Elevated paper surface (use `#FFFFFF` or chosen paper). |
-| **Dark Surface / Paper** | `color.primitive.neutral.850` | `#222129` | Dark-mode cards, sheets, and default **Night Slate** dark paper. | Outer dark app backdrop (use `#191820` so paper edge separates softly). |
-| **Dark App Background** | `color.primitive.neutral.950` | `#191820` | Dark-mode outer app backdrop; also serves as light-mode `text.primary` (**16.52:1** on `#F8F7FC`). | Pure OLED black paper (use `#000000` for OLED mode). |
+| **Brand Light Lavender** | `color.primitive.lavender.300` | `#BCA5F2` | Primary dark-mode accent (text, icons, buttons, active tool tile, focus rings: **7.57:1** on `#202025`, **8.88:1** on `#101011` AAA); light-mode decorative wash or pastel highlighter only. | Light-mode text, icons, or control borders (**2.01–2.14:1 FAIL**). |
+| **Brand Lavender** | `color.primitive.lavender.500` | `#9373D1` | Icons, selection borders, focus halos, large headings (≥ 18 pt / 14 pt bold), diagrams, brand mark (**3.58:1** on `#F9FAFB`, **3.65:1** on `#FCFCFC`, **4.34:1** on `#202025`). | Normal-size body text on light surfaces or white-on-`#9373D1` buttons (**3.74:1 FAIL**). |
+| **Accessible Light Lavender** | `color.primitive.lavender.600` | `#7151B8` | Light-mode accent text, links, active tab labels, active tool tile, solid primary CTA fills with `#FFFFFF` text (**5.63:1** on `#F9FAFB`, **5.73:1** on `#FCFCFC`, **5.88:1** on `#FFFFFF`), light focus rings. | Dark-mode text on `#202025` (too dark; use `#BCA5F2`). |
+| **Light App Background** | `color.semantic.light.bg.app` | `#F9FAFB` | Neutral light-mode outer canvas backdrop behind paper pages and sidebar chrome (surfaces use `#FCFCFC`; primitive `neutral.50` `#F8F7FC` stays frozen for paper/brand). | Elevated paper surface (use `#FFFFFF` or chosen paper). |
+| **Dark Chrome Surface** | `color.semantic.dark.bg.surface` | `#202025` | Opaque neutral dark-mode cards, sheets, and chrome panels (`paper.dark` Night Slate stays frozen at `#222129`). | Outer dark app backdrop (use `#101011` so panels and paper edges separate crisply). |
+| **Dark App Background** | `color.semantic.dark.bg.app` | `#101011` | Neutral dark-mode outer app backdrop and dark `text.onAccent` / `icon.onAccent` (**8.88:1** on `#BCA5F2` AAA). | Pure OLED black paper (use `#000000` for OLED mode). |
 
 ### 1.2 Primitive Scales
 - **Lavender (`50`–`950`):** `#F5F2FD`, `#EBE4FA`, `#D6C7F7`, `#BCA5F2` *(300)*, `#A88BE3`, `#9373D1` *(500)*, `#7151B8` *(600)*, `#5E40A3` *(700)*, `#422B78`, `#2E234A`, `#1F1833`.
@@ -29,8 +29,9 @@ Every visual value in NotEnoughNotes derives from `tokens.json`. Expressing toke
 - **Use `bg.app`** for the scrollable viewport surround behind paper and the outer shell; **never** paint notes directly on `bg.app` without a paper sheet boundary.
 - **Use `text.accent` (`#7151B8` light / `#BCA5F2` dark)** for links, active segmented labels, and inline action buttons; **never** substitute `#9373D1` for normal-size body text on light surfaces.
 - **Use `text.accentLarge` (`#9373D1` light / `#BCA5F2` dark)** strictly for headings ≥ 18 pt (24 px) or bold ≥ 14 pt (18.67 px), matching the *"Calculus notes"* heading in `visual-direction.png`.
-- **Use `accent.solid` + `text.onAccent`** (`#7151B8` + `#FFFFFF` in light; `#BCA5F2` + `#191820` in dark) for at most **one** primary action per view or dialog. Lavender is an accent, never wallpaper.
-- **Use `border.control`** (`#8C85A3` light / `#7A748F` dark) on interactive inputs, checkboxes, and inactive switch borders so non-text UI contrast always exceeds **3.0:1** (WCAG 2.2 SC 1.4.11). Reserve `border.subtle` for decorative separators and card hairlines.
+- **Use `accent.solid` + `text.onAccent` / `icon.onAccent`** (`#7151B8` + `#FFFFFF` in light; `#BCA5F2` + `#101011` in dark) for the active tool tile and at most **one** primary action per view or dialog. Lavender is an accent, never wallpaper.
+- **Use `border.control`** (`#848A93` light / `#747885` dark) on interactive inputs, checkboxes, and inactive switch borders so non-text UI contrast always exceeds **3.0:1** (WCAG 2.2 SC 1.4.11: `3.04:1` on light `bg.surfaceSubtle` `#EDF0F2`, `3.39:1` on `#FCFCFC`, `3.23:1` on dark `#2A2A32`). Reserve `border.subtle` (`#E5E7EB` / `#2E2E36`) for decorative separators and card hairlines.
+- **Brand mark pin (D4a):** `bg.brandMarkSheet` (`#FFFFFF` / `#222129`), `bg.brandMarkFold` (`#F0EEF7` / `#1D1C24`), `border.brandMark` (`#D6D2E3` / `#322F3F`), and `border.brandMarkContainer` (`#9373D138` / `#BCA5F22E`) keep the NotEnoughNotes brand mark on its pre-D4 palette independently of chrome updates.
 
 ### 1.4 Paper Palette & Line Patterns (Decoupled from Chrome Theme)
 Users can write on Warm Ivory paper inside Dark Mode chrome, or Night Slate paper inside Light Mode chrome. Paper template lines stay calm and low-glare so ink remains the visual hero.
@@ -163,35 +164,35 @@ The presentation laser pointer is transient (never stored) and uses fixed theme-
 
 ---
 
-## 3. Floating Chrome Material ("Lavender Glass")
+## 3. Chrome Panel Material (formerly "Lavender Glass")
 
-Inspired by iPadOS 26/27 Liquid Glass—without imitating generic system gray—floating tool capsules, popovers, sheets, and inset sidebars use a calm, lavender-whisper frosted material calibrated to remain legible even directly over high-contrast black-and-white PDFs:
+Floating tool islands, popovers, sheets, and drawers use an **opaque neutral chrome panel material** (`#FCFCFC` light, `#202025` dark) with `1px` hairline borders and zero `backdrop-filter` blur, eliminating text bleed-through over dense ink or PDFs while keeping the `--glass-*` CSS custom property names stable for consumers:
 
-| Property | Light Glass | Dark Glass | Reduced Transparency (`reduce`) | High Contrast (`more`) |
+| Property | Light Panel | Dark Panel | Reduced Transparency (`reduce`) | High Contrast (`more`) |
 |---|---|---|---|---|
-| **Fill** | `linear-gradient(180deg, rgba(252,251,254,0.93), rgba(240,235,252,0.90))` | `linear-gradient(180deg, rgba(44,39,60,0.90), rgba(32,30,42,0.87))` | `#F2EFFA` (light) / `#2A2736` (dark) | `#FFFFFF` (light) / `#191820` (dark) |
-| **Backdrop** | `blur(20px) saturate(160%)` | `blur(22px) saturate(170%)` | `none` | `none` |
-| **Border** | `1px solid rgba(147,115,209,0.24)` | `1px solid rgba(188,165,242,0.20)` | `1px solid #CFC7E3` / `#4B4561` | `2px solid #191820` / `#F5F3FA` |
-| **Inner Specular** | `inset 0 1px 0 rgba(255,255,255,0.88)` | `inset 0 1px 0 rgba(255,255,255,0.10)` | `none` | `none` |
+| **Fill (`--glass-bg`)** | `#FCFCFC` (opaque, α 1) | `#202025` (opaque, α 1) | `#FCFCFC` (light) / `#202025` (dark) | `#FFFFFF` (light) / `#101011` (dark) |
+| **Backdrop (`--glass-backdrop`)** | `none` | `none` | `none` | `none` |
+| **Border (`--glass-border`)** | `1px solid #DFE3E8` | `1px solid #32323C` | `1px solid #DFE3E8` / `#32323C` | `2px solid #111114` / `#F4F4F6` |
+| **Shadow (`--shadow-glass`)** | `0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.03)` | `0 2px 8px rgba(0, 0, 0, 0.42)` | same | same |
 | **Focus Ring** | `2.5px solid #7151B8` + halo | `2.5px solid #BCA5F2` + halo | `2.5px solid #7151B8` / `#BCA5F2` | `3px solid #5E40A3` / `#D4C4FA` (no translucent halo) |
-| **Worst-Case Accent Contrast** | **4.54:1** (`#7151B8` over `#191820` PDF) | **5.03:1** (`#BCA5F2` over `#FFFFFF` PDF) | **5.15:1** / **6.65:1** | **5.88:1** / **8.22:1** |
+| **Accent Contrast** | **5.73:1** (`#7151B8` on `#FCFCFC`) | **7.57:1** (`#BCA5F2` on `#202025`) | **5.73:1** / **7.57:1** | **5.88:1** / **8.88:1** |
 
-### 3.1 Opaque Fallbacks for Every Translucent Token (Reduced Transparency & High Contrast)
+### 3.1 Accessibility Fallbacks (Reduced Transparency & High Contrast)
 
-Both `@media (prefers-reduced-transparency: reduce)` **and** the root attribute `[data-reduce-transparency]` (driven by the in-app **Reduce transparency** toggle in Settings → General, `SET-1` — the reliable path because iPadOS 27.2 WebKit support for `prefers-reduced-transparency` is **(unverified)**) replace every translucent surface with its solid fallback and strip `backdrop-filter`. Both `@media (prefers-contrast: more)` **and** `[data-contrast="more"]` (driven by the platform bridge; there is no in-app contrast toggle) enforce `2px` ink borders, solid text surfaces, and a stronger `3px` focus ring.
+Both `@media (prefers-reduced-transparency: reduce)` **and** the root attribute `[data-reduce-transparency]` (driven by the in-app **Reduce transparency** toggle in Settings → General, `SET-1`) keep panels opaque (`#FCFCFC` / `#202025`, `backdrop-filter: none`) and replace the translucent modal scrim with solid `#E1E6EA` / `#101011`. Both `@media (prefers-contrast: more)` **and** `[data-contrast="more"]` (driven by the platform bridge; there is no in-app contrast toggle) enforce `2px` neutral ink borders (`#111114` / `#F4F4F6`), maximum-contrast panel surfaces (`#FFFFFF` / `#101011`), and a stronger `3px` focus ring (`#5E40A3` / `#D4C4FA`).
 
-| Translucent Token | Default (Light / Dark) | Reduced Transparency Opaque Fallback (Light / Dark) | Increased Contrast Fallback (Light / Dark) |
+| Chrome Token | Default (Light / Dark) | Reduced Transparency Fallback (Light / Dark) | Increased Contrast Fallback (Light / Dark) |
 |---|---|---|---|
-| `material.glass.*.background` | `rgba(252,251,254,0.93→240,235,252,0.90)` / `rgba(44,39,60,0.90→32,30,42,0.87)` | `#F2EFFA` / `#2A2736` (`backdrop-filter: none`) | `#FFFFFF` / `#191820` (`backdrop-filter: none`) |
-| `border.glass` | `rgba(147,115,209,0.24)` / `rgba(188,165,242,0.20)` | `#CFC7E3` / `#4B4561` | `2px solid #191820` / `2px solid #F5F3FA` |
-| `material.glass.*.innerHighlight` | `rgba(255,255,255,0.88)` / `rgba(255,255,255,0.10)` | `none` | `none` |
-| `bg.scrim` | `#19182052` (32%) / `#08070DA6` (65%) | `#E5E2F0` / `#111017` (opaque sheet backdrop) | `#E5E2F0` / `#111017` (opaque sheet backdrop) |
+| `material.glass.*.background` | `#FCFCFC` / `#202025` (`backdrop-filter: none`) | `#FCFCFC` / `#202025` (`backdrop-filter: none`) | `#FFFFFF` / `#101011` (`backdrop-filter: none`) |
+| `material.glass.*.border` / `border.glass` | `1px solid #DFE3E8` / `1px solid #32323C` (`#E5E7EB` / `#2E2E36`) | `1px solid #DFE3E8` / `1px solid #32323C` | `2px solid #111114` / `2px solid #F4F4F6` |
+| `material.glass.*.innerHighlight` | Retained in `tokens.json` (unused by D4 opaque shadows) | `none` | `none` |
+| `bg.scrim` | `#11111433` (20%) / `#00000085` (52%) | `#E1E6EA` / `#101011` (opaque sheet backdrop) | `#E1E6EA` / `#101011` (opaque sheet backdrop) |
 | `focus.halo` | `#7151B833` (20%) / `#BCA5F240` (25%) | Kept or solid `2.5px` outline | Replaced by `3px solid #5E40A3` / `#D4C4FA` |
 
-### 3.2 Paper-Local Surface & Status Token Updates (D2f)
-- **Status light contrast strengthening:** `color.primitive.status.warningLight` darkened `#8C5200 → #844D00` (`6.23:1` on `#FDF2E0`) and `dangerLight` darkened `#BE2A40 → #B5263B` (`5.49:1` on `#FCEAEF`). Status badges never inherit reduced opacity from dimmed thumbnail previews.
+### 3.2 Paper-Local Surface & Status Token Updates (D2f / D4a)
+- **Status light/dark danger update (D4a):** `color.semantic.light.status.danger` (`#B81414` on `#FDECEC`, `5.84:1`) and `color.semantic.dark.status.danger` (`#FF7B7B` on `#3B181A`, `6.29:1`) pair cleanly with the neutral chrome surfaces; primitive status tokens remain frozen.
 - **Paper-local slide badges:** `paper.white.badgeBg` (`#F0EEF7`) + `paper.white.badgeText` (`#3D4DB7`, `6.21:1`) and `paper.dark.badgeBg` (`#2B2936`) + `paper.dark.badgeText` (`#94A6FA`, `6.17:1`) decouple printed PDF slide badges from Dark Mode chrome so a white PDF slide never inherits dark `#1D1C24` chrome tokens.
-- **Paper-bound UI tokens (D2f R9):** Every paper (`white`, `ivory`, `lavenderMist` aliasing `color.semantic.light.*` and `paper.white.badge*`; `dark`, `oled` aliasing `color.semantic.dark.*` and `paper.dark.badge*`) defines `badgeBg`, `badgeText`, `surfaceSubtle` (`bg.surfaceSubtle`), `borderControl` (`border.control`), `selectedBg` (`bg.selected`), and `successBg` (`status.successBg`), emitted as `--paper-badge-bg`, `--paper-badge-text`, `--paper-surface-subtle`, `--paper-border-control`, `--paper-selected-bg`, and `--paper-success-bg` so on-page controls, selections, and status fills match the paper tone rather than the surrounding chrome theme.
+- **Paper-bound UI tokens (D2f R9, pinned in D4a):** Every paper (`white`, `ivory`, `lavenderMist` aliasing `color.primitive.neutral.100`/`400` and `color.semantic.light.{bg.selected,status.successBg}`; `dark`, `oled` aliasing `color.primitive.neutral.900`/`650` and `color.semantic.dark.{bg.selected,status.successBg}`) defines `badgeBg`, `badgeText`, `surfaceSubtle`, `borderControl`, `selectedBg`, and `successBg`, emitted as `--paper-*` so on-page controls stay frozen across chrome refreshes.
 
 ---
 
@@ -200,7 +201,7 @@ Both `@media (prefers-reduced-transparency: reduce)` **and** the root attribute 
 ### 4.1 Font Stacks (100% Free & Open Licenses)
 | Role | Font Stack | Primary Face & License | Notes |
 |---|---|---|---|
-| **UI Chrome** | `"-apple-system", "BlinkMacSystemFont", "Inter Variable", "Inter", "Segoe UI", sans-serif` | SF Pro (iPadOS/macOS system, never bundled) + **Inter** (`@fontsource-variable/inter` 5.3.1, **SIL OFL 1.1**) | Bundled Inter precedes generic `sans-serif` so Windows WebKit never falls back to serif. |
+| **UI Chrome** | `"Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif` | **Inter** (`@fontsource-variable/inter` 5.3.1, **SIL OFL 1.1**, wght 100–900, `latin` + `latin-ext` normal & italic WOFF2) with system sans fallback | Self-hosted Inter Variable leads `--font-ui` across all platforms with zero added precache bytes (already bundled for `noteSans`). |
 | **Wordmark** | `"Plus Jakarta Sans Variable", "Plus Jakarta Sans", "-apple-system", "Inter", "Segoe UI", sans-serif` | **Plus Jakarta Sans** (`@fontsource-variable/plus-jakarta-sans` 5.3.1, **SIL OFL 1.1**) | Used exclusively for the *"NotEnoughNotes"* lockup (600–700 weight, `-0.02em` tracking); *"Made by Kav1n"* uses `typography.scale.footnote` in UI face. |
 | **Note: Sans** | `"Inter Variable", "Inter", "-apple-system", "Segoe UI", sans-serif` | **Inter** (**SIL OFL 1.1**) | Default typed-note face; enables `font-variant-numeric: tabular-nums` for tables/math alignment. |
 | **Note: Serif** | `"Newsreader Variable", "Newsreader", Georgia, serif` | **Newsreader** (`@fontsource-variable/newsreader` 5.3.1, **SIL OFL 1.1**) | Editorial optical serif with crisp italics for academic notes and formulas. |
@@ -226,21 +227,23 @@ Root `html` uses `font-size: 100%` (16 px default), with iPad UI body at **`1.06
 
 ---
 
-## 5. Spacing, Concentric Radius, Elevation, z-Layers & Breakpoints
+## 5. Spacing, Corner Radius, Elevation, z-Layers & Breakpoints
 
 - **4 pt Grid (`space`):** `0`, `2px` (`0.5`), `4px` (`1`), `6px` (`1.5`), `8px` (`2`), `12px` (`3`), `16px` (`4`), `20px` (`5`), `24px` (`6`), `32px` (`8`), `40px` (`10`), `48px` (`12`), `64px` (`16`).
-- **Concentric Corner Radius Law:** `R_inner = max(R_outer − padding, 4px)`.
-  - `52px` floating tool capsule (`radius.2xl: 26px` / pill) with `4px` padding holds `44px` circular/pill buttons (`26 − 4 = 22px` exact circle).
-  - `16px` (`radius.lg`) notebook card with `8px` inner frame padding holds `8px` (`radius.sm`) page preview.
-  - `16px` (`radius.lg`) segmented control track with `4px` padding holds `12px` (`radius.md`) active segment thumb.
+- **Crisp D4 Corner Radius Scale (`radius`):** `xs: 6px`, `sm: 6px`, `md: 8px`, `lg: 10px`, `xl: 10px`, `2xl: 10px`, `full: 9999px`.
+  - Toolbar islands, selection bar, recolor palette, FormatBar, page drawer, popovers, sheets, and dialogs use `10px` (`radius.lg` / `radius.xl` / `radius.2xl`).
+  - Icon buttons, standard buttons, inputs, option tiles, and active tool tiles use `8px` (`radius.md`).
+  - Pills, chips, badges, dots, swatches, preset slots, Focus puck, and the page indicator stay `9999px` (`radius.full`).
+  - **Concentric-rule exception (D4a ruling 5):** An `8px` active tool tile inside a `10px` toolbar island with `4px` padding deviates from strict concentric math (`10 − 4 = 6px`). This is an accepted, deliberate exception matching the approved `tldraw-ink-lavender` direction so tool tiles remain crisp `8px` squares across all surfaces.
+- **Flatter Elevation (`shadow`):** Light shadows use neutral black alpha (`sm: 0 1px 1px rgba(0,0,0,0.04)`, `md: 0 2px 6px rgba(0,0,0,0.08)`, `lg: 0 8px 24px rgba(0,0,0,0.12)`, `glass: 0 1px 3px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.03)`). Dark shadows use `sm: 0 1px 2px rgba(0,0,0,0.30)`, `md: 0 4px 12px rgba(0,0,0,0.36)`, `lg: 0 12px 28px rgba(0,0,0,0.48)`, `glass: 0 2px 8px rgba(0,0,0,0.42)`. `shadow.*.page` is unchanged.
 - **Hit Targets & Safe Areas (`size`):** Every interactive control is **≥ 44×44 pt** (`size.touchMin`). Reserve top-left **72×44 pt** for iPadOS 26/27 window traffic lights, **≥ 24 pt** bottom padding above the Home indicator, and **≥ 20 pt** perimeter edge clearance (`size.edgeBand`, PRD `GEST-1`) on all four edges.
 - **z-Index Stack:** `canvas (0)` → `canvasOverlay (10)` → `pageChrome (20)` → `sidebar (30)` → `toolbar (40)` → `popover (50)` → `sheet (60)` → `toast (70)` → `modal (80)` → `tutorial (90)`.
 - **Width-Driven Breakpoints (`breakpoint`, from R3 §2):**
   - `compact` (`320px`–`506px`): single-column library, overlay sidebar drawer, 48 pt compact toolbar + overflow.
   - `medium` (`507px`–`743px`): half-window tile, collapsible overlay sidebar, core tools + 3 quick presets.
-  - `regular` (`744px`–`1023px`): iPad mini / 11" portrait, full floating toolbar with presets, toggleable inset sidebar.
-  - `expanded` (`1024px`–`1365px`): 11"–13" landscape, optional pinned inset sidebar, split-note layout.
-  - `wide` (`1366px`+): 13" landscape / external monitor, pinned sidebar + inspector or dual notes.
+  - `regular` (`744px`–`1023px`): iPad mini / 11" portrait, full floating toolbar with presets, toggleable overlay sidebar drawer.
+  - `expanded` (`1024px`–`1365px`): 11"–13" landscape, flush full-height pinned sidebar (`268px`, `1px` inline-end hairline divider), split-note layout.
+  - `wide` (`1366px`+): 13" landscape / external monitor, flush pinned sidebar (`288px`) + inspector or dual notes.
 
 ---
 
@@ -266,150 +269,176 @@ Root `html` uses `font-size: 100%` (16 px default), with iPad UI body at **`1.06
 
 ## 7. Verified WCAG 2.2 Contrast Audit Output
 
-Verbatim output of `python docs/design/tools/contrast.py` run against `docs/design/tokens.json`:
+Verbatim output of `python3 docs/design/tools/contrast.py` run against `docs/design/tokens.json`:
 
 ```text
 ### LIGHT THEME — SEMANTIC UI & GLASS
 Check                                                FG        BG          Ratio    Req Status
 ----------------------------------------------------------------------------------------------
-text.primary on bg.app                               #191820   #F8F7FC    16.52:1  4.5:1   PASS
-text.primary on bg.surface                           #191820   #FFFFFF    17.60:1  4.5:1   PASS
-text.primary on bg.surfaceElevated                   #191820   #FCFBFE    17.08:1  4.5:1   PASS
-text.primary on bg.selected                          #191820   #EBE4FA    14.26:1  4.5:1   PASS
-text.primary on glass (worst-case PDF)               #191820   #E3E1E9    13.59:1  4.5:1   PASS
-text.primary on reduced-transparency glass           #191820   #F2EFFA    15.51:1  4.5:1   PASS
-text.primary on high-contrast glass                  #191820   #FFFFFF    17.60:1  7.0:1   PASS
-high-contrast glass border on bg.app                 #191820   #F8F7FC    16.52:1  4.5:1   PASS
-high-contrast glass border on bg.surface             #191820   #FFFFFF    17.60:1  4.5:1   PASS
+text.primary on bg.app                               #111114   #F9FAFB    18.04:1  4.5:1   PASS
+text.primary on bg.surface                           #111114   #FCFCFC    18.37:1  4.5:1   PASS
+text.primary on bg.surfaceElevated                   #111114   #FCFCFC    18.37:1  4.5:1   PASS
+text.primary on bg.selected                          #111114   #EBE4FA    15.27:1  4.5:1   PASS
+text.primary on bg.hover                             #111114   #EDF0F2    16.47:1  4.5:1   PASS
+text.primary on bg.pressed                           #111114   #E1E6EA    15.00:1  4.5:1   PASS
+text.primary on glass (worst-case PDF)               #111114   #FCFCFC    18.37:1  4.5:1   PASS
+text.primary on reduced-transparency glass           #111114   #FCFCFC    18.37:1  4.5:1   PASS
+text.primary on high-contrast glass                  #111114   #FFFFFF    18.85:1  7.0:1   PASS
+high-contrast glass border on bg.app                 #111114   #F9FAFB    18.04:1  4.5:1   PASS
+high-contrast glass border on bg.surface             #111114   #FCFCFC    18.37:1  4.5:1   PASS
 high-contrast focus ring on high-contrast glass      #5E40A3   #FFFFFF     7.67:1  4.5:1   PASS
-text.secondary on bg.app                             #565169   #F8F7FC     7.10:1  4.5:1   PASS
-text.secondary on bg.surface                         #565169   #FFFFFF     7.56:1  4.5:1   PASS
-text.secondary on bg.surfaceSubtle                   #565169   #F0EEF7     6.58:1  4.5:1   PASS
-text.secondary on glass (worst-case PDF)             #565169   #E3E1E9     5.84:1  4.5:1   PASS
-text.tertiary on bg.app                              #6D6882   #F8F7FC     4.98:1  4.5:1   PASS
-text.tertiary on bg.surface                          #6D6882   #FFFFFF     5.31:1  4.5:1   PASS
-text.accent on bg.app                                #7151B8   #F8F7FC     5.52:1  4.5:1   PASS
-text.accent on bg.surface                            #7151B8   #FFFFFF     5.88:1  4.5:1   PASS
+text.secondary on bg.app                             #4E545C   #F9FAFB     7.32:1  4.5:1   PASS
+text.secondary on bg.surface                         #4E545C   #FCFCFC     7.45:1  4.5:1   PASS
+text.secondary on bg.surfaceSubtle                   #4E545C   #EDF0F2     6.68:1  4.5:1   PASS
+text.secondary on bg.pressed                         #4E545C   #E1E6EA     6.08:1  4.5:1   PASS
+text.secondary on glass (worst-case PDF)             #4E545C   #FCFCFC     7.45:1  4.5:1   PASS
+text.tertiary on bg.app                              #636A73   #F9FAFB     5.23:1  4.5:1   PASS
+text.tertiary on bg.surface                          #636A73   #FCFCFC     5.33:1  4.5:1   PASS
+text.tertiary on bg.surfaceSubtle                    #636A73   #EDF0F2     4.78:1  4.5:1   PASS
+text.accent on bg.app                                #7151B8   #F9FAFB     5.63:1  4.5:1   PASS
+text.accent on bg.surface                            #7151B8   #FCFCFC     5.73:1  4.5:1   PASS
+text.accent on bg.surfaceSubtle                      #7151B8   #EDF0F2     5.14:1  4.5:1   PASS
 text.accent on bg.selected                           #7151B8   #EBE4FA     4.76:1  4.5:1   PASS
-text.accent on glass (worst-case PDF)                #7151B8   #E3E1E9     4.54:1  4.5:1   PASS
-text.accentLarge on bg.app (>=18pt)                  #9373D1   #F8F7FC     3.51:1  3.0:1   PASS
-text.accentLarge on bg.surface (>=18pt)              #9373D1   #FFFFFF     3.74:1  3.0:1   PASS
+text.accent on glass (worst-case PDF)                #7151B8   #FCFCFC     5.73:1  4.5:1   PASS
+text.accentLarge on bg.app (>=18pt)                  #9373D1   #F9FAFB     3.58:1  3.0:1   PASS
+text.accentLarge on bg.surface (>=18pt)              #9373D1   #FCFCFC     3.65:1  3.0:1   PASS
 text.onAccent on accent.solid                        #FFFFFF   #7151B8     5.88:1  4.5:1   PASS
 text.onAccent on accent.solidHover                   #FFFFFF   #5E40A3     7.67:1  4.5:1   PASS
-icon.primary on bg.app                               #2D2A3A   #F8F7FC    13.10:1  3.0:1   PASS
-icon.primary on glass (worst-case PDF)               #2D2A3A   #E3E1E9    10.78:1  3.0:1   PASS
-icon.accent on bg.app                                #9373D1   #F8F7FC     3.51:1  3.0:1   PASS
-icon.accent on bg.surface                            #9373D1   #FFFFFF     3.74:1  3.0:1   PASS
+icon.primary on bg.app                               #232529   #F9FAFB    14.69:1  3.0:1   PASS
+icon.primary on bg.hover                             #232529   #EDF0F2    13.41:1  3.0:1   PASS
+icon.primary on bg.pressed                           #232529   #E1E6EA    12.21:1  3.0:1   PASS
+icon.primary on glass (worst-case PDF)               #232529   #FCFCFC    14.96:1  3.0:1   PASS
+icon.accent on bg.app                                #9373D1   #F9FAFB     3.58:1  3.0:1   PASS
+icon.accent on bg.surface                            #9373D1   #FCFCFC     3.65:1  3.0:1   PASS
 icon.accentActive on bg.selected                     #7151B8   #EBE4FA     4.76:1  3.0:1   PASS
 icon.onAccent on accent.solid                        #FFFFFF   #7151B8     5.88:1  3.0:1   PASS
-border.control on bg.app                             #8C85A3   #F8F7FC     3.28:1  3.0:1   PASS
-border.control on bg.surface                         #8C85A3   #FFFFFF     3.50:1  3.0:1   PASS
-border.accent on bg.app                              #9373D1   #F8F7FC     3.51:1  3.0:1   PASS
-focus.ring on bg.app                                 #7151B8   #F8F7FC     5.52:1  3.0:1   PASS
-focus.ring on bg.surface                             #7151B8   #FFFFFF     5.88:1  3.0:1   PASS
-focus.ring on glass (worst-case PDF)                 #7151B8   #E3E1E9     4.54:1  3.0:1   PASS
-status.success on bg.app                             #15734E   #F8F7FC     5.48:1  4.5:1   PASS
-status.success on bg.surface                         #15734E   #FFFFFF     5.84:1  4.5:1   PASS
-status.success on bg.surfaceSubtle                   #15734E   #F0EEF7     5.09:1  4.5:1   PASS
-status.success on bg.surfaceElevated                 #15734E   #FCFBFE     5.67:1  4.5:1   PASS
-status.success on reduced-transparency glass         #15734E   #F2EFFA     5.15:1  4.5:1   PASS
+icon.onAccent on accent.solidHover                   #FFFFFF   #5E40A3     7.67:1  3.0:1   PASS
+accent.solid on bg.surface (solid tile)              #7151B8   #FCFCFC     5.73:1  3.0:1   PASS
+accent.solid on bg.app (solid tile)                  #7151B8   #F9FAFB     5.63:1  3.0:1   PASS
+accent.solid on reduced-transparency glass           #7151B8   #FCFCFC     5.73:1  3.0:1   PASS
+accent.solid on high-contrast glass                  #7151B8   #FFFFFF     5.88:1  3.0:1   PASS
+border.control on bg.app                             #848A93   #F9FAFB     3.33:1  3.0:1   PASS
+border.control on bg.surface                         #848A93   #FCFCFC     3.39:1  3.0:1   PASS
+border.control on bg.surfaceSubtle                   #848A93   #EDF0F2     3.04:1  3.0:1   PASS
+border.accent on bg.app                              #9373D1   #F9FAFB     3.58:1  3.0:1   PASS
+focus.ring on bg.app                                 #7151B8   #F9FAFB     5.63:1  3.0:1   PASS
+focus.ring on bg.surface                             #7151B8   #FCFCFC     5.73:1  3.0:1   PASS
+focus.ring on glass (worst-case PDF)                 #7151B8   #FCFCFC     5.73:1  3.0:1   PASS
+status.success on bg.app                             #15734E   #F9FAFB     5.59:1  4.5:1   PASS
+status.success on bg.surface                         #15734E   #FCFCFC     5.69:1  4.5:1   PASS
+status.success on bg.surfaceSubtle                   #15734E   #EDF0F2     5.10:1  4.5:1   PASS
+status.success on bg.surfaceElevated                 #15734E   #FCFCFC     5.69:1  4.5:1   PASS
+status.success on reduced-transparency glass         #15734E   #FCFCFC     5.69:1  4.5:1   PASS
 status.success on status.successBg                   #15734E   #E6F6EF     5.23:1  4.5:1   PASS
-text.primary on status.successBg                     #191820   #E6F6EF    15.76:1  4.5:1   PASS
-status.warning on bg.app                             #844D00   #F8F7FC     6.48:1  4.5:1   PASS
-status.warning on bg.surface                         #844D00   #FFFFFF     6.90:1  4.5:1   PASS
-status.warning on bg.surfaceSubtle                   #844D00   #F0EEF7     6.01:1  4.5:1   PASS
-status.warning on bg.surfaceElevated                 #844D00   #FCFBFE     6.69:1  4.5:1   PASS
-status.warning on reduced-transparency glass         #844D00   #F2EFFA     6.08:1  4.5:1   PASS
+text.primary on status.successBg                     #111114   #E6F6EF    16.87:1  4.5:1   PASS
+status.warning on bg.app                             #844D00   #F9FAFB     6.60:1  4.5:1   PASS
+status.warning on bg.surface                         #844D00   #FCFCFC     6.73:1  4.5:1   PASS
+status.warning on bg.surfaceSubtle                   #844D00   #EDF0F2     6.03:1  4.5:1   PASS
+status.warning on bg.surfaceElevated                 #844D00   #FCFCFC     6.73:1  4.5:1   PASS
+status.warning on reduced-transparency glass         #844D00   #FCFCFC     6.73:1  4.5:1   PASS
 status.warning on status.warningBg                   #844D00   #FDF2E0     6.23:1  4.5:1   PASS
-text.primary on status.warningBg                     #191820   #FDF2E0    15.89:1  4.5:1   PASS
-status.danger on bg.app                              #B5263B   #F8F7FC     5.96:1  4.5:1   PASS
-status.danger on bg.surface                          #B5263B   #FFFFFF     6.35:1  4.5:1   PASS
-status.danger on bg.surfaceSubtle                    #B5263B   #F0EEF7     5.53:1  4.5:1   PASS
-status.danger on bg.surfaceElevated                  #B5263B   #FCFBFE     6.16:1  4.5:1   PASS
-status.danger on reduced-transparency glass          #B5263B   #F2EFFA     5.60:1  4.5:1   PASS
-status.danger on status.dangerBg                     #B5263B   #FCEAEF     5.49:1  4.5:1   PASS
-text.primary on status.dangerBg                      #191820   #FCEAEF    15.22:1  4.5:1   PASS
-status.info on bg.app                                #2558A8   #F8F7FC     6.48:1  4.5:1   PASS
-status.info on bg.surface                            #2558A8   #FFFFFF     6.91:1  4.5:1   PASS
-status.info on bg.surfaceSubtle                      #2558A8   #F0EEF7     6.01:1  4.5:1   PASS
-status.info on bg.surfaceElevated                    #2558A8   #FCFBFE     6.70:1  4.5:1   PASS
-status.info on reduced-transparency glass            #2558A8   #F2EFFA     6.09:1  4.5:1   PASS
+text.primary on status.warningBg                     #111114   #FDF2E0    17.01:1  4.5:1   PASS
+status.danger on bg.app                              #B81414   #F9FAFB     6.38:1  4.5:1   PASS
+status.danger on bg.surface                          #B81414   #FCFCFC     6.50:1  4.5:1   PASS
+status.danger on bg.surfaceSubtle                    #B81414   #EDF0F2     5.83:1  4.5:1   PASS
+status.danger on bg.surfaceElevated                  #B81414   #FCFCFC     6.50:1  4.5:1   PASS
+status.danger on reduced-transparency glass          #B81414   #FCFCFC     6.50:1  4.5:1   PASS
+status.danger on status.dangerBg                     #B81414   #FDECEC     5.84:1  4.5:1   PASS
+text.primary on status.dangerBg                      #111114   #FDECEC    16.50:1  4.5:1   PASS
+status.info on bg.app                                #2558A8   #F9FAFB     6.61:1  4.5:1   PASS
+status.info on bg.surface                            #2558A8   #FCFCFC     6.73:1  4.5:1   PASS
+status.info on bg.surfaceSubtle                      #2558A8   #EDF0F2     6.04:1  4.5:1   PASS
+status.info on bg.surfaceElevated                    #2558A8   #FCFCFC     6.73:1  4.5:1   PASS
+status.info on reduced-transparency glass            #2558A8   #FCFCFC     6.73:1  4.5:1   PASS
 status.info on status.infoBg                         #2558A8   #E9F0FC     6.03:1  4.5:1   PASS
-text.primary on status.infoBg                        #191820   #E9F0FC    15.37:1  4.5:1   PASS
-text.onAccent on status.danger (solid CTA)           #FFFFFF   #B5263B     6.35:1  4.5:1   PASS
-status.recording icon on bg.surface                  #CC233B   #FFFFFF     5.42:1  3.0:1   PASS
-status.recording icon on glass (worst-case PDF)      #CC233B   #E3E1E9     4.19:1  3.0:1   PASS
+text.primary on status.infoBg                        #111114   #E9F0FC    16.46:1  4.5:1   PASS
+text.onAccent on status.danger (solid CTA)           #FFFFFF   #B81414     6.67:1  4.5:1   PASS
+status.recording icon on bg.surface                  #CC233B   #FCFCFC     5.29:1  3.0:1   PASS
+status.recording icon on glass (worst-case PDF)      #CC233B   #FCFCFC     5.29:1  3.0:1   PASS
 
 ### DARK THEME — SEMANTIC UI & GLASS
 Check                                                FG        BG          Ratio    Req Status
 ----------------------------------------------------------------------------------------------
-text.primary on bg.app                               #F5F3FA   #191820    16.00:1  4.5:1   PASS
-text.primary on bg.surface                           #F5F3FA   #222129    14.48:1  4.5:1   PASS
-text.primary on bg.surfaceElevated                   #F5F3FA   #2B2936    12.95:1  4.5:1   PASS
-text.primary on bg.selected                          #F5F3FA   #2E234A    13.11:1  4.5:1   PASS
-text.primary on glass (worst-case PDF)               #F5F3FA   #3E3C49     9.80:1  4.5:1   PASS
-text.primary on reduced-transparency glass           #F5F3FA   #2A2736    13.23:1  4.5:1   PASS
-text.primary on high-contrast glass                  #F5F3FA   #191820    16.00:1  7.0:1   PASS
-high-contrast glass border on bg.app                 #F5F3FA   #191820    16.00:1  4.5:1   PASS
-high-contrast glass border on bg.surface             #F5F3FA   #222129    14.48:1  4.5:1   PASS
-high-contrast focus ring on high-contrast glass      #D4C4FA   #191820    10.96:1  4.5:1   PASS
-text.secondary on bg.app                             #BEB8CF   #191820     9.18:1  4.5:1   PASS
-text.secondary on bg.surface                         #BEB8CF   #222129     8.31:1  4.5:1   PASS
-text.secondary on bg.surfaceSubtle                   #BEB8CF   #1D1C24     8.80:1  4.5:1   PASS
-text.secondary on glass (worst-case PDF)             #BEB8CF   #3E3C49     5.62:1  4.5:1   PASS
-text.tertiary on bg.app                              #9A93B0   #191820     6.01:1  4.5:1   PASS
-text.tertiary on bg.surface                          #9A93B0   #222129     5.45:1  4.5:1   PASS
-text.accent on bg.app                                #BCA5F2   #191820     8.22:1  4.5:1   PASS
-text.accent on bg.surface                            #BCA5F2   #222129     7.44:1  4.5:1   PASS
+text.primary on bg.app                               #F4F4F6   #101011    17.31:1  4.5:1   PASS
+text.primary on bg.surface                           #F4F4F6   #202025    14.77:1  4.5:1   PASS
+text.primary on bg.surfaceElevated                   #F4F4F6   #202025    14.77:1  4.5:1   PASS
+text.primary on bg.selected                          #F4F4F6   #2E234A    13.14:1  4.5:1   PASS
+text.primary on bg.hover                             #F4F4F6   #2C2C35    12.59:1  4.5:1   PASS
+text.primary on bg.pressed                           #F4F4F6   #363642    10.84:1  4.5:1   PASS
+text.primary on glass (worst-case PDF)               #F4F4F6   #202025    14.77:1  4.5:1   PASS
+text.primary on reduced-transparency glass           #F4F4F6   #202025    14.77:1  4.5:1   PASS
+text.primary on high-contrast glass                  #F4F4F6   #101011    17.31:1  7.0:1   PASS
+high-contrast glass border on bg.app                 #F4F4F6   #101011    17.31:1  4.5:1   PASS
+high-contrast glass border on bg.surface             #F4F4F6   #202025    14.77:1  4.5:1   PASS
+high-contrast focus ring on high-contrast glass      #D4C4FA   #101011    11.84:1  4.5:1   PASS
+text.secondary on bg.app                             #B8BBC4   #101011     9.91:1  4.5:1   PASS
+text.secondary on bg.surface                         #B8BBC4   #202025     8.45:1  4.5:1   PASS
+text.secondary on bg.surfaceSubtle                   #B8BBC4   #2A2A32     7.42:1  4.5:1   PASS
+text.secondary on bg.pressed                         #B8BBC4   #363642     6.21:1  4.5:1   PASS
+text.secondary on glass (worst-case PDF)             #B8BBC4   #202025     8.45:1  4.5:1   PASS
+text.tertiary on bg.app                              #9498A3   #101011     6.59:1  4.5:1   PASS
+text.tertiary on bg.surface                          #9498A3   #202025     5.62:1  4.5:1   PASS
+text.tertiary on bg.surfaceSubtle                    #9498A3   #2A2A32     4.93:1  4.5:1   PASS
+text.accent on bg.app                                #BCA5F2   #101011     8.88:1  4.5:1   PASS
+text.accent on bg.surface                            #BCA5F2   #202025     7.57:1  4.5:1   PASS
+text.accent on bg.surfaceSubtle                      #BCA5F2   #2A2A32     6.64:1  4.5:1   PASS
 text.accent on bg.selected                           #BCA5F2   #2E234A     6.73:1  4.5:1   PASS
-text.accent on glass (worst-case PDF)                #BCA5F2   #3E3C49     5.03:1  4.5:1   PASS
-text.accentLarge on bg.app (>=18pt)                  #BCA5F2   #191820     8.22:1  3.0:1   PASS
-text.accentLarge on bg.surface (>=18pt)              #BCA5F2   #222129     7.44:1  3.0:1   PASS
-text.onAccent on accent.solid                        #191820   #BCA5F2     8.22:1  4.5:1   PASS
-text.onAccent on accent.solidHover                   #191820   #CEBCFA    10.23:1  4.5:1   PASS
-icon.primary on bg.app                               #EAE6F5   #191820    14.37:1  3.0:1   PASS
-icon.primary on glass (worst-case PDF)               #EAE6F5   #3E3C49     8.80:1  3.0:1   PASS
-icon.accent on bg.app                                #BCA5F2   #191820     8.22:1  3.0:1   PASS
-icon.accent on bg.surface                            #BCA5F2   #222129     7.44:1  3.0:1   PASS
+text.accent on glass (worst-case PDF)                #BCA5F2   #202025     7.57:1  4.5:1   PASS
+text.accentLarge on bg.app (>=18pt)                  #BCA5F2   #101011     8.88:1  3.0:1   PASS
+text.accentLarge on bg.surface (>=18pt)              #BCA5F2   #202025     7.57:1  3.0:1   PASS
+text.onAccent on accent.solid                        #101011   #BCA5F2     8.88:1  4.5:1   PASS
+text.onAccent on accent.solidHover                   #101011   #CEBCFA    11.05:1  4.5:1   PASS
+icon.primary on bg.app                               #ECEEF2   #101011    16.37:1  3.0:1   PASS
+icon.primary on bg.hover                             #ECEEF2   #2C2C35    11.90:1  3.0:1   PASS
+icon.primary on bg.pressed                           #ECEEF2   #363642    10.25:1  3.0:1   PASS
+icon.primary on glass (worst-case PDF)               #ECEEF2   #202025    13.96:1  3.0:1   PASS
+icon.accent on bg.app                                #BCA5F2   #101011     8.88:1  3.0:1   PASS
+icon.accent on bg.surface                            #BCA5F2   #202025     7.57:1  3.0:1   PASS
 icon.accentActive on bg.selected                     #D4C4FA   #2E234A     8.98:1  3.0:1   PASS
-icon.onAccent on accent.solid                        #191820   #BCA5F2     8.22:1  3.0:1   PASS
-border.control on bg.app                             #7A748F   #191820     3.96:1  3.0:1   PASS
-border.control on bg.surface                         #7A748F   #222129     3.58:1  3.0:1   PASS
-border.accent on bg.app                              #BCA5F2   #191820     8.22:1  3.0:1   PASS
-focus.ring on bg.app                                 #BCA5F2   #191820     8.22:1  3.0:1   PASS
-focus.ring on bg.surface                             #BCA5F2   #222129     7.44:1  3.0:1   PASS
-focus.ring on glass (worst-case PDF)                 #BCA5F2   #3E3C49     5.03:1  3.0:1   PASS
-status.success on bg.app                             #54D6A0   #191820     9.64:1  4.5:1   PASS
-status.success on bg.surface                         #54D6A0   #222129     8.73:1  4.5:1   PASS
-status.success on bg.surfaceSubtle                   #54D6A0   #1D1C24     9.25:1  4.5:1   PASS
-status.success on bg.surfaceElevated                 #54D6A0   #2B2936     7.81:1  4.5:1   PASS
-status.success on reduced-transparency glass         #54D6A0   #2A2736     7.98:1  4.5:1   PASS
+icon.onAccent on accent.solid                        #101011   #BCA5F2     8.88:1  3.0:1   PASS
+icon.onAccent on accent.solidHover                   #101011   #CEBCFA    11.05:1  3.0:1   PASS
+accent.solid on bg.surface (solid tile)              #BCA5F2   #202025     7.57:1  3.0:1   PASS
+accent.solid on bg.app (solid tile)                  #BCA5F2   #101011     8.88:1  3.0:1   PASS
+accent.solid on reduced-transparency glass           #BCA5F2   #202025     7.57:1  3.0:1   PASS
+accent.solid on high-contrast glass                  #BCA5F2   #101011     8.88:1  3.0:1   PASS
+border.control on bg.app                             #747885   #101011     4.32:1  3.0:1   PASS
+border.control on bg.surface                         #747885   #202025     3.68:1  3.0:1   PASS
+border.control on bg.surfaceSubtle                   #747885   #2A2A32     3.23:1  3.0:1   PASS
+border.accent on bg.app                              #BCA5F2   #101011     8.88:1  3.0:1   PASS
+focus.ring on bg.app                                 #BCA5F2   #101011     8.88:1  3.0:1   PASS
+focus.ring on bg.surface                             #BCA5F2   #202025     7.57:1  3.0:1   PASS
+focus.ring on glass (worst-case PDF)                 #BCA5F2   #202025     7.57:1  3.0:1   PASS
+status.success on bg.app                             #54D6A0   #101011    10.42:1  4.5:1   PASS
+status.success on bg.surface                         #54D6A0   #202025     8.88:1  4.5:1   PASS
+status.success on bg.surfaceSubtle                   #54D6A0   #2A2A32     7.80:1  4.5:1   PASS
+status.success on bg.surfaceElevated                 #54D6A0   #202025     8.88:1  4.5:1   PASS
+status.success on reduced-transparency glass         #54D6A0   #202025     8.88:1  4.5:1   PASS
 status.success on status.successBg                   #54D6A0   #173329     7.46:1  4.5:1   PASS
-text.primary on status.successBg                     #F5F3FA   #173329    12.38:1  4.5:1   PASS
-status.warning on bg.app                             #F5BD58   #191820    10.31:1  4.5:1   PASS
-status.warning on bg.surface                         #F5BD58   #222129     9.34:1  4.5:1   PASS
-status.warning on bg.surfaceSubtle                   #F5BD58   #1D1C24     9.89:1  4.5:1   PASS
-status.warning on bg.surfaceElevated                 #F5BD58   #2B2936     8.35:1  4.5:1   PASS
-status.warning on reduced-transparency glass         #F5BD58   #2A2736     8.53:1  4.5:1   PASS
+text.primary on status.successBg                     #F4F4F6   #173329    12.40:1  4.5:1   PASS
+status.warning on bg.app                             #F5BD58   #101011    11.14:1  4.5:1   PASS
+status.warning on bg.surface                         #F5BD58   #202025     9.50:1  4.5:1   PASS
+status.warning on bg.surfaceSubtle                   #F5BD58   #2A2A32     8.34:1  4.5:1   PASS
+status.warning on bg.surfaceElevated                 #F5BD58   #202025     9.50:1  4.5:1   PASS
+status.warning on reduced-transparency glass         #F5BD58   #202025     9.50:1  4.5:1   PASS
 status.warning on status.warningBg                   #F5BD58   #362814     8.37:1  4.5:1   PASS
-text.primary on status.warningBg                     #F5F3FA   #362814    12.98:1  4.5:1   PASS
-status.danger on bg.app                              #F77A8D   #191820     6.81:1  4.5:1   PASS
-status.danger on bg.surface                          #F77A8D   #222129     6.17:1  4.5:1   PASS
-status.danger on bg.surfaceSubtle                    #F77A8D   #1D1C24     6.53:1  4.5:1   PASS
-status.danger on bg.surfaceElevated                  #F77A8D   #2B2936     5.51:1  4.5:1   PASS
-status.danger on reduced-transparency glass          #F77A8D   #2A2736     5.63:1  4.5:1   PASS
-status.danger on status.dangerBg                     #F77A8D   #3A1C23     5.93:1  4.5:1   PASS
-text.primary on status.dangerBg                      #F5F3FA   #3A1C23    13.93:1  4.5:1   PASS
-status.info on bg.app                                #82B4FA   #191820     8.26:1  4.5:1   PASS
-status.info on bg.surface                            #82B4FA   #222129     7.48:1  4.5:1   PASS
-status.info on bg.surfaceSubtle                      #82B4FA   #1D1C24     7.93:1  4.5:1   PASS
-status.info on bg.surfaceElevated                    #82B4FA   #2B2936     6.69:1  4.5:1   PASS
-status.info on reduced-transparency glass            #82B4FA   #2A2736     6.84:1  4.5:1   PASS
+text.primary on status.warningBg                     #F4F4F6   #362814    13.00:1  4.5:1   PASS
+status.danger on bg.app                              #FF7B7B   #101011     7.58:1  4.5:1   PASS
+status.danger on bg.surface                          #FF7B7B   #202025     6.47:1  4.5:1   PASS
+status.danger on bg.surfaceSubtle                    #FF7B7B   #2A2A32     5.67:1  4.5:1   PASS
+status.danger on bg.surfaceElevated                  #FF7B7B   #202025     6.47:1  4.5:1   PASS
+status.danger on reduced-transparency glass          #FF7B7B   #202025     6.47:1  4.5:1   PASS
+status.danger on status.dangerBg                     #FF7B7B   #3B181A     6.29:1  4.5:1   PASS
+text.primary on status.dangerBg                      #F4F4F6   #3B181A    14.36:1  4.5:1   PASS
+status.info on bg.app                                #82B4FA   #101011     8.93:1  4.5:1   PASS
+status.info on bg.surface                            #82B4FA   #202025     7.61:1  4.5:1   PASS
+status.info on bg.surfaceSubtle                      #82B4FA   #2A2A32     6.68:1  4.5:1   PASS
+status.info on bg.surfaceElevated                    #82B4FA   #202025     7.61:1  4.5:1   PASS
+status.info on reduced-transparency glass            #82B4FA   #202025     7.61:1  4.5:1   PASS
 status.info on status.infoBg                         #82B4FA   #1B2A42     6.77:1  4.5:1   PASS
-text.primary on status.infoBg                        #F5F3FA   #1B2A42    13.10:1  4.5:1   PASS
-text.onAccent on status.danger (solid CTA)           #191820   #F77A8D     6.81:1  4.5:1   PASS
-status.recording icon on bg.surface                  #FF6B7F   #222129     5.81:1  3.0:1   PASS
-status.recording icon on glass (worst-case PDF)      #FF6B7F   #3E3C49     3.93:1  3.0:1   PASS
+text.primary on status.infoBg                        #F4F4F6   #1B2A42    13.13:1  4.5:1   PASS
+text.onAccent on status.danger (solid CTA)           #101011   #FF7B7B     7.58:1  4.5:1   PASS
+status.recording icon on bg.surface                  #FF6B7F   #202025     5.92:1  3.0:1   PASS
+status.recording icon on glass (worst-case PDF)      #FF6B7F   #202025     5.92:1  3.0:1   PASS
 
 ### PAPER-LOCAL SLIDE BADGES (DECOUPLED FROM CHROME THEME)
 Check                                                FG        BG          Ratio    Req Status
@@ -592,6 +621,6 @@ custom chocolate (#6D432E) on paper.dark             #DCAF9A   #222129     8.08:
 custom chocolate (#6D432E) on paper.oled             #DCAF9A   #000000    10.64:1  4.5:1   PASS
 
 ==============================================================================================
-SUMMARY: 294/294 checks PASSED, 0 FAILED
+SUMMARY: 320/320 checks PASSED, 0 FAILED
 ==============================================================================================
 ```
