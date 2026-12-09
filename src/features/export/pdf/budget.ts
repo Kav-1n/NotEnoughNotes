@@ -13,7 +13,8 @@
  * cubic ones: a little under half of these words keep their filled outline, because their centreline would lie more
  * than 0.5 pt from the engine's outline in a tight loop). The headroom covers what the bench's 48-sample words leave
  * out: longer strokes, pages whose varied content Flate compresses less well, and later changes to the engine's pens.
- * The bench's 20-page notebook fills 0.72 of its budget.
+ * The bench's 20-page notebook filled 0.72 of its budget then; B7g's outline refit brought that to about half (the
+ * measurements are in `docs/notes/B7g.md`), and the factors stayed as they were.
  */
 
 /** `PDF-2`'s factors. Bytes per stroke: 1 KB per 1,000 strokes is 1 B per stroke. */

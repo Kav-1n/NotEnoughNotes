@@ -84,7 +84,15 @@ export function PageIndicatorPill({ engine, hand }: PageIndicatorPillProps): JSX
       <button
         type="button"
         className={styles.indicatorPill}
-        aria-label={t('editor.pageIndicatorA11y', { current: currentStr, total: totalStr })}
+        aria-label={
+          showZoom
+            ? t('editor.pageIndicatorZoomA11y', {
+                current: currentStr,
+                total: totalStr,
+                zoom: formatNumber(zoomPct),
+              })
+            : t('editor.pageIndicatorA11y', { current: currentStr, total: totalStr })
+        }
         aria-expanded={tplSnap.navigatorOpen}
         onClick={toggleNavigator}
       >

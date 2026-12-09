@@ -61,7 +61,7 @@ const moreMenu = (page: Page): Locator =>
   page.getByRole('menu', { name: 'More selection actions', exact: true });
 /** The More popup as drawn: the menu and its Stepper group share one glass panel (U1 `ContextMenu`). */
 const morePanel = (page: Page): Locator =>
-  page.getByRole('region', { name: 'More selection actions', exact: true });
+  page.getByRole('menu', { name: 'More selection actions', exact: true }).locator('xpath=..');
 const pagePicker = (page: Page): Locator =>
   page.getByRole('dialog', { name: 'Move to page', exact: true });
 const canvasMenu = (page: Page): Locator =>
@@ -383,7 +383,9 @@ async function canvasMenuStates(page: Page, testInfo: TestInfo, sizeName: string
   await expect(
     canvasMenu(page).getByRole('menuitem', { name: 'Paste', exact: true }),
   ).toBeEnabled();
-  const panel = await rectOf(page.getByRole('region', { name: 'Canvas menu', exact: true }));
+  const panel = await rectOf(
+    page.getByRole('menu', { name: 'Canvas menu', exact: true }).locator('xpath=..'),
+  );
   // A right hand (the default): the menu opens to the left of the press point, down from it.
   expect(panel.x + panel.width, `the menu ${fmt(panel)} crosses the point`).toBeLessThanOrEqual(
     at.x + 1,

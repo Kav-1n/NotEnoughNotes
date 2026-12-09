@@ -139,7 +139,7 @@ test('[AUD-1] crash-safe 1s chunks, pen-down stamping, pause unstamped, undo iso
     await focusBtn.click();
   } else {
     await page.getByRole('button', { name: 'More options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Focus mode' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Focus mode' }).click();
   }
   const focusBadge = page.getByTestId('nen-focus-recording-badge');
   await expect(focusBadge).toBeVisible();

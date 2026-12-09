@@ -23,6 +23,10 @@ export interface ContextMenuItem {
   readonly swatch?: string | undefined;
   readonly icon?: IconName | undefined;
   readonly shortcut?: string | undefined;
+  /** Optional ARIA key-shortcut hint (`aria-keyshortcuts`, WCAG 2.1.4 / B12). */
+  readonly ariaKeyShortcuts?: string | undefined;
+  /** When defined, renders `role="menuitemcheckbox"` with `aria-checked`. */
+  readonly checked?: boolean | undefined;
   readonly active?: boolean | undefined;
   readonly danger?: boolean | undefined;
   readonly disabled?: boolean | undefined;
@@ -101,7 +105,9 @@ export function ContextMenu({
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = menuRef.current
       ? Array.from(
-          menuRef.current.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'),
+          menuRef.current.querySelectorAll<HTMLButtonElement>(
+            '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled]), [role="menuitemradio"]:not([disabled])',
+          ),
         )
       : [];
     if (items.length === 0) return;
@@ -130,8 +136,6 @@ export function ContextMenu({
   return (
     <div
       ref={containerRef}
-      role={inline ? undefined : 'region'}
-      aria-label={inline ? undefined : label}
       className={[styles.menu, inline && fillWidth ? styles.menuFillWidth : '', className ?? '']
         .filter(Boolean)
         .join(' ')}
@@ -161,8 +165,10 @@ export function ContextMenu({
                   <button
                     key={item.id}
                     type="button"
-                    role="menuitem"
+                    role={item.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+                    aria-checked={item.checked}
                     aria-label={item.ariaLabel}
+                    aria-keyshortcuts={item.ariaKeyShortcuts}
                     tabIndex={itemPos === clampedActive ? 0 : -1}
                     disabled={item.disabled}
                     onFocus={() => {

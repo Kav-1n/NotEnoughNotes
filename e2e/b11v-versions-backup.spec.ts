@@ -362,13 +362,12 @@ test.describe('[SYNC-5] library backups', () => {
   });
 });
 
-test.describe('[SYNC-4] @layout version history at 320 pt', () => {
-  test('[SYNC-4] @layout the version history sheet fits 320 pt with 44 pt restore targets', async ({
+test.describe('[SYNC-4] @layout @slim-only version history at 320 pt', () => {
+  test('[SYNC-4] @layout @slim-only the version history sheet fits 320 pt with 44 pt restore targets', async ({
     page,
     context,
     baseURL,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== 'webkit-slim', 'V11: one @layout pass, at 320 pt');
     await signedInWorld(page, context, baseURL);
     const { notebookId } = await seedNotebook(
       page,

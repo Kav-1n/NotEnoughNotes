@@ -26,13 +26,9 @@ async function resizeAndSettle(page: Page, width: number, height: number): Promi
   );
 }
 
-test('[APP-1][PAGE-1] the editor fits at 200% text at 744, 1024 and 1180 px @layout', async ({
+test('[APP-1][PAGE-1] the editor fits at 200% text at 744, 1024 and 1180 px @layout @1024-only', async ({
   page,
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'webkit-1024',
-    'Sets its own 744, 1024 and 1180 px viewports, so it runs once (B1b-fix ruling 11)',
-  );
+}) => {
   await openEditor(page);
   await page.evaluate(() => {
     const g = globalThis as unknown as {

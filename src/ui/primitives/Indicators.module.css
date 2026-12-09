@@ -94,6 +94,11 @@
   color: var(--text-tertiary);
 }
 
+/* Active TagChip sits on --bg-selected; --text-secondary keeps ≥ 4.5:1 contrast in light & dark (Q2 / WCAG 1.4.3). */
+.tagChipBtnActive .tagChipCount {
+  color: var(--text-secondary);
+}
+
 /* Badge & StatusPill */
 .badge {
   min-height: 28px;

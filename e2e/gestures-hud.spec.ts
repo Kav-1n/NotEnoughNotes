@@ -46,9 +46,6 @@ interface HudWindow {
   getComputedStyle: (el: HitEl) => { readonly pointerEvents: string };
 }
 
-/** The full touch projects; `@layout` bodies run only on the layout matrix (B5 convention). */
-const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
-
 /** Two fingertips 120 px apart, mid-canvas. */
 const TWO: readonly TouchPoint[] = [
   { x: 320, y: 420 },
@@ -309,10 +306,9 @@ test('[INK-9] the HUD passes axe in light and dark', async ({ page }, testInfo) 
 });
 
 // The layout projects (@layout) run only tagged specs: same checks, once per layout project.
-test('[INK-9] @layout the HUD fits the layout matrix and passes R10 and axe', async ({
+test('[INK-9] @layout @layout-only the HUD fits the layout matrix and passes R10 and axe', async ({
   page,
 }, testInfo) => {
-  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
   await openEditor(page);
   await penLine(page, 300);
   await expect.poll(() => strokeCount(page)).toBe(1);

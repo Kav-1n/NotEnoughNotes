@@ -1,16 +1,69 @@
 /**
- * Stroke paths as PDF path operators (B7 item 9, ADR-0005 §3, B7f). Outlines: each contour's control polygon is
- * simplified with ε = 0.3 pt (Ramer–Douglas–Peucker, closed), `traceOutline` emits the canonical quadratic path,
- * quadratics that stay within ε of their chord become lines and the rest become cubics, and coordinates are rounded to
- * 0.1 pt. The constant-width pens' centrelines (B7f) are fitted in `fit.ts`, within the same ε. Worker code.
+ * Stroke paths as PDF path operators (B7 item 9, ADR-0005 §3, B7f, B7g), coordinates rounded to 0.1 pt.
+ *
+ * Outlines (B7g): each contour of the engine's outline, its canonical path (`traceOutline`, one quadratic per vertex)
+ * flattened within `OUTLINE_REFIT_FLATNESS_PT`, is fitted again with cubic Béziers as a closed path (`fitCentreline`
+ * in `fit.ts`, within ε = 0.3 pt both ways, tolerance `OUTLINE_REFIT_TOLERANCE_PT`), so a curve the engine draws with a
+ * quadratic per vertex is written with a few long cubics, round and tangent-continuous, corners stay sharp, and
+ * straight sides and features under a point across (a thin stroke's round caps) are written as lines. The written path
+ * then lies within `OUTLINE_REFIT_BOUND_PT` of the engine's (`OUTLINE_REFIT_PARITY_PT`). The B7f writer
+ * keeps the contours the refit does not take: every contour of four vertices or fewer (pencil grain holes, kept
+ * exactly with their winding), a contour the fitter cannot write or whose written path does not keep its area
+ * (`keepsArea`), and a small contour (`OUTLINE_REFIT_SMALL_PT`) that it writes in fewer bytes. The B7f writer
+ * simplifies the contour's control polygon with ε = 0.3 pt (Ramer–Douglas–Peucker, closed, `keepTrace`),
+ * `traceOutline` emits the canonical quadratic path, and quadratics that stay within ε of their chord become lines and
+ * the rest cubics. The fill rule stays nonzero, each contour keeps its direction, and the same outline gives the same
+ * bytes.
+ *
+ * The constant-width pens' centrelines (B7f) are fitted in `fit.ts`, within the same ε. Worker code.
  */
 import { traceOutline, type Outline, type PathSink } from '@/ink';
 import { num } from './content';
+import { FIT_FLATNESS_PT, fitCentreline, type FittedPath } from './fit';
 
 /**
  * Simplification tolerance of outlines and centrelines: 0.3 pt (owner decision PDF-2, B7f; ADR-0005 §3 had 0.15 pt).
  */
 export const OUTLINE_EPSILON_PT = 0.3;
+
+/** How closely (pt) the outline refit's spine, a contour's canonical path flattened, follows the curves (B7g). */
+export const OUTLINE_REFIT_FLATNESS_PT = 0.05;
+
+/**
+ * The least-squares tolerance (pt) of the outline refit (B7g): the fitter's own `FIT_TOLERANCE_PT`. The coordinator
+ * keeps 0.3 pt in reserve, for outlines only, should the size or the time need it (B7f follow-up 2: about 10 % fewer
+ * bytes, deviation at most 0.32 pt).
+ */
+export const OUTLINE_REFIT_TOLERANCE_PT = 0.2;
+
+/** How far (pt) a refit contour may lie from the engine's outline: B7f's parity bound for centrelines. */
+export const OUTLINE_REFIT_PARITY_PT = 0.4;
+
+/**
+ * How far (pt) a refit contour can lie from the engine's outline: the fitter keeps the written path, flattened within
+ * `FIT_FLATNESS_PT`, within `OUTLINE_EPSILON_PT` of the spine both ways, exactly, and the spine lies within
+ * `OUTLINE_REFIT_FLATNESS_PT` of the outline's curves both ways, so the written curves lie within the sum of the three
+ * (0.37 pt) of the outline's, inside `OUTLINE_REFIT_PARITY_PT`. A test holds the sum to the bound.
+ */
+export const OUTLINE_REFIT_BOUND_PT =
+  OUTLINE_EPSILON_PT + OUTLINE_REFIT_FLATNESS_PT + FIT_FLATNESS_PT;
+
+/**
+ * Contours of fewer vertices keep the B7f writer, which writes them exactly (`simplifyOutline`): a pencil grain hole
+ * is a 4-vertex quad a few tenths of a point wide, which a 0.3 pt fit could close, and its winding must stay opposite
+ * to the body's.
+ */
+export const OUTLINE_REFIT_MIN_VERTICES = 5;
+
+/**
+ * A contour whose vertices' box has a diagonal under this (pt) is written both ways, refit and by the B7f writer, and
+ * the shorter is kept (the refit when they tie). On a contour a few points across the refit's fixed cost, the corners
+ * and the tangents it measures about 1 pt along, can outweigh its long cubics: a thin pen's short dash, or a short
+ * fountain, pencil or highlighter mark, could grow up to twofold (a 1 pt ballpoint dash 8 pt long: 491 B refit, 259 B
+ * by the B7f writer). The B7f writer keeps its own bound, the one it shipped with. Only such contours are written
+ * twice: none of the 5,440 outlines `pdfExport.bench.ts` exports, and 1 of the 1,738 in `pdf.bench.ts`'s 20 pages.
+ */
+export const OUTLINE_REFIT_SMALL_PT = 14;
 
 function distToSegment(
   px: number,
@@ -375,13 +428,213 @@ export class PdfPathSink implements PathSink {
   }
 }
 
-/** Appends the simplified outline's path operators (no paint operator) to `parts`. */
+/** Options of `writeOutlinePath`. */
+export interface OutlinePathOptions {
+  /** Trace only the body contours: the pencil without its grain holes (`traceOutline`'s option). */
+  readonly bodyOnly?: boolean;
+  /** False: every contour as the B7f writer writes it, for comparisons. Default true: refit (B7g). */
+  readonly refit?: boolean;
+}
+
+/**
+ * Contour `start..end` (vertex indices) of an outline's points, its canonical path (`traceOutline`: from the middle of
+ * the last and the first vertex, one quadratic per vertex to the middle of the next edge) flattened within `tolerance`
+ * pt: x, y pairs, the first point not repeated at the end. At least three vertices.
+ */
+export function flattenContour(
+  points: Float64Array,
+  start: number,
+  end: number,
+  tolerance: number,
+): Float64Array {
+  const n = end - start;
+  const x = (k: number): number => points[2 * (start + (k % n))] ?? 0;
+  const y = (k: number): number => points[2 * (start + (k % n)) + 1] ?? 0;
+  // The steps of each quadratic first, then the points.
+  const steps = new Uint32Array(n);
+  let count = 1;
+  let ax = (x(n - 1) + x(0)) / 2;
+  let ay = (y(n - 1) + y(0)) / 2;
+  for (let i = 0; i < n; i++) {
+    const bx = x(i);
+    const by = y(i);
+    const cx = (bx + x(i + 1)) / 2;
+    const cy = (by + y(i + 1)) / 2;
+    // A quadratic strays from its chord by half its control point's distance from the chord's midpoint, and n equal
+    // steps stray at most that over n² from the curve.
+    const ex = bx - (ax + cx) / 2;
+    const ey = by - (ay + cy) / 2;
+    const dev = Math.sqrt(ex * ex + ey * ey) / 2;
+    const k = Math.max(1, Math.ceil(Math.sqrt(dev / tolerance)));
+    steps[i] = k;
+    // The last piece ends at the first point, which is not written again.
+    count += i === n - 1 ? k - 1 : k;
+    ax = cx;
+    ay = cy;
+  }
+  const out = new Float64Array(2 * count);
+  ax = (x(n - 1) + x(0)) / 2;
+  ay = (y(n - 1) + y(0)) / 2;
+  out[0] = ax;
+  out[1] = ay;
+  let m = 2;
+  for (let i = 0; i < n; i++) {
+    const bx = x(i);
+    const by = y(i);
+    const cx = (bx + x(i + 1)) / 2;
+    const cy = (by + y(i + 1)) / 2;
+    const k = steps[i] ?? 1;
+    const to = i === n - 1 ? k - 1 : k;
+    for (let j = 1; j <= to; j++) {
+      const t = j / k;
+      const u = 1 - t;
+      out[m++] = u * u * ax + 2 * u * t * bx + t * t * cx;
+      out[m++] = u * u * ay + 2 * u * t * by + t * t * cy;
+    }
+    ax = cx;
+    ay = cy;
+  }
+  return out;
+}
+
+/** The signed area of the closed polygon `p` (x, y pairs; the shoelace formula). */
+function signedArea(p: Float64Array): number {
+  const n = p.length >> 1;
+  let sum = 0;
+  let px = p[2 * n - 2] ?? 0;
+  let py = p[2 * n - 1] ?? 0;
+  for (let i = 0; i < n; i++) {
+    const x = p[2 * i] ?? 0;
+    const y = p[2 * i + 1] ?? 0;
+    sum += px * y - x * py;
+    px = x;
+    py = y;
+  }
+  return sum / 2;
+}
+
+/** The perimeter of the closed polygon `p` (x, y pairs). */
+function perimeter(p: Float64Array): number {
+  const n = p.length >> 1;
+  let sum = 0;
+  let px = p[2 * n - 2] ?? 0;
+  let py = p[2 * n - 1] ?? 0;
+  for (let i = 0; i < n; i++) {
+    const x = p[2 * i] ?? 0;
+    const y = p[2 * i + 1] ?? 0;
+    sum += Math.sqrt((x - px) * (x - px) + (y - py) * (y - py));
+    px = x;
+    py = y;
+  }
+  return sum;
+}
+
+/**
+ * Whether the written closed path (`written`, flattened) keeps the area of the contour it was fitted to (`spine`):
+ * its signed area differs by at most `eps` times the contour's perimeter. A path that follows the contour within `eps`
+ * the same way round, as the fitter writes it, moves the area by about its mean offset times the perimeter; one turned
+ * inside out, or one that lost the contour's width, moves it by more. A cheap check against a fault, not the fidelity
+ * bound, which the fitter's own check keeps.
+ */
+export function keepsArea(spine: Float64Array, written: Float64Array, eps: number): boolean {
+  return Math.abs(signedArea(written) - signedArea(spine)) <= eps * perimeter(spine);
+}
+
+/** Whether contour `start..end` is small (`OUTLINE_REFIT_SMALL_PT`): its vertices' box has a shorter diagonal. */
+function isSmall(points: Float64Array, start: number, end: number): boolean {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = start; i < end; i++) {
+    const x = points[2 * i] ?? 0;
+    const y = points[2 * i + 1] ?? 0;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const dx = maxX - minX;
+  const dy = maxY - minY;
+  return dx * dx + dy * dy < OUTLINE_REFIT_SMALL_PT * OUTLINE_REFIT_SMALL_PT;
+}
+
+/** The bytes `parts` take in a content stream, one operator per line. */
+function writtenLength(parts: readonly string[]): number {
+  let sum = 0;
+  for (const part of parts) sum += part.length + 1;
+  return sum;
+}
+
+/** Contour `start..end` of the outline's points as the B7f writer writes it. */
+function writeContourB7f(points: Float64Array, start: number, end: number, parts: string[]): void {
+  const single: Outline = {
+    points: points.subarray(2 * start, 2 * end),
+    contours: Uint32Array.of(0),
+  };
+  traceOutline(simplifyOutline(single), new PdfPathSink(parts));
+}
+
+/** Writes contour `start..end` refit (see the header) and returns true, or returns false having written nothing. */
+function writeContourRefit(
+  points: Float64Array,
+  start: number,
+  end: number,
+  parts: string[],
+): boolean {
+  const spine = flattenContour(points, start, end, OUTLINE_REFIT_FLATNESS_PT);
+  let fit: FittedPath | null;
+  try {
+    fit = fitCentreline(spine, {
+      eps: OUTLINE_EPSILON_PT,
+      closed: true,
+      tolerance: OUTLINE_REFIT_TOLERANCE_PT,
+    });
+  } catch {
+    // The B7f writer is the fallback for anything the fitter cannot take.
+    return false;
+  }
+  if (fit === null || !keepsArea(spine, fit.points, OUTLINE_EPSILON_PT)) return false;
+  for (const part of fit.parts) parts.push(part);
+  parts.push('h');
+  return true;
+}
+
+/**
+ * Appends the outline's path operators (no paint operator) to `parts`: each contour refit, or written by the B7f writer
+ * where the refit does not take it (see the header).
+ */
 export function writeOutlinePath(
   outline: Outline,
   parts: string[],
-  options: { readonly bodyOnly?: boolean } = {},
+  options: OutlinePathOptions = {},
 ): void {
-  traceOutline(simplifyOutline(outline), new PdfPathSink(parts), {
-    bodyOnly: options.bodyOnly === true,
-  });
+  const bodyOnly = options.bodyOnly === true;
+  if (options.refit === false) {
+    traceOutline(simplifyOutline(outline), new PdfPathSink(parts), { bodyOnly });
+    return;
+  }
+  const { points, contours } = outline;
+  const total = points.length / 2;
+  const count =
+    bodyOnly && outline.bodyContours !== undefined
+      ? Math.min(contours.length, outline.bodyContours)
+      : contours.length;
+  for (let c = 0; c < count; c++) {
+    const start = contours[c] ?? 0;
+    const end = c + 1 < contours.length ? (contours[c + 1] ?? total) : total;
+    if (end <= start) continue;
+    if (end - start < OUTLINE_REFIT_MIN_VERTICES) {
+      writeContourB7f(points, start, end, parts);
+    } else if (!isSmall(points, start, end)) {
+      if (!writeContourRefit(points, start, end, parts)) writeContourB7f(points, start, end, parts);
+    } else {
+      const refit: string[] = [];
+      const b7f: string[] = [];
+      writeContourB7f(points, start, end, b7f);
+      const fitted = writeContourRefit(points, start, end, refit);
+      for (const part of fitted && writtenLength(refit) <= writtenLength(b7f) ? refit : b7f)
+        parts.push(part);
+    }
+  }
 }

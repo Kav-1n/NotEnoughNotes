@@ -107,9 +107,6 @@ interface ScratchDocument {
   readonly body: { append: (node: ScratchInput) => void };
 }
 
-/** The full touch projects; `@layout` bodies run only on the layout matrix (B5 convention). */
-const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
-
 /** The Pencil's hover pose angles; only `x` and `y` (client px) reach the action context. */
 const HOVER = { altitude: 0.9, azimuth: 0.4, roll: 0, zOffset: 0.6 } as const;
 
@@ -658,10 +655,9 @@ test('[GEST-4] the shortcut overlay passes axe on both tabs in light and dark', 
 });
 
 // The layout projects (@layout) run only tagged specs: same checks, once per layout project.
-test('[GEST-4] @layout the shortcut overlay fits the layout matrix and passes R10 and axe', async ({
+test('[GEST-4] @layout @layout-only the shortcut overlay fits the layout matrix and passes R10 and axe', async ({
   page,
 }, testInfo) => {
-  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
   await openEditor(page);
   // As in the untagged test, tips stay on: opening the overlay with ⌘/ counts as learning the shortcuts tip (T11c).
   const mod = await keymapMod(page);

@@ -180,7 +180,7 @@ test('dock popover toggle, radial light/dark axe, and focus mode >= 95% canvas',
     await focusBtn.click();
   } else {
     await page.getByRole('button', { name: 'More options', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Focus mode' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Focus mode' }).click();
   }
   const exitFocus = page.getByRole('button', { name: 'Show toolbar', exact: true });
   await expect(exitFocus).toBeVisible();

@@ -34,6 +34,11 @@ const baseURL = `http://localhost:${String(port)}${base}`;
  * would add its own work to every timed frame.
  */
 const PERF_SPECS = '**/perf/**';
+const DEFAULT_TEST_IGNORE: string[] = [
+  PERF_SPECS,
+  ...(process.env.D4_SHOTS?.trim() ? [] : ['**/d4-shots.spec.ts']),
+  ...(process.env.NEN_SHEETS === '1' ? [] : ['**/u2-sheet.spec.ts']),
+];
 const PERF_TESTS = '**/perf/**/*.perf.spec.ts';
 const PERF_USE = {
   viewport: { width: 1180, height: 820 },
@@ -97,11 +102,11 @@ export default defineConfig({
     stderr: 'pipe',
   },
   projects: [
-    // Full-suite touch projects (DPR 2, hasTouch: true; skip @desktop-only tests)
+    // Full-suite touch projects (DPR 2, hasTouch: true; skip @desktop-only and layout-pinned tests)
     {
       name: 'webkit-landscape',
-      testIgnore: PERF_SPECS,
-      grepInvert: /@desktop|@perf/,
+      testIgnore: DEFAULT_TEST_IGNORE,
+      grepInvert: /@desktop|@perf|@layout-only|@slim-only|@1024-only|@split-only/,
       use: {
         browserName: 'webkit',
         viewport: { width: 1180, height: 820 },
@@ -111,8 +116,8 @@ export default defineConfig({
     },
     {
       name: 'webkit-portrait',
-      testIgnore: PERF_SPECS,
-      grepInvert: /@desktop|@perf/,
+      testIgnore: DEFAULT_TEST_IGNORE,
+      grepInvert: /@desktop|@perf|@layout-only|@slim-only|@1024-only|@split-only/,
       use: {
         browserName: 'webkit',
         viewport: { width: 820, height: 1180 },
@@ -122,8 +127,8 @@ export default defineConfig({
     },
     {
       name: 'chromium-landscape',
-      testIgnore: PERF_SPECS,
-      grepInvert: /@desktop|@perf/,
+      testIgnore: DEFAULT_TEST_IGNORE,
+      grepInvert: /@desktop|@perf|@layout-only|@slim-only|@1024-only|@split-only/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1180, height: 820 },
@@ -135,9 +140,9 @@ export default defineConfig({
     // @layout responsive matrix projects (DPR 2, hasTouch: true)
     {
       name: 'webkit-pro13',
-      testIgnore: PERF_SPECS,
+      testIgnore: DEFAULT_TEST_IGNORE,
       grep: /@layout/,
-      grepInvert: /@perf/,
+      grepInvert: /@perf|@slim-only|@1024-only|@split-only/,
       use: {
         browserName: 'webkit',
         viewport: { width: 1366, height: 1024 },
@@ -147,9 +152,9 @@ export default defineConfig({
     },
     {
       name: 'webkit-1024',
-      testIgnore: PERF_SPECS,
+      testIgnore: DEFAULT_TEST_IGNORE,
       grep: /@layout/,
-      grepInvert: /@perf/,
+      grepInvert: /@perf|@slim-only|@split-only/,
       use: {
         browserName: 'webkit',
         viewport: { width: 1024, height: 768 },
@@ -159,9 +164,9 @@ export default defineConfig({
     },
     {
       name: 'webkit-split',
-      testIgnore: PERF_SPECS,
+      testIgnore: DEFAULT_TEST_IGNORE,
       grep: /@layout/,
-      grepInvert: /@perf/,
+      grepInvert: /@perf|@slim-only|@1024-only/,
       use: {
         browserName: 'webkit',
         viewport: { width: 507, height: 1180 },
@@ -171,9 +176,9 @@ export default defineConfig({
     },
     {
       name: 'webkit-slim',
-      testIgnore: PERF_SPECS,
+      testIgnore: DEFAULT_TEST_IGNORE,
       grep: /@layout/,
-      grepInvert: /@perf/,
+      grepInvert: /@perf|@1024-only|@split-only/,
       use: {
         browserName: 'webkit',
         viewport: { width: 320, height: 800 },
@@ -185,7 +190,7 @@ export default defineConfig({
     // @desktop pointer/keyboard project (1440x900, no touch, DPR 1)
     {
       name: 'chromium-desktop',
-      testIgnore: PERF_SPECS,
+      testIgnore: DEFAULT_TEST_IGNORE,
       grep: /@desktop/,
       grepInvert: /@perf/,
       use: {

@@ -832,7 +832,9 @@ test('[SEL-1] selection bar, recolor palette, context menu and lasso options are
 
     // Editor More menu (Issue 8)
     await page.getByRole('button', { name: 'More options', exact: true }).click();
-    const editorMore = page.getByRole('region', { name: 'More options', exact: true });
+    const editorMore = page
+      .getByRole('menu', { name: 'More options', exact: true })
+      .locator('xpath=..');
     await expect(editorMore).toBeVisible();
     const editorMoreSt = await readPanelStyle(editorMore);
     expect(editorMoreSt.borderRadius, `${scheme} editor More radius`).toBe('10px');
@@ -876,7 +878,9 @@ test('[SEL-1] selection bar, recolor palette, context menu and lasso options are
 
     // Selection More menu
     await selBar.getByRole('button', { name: 'More selection actions', exact: true }).click();
-    const moreRegion = page.getByRole('region', { name: 'More selection actions', exact: true });
+    const moreRegion = page
+      .getByRole('menu', { name: 'More selection actions', exact: true })
+      .locator('xpath=..');
     await expect(moreRegion).toBeVisible();
     const moreSt = await readPanelStyle(moreRegion);
     expect(moreSt.borderRadius, `${scheme} selection More radius`).toBe('10px');
@@ -901,7 +905,9 @@ test('[SEL-1] selection bar, recolor palette, context menu and lasso options are
     if (!vp) throw new Error('Missing editor viewport');
     const at = { x: Math.round(vp.x + vp.width * 0.55), y: Math.round(vp.y + vp.height * 0.3) };
     expect(await invokeAction(page, 'menu.context', undefined, 'menu', at)).toBe(true);
-    const canvasMenuPanel = page.getByRole('region', { name: 'Canvas menu', exact: true });
+    const canvasMenuPanel = page
+      .getByRole('menu', { name: 'Canvas menu', exact: true })
+      .locator('xpath=..');
     await expect(canvasMenuPanel).toBeVisible();
     const ctxSt = await readPanelStyle(canvasMenuPanel);
     expect(ctxSt.borderRadius, `${scheme} canvas menu radius`).toBe('10px');
