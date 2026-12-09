@@ -1102,7 +1102,10 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
     await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
   }
   await setReduceTransparency(page, false);
-  await expect(findBar(page)).not.toHaveCSS('backdrop-filter', 'none');
+  await expect(page.locator('html')).not.toHaveAttribute('data-reduce-transparency', 'true');
+  // D4a chrome panel material is opaque (#FCFCFC light) with backdrop-filter: none even when Reduce Transparency is off.
+  await expect(findBar(page)).toHaveCSS('backdrop-filter', 'none');
+  await expect(findBar(page)).toHaveCSS('background-color', 'rgb(252, 252, 252)');
   await settleTransitions(page);
 
   // `find.next` / `find.prev` run in editable fields, so they step while the input has focus.
