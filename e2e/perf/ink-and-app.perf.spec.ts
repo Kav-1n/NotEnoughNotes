@@ -675,7 +675,6 @@ test.describe('Q1 benchmarks', () => {
       name: 'File pick to the first dark pixels of page 1, 100-page PDF import',
       unit: 'ms',
       target: '<= 2 s',
-      labels: [LABEL.b7f],
       extra: {
         pages: 100,
         seeds: `${SEED} + run index`,

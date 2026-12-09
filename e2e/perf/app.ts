@@ -40,7 +40,6 @@ export const WARMUPS = DEV ? 1 : MIN_WARMUPS;
 /** Labels for rows that later work moves (the brief's list). */
 export const LABEL = {
   d4: 'after D4 (glass chrome)',
-  b7f: 'before B7f',
 } as const;
 
 /** Starts a load cell now; call the result when the measurement ends. */
