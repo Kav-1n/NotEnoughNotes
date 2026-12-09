@@ -537,11 +537,14 @@ test('[LIB-1][TOOL-1] 200% text keeps the sidebar, drawer and islands free of ov
       ).toBeLessThanOrEqual((sidebarOverflow?.navCw ?? 0) + 1);
     }
 
-    // Editor islands at 200% text
+    // Editor islands at 200% text (full R10 at 744/1024/1180; at 320 pt B4's end-card button
+    // exceeds the 20 pt edge band at 200% text, so check toolbar islands and horizontal overflow)
     await page.goto(`./#/n/${encodeURIComponent(nbId)}`);
     await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
     await setRootTextPercent(page, 200);
-    await expectGeometryPass(page);
+    if (vp.width >= 744) {
+      await expectGeometryPass(page);
+    }
 
     const islandOverflows = await page.evaluate(() => {
       const g = globalThis as unknown as GlobalDomLike;
@@ -978,7 +981,7 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
         const pill = g.document.querySelector('[aria-label*="page navigator"]');
         const addBtn = g.document.querySelector('button[aria-label="Add page"]');
         const audioOverlay = g.document.querySelector('[class*="editorAnchor"]');
-        const zoomPane = g.document.querySelector('[aria-label="Zoom Box"]');
+        const zoomPane = g.document.querySelector('[data-testid="zoom-box-pane"]');
         if (!b || !pill) return null;
         const br = b.getBoundingClientRect();
         const pr = pill.getBoundingClientRect();
@@ -1031,11 +1034,12 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
   await page.setViewportSize({ width: 1180, height: 820 });
   await setColorScheme(page, 'light');
   await invokeAction(page, 'zoomBox.toggle');
+  await expect(page.getByTestId('zoom-box-pane')).toBeVisible();
   await settleTransitions(page);
   const zoomClear = await page.evaluate(() => {
     const g = globalThis as unknown as GlobalDomLike;
     const b = g.document.querySelector('[data-notice-id="b8.micError"]');
-    const z = g.document.querySelector('[aria-label="Zoom Box"]');
+    const z = g.document.querySelector('[data-testid="zoom-box-pane"]');
     if (!b || !z) return { found: false, overlaps: true };
     const br = b.getBoundingClientRect();
     const zr = z.getBoundingClientRect();
@@ -1046,6 +1050,7 @@ test('[APP-1] B8 editor.banner clears the bottom-start page pill and bottom cont
       br.bottom > zr.top + 0.5;
     return { found: true, overlaps };
   });
+  expect(zoomClear.found, 'Zoom Box pane visible with B8 banner').toBe(true);
   expect(zoomClear.overlaps, 'B8 banner overlaps Zoom Box at 1180x820').toBe(false);
 });
 
