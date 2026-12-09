@@ -163,3 +163,30 @@ Run against one `npm run build:e2e` on `webkit-landscape` and `chromium-landscap
 
 All 5 fixes stay strictly inside `src/engine/input/**`, `src/engine/palm/**`, and `src/engine/gestures/**` — no
 editor DOM layer edits, no default/ADR changes, and palm rejection stays at least as strong as HF4b.
+
+## Fixes
+
+Implemented in the requested order (one commit per cause on `bd8e848`, before the HF4b fix-round merge):
+
+| Commit | Cause | Files changed | Summary |
+|---|---|---|---|
+| `b72bfd0` | Rank 2 (stale pen in router) | `src/engine/input/router.ts`, `src/engine/palm/shieldEngine.test.ts` | Added `PEN_STALE_MS = 2000` and `expireStalePens(t)` in `router.ts`: commits stale pen strokes whole via `onPointerUp(endPointer(c, c.lastT))` (never discarded even if `< cancelShortMs`), clears `penDownCount` and `data-pen-active`, and unlocks touches. Tested both lost-`pointerup` recovery and a pen held still for `< 2000 ms` (1500 ms) keeping its stroke whole. |
+| `4464462` | Rank 5 (held-group `pointercancel`) | `src/engine/palm/shield.ts`, `src/engine/palm/shield.test.ts`, `src/engine/palm/shieldEngine.test.ts` | `touchCancel` now discards all members of a cancelled touch's grazing group so a partial iPadOS cancel never inverts a 3-finger tap to `undo2` or a pinch to a 1-finger scroll. |
+| `441543a` | Rank 3 / Finding 5 (simultaneous size reject) | `src/engine/palm/shield.ts`, `src/engine/palm/shieldEngine.test.ts`, `src/engine/gestures/index.test.ts` | Down-time `'size'` reject cancels any live/held sequence whose oldest touch started within `multiFingerArrivalMs` (75 ms) and suppresses trailing touches landing within 75 ms while a size-rejected palm is down. Proven with tests that a palm resting `> 75 ms` before a pinch or landing `> 75 ms` into an active pan never cancels it. |
+| `2aa1f7f` | Rank 4 (focused text box handover) | `src/engine/input/router.ts`, `src/engine/input/router.test.ts` | Tracked active single-touch downs inside a focused editable with their latest move coordinates (`editableTouches`); a second touch promotes the first touch at its **latest position** into the gesture recogniser while 1-finger taps/drags remain native. |
+| `f498db4` + `902ea86` | Rank 6 / Finding 6 (stagger corner case) | `src/engine/palm/shield.ts`, `src/engine/gestures/index.ts`, `src/engine/gestures/recognizer.ts`, `src/engine/palm/shieldEngine.test.ts` | Exposed `heldDeadlineWithin(sinceT, windowMs)` from `shield.ts` through `RecognizerEnv`; deferred `tap1` to `heldUntil + 1` while a finger that landed within 75 ms is still in the grazing buffer, and joined concurrent (`t <= tap.liftT`) staggered finger 2 into `phase = 'multi'` (`maxFingers = 2`). |
+| `5286c60` + `902ea86` | E2E proofs | `e2e/hf4c-notes-gestures.spec.ts` | Added real-note E2E proofs for all 5 fixes, including caret/selection stability on `webkit-landscape` during focused-text-box pinch. |
+
+### Changed existing tests and why
+
+- `src/engine/palm/shield.test.ts:541`: updated `pointercancel on a held touch` multi-member expectation from releasing the surviving member `[2]` to discarding `[1, 2]` (directly implements Rank 5).
+- `src/engine/gestures/index.test.ts:810`: spaced the 4 independent `contactSizePt` clamping probes by 100 ms (`at(0, 100, 200, 300)`) instead of 10 ms so they test threshold clamping rather than triggering Rank 3's 75 ms simultaneous-chord cancellation.
+
+### Verification (pre-HF4b-merge)
+
+- **Fail-first unit run on base `bd8e848`:** `npx vitest run src/engine/palm/shieldEngine.test.ts src/engine/input/router.test.ts --maxWorkers=2 -t "HF4c"` → **9 failed | 1 guard passed | 61 skipped**.
+- **Passing unit run:** `npx vitest run src/engine/palm src/engine/gestures src/engine/input --maxWorkers=2` → **13 files, 485 passed, 0 failed**.
+- **Prettier, ESLint `--cache`, incremental `tsc` (`tsconfig.app.json`, `tsconfig.node.json`):** clean, 0 errors.
+- **E2E (`e2e/hf4c-notes-gestures.spec.ts` on `chromium-landscape`, `webkit-landscape`, `webkit-portrait`):** **12 passed, 0 failed** (41.8 s).
+- **Pending:** `--no-ff` merge of `refs/heads/Kav-1n/ipad-hotfix-4b` once HF4b's fix round lands, followed by the final queued gate (`ci-slot.sh`).
+
