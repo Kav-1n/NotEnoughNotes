@@ -268,7 +268,12 @@ interface PenCase {
   readonly drafts: () => Samples[];
   /** PDF-2's family (`null`: the pencil, outside the budget, R9). */
   readonly family: 'variable' | 'uniform' | null;
-  /** What this corpus measured at 5b66b1a (2026-12-09), per stroke: bytes in the file, and in the decoded content. */
+  /**
+   * What this corpus measured per stroke (bytes in the file, and in the decoded content): first at 5b66b1a, re-measured
+   * after HF4a's outline fixes (2026-12-09), which add round caps at sharp reversals and keep closer outline points on
+   * thin pens: the ballpoint, fountain and pencil grew by 7 to 11 %, the fineliner shrank by 10 to 20 % (more of its
+   * words export as stroked centrelines), the highlighter did not change.
+   */
   readonly measured: { readonly bytes: number; readonly content: number };
 }
 
@@ -279,8 +284,8 @@ const HIGHLIGHTER: Pen = { tool: TOOL.highlighter, color: '#ffe066ff', width: 16
 const PENCIL: Pen = { tool: TOOL.pencil, color: '#4a4a4aff', width: 2 };
 
 /**
- * The bench's pens (the fineliner also at its default 2 pt) on this corpus. Of the 100 strokes, 90 fineliner words at
- * 1.5 pt, 45 at 2 pt, all 100 straight swipes and 94 wavy ones are stroked centrelines; the rest are filled outlines.
+ * The bench's pens (the fineliner also at its default 2 pt) on this corpus. Of the 100 strokes, 95 fineliner words at
+ * 1.5 pt, 68 at 2 pt, all 100 straight swipes and 94 wavy ones are stroked centrelines; the rest are filled outlines.
  */
 const CASES: readonly PenCase[] = [
   {
@@ -288,28 +293,28 @@ const CASES: readonly PenCase[] = [
     pen: BALLPOINT,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 409.0, content: 1277.0 },
+    measured: { bytes: 437.2, content: 1388.9 },
   },
   {
     name: 'fountain 2.5 pt words',
     pen: FOUNTAIN,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 372.3, content: 1148.0 },
+    measured: { bytes: 407.1, content: 1278.3 },
   },
   {
     name: 'fineliner 1.5 pt words',
     pen: FINELINER,
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 135.7, content: 383.3 },
+    measured: { bytes: 122.3, content: 344.1 },
   },
   {
     name: 'fineliner 2 pt words',
     pen: { ...FINELINER, width: 2 },
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 279.9, content: 854.3 },
+    measured: { bytes: 225.4, content: 679.4 },
   },
   {
     name: 'highlighter 16 pt straight swipes',
@@ -330,7 +335,7 @@ const CASES: readonly PenCase[] = [
     pen: PENCIL,
     drafts: words,
     family: null,
-    measured: { bytes: 407.1, content: 1271.6 },
+    measured: { bytes: 438.3, content: 1392.9 },
   },
 ];
 
