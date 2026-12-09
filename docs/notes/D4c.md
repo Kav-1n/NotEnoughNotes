@@ -3,226 +3,290 @@
 - **Branch:** `Kav-1n/d4c-editor` (base `9a13438`, `Kav-1n/d4a-tokens` post-CP-19)
 - **Date:** 2026-12-09 (UTC)
 - **Builder:** Antigravity (Gemini 4 Neon)
-- **Reviewer:** Claude Opus 5.5 (`reviews/D4c-review.md`)
-- **Status:** Complete (ready for review)
+- **Reviewer:** Claude Opus 5.5 (`docs/notes/D4c-review.md`)
+- **Status:** Complete (Fix round 1 ready for re-check)
 
 ## Outcome
 
-Applied direction 3 ("Tldraw Ink", lavender accent) across the editor chrome, floating bars, and shared primitives:
-- Crisp `10px` (`--radius-xl`) toolbar islands, dock drop zones, selection action bar, recolor palette, text FormatBar, and in-note FindBar (while vertical rails, page drawer, end card, and player bar take `10px` from D4a tokens).
-- `8px` (`--radius-md`) icon buttons globally (`.iconBtn`) and on module-local icon-only buttons (`SelectionActionBar` `.control`, `Audio` `.iconBtn`, `Status` `.syncIconBtn`), with transparent rest, `--bg-hover` on hover, `--bg-pressed` on press, and `44×44 pt` targets preserved.
-- Solid lavender active tool tile (`.toolSelected`) on `ToolButton` when `selected === true`, with `--accent-solid` fill, `--icon-on-accent` icon, `--accent-solid-hover` hover/active fill, `1.5px` `--icon-on-accent` ring on `.inkBar` and `.badgeDot`, and `2px solid var(--glass-hc-border)` in high contrast. Pressed non-tool `IconButton` toggles and U2 preset slots keep their existing styles.
-- Pills, swatches, preset slots, Focus puck, page indicator, return pill, recording pill, radial halo/slots, `.radialPill`, switches, and chips stay `--radius-full`.
-- Fixed all 15 D4c `KNOWN_UNDEFINED` CSS custom properties across 5 modules (`ToolsUi.module.css`, `FormatBar.module.css`, `text.module.css`, `ZoomBoxPane.module.css`, `Audio.module.css`), fixed `.radialHalo` hairline border and `.hexInput` `--border-control` (WCAG 1.4.11), fixed the `ColorPicker.tsx:321` custom colour square gradient bug, fixed `SegmentedControl` selected-hover colour (`Forms.module.css`), and updated the stale dark preset ring comment in `Toolbar.module.css`.
-- Added unit test `[TOOL-1] ToolButton adds the solid-tile class only when selected` in `src/ui/primitives/primitives.test.tsx` and the 12-case E2E suite `e2e/d4c-editor.spec.ts`.
+Applied direction 3 ("Tldraw Ink", lavender accent) across the editor chrome, floating bars, and shared
+primitives:
+- Crisp `10px` (`--radius-xl`) toolbar islands, dock drop zones, selection action bar, recolor palette, text
+  FormatBar, and in-note FindBar (while vertical rails, page drawer, end card, and player bar take `10px`
+  from D4a tokens).
+- `8px` (`--radius-md`) icon buttons globally (`.iconBtn`) and on module-local icon-only buttons
+  (`SelectionActionBar` `.control`, `Audio` `.iconBtn`, `Status` `.syncIconBtn`), with transparent rest,
+  `--bg-hover` on hover, `--bg-pressed` on press, and `44×44 pt` targets preserved.
+- Solid lavender active tool tile (`.toolSelected`) on `ToolButton` when `selected === true && tile`, with
+  `--accent-solid` fill, `--icon-on-accent` icon, `--accent-solid-hover` hover/active fill, `1.5px`
+  `--icon-on-accent` ring on `.inkBar` and `.badgeDot`, and `2px solid var(--glass-hc-border)` in high
+  contrast. Pressed non-tool toggles (`Record`, `Page navigator`, `Focus`, `IconButton`) and U2 preset slots
+  keep their existing styles (Ruling 6).
+- Pills, swatches, preset slots, Focus puck, page indicator, return pill, recording pill, radial halo/slots,
+  `.radialPill`, switches, and chips stay `--radius-full`.
+- Fixed all 15 D4c `KNOWN_UNDEFINED` CSS custom properties across 5 modules (`ToolsUi.module.css`,
+  `FormatBar.module.css`, `text.module.css`, `ZoomBoxPane.module.css`, `Audio.module.css`), fixed
+  `.radialHalo` hairline border and `.hexInput` `--border-control` (WCAG 1.4.11), fixed the
+  `ColorPicker.tsx:321` custom colour square gradient bug, fixed `SegmentedControl` selected-hover colour
+  (`Forms.module.css`), and updated the stale dark preset ring comment in `Toolbar.module.css`.
+- Added unit test `[TOOL-1] ToolButton adds the solid-tile class only when selected` in
+  `src/ui/primitives/primitives.test.tsx` and the E2E suite `e2e/d4c-editor.spec.ts`.
 
-All 11 pre-E2E CI stages and all 327 `chromium-landscape` E2E tests passed in the queued gate run with zero failures and `+0.0 KB` gz bundle delta.
+## Commits & Files Changed (Initial Build, `9a13438..fbe65d6`)
 
-## Commits & Files Changed
-
-All 17 files (16 code/CSS/test files + this note) are strictly inside D4c's Allowed paths and coordinator TSX rulings:
-
+All 17 files are strictly inside D4c's Allowed paths and coordinator TSX rulings:
 - `5ffab00` — `style(ui): square icon buttons, add ToolButton solid active tile, and fix SegmentedControl hover`
-  - `src/ui/primitives/Button.module.css`
-  - `src/ui/primitives/ToolButton.tsx`
-  - `src/ui/primitives/Forms.module.css`
-  - `src/ui/primitives/primitives.test.tsx`
-  - `src/ui/status/Status.module.css`
+  - `src/ui/primitives/Button.module.css`, `src/ui/primitives/ToolButton.tsx`,
+    `src/ui/primitives/Forms.module.css`, `src/ui/primitives/primitives.test.tsx`,
+    `src/ui/status/Status.module.css`
 - `5e6940d` — `style(editor): apply D4 10px islands and bars and update dark preset ring comment`
-  - `src/ui/toolbar/Toolbar.module.css`
-  - `src/app/editor/selection/SelectionActionBar.module.css`
-  - `src/features/text/ui/FormatBar.module.css`
-  - `src/features/search/ui/FindBar.module.css`
+  - `src/ui/toolbar/Toolbar.module.css`, `src/app/editor/selection/SelectionActionBar.module.css`,
+    `src/features/text/ui/FormatBar.module.css`, `src/features/search/ui/FindBar.module.css`
 - `a523b57` — `fix(editor): resolve undefined CSS vars and custom ColorPicker square gradient`
-  - `src/app/editor/tools/ui/ToolsUi.module.css`
-  - `src/app/editor/tools/ui/ColorPicker.tsx`
-  - `src/app/editor/inkExtras/ZoomBoxPane.module.css`
-  - `src/features/text/text.module.css`
-  - `src/features/audio/ui/Audio.module.css`
+  - `src/app/editor/tools/ui/ToolsUi.module.css`, `src/app/editor/tools/ui/ColorPicker.tsx`,
+    `src/app/editor/inkExtras/ZoomBoxPane.module.css`, `src/features/text/text.module.css`,
+    `src/features/audio/ui/Audio.module.css`
 - `84badf8` — `test(e2e): add d4c-editor chrome, solid tile, opaque panels, and a11y suite`
   - `e2e/d4c-editor.spec.ts`
 - `dc1239b` — `test(e2e): wait for radialBloom animation to settle before reading radial boundingBox`
   - `e2e/b3-toolbar.spec.ts`
-- Final commit — `docs(notes): add D4c hand-off note`
+- `fbe65d6` — `docs(notes): add D4c hand-off note`
   - `docs/notes/D4c.md`
 
-## Changed Selectors (39 Selectors Across 11 CSS Modules)
+## Changed Selectors (Initial Build: 39 Selectors Across 11 CSS Modules)
 
 | File | Selector | Old → New |
 |---|---|---|
-| `src/ui/primitives/Button.module.css` | `.iconBtn` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
-| `src/ui/primitives/Button.module.css` | `.iconBtn:active:not(:disabled, [aria-disabled='true'])` | added `background: var(--bg-pressed)` |
-| `src/ui/primitives/Button.module.css` | `.toolSelected` | *(new)* `background: var(--accent-solid); color: var(--icon-on-accent); border-color: transparent` |
-| `src/ui/primitives/Button.module.css` | `.toolSelected:hover:not(:disabled, [aria-disabled='true'])` | *(new)* `background: var(--accent-solid-hover); color: var(--icon-on-accent)` |
-| `src/ui/primitives/Button.module.css` | `.toolSelected:active:not(:disabled, [aria-disabled='true'])` | *(new)* `background: var(--accent-solid-hover); color: var(--icon-on-accent)` |
-| `src/ui/primitives/Button.module.css` | `.toolSelected .inkBar, .toolSelected .badgeDot` | *(new)* `box-shadow: 0 0 0 1.5px var(--icon-on-accent)` |
-| `src/ui/primitives/Button.module.css` | `@media (prefers-contrast: more)` `.toolSelected` | added `.toolSelected` to `border: 2px solid var(--glass-hc-border)` |
-| `src/ui/primitives/Button.module.css` | `:root[data-contrast='more'] .toolSelected` | added `.toolSelected` to `border: 2px solid var(--glass-hc-border)` |
-| `src/ui/primitives/Forms.module.css` | `.segBtn:hover:not(:disabled)` | selector → `.segBtn:not(.segBtnActive):hover:not(:disabled)` |
-| `src/ui/toolbar/Toolbar.module.css` | `.island` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
-| `src/ui/toolbar/Toolbar.module.css` | `.dockDropZone` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
-| `src/ui/status/Status.module.css` | `.syncIconBtn` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
-| `src/app/editor/selection/SelectionActionBar.module.css` | `.bar` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
-| `src/app/editor/selection/SelectionActionBar.module.css` | `.control` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
-| `src/app/editor/selection/SelectionActionBar.module.css` | `.control:active:not([aria-disabled='true'])` | added `background: var(--bg-pressed)` |
-| `src/app/editor/selection/SelectionActionBar.module.css` | `.palette` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.sectionTitle` | `font-size: var(--text-xs)` → `var(--text-caption-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.caption` | `font-size: var(--text-xs)` → `var(--text-caption-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.previewHalfLight` | `font-size: var(--text-xs)` → `var(--text-caption-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.previewHalfDark` | `font-size: var(--text-xs)` → `var(--text-caption-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.colorSquareThumb` | `border: 2px solid var(--surface-elevated)` → `var(--bg-surface-elevated)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.hexInput` | `--border-subtle` → `--border-control`; `--surface-elevated` → `--bg-surface-elevated`; `--font-mono` → `--font-ui` + `font-variant-numeric: tabular-nums`; `--text-sm` → `--text-footnote-size` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.quickWidthBtn` | `background: var(--surface-elevated)` → `var(--bg-surface-elevated)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.quickWidthBtn[aria-pressed='true']` | `background: var(--accent-soft)` → `var(--accent-subtle)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.strokePreview` | `background: var(--surface-canvas)` → `var(--bg-surface)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.rowLabel` | `font-size: var(--text-sm)` → `var(--text-footnote-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.presetRowName` | `font-size: var(--text-sm)` → `var(--text-footnote-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.dangerBtn` | `font-size: var(--text-sm)` → `var(--text-footnote-size)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.radialHalo` | `backdrop-filter: blur(var(--glass-blur))` → `-webkit-backdrop-filter: var(--glass-backdrop); backdrop-filter: var(--glass-backdrop)`; `border: 1px solid var(--glass-border)` → `border: var(--glass-border)`; `--duration-snappy` / `--ease-snappy` → `--motion-snappy-duration` / `--motion-snappy-ease` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `@media (prefers-reduced-transparency: reduce)` `.radialHalo` | `background: var(--surface-elevated)` → `var(--glass-rt-bg)`; added `-webkit-backdrop-filter: none` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.radialSlot` | `background: var(--surface-elevated)` → `var(--bg-surface-elevated)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.radialHub` | `--surface-elevated` → `--bg-surface-elevated`; `--text-xs` → `--text-caption-size` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.puckCornerBtn` | `--surface-elevated` → `--bg-surface-elevated`; `--text-xs` → `--text-caption-size` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.puckCornerBtn[aria-checked='true']` | `background: var(--accent-soft)` → `var(--accent-subtle)` |
-| `src/app/editor/tools/ui/ToolsUi.module.css` | `.pipetteBanner` | `--z-overlay` → `--z-popover`; `--surface-elevated` → `--bg-surface-elevated`; `--text-sm` → `--text-footnote-size` |
-| `src/app/editor/inkExtras/ZoomBoxPane.module.css` | `.pane` | `z-index: var(--z-base, 1)` → `z-index: 1` |
-| `src/features/text/ui/FormatBar.module.css` | `.bar` | `background: var(--surface-glass, var(--surface-raised))` → `var(--glass-bg)`; added `-webkit-backdrop-filter` / `backdrop-filter: var(--glass-backdrop)`; `border: 1px solid var(--border-subtle)` → `var(--glass-border)`; `border-radius: var(--radius-full)` → `var(--radius-xl)`; `box-shadow: var(--shadow-md)` → `var(--shadow-glass)` |
-| `src/features/text/text.module.css` | `.handle::before` | `background: var(--surface-raised)` → `var(--bg-surface-elevated)` |
-| `src/features/audio/ui/Audio.module.css` | `.iconBtn` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
-| `src/features/audio/ui/Audio.module.css` | `.strokeTick` | `background: var(--accent-highlight, var(--accent-brand))` → `var(--accent-brand)` |
-| `src/features/search/ui/FindBar.module.css` | `.bar` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
-
-Also updated:
-- `src/ui/toolbar/Toolbar.module.css:514`: rewrote stale comment above dark idle preset ring (Issue 7) to reference dark `#202025` chrome and `--glass-rt-border` (`#32323c`, `1.28:1`; Q2 decides on a visible idle boundary).
-- `src/ui/primitives/ToolButton.tsx:35`: added `selected === true ? styles.toolSelected : ''` next to `styles.selected`.
-- `src/app/editor/tools/ui/ColorPicker.tsx:321`: replaced `var(--ink-obsidian)` and `var(--surface-canvas)` in the custom colour square inline gradient with `${oklchToHexClamped(0.15, 0, hue)}` and `${oklchToHexClamped(0.93, 0, hue)}`.
+| `Button.module.css` | `.iconBtn` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
+| `Button.module.css` | `.iconBtn:active:not(...)` | added `background: var(--bg-pressed)` |
+| `Button.module.css` | `.toolSelected` | *(new)* `--accent-solid` bg, `--icon-on-accent` color, transparent border |
+| `Button.module.css` | `.toolSelected:hover / :active` | *(new)* `--accent-solid-hover` bg, `--icon-on-accent` color |
+| `Button.module.css` | `.toolSelected .inkBar, .badgeDot` | *(new)* `box-shadow: 0 0 0 1.5px var(--icon-on-accent)` |
+| `Button.module.css` | HC media & `[data-contrast]` | added `.toolSelected` (`2px solid var(--glass-hc-border)`) |
+| `Forms.module.css` | `.segBtn:hover:not(:disabled)` | → `.segBtn:not(.segBtnActive):hover:not(:disabled)` |
+| `Toolbar.module.css` | `.island` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
+| `Toolbar.module.css` | `.dockDropZone` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
+| `Status.module.css` | `.syncIconBtn` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
+| `SelectionActionBar.module.css` | `.bar`, `.palette` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
+| `SelectionActionBar.module.css` | `.control` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
+| `SelectionActionBar.module.css` | `.control:active:not(...)` | added `background: var(--bg-pressed)` |
+| `ToolsUi.module.css` | `.sectionTitle`, `.caption`, `.previewHalf*`, `.radialHub`, `.puckCornerBtn` | `--text-xs` → `--text-caption-size` |
+| `ToolsUi.module.css` | `.colorSquareThumb`, `.quickWidthBtn`, `.radialSlot`, `.radialHub`, `.puckCornerBtn`, `.pipetteBanner` | `--surface-elevated` → `--bg-surface-elevated` |
+| `ToolsUi.module.css` | `.hexInput` | `--border-subtle` → `--border-control`, `--surface-elevated` → `--bg-surface-elevated`, `--font-mono` → `--font-ui` + `tabular-nums`, `--text-sm` → `--text-footnote-size` |
+| `ToolsUi.module.css` | `.quickWidthBtn[aria-pressed='true']`, `.puckCornerBtn[aria-checked='true']` | `--accent-soft` → `--accent-subtle` |
+| `ToolsUi.module.css` | `.strokePreview` | `--surface-canvas` → `--bg-surface` |
+| `ToolsUi.module.css` | `.rowLabel`, `.presetRowName`, `.dangerBtn`, `.pipetteBanner` | `--text-sm` → `--text-footnote-size` |
+| `ToolsUi.module.css` | `.radialHalo` | `--glass-blur` → `var(--glass-backdrop)` + `-webkit-`, `border: 1px solid var(--glass-border)` → `var(--glass-border)`, `--duration-snappy`/`--ease-snappy` → `--motion-snappy-duration`/`--motion-snappy-ease` |
+| `ToolsUi.module.css` | RT `.radialHalo` | `--surface-elevated` → `--glass-rt-bg` + `-webkit-backdrop-filter: none` |
+| `ToolsUi.module.css` | `.pipetteBanner` | `--z-overlay` → `--z-popover` |
+| `ZoomBoxPane.module.css` | `.pane` | `z-index: var(--z-base, 1)` → `1` |
+| `FormatBar.module.css` | `.bar` | `--surface-glass`/`--surface-raised` → `--glass-bg`, added `--glass-backdrop`, `--glass-border`, `--radius-xl`, `--shadow-glass` |
+| `text.module.css` | `.handle::before` | `--surface-raised` → `--bg-surface-elevated` |
+| `Audio.module.css` | `.iconBtn` | `border-radius: var(--radius-full)` → `var(--radius-md)` |
+| `Audio.module.css` | `.strokeTick` | `var(--accent-highlight, var(--accent-brand))` → `var(--accent-brand)` |
+| `FindBar.module.css` | `.bar` | `border-radius: var(--radius-full)` → `var(--radius-xl)` |
 
 ## `KNOWN_UNDEFINED` Entries Fixed (15 CSS Names + 1 TSX Inline Bug)
 
 All 15 D4c CSS entries in `src/design/cssVars.test.ts` (left unedited; test passes) are resolved:
-- `src/app/editor/tools/ui/ToolsUi.module.css` (10): `--surface-elevated`, `--accent-soft`, `--surface-canvas`, `--text-xs`, `--text-sm`, `--font-mono`, `--glass-blur`, `--duration-snappy`, `--ease-snappy`, `--z-overlay`
+- `src/app/editor/tools/ui/ToolsUi.module.css` (10): `--surface-elevated`, `--accent-soft`,
+  `--surface-canvas`, `--text-xs`, `--text-sm`, `--font-mono`, `--glass-blur`, `--duration-snappy`,
+  `--ease-snappy`, `--z-overlay`
 - `src/features/text/ui/FormatBar.module.css` (2): `--surface-glass`, `--surface-raised`
 - `src/features/text/text.module.css` (1): `--surface-raised`
 - `src/app/editor/inkExtras/ZoomBoxPane.module.css` (1): `--z-base`
-- `src/features/audio/ui/Audio.module.css` (1): `--accent-highlight` (kept runtime variable `var(--nen-audio-banner-top, 0px)`)
+- `src/features/audio/ui/Audio.module.css` (1): `--accent-highlight` (kept runtime variable
+  `var(--nen-audio-banner-top, 0px)`)
 
-Acceptance grep across `src/app/editor`, `src/features`, and `src/ui` CSS prints nothing (`GREP_CLEAN`).
-Left untouched per coordinator ruling: `src/features/audio/replay.ts` and `src/features/audio/replay.test.ts` (read `--accent-highlight` with `--accent-brand` fallback in TS).
+Acceptance grep across `src/app/editor`, `src/features`, and `src/ui` CSS prints nothing.
+Left untouched per coordinator ruling: `src/features/audio/replay.ts` (names `--accent-highlight` only in
+comments at `:644` and `:728`) and `src/features/audio/replay.test.ts:180` (`setProperty`).
 
 ### ColorPicker Square Before/After Findings
-- **Before (`9a13438`, `colorsquare-before-{light,dark}.png`):** computed `background-image` was `none` in both light and dark themes because `var(--surface-canvas)` was undefined with no fallback, causing the browser to drop the entire inline `background` declaration. The square rendered completely blank (flat panel background with only the thumb dot in the bottom-left, which also lacked its border in dark mode due to undefined `--surface-elevated`).
-- **After (`a523b57`, `colorsquare-after-{light,dark}.png`):** computed `background-image` is `linear-gradient(to top, rgb(11, 11, 11), rgba(0, 0, 0, 0)), linear-gradient(to right, rgb(232, 232, 232), rgb(147, 113, 255))` in both light and dark themes, matching `handleSquarePointer`'s OKLCH bounds (`L: 0.15..0.93`, `C: 0..0.28`). Guarded by `e2e/d4c-editor.spec.ts` `[TOOL-2] custom colour square computes a gradient in light and dark`.
+- **Before (`9a13438`, `colorsquare-before-{light,dark}.png`):** computed `background-image` was `none` in
+  both themes because `var(--surface-canvas)` was undefined with no fallback, causing the browser to drop the
+  entire inline `background` declaration. The square rendered completely blank, and the thumb's border was
+  void in both themes (`--surface-elevated` was undefined everywhere).
+- **After (`a523b57`, `colorsquare-after-{light,dark}.png`):** computed `background-image` is
+  `linear-gradient(to top, rgb(11, 11, 11), rgba(0, 0, 0, 0)), linear-gradient(to right, rgb(232, 232, 232),
+  rgb(147, 113, 255))` in both themes, matching `handleSquarePointer`'s OKLCH endpoints at the left edge.
 
 ## Wave-3 Modules Restyled & Audited
 
-- **Restyled:** `ZoomBoxPane.module.css` (B3x: removed `--z-base`), `Audio.module.css` (B8: `.iconBtn` → `8px`, removed `--accent-highlight`, kept `--nen-audio-banner-top`), `FindBar.module.css` (B10: `.bar` → `10px` `--radius-xl`).
-- **Audited (already D4-compliant via tokens):** `ElementsPopover.module.css` (B3e), `Pages.module.css` (B4: `.drawer` `10px`, `.endCard` `10px`, `.indicatorPill`/`.returnPill` round), `Images.module.css` (B6: `.bar` `10px`), `PdfHost.module.css` & `PdfOverlay.module.css` (B7), `ExportSheet.module.css` (B7), `ConvertSheet.module.css` & `RecognitionCard.module.css` (B10), `TapeOptionsPanel.module.css` (B3x).
+- **Restyled:** `ZoomBoxPane.module.css` (B3x), `Audio.module.css` (B8), `FindBar.module.css` (B10), and
+  `ElementsPopover.module.css` (B3e, Fix round 1 Nit 17).
+- **Audited (already D4-compliant via tokens):** `Pages.module.css` (B4), `Images.module.css` (B6),
+  `PdfHost.module.css` & `PdfOverlay.module.css` (B7), `ExportSheet.module.css` (B7),
+  `ConvertSheet.module.css` & `RecognitionCard.module.css` (B10), `TapeOptionsPanel.module.css` (B3x).
 
 ## Existing E2E Assertions Edited (Ruling 12)
 
-- `e2e/b3-toolbar.spec.ts:401` (`dc1239b`): added `await settleTransitions(page);` immediately after `await expect(radial).toBeVisible({ timeout: 2000 });` and before `radial.boundingBox()`.
-  - **Reason:** Fixing undefined `--duration-snappy`/`--ease-snappy` → `--motion-snappy-duration`/`--motion-snappy-ease` in `ToolsUi.module.css` enabled the `348ms` `radialBloom` `scale(0.82 → 1)` animation (which previously completed in `0ms`). Without waiting for the animation to settle, `boundingBox()` measured the halo mid-scale (`x ≈ 40.26` instead of `20 ± 1`). No assertion was changed, loosened, skipped, or deleted.
+- `e2e/b3-toolbar.spec.ts:401–406` (`dc1239b`, updated in `1d478b3`): added `await settleTransitions(page);`
+  and `await waitForAnimations(page);` after `await expect(radial).toBeVisible({ timeout: 2000 });`, and read
+  the box of the halo (`radial.locator('xpath=..')`) instead of the inner `inset: 0` menu (coordinator ruling
+  for Issue 3; all numbers and ±1 tolerances kept unchanged).
+  - **Reason:** Fixing undefined `--duration-snappy`/`--ease-snappy` → `--motion-snappy-duration`/
+    `--motion-snappy-ease` in `ToolsUi.module.css` enabled the `348ms` `radialBloom` animation (which
+    previously did not run because its duration and easing were undefined), and the new 1 px hairline border
+    on `.radialHalo` insets the inner menu by 1 px (2 px under high contrast).
 
-## Bundle Budgets (vs. D4a Post-CP-19)
+## Bundle Budgets (vs. Base `9a13438`)
 
-| Metric | D4a post-CP-19 (`d7ba0fc`) | D4c (`dc1239b`) | Delta | Limit | Status |
+| Metric | Base `9a13438` | D4c (`0391ccd`) | Delta vs Base | Limit | Status |
 |---|---:|---:|---:|---:|---|
 | Initial JS (library entry, gzip) | `192.8 KB` | `192.8 KB` | `+0.0 KB` | `<= 200.0 KB` (`<= +1.0 KB` P1) | PASS |
-| Editor chunk JS (gzip) | `223.4 KB` | `223.4 KB` | `+0.0 KB` | `<= 250.0 KB` | PASS |
+| Editor chunk JS (gzip) | `223.3 KB` | `223.4 KB` | `+0.1 KB` | `<= 250.0 KB` | PASS |
 | Precache raw total (383 files) | `9.89 MB` | `9.89 MB` | `+0.00 MB` | `<= 12.00 MB` | PASS |
 
 ## Review Items & `KNOWN_ISSUES` Dispositions (File Not Edited)
 
-- **D4a review Issue 7 (`Toolbar.module.css:514`):** Comment rewritten; idle preset ring kept at `--glass-rt-border` (`#32323c` on `#202025`, `1.28:1`) for Q2 to decide on a stronger idle boundary.
-- **D4a review Issue 6 second half (`Button.module.css:32–34`, `Forms.module.css:185`):** Dark `border.control` on `bg.pressed` (`2.70:1` inside pressed secondary buttons/steppers, outer boundary `≥ 3.23:1`) left untouched for Q2.
-- **D4a review light TagChip count (`Indicators.module.css:63–64,91–94`):** `text.tertiary` on `bg.selected` (`4.43:1`, pre-D4a) left untouched for Q2.
+- **D4a review Issue 7 (`Toolbar.module.css:514`):** Comment rewritten; idle preset ring kept at
+  `--glass-rt-border` (`#32323c` on `#202025`, `1.28:1`) for Q2 to decide.
+- **D4a review Issue 6 second half (`Button.module.css`, `Forms.module.css`) & light TagChip count
+  (`Indicators.module.css`, `4.43:1`):** Left untouched for Q2.
 - **D4a review Nit 12 (`scripts/icon-sheet.ts`):** Out of scope (TS outside D4c's TSX ruling).
-- **(U1, D4c) SegmentedControl selected hover:** **Fixed** in `Forms.module.css` and guarded by `@desktop` test in `e2e/d4c-editor.spec.ts`.
-- **(B3, D4c) `.hexInput` border & custom colour square gradient:** **Fixed** (`--border-control` + OKLCH gradient endpoints) and guarded in `e2e/d4c-editor.spec.ts`.
-- **(U1, D4) Glass menu bleed-through:** **Asserted opaque** (`backdrop-filter: none`, opaque `--glass-bg`) across More menu, canvas context menu, selection More menu, lasso options, tool options, and FormatBar in `e2e/d4c-editor.spec.ts`.
-- **(B3s, D4c) Compact lasso-options sheet Close vs Done button:** **Unchanged** (needs TSX/strings; out of D4c scope).
-- **(B3, D4c) Lasso active dot when filter is off:** **Unchanged** (needs TSX; icon swaps to `lasso-select` on the solid lavender tile when active).
-- **(B3, D4c, Q2) `aria-expanded` on toolbar tool buttons:** **Unchanged** (needs TSX; out of D4c scope).
-- **(U2, D4c) 12 px badge cap & 375 pt More truncation / 320 pt More sheet scroll area:** **Unchanged** (needs layout/TSX; out of D4c scope).
-- **(G1, D4c) Obsidian ink dot on dark glass:** **Better on the active Pen tool** (now sits on the light `#BCA5F2` solid tile with a dark `--icon-on-accent` ring), **unchanged on the Focus puck** (still sits on `#202025` dark chrome).
-- **(G1, D4c) Cramped 320 pt Pen options segmented controls:** **Unchanged** (needs layout/strings; out of D4c scope).
+- **(U1, D4c) SegmentedControl selected hover:** Fixed in `Forms.module.css`, guarded on `chromium-desktop`.
+- **(B3, D4c) `.hexInput` border & custom colour square gradient:** Fixed and guarded (narrower follow-up
+  for Issue 10 pick model below).
+- **(U1, D4) Glass menu bleed-through:** Asserted opaque (`backdrop-filter: none`, `--glass-bg`) across all
+  six panels (editor More menu, Pen options popover, canvas context menu, selection More menu, lasso options,
+  and FormatBar) in light and dark in `e2e/d4c-editor.spec.ts`.
+- **(B3s/B3/U2/G1, D4c) Six lines left unchanged:** Lasso Done button, lasso active dot, `aria-expanded` on
+  tool buttons, 12 px badge cap / 375 pt truncation / 320 pt More sheet, cramped Pen options (also at 1180),
+  and Obsidian ink dot (better on the Pen tile, unchanged on the Focus puck).
 
-## Feature → Test Table
+## Queued CI Gate (Initial Build, `dc1239b`, Ticket 17)
 
-| PRD ID | Unit Test | E2E Test (`e2e/d4c-editor.spec.ts`) | Screenshots (`.shots/D4/after-d4c/`) |
+Log: `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4c-editor-20261209-071203.log` (exit 0, 52m53s):
+All 11 pre-E2E stages passed (`format:check`, `lint`, `typecheck` 4/4, `tokens:check` 320/320, `test:coverage`
+368 files / 4360 tests, `build`, `check:dist` 387 files, `check:bundle`, `check:deps` 597 packages, `audit`
+0 vulnerabilities, `build:e2e`) plus `chromium-landscape` Playwright (`327 passed, 16 skipped, 0 failed`,
+15.2m).
+
+---
+
+## Fix round 1 (2026-12-09)
+
+Addressed `docs/notes/D4c-review.md` (`6f696c6`): fixed both majors (Issues 1–2), minors 3–8 and 11, nits 12,
+14, 15, 16, and 17, and added the Nit 13 comment. Deferred Issues 9 and 10 per coordinator ruling.
+
+### Commits (`6f696c6..HEAD`)
+
+- `72478c7` — `fix(ui): restrict solid tool tile to tool actions via ToolButton tile prop and order accentSubtle`
+  - `src/ui/primitives/ToolButton.tsx`: added `tile?: boolean` (default `true`); applies `styles.toolSelected`
+    only when `selected === true && tile`.
+  - `src/ui/toolbar/ToolbarCapsule.tsx`: added one line (`tile={item.id.startsWith('tool.select:')}`) at `:212`
+    next to `selected={item.pressed}` (approved coordinator ruling for Issue 1).
+  - `src/ui/primitives/Button.module.css`: moved `.accentSubtle` above `.toolSelected` (Nit 12).
+  - `src/ui/primitives/primitives.test.tsx`: added `selected` with `tile={false}` (`Record toggle` gets
+    `.selected` without `.toolSelected`, while default `Pen selected` keeps both).
+- `aabac68` — `fix(editor): add two-tone colour-square thumb, hexInput min-width, and Elements renameInput
+  scroll-margin-block`
+  - `src/app/editor/tools/ui/ToolsUi.module.css`: two-tone `.colorSquareThumb` (`border: 2px solid
+    var(--nen-neutral-0)` + `box-shadow: 0 0 0 1.5px var(--nen-neutral-1000), var(--shadow-sm)` — Issue 11);
+    `.hexRow` `flex-wrap: wrap` and `.hexInput` minimum width (Nit 16).
+  - `src/app/editor/elements/ElementsPopover.module.css`: added `scroll-margin-block: 4px;` to `.renameInput`
+    (Nit 17).
+- `1d478b3` — `test(e2e): wait for radialBloom animation and measure halo box in b3-toolbar`
+  - `e2e/b3-toolbar.spec.ts`: imported `waitForAnimations`, added `await waitForAnimations(page)` after
+    `settleTransitions(page)`, and measured `radial.locator('xpath=..').boundingBox()` with a one-line comment
+    (Issue 3, approved Ruling 12 edit).
+- `98294cc` — `test(e2e): expand d4c-editor guards for toggles, focus ring, media HC, pressed tile, dark,
+  compact, opaque panels, thumb, and hex`
+  - `e2e/d4c-editor.spec.ts`: added pressed-Record + Navigator test at 1180 and 1366 (Issue 1); real keyboard
+    Tab/Arrow focus-ring check asserting `:focus-visible`, `outline-offset: 2px`, `solid`, `>= 2px`, colour,
+    and halo, repeated in HC passes (Issue 2); `emulateMedia({ contrast: 'more' })` pass (Issue 4); pressed
+    tile check via CDP `:active` on Chromium and held `Space` on WebKit (Issue 5); `SCHEMES` light+dark loops
+    on `[TOOL-2]` round, `[TOOL-3]` halo, `[SEL-1]`, and `[PAGE-1]` (Issue 6); `320×800` compact island and
+    drag-to-dock `.dockDropZone` radius checks (Issue 7); editor More menu and Pen options popover opaque
+    reads in light and dark (Issue 8); two-tone thumb computed-style check (Issue 11); RT comment (Nit 13);
+    `EXPECTED` token-mirror comment (Nit 14); `.hexInput` no-clip and popover no-overflow checks at 1180 and
+    320 (Nit 16).
+- `0391ccd` — `fix(editor): widen hexInput min-width to 10ch so WebKit never clips #191820`
+  - `src/app/editor/tools/ui/ToolsUi.module.css`: widened `.hexInput` `min-width` from `8ch` to `10ch` after
+    WebKit caught `scrollWidth 72 > clientWidth 65` at 1180.
+- Final commit — `docs(notes): update D4c note for fix round 1` (`docs/notes/D4c.md`, Nit 15).
+
+### Colour-Square Thumb Contrast Figures (Issue 11)
+
+`.colorSquareThumb` uses existing declared tokens `--nen-neutral-0` (`#ffffff`, `2px` inner border) and
+`--nen-neutral-1000` (`#000000`, `1.5px` outer ring via `box-shadow`):
+- **Default bottom-left in dark** (`oklchToHexClamped(0.15, 0, hue)` = `#0b0b0b`, `rgb(11, 11, 11)`): white
+  inner ring `#ffffff` achieves **`19.68:1`** (≥ 3:1 PASS).
+- **Top-left in light** (`oklchToHexClamped(0.93, 0, hue)` = `#e8e8e8`, `rgb(232, 232, 232)`): black outer
+  ring `#000000` achieves **`17.14:1`** (≥ 3:1 PASS).
+
+### Fix Round 1 Verification Results (All on Head `0391ccd`)
+
+Port 5912 verified free (`ss -ltn`) before Playwright runs; all commands run sequentially in foreground under
+`nice -n 10` and `timeout`, `E2E_PORT=5912 E2E_WORKERS=2`:
+1. `check-changed.sh -b 6f696c6 -V` → **PASS** (8 changed files; Prettier, ESLint `--cache`, 4/4 `tsc`).
+2. `npx vitest run src/ui/primitives src/ui/toolbar src/design --maxWorkers=2` → **PASS** (`5 passed (5)`,
+   `28 passed (28)`).
+3. `npm run build && npm run check:bundle` → **PASS** (`192.8 KB` initial / `223.4 KB` editor / `9.89 MB`
+   precache).
+4. `npm run build:e2e` → **PASS** (`precache 408 entries (10165.94 KiB)`).
+5. `npx playwright test --workers=2 --project=chromium-landscape e2e/d4c-editor.spec.ts` → **PASS**
+   (`12 passed`, 57.9s).
+6. `npx playwright test --workers=2 --project=chromium-desktop e2e/d4c-editor.spec.ts` → **PASS**
+   (`1 passed`, 4.2s).
+7. `npx playwright test --workers=2 --project=webkit-landscape e2e/d4c-editor.spec.ts` → **PASS**
+   (`12 passed`, 1.3m).
+8. `npx playwright test --workers=2 --project=chromium-landscape e2e/b3-toolbar.spec.ts` → **PASS**
+   (`7 passed`, 24.9s).
+9. `npx playwright test --workers=2 --project=webkit-landscape e2e/b3-toolbar.spec.ts -g 'radial palette
+   entry point'` → **PASS** (`1 passed`, 5.5s).
+10. `npx playwright test --workers=2 --project=webkit-slim e2e/b8-audio.spec.ts -g 'B8g'` → **PASS**
+    (`1 passed`, 22.9s).
+
+### Failure-Proof Table (All Run in `/tmp/nen-d4cf1-mut`, Deleted After)
+
+| # | Mutation | Targeted Test | Result |
 |---|---|---|---|
-| `TOOL-1` | `primitives.test.tsx`: `[TOOL-1] ToolButton adds the solid-tile class only when selected` | 10px islands + 8px icon buttons (4 docks, light/dark); solid active tile + hover + ring; HC & RT; `@desktop` hovered selected segment; R10 geometry | `editor-light-1180x820`, `editor-dark-1180x820`, `editor-light-320x800` |
-| `TOOL-2` | — | Round pills/swatches/presets/puck/page indicator; custom colour square gradient + `.hexInput` `--border-control` | `tool-options-light-1180x820`, `colorsquare-{before,after}-{light,dark}` |
-| `TOOL-3` | — | Radial palette halo hairline border + round slots | — |
-| `TXT-1` | — | FormatBar opaque 10px panel in light and dark | — |
-| `SEL-1` | — | Selection bar, recolor palette, More menu, lasso options, canvas context menu opaque 10px panels | — |
-| `PAGE-1` | — | Page drawer & end card 10px, page indicator round | — |
-| `GEST-1` | — | R10 geometry at 4 dock edges (1180×820 & 820×1180) | `editor-light-1180x820`, `editor-light-320x800` |
-| `APP-1` | `src/design/cssVars.test.ts` (unedited) | axe WCAG 2.2 AA on editor, tool options, format bar, selection bar (light/dark, 1180×820 & 820×1180) | All 11 harness shots |
+| Row 6 (r5b) | Drop `.selected` & `.toolSelected` from `@media (prefers-contrast: more)` (`Button.module.css`) | `[TOOL-1] high contrast` | **FAIL** ✓ `light HC media tile border width` (`1px` vs `2px`) |
+| Row 7 | `.toolSelected:focus-visible { outline-offset: 0 }` (`Button.module.css`) | `[TOOL-1] solid accent tile` | **FAIL** ✓ `:418` (`0px` vs `2px`) |
+| Row 10a | `.islandCompact { border-radius: var(--radius-full) }` (`Toolbar.module.css`) | `[TOOL-1] islands` | **FAIL** ✓ `:362` (`9999px` vs `10px`) |
+| Row 10b | `.dockDropZone` `border-radius: var(--radius-full)` (`Toolbar.module.css`) | `[TOOL-1] islands` | **FAIL** ✓ `light dropZone 0` (`9999px` vs `10px`) |
+| m1 | Drop `.toolSelected:active` (`Button.module.css`) | `[TOOL-1] solid accent tile` | **FAIL** ✓ `light pressed tile fill` (`rgb(225, 230, 234)` vs `rgb(94, 64, 163)`) |
+| m2 | Dark `.bar { background: transparent }` (`SelectionActionBar.module.css`) | `[SEL-1]` | **FAIL** ✓ `:864` (`rgba(0, 0, 0, 0)` vs `rgb(32, 32, 37)`) |
+| New 1 | Drop `&& tile` (`ToolButton.tsx:36`) | `primitives.test.tsx` + `[TOOL-1] pressed non-tool toggles` | **FAIL** ✓ unit `:98` (`_toolSelected` present) + E2E `:492` (`rgb(113, 81, 184)` vs `rgb(235, 228, 250)`) |
+| New 2 | Remove `tile={item.id.startsWith('tool.select:')}` (`ToolbarCapsule.tsx:212`) | `[TOOL-1] pressed non-tool toggles` | **FAIL** ✓ `:492` (`rgb(113, 81, 184)` vs `rgb(235, 228, 250)`) |
+| New 3 | Shift radial `placement.left + 2` (`RadialQuickMenu.tsx`) | `b3-toolbar.spec.ts` radial | **FAIL** ✓ `:415` (`Received: 2`, expected `<= 1`) |
+| New 4 | `.menu, .popover { background: transparent !important }` (`Overlays.module.css`) | `[SEL-1]` + `[TOOL-2]` Pen options | **FAIL** ✓ `:839` (`light editor More bg`) + `:665` (`light Pen options bg`) |
+| New 5 | Remove `0 0 0 1.5px var(--nen-neutral-1000)` from `.colorSquareThumb` | `[TOOL-2] custom colour square` | **FAIL** ✓ `:760` (`light thumb dark outer ring`) |
+| New 6 | Revert `.hexInput` to `flex: 1 1 0; min-width: 0; width: 0` | `[TOOL-2] custom colour square` | **FAIL** ✓ `1180 hexInput does not clip` (`<= 49`) |
 
-## Screenshots Inspected
+### Nit 17 Proof (Merged Tree `HEAD` + `c3069b6` in `/tmp/nen-d4cf1-nit17`, Deleted After)
 
-Path: `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/d4c-editor/.shots/D4/after-d4c/` (15 PNGs total, all opened and inspected):
-- **4 ColorPicker square shots:** `colorsquare-before-light.png`, `colorsquare-before-dark.png` (both blank `background-image: none`), `colorsquare-after-light.png`, `colorsquare-after-dark.png` (both show crisp OKLCH gradient and `--border-control` hex input).
-- **11 D4 harness shots:** `editor-light-1180x820.png`, `editor-dark-1180x820.png`, `editor-light-320x800.png`, `tool-options-light-1180x820.png`, `library-light-1180x820.png`, `library-dark-1180x820.png`, `library-light-1024x768.png`, `library-light-820x1180.png`, `library-drawer-light-820x1180.png`, `sheet-light-1180x820.png`, `sheet-dark-1180x820.png`.
-- **Visual comparison vs. `after-d4a-cp19/` and approved `tldraw-ink-lavender/`:** Editor islands are crisp 10px panels with 8px icon buttons and a solid lavender 8px active Pen tile with ringed ink bar; `tool-options-light-1180x820` now shows the lavender fill on the selected quick-width tile and `--bg-surface` on the stroke preview strip; library and sheet shots remain clean with zero regressions (sidebar flush conversion belongs to D4b).
+`git merge-tree --write-tree HEAD c3069b6` succeeded with zero conflicts (`89ec1828fbf17897f30bc53f0974a79539293e04`).
+Temporary RN5 probe at `320×800` (3 seeded elements, rename Element 1 then Element 3; rename field rect grown
+by `3 px` for `2 px` outline + `1 px` offset vs `.sheetBody` scroller `_body_umfg2_48` `[627, 755]`):
+- **Chromium (`chromium-landscape`):**
+  - Card 1: field `[706.75, 750.75]`, ring `[703.75, 753.75]`, scroller `[627, 755]` → top `+76.75 px`,
+    bottom `+1.25 px` (PASS).
+  - Card 3: field `[692.09, 736.09]`, ring `[689.09, 739.09]`, scroller `[627, 755]` → top `+62.09 px`,
+    bottom `+15.91 px` (PASS).
+- **WebKit (`webkit-landscape`):**
+  - Card 1: field `[706.75, 750.75]`, ring `[703.75, 753.75]`, scroller `[627, 755]` → top `+76.75 px`,
+    bottom `+1.25 px` (PASS).
+  - Card 3: field `[707.09, 751.09]`, ring `[704.09, 754.09]`, scroller `[627, 755]` → top `+77.09 px`,
+    bottom `+0.91 px` (PASS).
+- **`e2e/b3e-elements.spec.ts` (`chromium-landscape`):** **10 passed (51.7s)**.
 
-## Commands & Verification Results
+### Fix Round 1 Screenshots Inspected (`.shots/D4c-fix1/`, 10 PNGs)
 
-Focused checks (all run sequentially on `84badf8` / `dc1239b` under `nice -n 10`, `E2E_PORT=5912 E2E_WORKERS=2`):
-1. `check-changed.sh -b 9a13438 -V` → **PASS** (Prettier, ESLint `--cache`, 4/4 incremental `tsc`)
-2. `npx vitest run src/design src/ui/primitives/primitives.test.tsx --maxWorkers=2` → **PASS** (`3 passed (3)`, `11 passed (11)`)
-3. `git grep` Deliverable 5 old CSS variable names → **PASS** (0 matches)
-4. Playwright `chromium-landscape`:
-   - `e2e/d4c-editor.spec.ts` → **PASS** (`11 passed`, 1.2m)
-   - `e2e/b3-toolbar.spec.ts` → **PASS** (`7 passed`, 38.2s)
-   - `e2e/editor-layout.spec.ts` → **PASS** (`1 skipped`)
-   - `e2e/b3s-anatomy.spec.ts` → **PASS** (`3 passed`, 36.0s)
-   - `e2e/u2-presets.spec.ts` → **PASS** (`4 passed`, 24.1s)
-   - `e2e/u1-a11y-and-shell.spec.ts` → **PASS** (`13 passed`, 1.0m)
-5. Playwright `chromium-desktop`:
-   - `e2e/d4c-editor.spec.ts` → **PASS** (`1 passed`, 4.3s)
-6. Playwright WebKit:
-   - `e2e/d4c-editor.spec.ts --project=webkit-landscape` → **PASS** (`11 passed`, 1.7m)
-   - `e2e/b3-toolbar.spec.ts --project=webkit-slim` → **PASS** (`1 passed`, 16.0s)
-   - `e2e/editor-layout.spec.ts --project=webkit-slim` → **PASS** (`1 skipped`)
-7. `D4_SHOTS=after-d4c npx playwright test e2e/d4-shots.spec.ts --project=chromium-landscape` → **PASS** (`1 passed`, 14.1s; 11 PNGs)
+All 10 PNGs opened and visually verified:
+- `toggles-1180-{light,dark}.png` & `toggles-1366-{light,dark}.png`: Pen wears the solid lavender tile while
+  pressed Record and Page navigator show `.selected` lavender tint + border (no tile).
+- `focus-pen-{light,dark}.png`: crisp `2px`-offset solid lavender focus ring + halo outside the Pen tile.
+- `color-thumb-hex-1180-{light,dark}.png` & `hex-320-{light,dark}.png`: two-tone thumb reads clearly in dark
+  at bottom-left; `#191820` renders whole without clipping at both 1180 and 320 in light and dark.
 
-### Queued CI Gate (`dc1239b`, Ticket 17)
-Log: `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4c-editor-20261209-071203.log` (exit 0, 52m53s including queue wait):
-- `npm run format:check` → **PASS**
-- `npm run lint` → **PASS**
-- `npm run typecheck` (4/4 projects) → **PASS**
-- `npm run tokens:check` (`320/320 checks PASSED, 0 FAILED`) → **PASS**
-- `npm run test:coverage` (`368 passed (368)`, `4360 passed (4360)`) → **PASS**
-- `npm run build` → **PASS**
-- `npm run check:dist` (`387 files checked; CSP verified in index.html`) → **PASS**
-- `npm run check:bundle` (`192.8 KB` / `223.4 KB` / `9.89 MB`) → **PASS**
-- `npm run check:deps` (`597 packages verified, 105 runtime`) → **PASS**
-- `npm run audit` (`found 0 vulnerabilities`) → **PASS**
-- `npm run build:e2e` → **PASS**
-- `npx playwright test --project=chromium-landscape` → **PASS** (`327 passed, 16 skipped, 0 failed`, 15.2m)
+### Follow-Ups (Not in This Round)
 
-Tail of gate log:
-```text
-  ✓  339 [chromium-landscape] › e2e/u2-presets.spec.ts:70:1 › [TOOL-2] preset slots collapse, save up to 4 with keyboard focus hand-off, reject duplicates, apply, update, rename, remove, reorder, and meet 44x44 + axe (14.2s)
-  ✓  340 [chromium-landscape] › e2e/u2-presets.spec.ts:227:1 › [TOOL-2] at 375 pt compact width, one-line More rows, visible toast confirmation, apply/duplicate/rename/remove, and 44-52 pt row heights (12.7s)
-  ✓  341 [chromium-landscape] › e2e/u2-presets.spec.ts:501:1 › [TOOL-2] portrait 820x1180 (k = 2) and 1180x820 off-bar toast confirmation for save and duplicate (7.8s)
-  -  343 [chromium-landscape] › e2e/u2-sheet.spec.ts:140:3 › U2 real-size toolbar sheets › [TOOL-2] capture toolbar sheets across widths, themes, preset counts, and 1366 states
-  ✓  342 [chromium-landscape] › e2e/u2-presets.spec.ts:552:1 › [TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring specificity (5.1s)
-
-  16 skipped
-  327 passed (15.2m)
-```
-
-## Done Checklist
-- [x] PRD acceptance criteria for my features are tests, and they pass
-- [x] Plugged in only through registries, actions and `install(deps)`; no forbidden imports
-- [x] Every gesture- or shortcut-bound action has a visible control
-- [x] All strings in the catalog; no placeholder content
-- [x] Writes through accessors/DocStore with origins; one undo step per operation (Invariant D4 untouched)
-- [x] Background work on scheduler lanes; nothing during contact; lazy loading keeps bundle budgets (`+0.0 KB` gz)
-- [x] Light/dark, 320–1366 pt, finger/Pencil/mouse/keyboard checked; screenshots inspected
-- [x] axe clean in both themes; reduced motion and transparency respected
-- [x] No icon or glyph changed (`iconography.md` §0)
-- [x] Queued CI gate green at the final code commit (tail pasted above)
+- **Issue 9 (Forced colours, Q2):** Add `@media (forced-colors: active)` rule on `.toolSelected` (no iPadOS
+  reach; `aria-pressed` carries the state).
+- **Issue 10 (Colour square pick model, ColorPicker TSX follow-up):** Align `ColorPicker.tsx:134–143`
+  (`handleSquarePointer`) and `:321` gradient plane so taps at bottom-centre and top-right match rendered
+  pixels.
+- **Nit 17 committed test (train 11):** Add the 3 px focus-ring clearance assertion inside
+  `e2e/b3e-elements.spec.ts` once D4c and T11a land together in train 11.
