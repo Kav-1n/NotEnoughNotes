@@ -535,9 +535,15 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     });
 
     // 2. SafetyBanner variants & Sync surfaces via gallery fixtures
-    for (const fixture of ['status', 'sync'] as const) {
-      await page.goto(`./#/gallery?fixture=${fixture}`);
+    for (const hash of [
+      './#/__gallery/status/cant-save',
+      './#/__gallery/status/storage-almost-full',
+      './#/__gallery/status/read-only',
+      './#/__gallery/status/sync',
+    ] as const) {
+      await page.goto(hash);
       await waitForAppReady(page);
+      await expect(page.locator('h1')).toHaveCount(1);
       await sweepSchemes(page, async () => {
         await expectNoAxeViolations(page);
       });
