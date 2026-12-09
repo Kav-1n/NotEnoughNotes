@@ -142,7 +142,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('[LIB-1] New notebook sheet, Template chip (T12b)', () => {
+describe('[LIB-2] New notebook sheet, Template chip (T12b)', () => {
   it('checks Lined for the short default once the catalogue has registered, and Create stores the default unchanged', async () => {
     const services = await setup({ kind: 'lined' });
     registerCatalogue(services);

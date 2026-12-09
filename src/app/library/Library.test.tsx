@@ -288,7 +288,7 @@ describe('[LIB-4] Trash view', () => {
 });
 
 // T12b item 4: counts of one read in the singular ("1 notebook", "1 item"), counts of two stay plural.
-describe('[LIB-2] [LIB-4] singular counts', () => {
+describe('[LIB-1] [LIB-4] singular counts', () => {
   function folderCardCount(name: string): string | null | undefined {
     const card = screen.getByText(name, { selector: 'strong' }).closest('a');
     return card?.querySelector('small')?.textContent;
