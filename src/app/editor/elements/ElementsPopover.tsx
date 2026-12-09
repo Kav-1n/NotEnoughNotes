@@ -739,7 +739,11 @@ export function ElementsPopover({
                         const triggerEl = ev.currentTarget;
                         const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
                         const portalTarget =
-                          dialogEl?.getAttribute('aria-modal') === 'true' ? dialogEl : null;
+                          dialogEl?.getAttribute('aria-modal') === 'true'
+                            ? dialogEl
+                            : triggerEl.closest<HTMLElement>(
+                                '[role="region"], main, aside, nav, header, footer',
+                              );
                         const initial = computeCardMenuPosition(
                           anchor,
                           { width: 256, height: 240 },
