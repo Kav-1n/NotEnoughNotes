@@ -54,4 +54,56 @@ describe('[TOOL-1] Q2 toolbarItems aria-expanded regression (KNOWN_ISSUES:197)',
     expect(shapesOpen.items.find((i) => i.slot === 'shapes')?.expanded).toBe(true);
     expect(shapesOpen.items.find((i) => i.slot === 'pen')?.expanded).toBe(false);
   });
+
+  it('computes preset lowContrastLight and lowContrastDark via @/ink contrastRatio with strict #RRGGBB validation (Minor 8 & Nit 14)', () => {
+    const map = new Map<
+      string,
+      {
+        readonly id: string;
+        readonly title: string;
+        readonly enabled: () => boolean;
+        readonly checked: () => boolean;
+      }
+    >();
+    for (let i = 1; i <= 4; i++) {
+      map.set(`preset.apply:${String(i)}`, {
+        id: `preset.apply:${String(i)}`,
+        title: `Preset ${String(i)}`,
+        enabled: () => true,
+        checked: () => false,
+      });
+    }
+    const actions = { get: (id: string) => map.get(id) } as unknown as ActionRegistry;
+
+    const result = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        activeTool: 'ballpoint',
+        pen: { kind: 'ballpoint', color: '#191820', width: 2 },
+        highlighter: { color: '#FCE87A', width: 16, drawBehind: true },
+        eraser: { mode: 'stroke', size: 16 },
+        shape: { kind: 'rectangle', color: '#191820', width: 2, filled: false },
+        presets: [
+          { id: 'p-white', name: 'White', tool: 'pen', color: '#FFFFFF', width: 2 },
+          { id: 'p-obs', name: 'Obsidian', tool: 'pen', color: '#191820', width: 2 },
+          { id: 'p-hl', name: 'Yellow', tool: 'highlighter', color: '#FCE87A', width: 16 },
+          { id: 'p-bad', name: 'Invalid', tool: 'pen', color: 'not-hex', width: 2 },
+        ],
+      } as never,
+    });
+
+    const pWhite = result.items.find((i) => i.slot === 'preset1');
+    const pObs = result.items.find((i) => i.slot === 'preset2');
+    const pHl = result.items.find((i) => i.slot === 'preset3');
+    const pBad = result.items.find((i) => i.slot === 'preset4');
+
+    expect(pWhite?.lowContrastLight).toBe(true);
+    expect(pWhite?.lowContrastDark).toBeUndefined();
+    expect(pObs?.lowContrastLight).toBeUndefined();
+    expect(pObs?.lowContrastDark).toBe(true);
+    expect(pHl?.lowContrastLight).toBe(true);
+    expect(pHl?.lowContrastDark).toBeUndefined();
+    expect(pBad?.lowContrastLight).toBeUndefined();
+    expect(pBad?.lowContrastDark).toBeUndefined();
+  });
 });

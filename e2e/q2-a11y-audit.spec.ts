@@ -550,6 +550,148 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     }
   });
 
+  test('[SET-1] @layout @slim-only Compact Settings Sync & InstallCoachMark fit 320 pt at 100%, 150% and 200% text in light and dark (D4d KI d)', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/sync');
+    await waitForAppReady(page);
+    const navSync = page.getByTestId('settings-nav-sync');
+    if (await navSync.isVisible()) {
+      await navSync.click();
+    }
+    const checkUpdatesBtn = page.getByRole('button', { name: 'Check for updates' });
+    await expect(checkUpdatesBtn).toBeVisible();
+    const requestProtBtn = page.getByRole('button', { name: 'Request protection' });
+
+    const assertControlFits = async (
+      locator: ReturnType<Page['getByRole']>,
+      label: string,
+    ): Promise<void> => {
+      await locator.scrollIntoViewIfNeeded();
+      const metrics = await locator.evaluate((rawEl) => {
+        interface RectLike {
+          left: number;
+          right: number;
+          width: number;
+        }
+        interface ElLike {
+          scrollWidth: number;
+          clientWidth: number;
+          getBoundingClientRect(): RectLike;
+          closest(sel: string): ElLike | null;
+        }
+        const el = rawEl as unknown as ElLike;
+        const r = el.getBoundingClientRect();
+        const card = el.closest('[class*="card"], section');
+        const cr = card ? card.getBoundingClientRect() : null;
+        return {
+          left: r.left,
+          right: r.right,
+          overflow: el.scrollWidth - el.clientWidth,
+          cardLeft: cr ? cr.left : 0,
+          cardRight: cr ? cr.right : 320,
+        };
+      });
+      expect(metrics.left, `${label} left >= 20 pt edge band`).toBeGreaterThanOrEqual(19.5);
+      expect(metrics.right, `${label} right <= 300 pt edge band`).toBeLessThanOrEqual(300.5);
+      expect(metrics.left, `${label} not clipped left by card`).toBeGreaterThanOrEqual(
+        metrics.cardLeft - 0.5,
+      );
+      expect(metrics.right, `${label} not clipped right by card`).toBeLessThanOrEqual(
+        metrics.cardRight + 0.5,
+      );
+      expect(metrics.overflow, `${label} no horizontal text clipping`).toBeLessThanOrEqual(1);
+    };
+
+    try {
+      for (const pct of [100, 150, 200] as const) {
+        await page.evaluate((p) => {
+          (
+            globalThis as unknown as {
+              document: { documentElement: { style: { fontSize: string } } };
+            }
+          ).document.documentElement.style.fontSize = `${String(p)}%`;
+        }, pct);
+
+        for (const scheme of SCHEMES) {
+          await setColorScheme(page, scheme);
+          await settleTransitions(page);
+
+          if (await requestProtBtn.isVisible()) {
+            await assertControlFits(
+              requestProtBtn,
+              `Request protection (${String(pct)}% ${scheme})`,
+            );
+          }
+          await assertControlFits(checkUpdatesBtn, `Check for updates (${String(pct)}% ${scheme})`);
+
+          if (process.env.Q2B_SHOTS === '1' && pct === 200) {
+            const dir = path.resolve(process.cwd(), '.shots/Q2b');
+            fs.mkdirSync(dir, { recursive: true });
+            await page.screenshot({
+              path: path.join(dir, `settings-sync-320-200-${scheme}.png`),
+            });
+          }
+
+          const embeddedDontShow = page
+            .getByTestId('settings-local-storage')
+            .getByRole('button', { name: "Don't show again" });
+          if (await embeddedDontShow.isVisible()) {
+            await assertControlFits(
+              embeddedDontShow,
+              `Don't show again (${String(pct)}% ${scheme})`,
+            );
+            if (process.env.Q2B_SHOTS === '1' && pct === 200) {
+              const dir = path.resolve(process.cwd(), '.shots/Q2b');
+              fs.mkdirSync(dir, { recursive: true });
+              await page.screenshot({
+                path: path.join(dir, `install-coach-320-200-${scheme}.png`),
+              });
+            }
+          } else {
+            await page.evaluate(() => {
+              const w = globalThis as unknown as {
+                __nen?: { pwa?: { mountCoachMark?: () => () => void } };
+                __q2bUnmountCoach?: (() => void) | undefined;
+              };
+              w.__q2bUnmountCoach?.();
+              w.__q2bUnmountCoach = w.__nen?.pwa?.mountCoachMark?.();
+            });
+            await settleTransitions(page);
+            const dontShowBtn = page
+              .getByTestId('nen-coach-host')
+              .getByRole('button', { name: "Don't show again" });
+            await expect(dontShowBtn).toBeVisible();
+            await assertControlFits(dontShowBtn, `Don't show again (${String(pct)}% ${scheme})`);
+            if (process.env.Q2B_SHOTS === '1' && pct === 200) {
+              const dir = path.resolve(process.cwd(), '.shots/Q2b');
+              fs.mkdirSync(dir, { recursive: true });
+              await page.screenshot({
+                path: path.join(dir, `install-coach-320-200-${scheme}.png`),
+              });
+            }
+            await page.evaluate(() => {
+              const w = globalThis as unknown as { __q2bUnmountCoach?: (() => void) | undefined };
+              w.__q2bUnmountCoach?.();
+              w.__q2bUnmountCoach = undefined;
+            });
+          }
+        }
+      }
+    } finally {
+      await page.evaluate(() => {
+        const g = globalThis as unknown as {
+          document: { documentElement: { style: { fontSize: string } } };
+          __q2bUnmountCoach?: () => void;
+        };
+        g.__q2bUnmountCoach?.();
+        g.document.documentElement.style.fontSize = '';
+      });
+      await setColorScheme(page, 'light');
+      await settleTransitions(page);
+    }
+  });
+
   test('[GEST-4][INK-1] Keyboard SkipLink, roving focus, Escape chain, bare-key guard & single-pointer drag parity', async ({
     page,
   }) => {
