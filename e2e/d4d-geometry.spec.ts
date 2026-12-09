@@ -976,6 +976,8 @@ test('[APP-1] Settings over the editor docks the safety banner and reserves its 
   for (const c of cases) {
     await setRootTextPercent(page, 100);
     await page.setViewportSize({ width: c.width, height: c.height });
+    await expect(page.locator(c.scrollerSel)).toBeVisible();
+    await expect(page.getByTestId('settings-local-storage')).toBeVisible();
     // Switching between sheet (1180) and stack (320) remounts Sync.tsx and its position:fixed InstallCoachMark.
     const coachClose = page
       .getByRole('region', { name: 'Add to your Home Screen' })
