@@ -44,9 +44,11 @@ import {
   createManualFrames,
   createMemoryBroadcastHub,
   type FakeClock,
+  type FaultyIdbController,
   type ManualFrames,
   type MemoryBroadcastHub,
   installUnhandledRejectionGuard,
+  type RecordedTransaction,
 } from '@/test/data';
 import { createFakeBridge } from '@/platform/testing';
 import { createTestServices, unzipNenForTest } from '@/test/services';
@@ -238,76 +240,171 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
     rig.docStore.release(pgId);
   });
 
-  it('D2: compaction crash (AbortError / forceClose) while sibling tab writes new ops loses 0 ops', async () => {
-    const idb = createIsolatedIdb('q3-d2-compact');
+  /**
+   * D2 rig: tab A (on the faulty factory) wrote six strokes; tab B shares the database through the raw factory, so
+   * faults armed on A never touch B. A's compaction is held between Step 1 and Step 3: Step 2 merges in A's
+   * `compaction` lane, which runs only when A's frames step, so the test pumps macrotasks alone until Step 1 has read
+   * the six ops and the merge waits for a frame.
+   */
+  async function bootD2(name: string): Promise<{
+    readonly idb: ReturnType<typeof createIsolatedIdb>;
+    readonly faulty: FaultyIdbController;
+    readonly clock: FakeClock;
+    readonly rigA: BootedRig;
+    readonly rigB: BootedRig;
+    readonly pgId: DocId;
+    /** Tab B's open copy of the page. */
+    readonly docB: Y.Doc;
+  }> {
+    const idb = createIsolatedIdb(name);
     const faulty = createFaultyIdb(idb.indexedDB);
     const hub = createMemoryBroadcastHub();
     const clock = createFakeClock(20_000_000, 0);
-
-    const rigA = await bootRig({
-      indexedDB: faulty.indexedDB,
-      dbName: idb.name,
-      clock,
-      hub,
-      channelName: 'nen-d2',
-      deviceId: 'dev-d2-a',
-      registerCleanup: false,
-    });
-    const rigB = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-      clock,
-      hub,
-      channelName: 'nen-d2',
-      deviceId: 'dev-d2-b',
-      registerCleanup: false,
-    });
-
+    const shared = { dbName: idb.name, clock, hub, channelName: 'nen-d2', registerCleanup: false };
+    const rigA = await bootRig({ ...shared, indexedDB: faulty.indexedDB, deviceId: 'dev-d2-a' });
+    const rigB = await bootRig({ ...shared, indexedDB: idb.indexedDB, deviceId: 'dev-d2-b' });
     const pgId = pageDocId('pg-d2');
-    const docA = await rigA.docStore.open(pgId);
-    const pgA = pageOf(docA, rigA.model);
+    const pgA = pageOf(await rigA.docStore.open(pgId), rigA.model);
     pgA.ensureMeta({ notebookId: 'nb-d2', pageId: 'pg-d2' });
     for (let i = 0; i < 6; i++) {
       pgA.setStroke(`s-a-${String(i)}`, new Uint8Array([i + 1]));
     }
     await rigA.docStore.flush();
-
-    // Sibling tab B writes another stroke concurrently.
     const docB = await rigB.docStore.open(pgId);
-    const pgB = pageOf(docB, rigB.model);
-    pgB.setStroke('s-b-concurrent', new Uint8Array([99]));
-    await rigB.docStore.flush();
+    return { idb, faulty, clock, rigA, rigB, pgId, docB };
+  }
 
-    // Inject AbortError on the next tx (compaction Step 3) on A.
-    faulty.failNextTx('AbortError', 1);
-    const compactState = { done: false };
-    const compactPromise = rigA.docStore.compactNow(pgId).catch(() => false);
-    void compactPromise.finally(() => {
-      compactState.done = true;
+  const isScope = (tx: RecordedTransaction, mode: IDBTransactionMode, scope: string): boolean =>
+    tx.mode === mode && [...tx.storeNames].sort().join('+') === scope;
+
+  /** Starts A's compaction and returns once Step 1 has run and Step 2 waits for one of A's frames. */
+  async function holdCompaction(
+    rig: BootedRig,
+    faulty: FaultyIdbController,
+    docId: DocId,
+  ): Promise<{ readonly done: () => boolean; resume(): Promise<boolean> }> {
+    const txStart = faulty.transactions.length;
+    const state = { done: false };
+    const promise = rig.docStore.compactNow(docId).catch(() => false);
+    void promise.finally(() => {
+      state.done = true;
     });
-    while (!compactState.done) {
-      clock.advance(50);
-      rigA.frames.step();
+    const since = (mode: IDBTransactionMode, scope: string): number =>
+      faulty.transactions.slice(txStart).filter((tx) => isScope(tx, mode, scope)).length;
+    for (let i = 0; i < 500 && since('readonly', 'docs+ops') === 0; i++) {
       await tick();
     }
-    await compactPromise;
+    // Step 1's transaction exists, so a later write by tab B is ordered after it and stays out of A's batch. More
+    // macrotasks let Step 1 finish; without a frame, Step 2 and so Step 3 never run.
+    for (let i = 0; i < 25; i++) {
+      await tick();
+    }
+    expect(since('readonly', 'docs+ops')).toBeGreaterThan(0);
+    expect(since('readwrite', 'docs+ops+sync')).toBe(0);
+    expect(state.done).toBe(false);
+    expect(rig.frames.pendingCount()).toBeGreaterThan(0);
+    return {
+      done: () => state.done,
+      async resume(): Promise<boolean> {
+        while (!state.done) {
+          rig.clock.advance(50);
+          rig.frames.step();
+          await tick();
+        }
+        return promise;
+      },
+    };
+  }
 
-    rigA.close();
-    rigB.close();
-
-    // Reopen fresh from the same IDB and verify all 7 strokes survived.
+  async function reopenStrokes(
+    d2: Awaited<ReturnType<typeof bootD2>>,
+  ): Promise<Map<string, unknown>> {
+    d2.rigA.close();
+    d2.rigB.close();
     const rigV = await bootRig({
-      indexedDB: idb.indexedDB,
-      dbName: idb.name,
-      clock,
+      indexedDB: d2.idb.indexedDB,
+      dbName: d2.idb.name,
+      clock: d2.clock,
       deviceId: 'dev-d2-v',
     });
-    const verified = await rigV.docStore.open(pgId);
-    const strokes = verified.getMap('strokes');
-    expect(strokes.size).toBe(7);
-    expect(strokes.get('s-b-concurrent')).toEqual(new Uint8Array([99]));
-    rigV.docStore.release(pgId);
-  });
+    const verified = await rigV.docStore.open(d2.pgId);
+    const strokes = new Map(verified.getMap('strokes').entries());
+    rigV.docStore.release(d2.pgId);
+    return strokes;
+  }
+
+  it(
+    'D2: a sibling tab that writes and compacts while compaction is held between Step 1 and Step 3 makes Step 3 ' +
+      'conflict; all 7 strokes survive',
+    async () => {
+      const d2 = await bootD2('q3-d2-sibling');
+      const held = await holdCompaction(d2.rigA, d2.faulty, d2.pgId);
+      const txHeld = d2.faulty.transactions.length;
+
+      // Tab B writes a stroke and compacts the doc (all 7 ops) while A still holds its six-op Step 1 batch.
+      pageOf(d2.docB, d2.rigB.model).setStroke('s-b-concurrent', new Uint8Array([99]));
+      await d2.rigB.docStore.flush();
+      expect(await driveCompact(d2.rigB, d2.pgId)).toBe(true);
+      expect(held.done()).toBe(false);
+
+      // A's Step 3 sees B's doc record (throughOpId moved), so it writes nothing; the rerun finds no ops left.
+      expect(await held.resume()).toBe(false);
+      const step3s = d2.faulty.transactions
+        .slice(txHeld)
+        .filter((tx) => isScope(tx, 'readwrite', 'docs+ops+sync'));
+      expect(step3s).toHaveLength(1);
+
+      const strokes = await reopenStrokes(d2);
+      expect(strokes.size).toBe(7);
+      expect(strokes.get('s-b-concurrent')).toEqual(new Uint8Array([99]));
+    },
+    30_000,
+  );
+
+  it.each([
+    { fault: 'AbortError', retried: true },
+    { fault: 'QuotaExceededError', retried: true },
+    { fault: 'forceClose', retried: true },
+    { fault: 'ConstraintError', retried: false },
+  ] as const)(
+    'D2: a sibling tab writes while compaction is held, then Step 3 fails with $fault; no op is lost, and Step 3 ' +
+      'deletes only ops it merged',
+    async ({ fault, retried }) => {
+      const d2 = await bootD2(`q3-d2-${fault}`);
+      const held = await holdCompaction(d2.rigA, d2.faulty, d2.pgId);
+      const txHeld = d2.faulty.transactions.length;
+
+      // Tab B's op is newer than every op in A's batch: A's Step 3 must keep it.
+      pageOf(d2.docB, d2.rigB.model).setStroke('s-b-concurrent', new Uint8Array([99]));
+      await d2.rigB.docStore.flush();
+      expect(held.done()).toBe(false);
+
+      if (fault === 'forceClose') {
+        d2.faulty.forceCloseOnNextTxOn(['docs', 'ops', 'sync'], 'readwrite');
+      } else {
+        d2.faulty.failNextTxOn(['docs', 'ops', 'sync'], 'readwrite', fault, 1);
+      }
+      // Abort, quota and a dropped connection are retried by `LocalStore.tx`, so the retry commits; a ConstraintError
+      // is not, so Step 3 commits nothing.
+      expect(await held.resume()).toBe(retried);
+      expect(d2.faulty.pendingTxFaultCount()).toBe(0);
+      const step3s = d2.faulty.transactions
+        .slice(txHeld)
+        .filter((tx) => isScope(tx, 'readwrite', 'docs+ops+sync'));
+      expect(step3s.length).toBeGreaterThanOrEqual(retried ? 2 : 1);
+
+      // A later compaction (a clean one) folds B's op in too.
+      expect(await driveCompact(d2.rigA, d2.pgId)).toBe(true);
+
+      const strokes = await reopenStrokes(d2);
+      expect(strokes.size).toBe(7);
+      expect(strokes.get('s-b-concurrent')).toEqual(new Uint8Array([99]));
+      for (let i = 0; i < 6; i++) {
+        expect(strokes.get(`s-a-${String(i)}`)).toEqual(new Uint8Array([i + 1]));
+      }
+    },
+    30_000,
+  );
 
   it('D3: preserves future stroke codec v2, unknown fields, and ignores corrupt localStorage stash JSON', async () => {
     const idb = createIsolatedIdb('q3-d3-future');
