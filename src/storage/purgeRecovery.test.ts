@@ -776,6 +776,41 @@ describe('the second pairing loop pairs only true orphans, and only for Repair (
   });
 });
 
+describe("a purged page's own work survives its notebook's purge (Q3 fix round 1, ruling 3; D8)", () => {
+  /**
+   * Q3-F3 (review issue 3). Page pg-p of notebook X is purged while its `pg:` doc still holds unuploaded
+   * strokes, as when another device deletes the page and then the notebook forever and both markers arrive in
+   * one pull. The notebook-level recovery copy leaves the validly purged page out and then purges its doc with
+   * the notebook, so the strokes are lost. Base 5e0bc0d loses them the same way.
+   */
+  it.fails(
+    "Q3-F3: copies a purged page with unuploaded strokes into the notebook's recovery copy, as a visible page",
+    async () => {
+      const rig = createRig();
+      const inst = await rig.bootInstance('ipad-q3-f3');
+      await createNotebook(inst, 'nb-x', 'Notebook X', [
+        { id: 'pg-a', stroke: ['s-a', 11] },
+        { id: 'pg-p', stroke: ['s-p', 22] },
+      ]);
+      rig.clock.advance(50);
+      await purgePageInNotebook(inst, 'nb-x', 'pg-p');
+      rig.clock.advance(50);
+      await purgeNotebookInLib(inst, 'nb-x');
+
+      const res = await sweep(rig, inst);
+
+      expect(res.purged).toEqual(['nb-x']);
+      expect(res.recovered).toHaveLength(1);
+      const copyId = res.recovered[0] ?? 'missing';
+      expect((await libEntry(inst, copyId))?.pageCount).toBe(2);
+      const pages = await notebookPages(inst, copyId);
+      expect(pages.visible).toHaveLength(2);
+      expect(pages.all).toEqual(pages.visible);
+      expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[11]], [[22]]]);
+    },
+  );
+});
+
 describe('data-loss findings of Q3 fix round 1 (R5)', () => {
   /**
    * Q3-F4. The purged notebook's `nb:` doc is stored, and a true orphan `pg:` doc (its header names the
