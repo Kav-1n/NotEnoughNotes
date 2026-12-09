@@ -3,6 +3,7 @@ import type { LocalStore, StorageProblem } from '@/storage';
 import { createDeviceBroadcast, type DeviceBroadcast } from './broadcast';
 import {
   DEVICE_KEY_SPECS,
+  PALM_KEY_RANGES,
   type DeviceKeySpec,
   type DeviceSettingKey,
   type DeviceSettingValue,
@@ -66,18 +67,46 @@ export async function openDeviceSettings(
     keyEmitters.get(key)?.emit();
   };
 
+  /** Legacy pre-HF1 `palm.contactSizePt` rows (32–56) are below the current 64 pt minimum and are dropped on load. */
+  const isLegacyContactSize = (key: DeviceSettingKey, raw: unknown): boolean =>
+    key === 'palm.contactSizePt' &&
+    typeof raw === 'number' &&
+    Number.isFinite(raw) &&
+    raw < PALM_KEY_RANGES['palm.contactSizePt'].min;
+
   // Step 7 initial load: read every row in `prefs` once via cursor (out-of-line keys).
-  await store.tx(['prefs'], 'readonly', async (tx) => {
+  const dropLegacyContactSize = await store.tx(['prefs'], 'readonly', async (tx) => {
+    let foundLegacy = false;
     let cursor = await tx.objectStore('prefs').openCursor();
     while (cursor !== null) {
       const rawKey = cursor.key;
       if (typeof rawKey === 'string' && isKnownDeviceKey(rawKey)) {
-        const parsed = getSpec(rawKey).parse(cursor.value);
-        values.set(rawKey, parsed);
+        if (isLegacyContactSize(rawKey, cursor.value)) {
+          foundLegacy = true;
+        } else {
+          const parsed = getSpec(rawKey).parse(cursor.value);
+          values.set(rawKey, parsed);
+        }
       }
       cursor = await cursor.continue();
     }
+    return foundLegacy;
   });
+
+  if (dropLegacyContactSize) {
+    try {
+      await store.tx(
+        ['prefs'],
+        'readwrite',
+        async (tx) => {
+          await tx.objectStore('prefs').delete('palm.contactSizePt');
+        },
+        { durability: 'strict' },
+      );
+    } catch {
+      // Best-effort cleanup: the in-memory default (88) still applies for this session.
+    }
+  }
 
   const broadcast: DeviceBroadcast =
     options.broadcast ??
@@ -105,7 +134,7 @@ export async function openDeviceSettings(
         : spec.defaultValue;
 
       let nextEffective: DeviceSettingValue<typeof key>;
-      if (raw === undefined) {
+      if (raw === undefined || isLegacyContactSize(key, raw)) {
         values.delete(key);
         nextEffective = spec.defaultValue;
       } else {

@@ -526,6 +526,100 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
     expect(r.palms()).toEqual([{ reason: 'lockout', pointerId: 1 }]);
     await r.destroy();
   });
+
+  it('one-finger scroll and pinch stay fingers when stepping from 72.9 to 93.8 pt (catches mutants a and b)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    const grow = [72.9, 83.4, 93.8] as const;
+    r.touch('down', 1, 0, grow[0], { x: 300, y: 550 });
+    r.at(60);
+    r.touch('move', 1, 60, grow[1], { x: 300, y: 470 });
+    r.at(90);
+    r.touch('move', 1, 90, grow[2], { x: 300, y: 350 });
+    r.at(120);
+    r.touch('up', 1, 120, grow[2], { x: 300, y: 350 });
+    r.at(200);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 80);
+    expect(r.palms()).toEqual([]);
+
+    const zoom0 = r.camera().zoom;
+    r.touch('down', 2, 220, grow[0], { x: 240, y: 400 });
+    r.touch('down', 3, 221, grow[0], { x: 360, y: 400 });
+    r.at(280);
+    r.touch('move', 2, 280, grow[1], { x: 200, y: 400 });
+    r.touch('move', 3, 281, grow[1], { x: 400, y: 400 });
+    r.at(310);
+    r.touch('move', 2, 310, grow[2], { x: 160, y: 400 });
+    r.touch('move', 3, 311, grow[2], { x: 440, y: 400 });
+    r.at(340);
+    r.touch('up', 2, 340, grow[2], { x: 160, y: 400 });
+    r.touch('up', 3, 341, grow[2], { x: 440, y: 400 });
+    r.at(420);
+    expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
+    expect(r.palms()).toEqual([]);
+    await r.destroy();
+  });
+
+  it('rejects and rolls back reviewer probe a1 by 200 ms through the real engine', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 62.5, { x: 300, y: 580 });
+    r.at(50);
+    r.touch('move', 1, 50, 72.9, { x: 300, y: 550 });
+    r.at(75);
+    r.touch('move', 1, 75, 83.4, { x: 300, y: 500 });
+    r.at(100);
+    r.touch('move', 1, 100, 93.8, { x: 300, y: 450 });
+    r.at(150);
+    r.touch('move', 1, 150, 93.8, { x: 300, y: 400 });
+    r.at(175);
+    r.touch('move', 1, 175, 104.2, { x: 300, y: 360 });
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 50);
+    r.at(200);
+    r.touch('move', 1, 200, 114.6, { x: 300, y: 320 });
+    r.at(250);
+    r.touch('move', 1, 250, 125, { x: 300, y: 280 });
+    r.at(450);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(r.camera().topPt).toBeCloseTo(top0, 1);
+    await r.destroy();
+  });
+
+  it('keeps an 83.4 pt finger that reaches 104.2 pt at 400 ms scrolling (catches mutant c1)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 83.4, { x: 300, y: 580 });
+    r.at(60);
+    r.touch('move', 1, 60, 83.4, { x: 300, y: 540 });
+    r.at(100);
+    r.touch('move', 1, 100, 93.8, { x: 300, y: 480 });
+    r.at(400);
+    r.touch('move', 1, 400, 104.2, { x: 300, y: 380 });
+    r.at(450);
+    r.touch('up', 1, 450, 104.2, { x: 300, y: 380 });
+    r.at(600);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 100);
+    expect(r.palms()).toEqual([]);
+    await r.destroy();
+  });
+
+  it('ends a scroll without a camera jump when a palm passes 109 pt after > 750 ms', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 62.5, { x: 300, y: 580 });
+    r.at(60);
+    r.touch('move', 1, 60, 72.9, { x: 300, y: 540 });
+    r.at(200);
+    r.touch('move', 1, 200, 83.4, { x: 300, y: 420 });
+    const scrolled = r.camera().topPt;
+    expect(scrolled).toBeGreaterThan(top0 + 80);
+    r.at(800);
+    r.touch('move', 1, 800, 114.6, { x: 300, y: 360 });
+    r.at(1000);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(r.camera().topPt).toBeCloseTo(scrolled, 1);
+    await r.destroy();
+  });
 });
 
 describe('HF4c: stale pen timeout in router (Rank 2)', () => {
