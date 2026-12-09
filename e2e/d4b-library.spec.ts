@@ -243,6 +243,7 @@ async function checkControlsClearOfStatusHost(
 }
 
 async function ensureUpdateBanner(page: Page): Promise<void> {
+  await waitForAppReady(page);
   await page.evaluate(() => {
     const g = globalThis as unknown as GlobalDomLike;
     g.__nen?.pwa?.needRefresh();
