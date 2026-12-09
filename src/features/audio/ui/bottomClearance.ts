@@ -15,6 +15,7 @@ const state = {
   bannerTop: 0,
   overlayTop: 0,
   bottomDockTop: 0,
+  editorRouteActive: true,
 };
 
 const bannerListeners = new Set<() => void>();
@@ -29,6 +30,13 @@ export function subscribeBannerTop(cb: () => void): () => void {
 function applyClearance(): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement.style;
+
+  // Rt7: when another screen (e.g. Settings) overlays the inert editor, drop editor clearance
+  if (!state.editorRouteActive) {
+    root.removeProperty('--nen-audio-banner-top');
+    root.removeProperty('--nen-editor-bottom-clearance');
+    return;
+  }
 
   if (state.bannerTop > 0) {
     root.setProperty('--nen-audio-banner-top', `${String(Math.ceil(state.bannerTop))}px`);
@@ -46,6 +54,13 @@ function applyClearance(): void {
     root.setProperty('--nen-editor-bottom-clearance', `${String(extraClearance)}px`);
   } else {
     root.removeProperty('--nen-editor-bottom-clearance');
+  }
+}
+
+export function setEditorRouteActive(active: boolean): void {
+  if (state.editorRouteActive !== active) {
+    state.editorRouteActive = active;
+    applyClearance();
   }
 }
 

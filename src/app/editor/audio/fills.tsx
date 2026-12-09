@@ -11,7 +11,14 @@ import {
   type JSX,
 } from 'react';
 import { parseToolbarPrefs } from '@/engine/tools/prefs';
-import { audioStateOf, loadAudioUi, setBottomDockTop, subscribeAudio } from '@/features/audio';
+import {
+  audioStateOf,
+  loadAudioUi,
+  measureTopFromViewportBottom,
+  setBottomDockTop,
+  setEditorRouteActive,
+  subscribeAudio,
+} from '@/features/audio';
 import { formatRoute } from '@/app/router';
 import { useServices } from '@/app/services/context';
 import type { SlotMap } from '@/app/slots';
@@ -88,10 +95,51 @@ export function AudioOverlayFill({
   const effectiveDock: DockPosition =
     toolbarPrefs.dock === 'bottom' && !isThreeIsland ? 'top' : toolbarPrefs.dock;
 
-  // RM1: publish bottom-docked toolbar height while editor is mounted, reset on unmount
+  // Rt7: drop editor clearance while Settings (or another overlay route) renders over the inert editor
   useEffect(() => {
-    setBottomDockTop(effectiveDock === 'bottom' && !focusMode ? BOTTOM_DOCK_TOOLBAR_TOP_PX : 0);
+    const baseOutlet = document.querySelector<HTMLElement>('[data-base-outlet="true"]');
+    const syncActive = (): void => {
+      const inert =
+        baseOutlet !== null &&
+        (baseOutlet.hasAttribute('inert') || baseOutlet.getAttribute('aria-hidden') === 'true');
+      setEditorRouteActive(!inert);
+    };
+    syncActive();
+    let mo: MutationObserver | null = null;
+    if (baseOutlet && typeof MutationObserver === 'function') {
+      mo = new MutationObserver(syncActive);
+      mo.observe(baseOutlet, { attributes: true, attributeFilter: ['inert', 'aria-hidden'] });
+    }
     return () => {
+      mo?.disconnect();
+      setEditorRouteActive(true);
+    };
+  }, []);
+
+  // RM1 / Rt6: publish live bottom-docked toolbar height while editor is mounted, with 76 pt fallback
+  useEffect(() => {
+    if (effectiveDock !== 'bottom' || focusMode) {
+      setBottomDockTop(0);
+      return;
+    }
+    const findToolbar = (): HTMLElement | null =>
+      document.querySelector<HTMLElement>('[role="toolbar"][aria-label="Writing tools"]') ??
+      document.querySelector<HTMLElement>('[role="toolbar"]');
+    const update = (): void => {
+      const measured = measureTopFromViewportBottom(findToolbar());
+      setBottomDockTop(measured > 0 ? measured : BOTTOM_DOCK_TOOLBAR_TOP_PX);
+    };
+    update();
+    const toolbar = findToolbar();
+    let ro: ResizeObserver | null = null;
+    if (toolbar && typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(update);
+      ro.observe(toolbar);
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', update);
       setBottomDockTop(0);
     };
   }, [effectiveDock, focusMode]);

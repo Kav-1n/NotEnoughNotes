@@ -35,4 +35,8 @@ export {
   type AudioInstallDeps,
 } from './extension';
 export { audioStateOf, subscribeAudio } from './stateMap';
-export { setBottomDockTop } from './ui/bottomClearance';
+export {
+  measureTopFromViewportBottom,
+  setBottomDockTop,
+  setEditorRouteActive,
+} from './ui/bottomClearance';
