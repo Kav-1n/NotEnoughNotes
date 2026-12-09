@@ -648,6 +648,32 @@ describe('fitCentreline', () => {
       ]);
     });
 
+    it('keeps a straight side’s line on the side, the short line after it into a slight bend a line of its own', () => {
+      // The side is 40 pt long, the piece after it 1.5 pt, turning by 7.6°: one line from (100, 100) to the bend's end
+      // would keep within eps of both, but would tilt the side by 0.19 pt at (140, 100).
+      const { fitted } = ringChecked(
+        sampled(
+          [
+            [100, 100],
+            [140, 100],
+            [141.5, 100.2],
+            [141.5, 140],
+            [100, 140],
+            [100, 100],
+          ],
+          0.5,
+        ),
+      );
+      expect(fitted.parts).toEqual([
+        '100 100 m',
+        '140 100 l',
+        '141.5 100.2 l',
+        '141.5 140 l',
+        '100 140 l',
+        '100 100 l',
+      ]);
+    });
+
     it('keeps a teardrop’s apex sharp and starts there, smooth round the rest', () => {
       // Its sides leave the apex at 60° to each other and touch a circle of radius 20 pt.
       const touch = (a: number): Point => [100 + 20 * Math.cos(a), 100 + 20 * Math.sin(a)];
