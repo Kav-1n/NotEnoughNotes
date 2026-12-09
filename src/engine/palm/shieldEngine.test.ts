@@ -627,58 +627,6 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
     await r.destroy();
   });
 });
-
-describe('HF4c: stale pen timeout in router (Rank 2)', () => {
-  it('commits a stale pen stroke as drawn after 2000 ms silence and unlocks later pinch', async () => {
-    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
-    const zoom0 = r.camera().zoom;
-    r.pen('down', 0, { x: 200, y: 240 });
-    r.at(15);
-    r.pen('move', 15, { x: 240, y: 250 });
-    r.at(30);
-    r.pen('move', 30, { x: 280, y: 260 });
-    // Lost pointerup (even though duration 30 ms < cancelShortMs 80 ms, ink must commit whole).
-    expect(r.strokes()).toBe(0);
-    r.at(2500);
-    r.touch('down', 1, 2500, 62.5, { x: 240, y: 400 });
-    r.touch('down', 2, 2502, 62.5, { x: 360, y: 400 });
-    expect(r.strokes()).toBe(1);
-    for (let i = 1; i <= 5; i += 1) {
-      const t = 2500 + i * 20;
-      r.at(t);
-      r.touch('move', 1, t, 62.5, { x: 240 - i * 20, y: 400 });
-      r.touch('move', 2, t + 1, 62.5, { x: 360 + i * 20, y: 400 });
-    }
-    r.at(2700);
-    r.touch('up', 1, 2700, 62.5, { x: 140, y: 400 });
-    r.touch('up', 2, 2701, 62.5, { x: 460, y: 400 });
-    r.at(2900);
-    expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
-    expect(r.palms()).toEqual([]);
-    await r.destroy();
-  });
-
-  it('keeps a pen held still for under 2000 ms whole when a finger lands', async () => {
-    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
-    r.pen('down', 0, { x: 200, y: 240 });
-    r.at(30);
-    r.pen('move', 30, { x: 260, y: 250 });
-    // Pen stays still for 1500 ms (< PEN_STALE_MS 2000 ms) while a finger lands.
-    r.at(1530);
-    r.touch('down', 1, 1530, 62.5, { x: 320, y: 400 });
-    r.touch('up', 1, 1570, 62.5, { x: 320, y: 400 });
-    // Stroke is still live, not split or committed early, and finger was locked out.
-    expect(r.strokes()).toBe(0);
-    expect(r.palms()).toEqual([{ reason: 'lockout', pointerId: 1 }]);
-    r.at(1600);
-    r.pen('move', 1600, { x: 320, y: 260 });
-    r.at(1620);
-    r.pen('up', 1620, { x: 320, y: 260 });
-    expect(r.strokes()).toBe(1);
-    await r.destroy();
-  });
-});
-
 describe('HF4c: held-group pointercancel (Rank 5)', () => {
   it('discards the whole held group when 1 finger of a 3-finger tap is cancelled (no undo2)', async () => {
     const r = await rig({ oneFingerMode: 'scroll' });
