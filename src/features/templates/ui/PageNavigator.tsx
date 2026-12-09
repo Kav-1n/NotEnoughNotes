@@ -109,7 +109,6 @@ function PageThumbnailCard({
   onOpenMenu,
   onDragStart,
   onDragEnd,
-  canAcceptDragOver,
   onDropOnCard,
 }: {
   readonly page: PageEntry;
@@ -124,7 +123,6 @@ function PageThumbnailCard({
   readonly onOpenMenu: (page: PageEntry, index: number, ev: MouseEvent<HTMLButtonElement>) => void;
   readonly onDragStart: (pageId: string, ev: DragEvent<HTMLElement>) => void;
   readonly onDragEnd: () => void;
-  readonly canAcceptDragOver: (ev: DragEvent<HTMLElement>) => boolean;
   readonly onDropOnCard: (
     targetPageId: string,
     targetIndex: number,
@@ -159,6 +157,7 @@ function PageThumbnailCard({
       aria-setsize={total}
       aria-posinset={pageNum}
       aria-hidden={pinnedOffscreen ? true : undefined}
+      inert={pinnedOffscreen ? true : undefined}
       style={
         pinnedOffscreen
           ? {
@@ -186,9 +185,8 @@ function PageThumbnailCard({
       }}
       onDragEnd={onDragEnd}
       onDragOver={(ev) => {
-        if (canAcceptDragOver(ev)) {
-          ev.preventDefault();
-        }
+        // Cancel dragover even for foreign types (A5) so dropping a file on a card cannot open it in the tab.
+        ev.preventDefault();
       }}
       onDrop={(ev) => {
         const rect = ev.currentTarget.getBoundingClientRect();
@@ -201,6 +199,7 @@ function PageThumbnailCard({
         type="button"
         className={styles.thumbButton}
         data-page-button-index={index}
+        tabIndex={pinnedOffscreen ? -1 : undefined}
         aria-current={active ? 'page' : undefined}
         aria-label={cardLabel}
         onClick={() => {
@@ -270,6 +269,7 @@ function PageThumbnailCard({
         <IconButton
           icon="ellipsis"
           label={t('pages.actionsForPage', { page: numStr })}
+          tabIndex={pinnedOffscreen ? -1 : undefined}
           onClick={(ev) => {
             onOpenMenu(page, index, ev);
           }}
@@ -1134,10 +1134,9 @@ export function PageNavigator({
                   stopDragAutoScroll();
                   clearDraggedPage();
                 }}
-                canAcceptDragOver={(ev) => hasPageDragType(ev, draggedPageId.current !== null)}
                 onDropOnCard={(targetId, targetIdx, after, ev) => {
-                  if (!hasPageDragType(ev, draggedPageId.current !== null)) return;
                   ev.preventDefault();
+                  if (!hasPageDragType(ev, draggedPageId.current !== null)) return;
                   stopDragAutoScroll();
                   const transferred = readTransferredPageId(ev);
                   const sourceId =
@@ -1161,13 +1160,11 @@ export function PageNavigator({
                 className={styles.thumbCard}
                 data-testid="navigator-end-drop"
                 onDragOver={(ev) => {
-                  if (hasPageDragType(ev, draggedPageId.current !== null)) {
-                    ev.preventDefault();
-                  }
+                  ev.preventDefault();
                 }}
                 onDrop={(ev) => {
-                  if (!hasPageDragType(ev, draggedPageId.current !== null)) return;
                   ev.preventDefault();
+                  if (!hasPageDragType(ev, draggedPageId.current !== null)) return;
                   stopDragAutoScroll();
                   const transferred = readTransferredPageId(ev);
                   const sourceId =

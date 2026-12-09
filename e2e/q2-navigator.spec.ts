@@ -114,19 +114,25 @@ test.describe('[PAGE-2] Q2 PageNavigator regressions (KNOWN_ISSUES :221 & :226)'
       )
       .toBe(String(targetIdx));
 
-    // Now scroll the grid to the bottom so the focused card is virtualised away (focus leaves list)
+    // A4: scroll the grid to a middle offset (not bottom, so anchorAtBottom stays false) so the
+    // focused card is virtualised away and focus leaves the list.
     const gridScrollBody = gridDialog.locator('[role="list"]').locator('..');
     await gridScrollBody.evaluate((raw) => {
       const el = raw as unknown as DomEl;
-      el.scrollTop = el.scrollHeight;
+      el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * 0.72);
     });
     await expect(gridDialog.locator(`[data-page-id="${targetId}"]`)).toHaveCount(0);
-    await expect.poll(() => visibleInBody(gridScrollBody)).toContain(page60Id);
+    await expect.poll(async () => (await visibleInBody(gridScrollBody)).length).toBeGreaterThan(0);
+    const midVisible = await visibleInBody(gridScrollBody);
+    const midAnchorId = midVisible[0] ?? '';
+    expect(midAnchorId.length).toBeGreaterThan(0);
+    expect(midAnchorId).not.toBe(targetId);
+    expect(midAnchorId).not.toBe(page60Id);
 
-    // Collapse back to drawer: stale focusedPageId must be cleared so drawer lands at page 60, not targetId.
+    // Collapse back to drawer: stale focusedPageId must be cleared so drawer lands at midAnchorId, not targetId.
     await gridDialog.getByRole('button', { name: 'Back to drawer' }).click();
     await expect(drawer).toBeVisible();
-    await expect.poll(() => visibleInBody(drawerScrollBody)).toContain(page60Id);
+    await expect.poll(() => visibleInBody(drawerScrollBody)).toContain(midAnchorId);
   });
 
   test('(b) cancelled drag stops auto-scroll and clears dragged id so a later foreign drop reorders nothing', async ({
@@ -194,7 +200,11 @@ test.describe('[PAGE-2] Q2 PageNavigator regressions (KNOWN_ISSUES :221 & :226)'
     const scrollLater = await scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop);
     expect(Math.abs(scrollLater - scrollAfterCancel)).toBeLessThanOrEqual(2);
 
-    // Drop a foreign image payload (types: ['Files']) onto a visible card: must not reorder anything
+    // A2: Fix 3 cleared draggingPageId / draggedPageId, so the pinned card unmounts after cancel
+    await expect(gridDialog.locator(`[data-page-id="${page2Id}"]`)).toHaveCount(0);
+
+    // Drop a foreign image payload (types: ['Files']) AND a synthetic drop with no dataTransfer
+    // (guards Fix 3 against stale draggedPageId fallback) onto a visible card: both must reorder nothing
     const visibleAfterCancel = await visibleInBody(scrollBody);
     const foreignTargetId = visibleAfterCancel.find((id) => id !== page2Id) ?? '';
     expect(foreignTargetId.length).toBeGreaterThan(0);
@@ -213,21 +223,12 @@ test.describe('[PAGE-2] Q2 PageNavigator regressions (KNOWN_ISSUES :221 & :226)'
         value: { types: ['Files'], getData: () => '' },
       });
       card.dispatchEvent(foreignDrop);
+
+      // Synthetic drop with no dataTransfer: would reorder page2Id if draggedPageId stayed stale (m6b3)
+      card.dispatchEvent(new win.MouseEvent('drop', { bubbles: true, cancelable: true }));
     });
 
-    await page.waitForTimeout(100);
-    const currentOrder = await page.evaluate(() => {
-      const w = globalThis as unknown as {
-        __nen?: {
-          editor?: { pages?: { list(): readonly { id: string }[] } };
-        };
-      };
-      return w.__nen?.editor?.pages?.list().map((p) => p.id) ?? [];
-    });
-    if (currentOrder.length > 0) {
-      expect(currentOrder[1]).toBe(page2Id);
-    }
-    // Also verify page 2 is still at index 1 in the navigator when scrolled back to top
+    // Verify page 2 is still at index 1 in the DOM when scrolled back to top
     await scrollBody.evaluate((raw) => {
       (raw as unknown as DomEl).scrollTop = 0;
     });
@@ -236,7 +237,7 @@ test.describe('[PAGE-2] Q2 PageNavigator regressions (KNOWN_ISSUES :221 & :226)'
     ).toBeVisible();
   });
 
-  test('(c) auto-scroll keeps scrolling across dragover events spaced > 150 ms apart', async ({
+  test('(c) auto-scroll keeps scrolling with pointer held still without a 150 ms stall stop', async ({
     page,
   }) => {
     const { pageIds } = await openNotebook(page, 60);
@@ -250,6 +251,16 @@ test.describe('[PAGE-2] Q2 PageNavigator regressions (KNOWN_ISSUES :221 & :226)'
     const gridDialog = page.getByRole('dialog', { name: 'Page navigator' });
     await expect(gridDialog.getByRole('button', { name: 'Back to drawer' })).toBeVisible();
     const scrollBody = gridDialog.locator('[role="list"]').locator('..');
+
+    // A1: wait until the grid has laid out enough scrollable height before starting the drag
+    await expect
+      .poll(() =>
+        scrollBody.evaluate((raw) => {
+          const el = raw as unknown as DomEl;
+          return el.scrollHeight - el.clientHeight;
+        }),
+      )
+      .toBeGreaterThan(1000);
 
     await gridDialog.locator(`[data-page-id="${page2Id}"]`).evaluate((raw) => {
       const card = raw as unknown as DomEl;
@@ -273,19 +284,17 @@ test.describe('[PAGE-2] Q2 PageNavigator regressions (KNOWN_ISSUES :221 & :226)'
       });
     };
 
+    // Single bottom-edge dragover: without a 150 ms stall stop (m6c1 / m6c2), scrollTop passes 800 px.
     await fireBottomEdgeDragOver();
-    await page.waitForTimeout(250);
-    const afterFirstGap = await scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop);
-    expect(afterFirstGap).toBeGreaterThan(50);
+    await expect
+      .poll(() => scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop))
+      .toBeGreaterThan(800);
 
+    // Second dragover continues scrolling further without stalling.
+    const afterFirst = await scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop);
     await fireBottomEdgeDragOver();
-    await page.waitForTimeout(250);
-    const afterSecondGap = await scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop);
-    expect(afterSecondGap).toBeGreaterThan(afterFirstGap + 50);
-
-    await fireBottomEdgeDragOver();
-    await page.waitForTimeout(250);
-    const afterThirdGap = await scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop);
-    expect(afterThirdGap).toBeGreaterThan(afterSecondGap + 50);
+    await expect
+      .poll(() => scrollBody.evaluate((raw) => (raw as unknown as DomEl).scrollTop))
+      .toBeGreaterThan(afterFirst + 150);
   });
 });

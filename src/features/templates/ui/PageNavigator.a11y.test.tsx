@@ -244,9 +244,15 @@ describe('[PAGE-2] Q2 PageNavigator accessibility & drag-reorder regressions', (
     Object.defineProperty(scrollBody, 'scrollTop', { value: 4000, writable: true });
     fireEvent.scroll(scrollBody);
 
-    // Fix 4: dragged card stays mounted so its own dragend can fire
+    // Fix 4 & A6: dragged card stays mounted so its own dragend can fire, and is inert / unfocusable
     const pinnedCard1 = document.querySelector<HTMLElement>(`[data-page-id="${p1}"]`);
     expect(pinnedCard1).toBe(card1);
+    expect(pinnedCard1?.hasAttribute('inert')).toBe(true);
+    const pinnedButtons = Array.from(pinnedCard1?.querySelectorAll('button') ?? []);
+    expect(pinnedButtons.length).toBeGreaterThanOrEqual(2);
+    for (const btn of pinnedButtons) {
+      expect(btn.tabIndex).toBe(-1);
+    }
 
     // Cancel drag: dragleave out of body + dragend outside it
     fireEvent.dragLeave(scrollBody, { relatedTarget: document.body });
@@ -255,7 +261,7 @@ describe('[PAGE-2] Q2 PageNavigator accessibility & drag-reorder regressions', (
       await new Promise((r) => setTimeout(r, 10));
     });
 
-    // Now drag & drop a foreign image (types: ['Files']) onto a visible card
+    // A5: foreign dragover and drop on a card are cancelled (so browser cannot open the file) and reorder nothing
     const targetCard = document.querySelector<HTMLElement>(
       `[data-page-id]:not([data-page-id="${p1}"])`,
     );
@@ -267,13 +273,14 @@ describe('[PAGE-2] Q2 PageNavigator accessibility & drag-reorder regressions', (
       value: { types: ['Files'], getData: () => '' },
     });
     targetCard.dispatchEvent(foreignDragOver);
-    expect(foreignDragOver.defaultPrevented).toBe(false);
+    expect(foreignDragOver.defaultPrevented).toBe(true);
 
     const foreignDrop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(foreignDrop, 'dataTransfer', {
       value: { types: ['Files'], getData: () => '' },
     });
     targetCard.dispatchEvent(foreignDrop);
+    expect(foreignDrop.defaultPrevented).toBe(true);
     expect(invokeSpy).not.toHaveBeenCalledWith(
       'page.reorder',
       expect.anything(),
