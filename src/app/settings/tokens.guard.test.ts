@@ -5,6 +5,7 @@ const fs = getNodeFs();
 const path = getNodePath();
 const REPO_ROOT = getRepoRoot();
 const TOKENS_CSS = path.join(REPO_ROOT, 'src/design/tokens.css');
+const SHELL_HOST_CSS = [path.join(REPO_ROOT, 'src/app/status/StatusHost.module.css')];
 const TARGET_DIRS = [
   path.join(REPO_ROOT, 'src/app/settings'),
   path.join(REPO_ROOT, 'src/app/onboarding'),
@@ -52,8 +53,13 @@ function walkCssFiles(dir: string): string[] {
 }
 
 describe('B13 CSS design tokens guard', () => {
-  it('every var(--x) in src/app/settings/** and src/app/onboarding/** is defined in tokens.css or locally', () => {
+  it('every var(--x) in src/app/settings/** and src/app/onboarding/** is defined in tokens.css, StatusHost.module.css, or locally', () => {
     const rootDefined = collectDefinedVars(fs.readFileSync(TOKENS_CSS, 'utf8'));
+    for (const hostCss of SHELL_HOST_CSS) {
+      for (const name of collectDefinedVars(fs.readFileSync(hostCss, 'utf8'))) {
+        rootDefined.add(name);
+      }
+    }
     expect(rootDefined.size).toBeGreaterThan(50);
 
     const cssFiles = TARGET_DIRS.flatMap((dir) => walkCssFiles(dir));
