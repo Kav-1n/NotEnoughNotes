@@ -276,3 +276,134 @@ Each mutation is one literal change in a `/tmp` copy of head, restored before th
 - At 320 pt, save toasts sit over the Sheet's lower cards, one after another, for at least 8 s each. This is why
   `19e4a3f` reloads, and why M06 fails at card 3's hit test. It predates T11a; RC4-1 dismisses those toasts only
   when a rename starts.
+
+## Re-check 1
+
+VERDICT: PASS
+
+- **Reviewer:** Antigravity (Claude Opus 5.5), Orca task `task_168f6407b0ba`, 2026-12-09, 09:46 to 10:05 UTC.
+- **Re-checked:** branch `Kav-1n/t11a-elements` at `a529dd1`, against my review at `6e4aca7`. Port 5948,
+  `E2E_WORKERS=2`. Server load was 54 to 71 during the runs.
+- **Fix commits:** the timer and the `mousedown` comment `31564d0`, unit tests X1, X2, X3 and the timer test
+  `79d9558`, the 2 s bound at `e2e/b3e-elements.spec.ts:1126` `b1fa048`, and the note `a529dd1`.
+- **Result:** 0 blocker, 0 major, 0 minor, 2 nits. My review's minor and its three nits are fixed. The two new nits
+  are a missing test and a stale test name in the hand-off note; neither needs to hold merge train 11.
+- **`npm run ci`:** not run. This was a light re-check with no queued run; train 11's full CI is the merge gate.
+
+### The four points
+
+1. **Timer: fixed, and it starts on the arming pointer's `pointerup`.**
+   - `onPointerUp` (`src/app/editor/elements/ElementsPopover.tsx:358-362`) ignores other pointers (`:359`). It
+     removes itself, and only then starts the 1 s timer (`:361`). A click that follows a touch tap is still
+     swallowed. In WebKit, my review's probe F7 (kept in a `/tmp` copy only) tapped by touch
+     (`page.touchscreen.tap`) with Element 1's menu open: on Element 2, on empty space and on the header, at 320 and
+     1024 pt. Each of the 6 taps closed the menu and did nothing else: strokes stayed at 1, the dialog stayed open and
+     focus returned to "Options for Element 1". The events were `pointerdown` (prevented), `pointerup` and `click`
+     (swallowed in the capture phase), with no `mousedown` or `mouseup`. Each next tap, on the colour switch, acted.
+     A 1.5 s mouse press on Element 2 (probe LP, Chromium, 320 and 1024 pt) was swallowed the same way.
+   - `clear()` (`:332-346`) clears the timer and removes all six listeners, `pointerup` included. Every exit calls
+     it: the swallowed click (`:356`), `pointercancel` (`:370`), the next `pointerdown` (`:365`), `keydown`
+     (`:372`), a new arm (`:328`), unmount (`:306`) and the timer itself (`:361`).
+   - Nothing is left when the menu closes another way. Only a `pointerdown` inside the dialog, outside the menu and
+     its trigger, arms (`:321-327`). Escape, a menu item, the trigger, a tap outside the dialog, a resize and the
+     Popover/Sheet switch close the menu without arming.
+   - Two mutants are equivalent by reading, so I did not run them. Without `clearTimeout` in `clear`, a stale timer
+     calls an old `clear`, which removes listeners that are already gone and leaves a newer arm alone (`:343`).
+     Without the `pointerup` removal in `clear`, a leftover listener can only start a timer for an old `clear`.
+2. **The minor: fixed.** The four new tests do what their names say, and each fails alone when its own clear goes:
+   X1 at `elements.test.tsx:1236`, X2 at `:1272`, X3 at `:1304` and the timer test at `:1356`. The builder's rows in
+   `docs/notes/T11a.md` reproduce. X3 also turns the issue 1 test red at `:1187`: the RC4-4 test before it unmounts
+   with the suppressor armed, so the leak eats the next test's first click. That is the test-order catch from my
+   review, now backed by a test of its own. The renamed test at `:1163` names only `keydown`, which is what it
+   tests.
+3. **The three nits: fixed.**
+   - `:1126` now fails while a toast shows. With the toast dismissal removed (MB, my M06) and the issue 2 E2E cut to
+     its toast step, chromium-landscape fails at `:1126` (Expected 0, Received 1, timeout 2000 ms). The same cut test
+     passes at head: the rename field opened 475 ms after the toast showed, and the toast was gone 13 ms later. An
+     action toast stays at least 8 s (`ACTION_TOAST_MIN_MS`, `src/ui/overlays/ToastPill.tsx:28`), so its own
+     auto-dismiss cannot meet 2 s.
+   - The `mousedown` attribution is right now. `docs/notes/T11a.md:12`, `:20` and `:87` and the comment at
+     `ElementsPopover.tsx:347-349` credit the cancelled `pointerdown` and `ContextMenu`'s restore with keeping focus,
+     and call the `mousedown` listener an unverified guard for iPadOS. That matches my records: no `mousedown`
+     followed the cancelled `pointerdown` in WebKit (touch, point 1) or Chromium (mouse, LP).
+   - "unverified; H1 checks it on an iPad" (`ElementsPopover.tsx:349`, worded much the same at `T11a.md:12`, `:20`
+     and `:87`) is truthful about "unverified". "H1 checks it" is still a plan: H1 takes its iPad items from
+     `docs/KNOWN_ISSUES.md` entries tagged `(H1)` (`docs/task-specs/H1.md:37`), and no entry names this guard yet. See
+     the follow-up below.
+4. **Zero-timer probe: caught.** With `CLICK_SUPPRESS_AFTER_UP_MS = 0` (P0), the timer test fails at step 1
+   (`elements.test.tsx:1344`): the zero timer fires inside `advanceTimersByTime(200)`, so the click acts. The browsers
+   here do not notice P0. On a P0 build (`oe=0` in the built `ElementsPopover` chunk), the issue 1 E2E (mouse) passed
+   on webkit-landscape, and the clicks of all 6 F7 touch taps were still swallowed: Playwright's WebKit dispatches the
+   tap's click before a zero timer can run. So the 1 s is margin for iPadOS, where the click may come later. Whether
+   it comes within 1 s there is **unverified** (follow-up below). No nit: the unit test catches a zero timer.
+
+### Light checks
+
+All runs started with `. scripts/env.sh` and ran one at a time, under `nice -n 10` and a `timeout`. The first four
+ran in this worktree, which changed no tracked file. The rest ran in a `/tmp` copy of head (`git archive`), whose
+`node_modules` links to this worktree's packages but keeps its own caches.
+
+| Check | Command | Result |
+|---|---|---|
+| Changed files | `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -b 6e4aca7 -V` | PASS: 4 files, 3 of them code; Prettier, ESLint `--cache`, `tsc` on 4 configs (36 s) |
+| Unit | `npx vitest run src/app/editor/elements --maxWorkers=2` | PASS: 2 files, 25/25 (5.8 s) |
+| Build | `npm run build:e2e` | PASS (5.8 s) |
+| E2E | `E2E_PORT=5948 E2E_WORKERS=2 npx playwright test e2e/b3e-elements.spec.ts --project webkit-landscape --workers=2` | PASS: 10/10 (1.9 min) |
+| Touch probe | F7, touch only, 320 and 1024 pt, webkit-landscape, head build in the copy | PASS: each of 6 closing taps only closed the menu; 6/6 next taps acted (26 s) |
+| Slow press and toast control | LP and the cut issue 2 E2E, chromium-landscape, head build | PASS: 2/2 (37 s) |
+
+### Mutation table
+
+Each mutation is one literal change in the `/tmp` copy, restored from `HEAD` before the next one. Unit runs used the
+25-test suite above. Each E2E run rebuilt `dist-e2e` and ran with `--grep`.
+
+| ID | Change | Unit (25 tests) | E2E |
+|---|---|---|---|
+| X1 | remove the `pointercancel` listener (`ElementsPopover.tsx:370`) | red, X1 only, `:1236` | not run |
+| X2 | remove the next-`pointerdown` listener (`:371`) | red, X2 only, `:1272` | not run |
+| X3 | remove the unmount clear (`:306`) | red, X3 `:1304` and issue 1 `:1187` | not run |
+| T4 | remove the timer in `onPointerUp` (`:361`) | red, timer test only, `:1356` | not run |
+| MA | start the timer when the suppressor arms, not on `pointerup` (`:369`) | green | red, chromium-landscape: LP stamped Element 2 after a 1.5 s press at 320 and 1024 pt and closed the dialog; issue 1 E2E (`b3e-elements.spec.ts:894`) green |
+| MC | remove the `pointerId` match (`:359`) | green | not run |
+| P0 | `CLICK_SUPPRESS_AFTER_UP_MS = 0` (`:50`) | red, timer test step 1, `:1344` | green, webkit-landscape: issue 1 E2E (`b3e-elements.spec.ts:894`), and F7: all 6 closing taps' clicks still swallowed |
+| MB | remove the toast dismiss calls (`:240-243`), my M06 | red, RC4-1 test `:992` | red, chromium-landscape, cut to the toast step: `b3e-elements.spec.ts:1126`, Received 1 after 2000 ms |
+
+### New issues
+
+#### N1. nit: no test pins when the timer starts
+
+MA and MC survive all 25 unit tests, and the E2E uses quick mouse clicks, so nothing checks that the timer starts
+on the arming pointer's own `pointerup`. The code is right today (point 1, LP). Under MA, a mouse press longer than
+1 s on another card stamps it and closes the dialog (LP, Chromium, 320 and 1024 pt). That is the bug T11a issue 1
+fixed, back for slow presses, and the issue 1 E2E stays green. One unit case would catch both mutants:
+
+1. With Element 1's menu open, `pointerDown` on Element 2 with `pointerId: 7`, and advance 1500 ms.
+2. `pointerUp` with `pointerId: 8` (a finger that was already down lifts), and advance 1050 ms.
+3. `pointerUp` with `pointerId: 7`, advance 200 ms, and click Element 2. The click must be swallowed.
+
+MA fails step 3 because its timer ran out during the press. MC fails it because pointer 8's `pointerup` started the
+timer, which ran out in step 2. The timer test already passes `pointerId` to `fireEvent` (`elements.test.tsx:1338`
+and `:1350`), so the case fits beside it.
+
+#### N2. nit: `docs/notes/T11a.md:14` still quotes the old test name
+
+`:14` quotes the unit test as "…clears on keydown/pointercancel (T11a Issue 1)". The test at
+`elements.test.tsx:1163` is now "…clears on keydown (T11a Issue 1)", as the fix round section (`:84`) says, and
+`pointercancel` has its own test (X1). A reader searching for the quoted name finds nothing.
+
+### Follow-up for the coordinator (not counted)
+
+- `ElementsPopover.tsx:349` and `docs/notes/T11a.md:12`, `:20` and `:87` say H1 checks the `mousedown` guard on an
+  iPad. To make that hold, add a `docs/KNOWN_ISSUES.md` entry tagged `(H1)` when the B3e entry at
+  `docs/KNOWN_ISSUES.md:689` is closed. It should ask whether, on iPadOS Safari and the installed PWA, a touch or
+  Pencil tap that closes a card menu sends a compatibility `mousedown`, and whether its `click` arrives within 1 s of
+  `pointerup`. On the P0 build, Playwright's WebKit swallowed every touch tap's click even with a 0 ms timer, so my
+  runs do not show how much of the 1 s margin iPadOS needs.
+
+### Unverified
+
+- Real iPad touch and Apple Pencil, including the event order and timing above. Playwright's WebKit on Linux has
+  touch but no pen.
+- Whether iPadOS Safari sends a click at all after a long touch press. If it does, LP's result applies to touch too.
+- A press whose `pointerup` and `pointercancel` both never arrive still leaves the suppressor armed until the next
+  click, `pointerdown` or `keydown`, as before the fix. I know of no real input that does this.
