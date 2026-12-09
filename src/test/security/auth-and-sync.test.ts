@@ -1,12 +1,21 @@
 /**
- * S1 security review (PRD §10 Security gate; docs/task-specs/S1.md surfaces 1, 8 and 10). Adversarial tests that
- * drive the shipped OAuth redirect and token provider, the cross-tab channels and worker envelopes, and the Drive
- * query builder plus the NEN1 and stroke codecs with hostile input. Only the network, the clock and the browser
- * globals the code receives as dependencies are faked.
+ * S1 security review (PRD §10 Security gate; docs/task-specs/S1.md surfaces 1, 7, 8 and 10). Adversarial tests that
+ * drive the shipped OAuth redirect and token provider, the hash routes, the cross-tab channels and worker envelopes,
+ * and the Drive query builder plus the NEN1 and stroke codecs with hostile input. Only the network, the clock and the
+ * browser globals the code receives as dependencies are faked.
  */
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+/* eslint-disable nen/import-boundaries -- S1 surface 7 drives the shipped hash router itself, the one place a crafted URL enters the app (test-only, never shipped; D1) */
+import {
+  SETTINGS_SECTIONS,
+  formatRoute,
+  parseHash,
+  parseHashDetailed,
+  type Route,
+} from '@/app/router';
+/* eslint-enable nen/import-boundaries */
 import {
   CODEC_FLAG,
   HEADER_BYTES,
@@ -16,7 +25,9 @@ import {
   encodeStroke,
   isColorHex,
 } from '@/ink';
+import { createIdFactory } from '@/lib/ids';
 import { sha256Hex } from '@/lib/sha256';
+import { createHlc, createOriginRegistry, libraryOf, type ModelContext } from '@/model';
 import {
   createDocBroadcast,
   isValidDocsMessage,
@@ -57,6 +68,7 @@ import {
   type ContainerHeader,
 } from '@/sync/format/container';
 import { gunzipBounded, gzip } from '@/sync/format/gzip';
+import { createFakeClock } from '@/test/data';
 import { createIsolatedIdb, type IsolatedIdb } from '@/test/data/idb';
 import { createTestIdleGate } from '@/test/idle';
 import { makeStroke, strokeArb } from '@/test/ink/fixtures';
@@ -686,6 +698,167 @@ describe('S1 surface 1: OAuth state, redirect and token storage', () => {
         });
       });
     await expect(revokeToken(silent, timers, TOKEN, 20)).resolves.toBeNull();
+  });
+});
+
+describe('S1 surface 7: hash routes, route params and the lookups they reach', () => {
+  const ROUTE_KINDS = [
+    'library',
+    'tag',
+    'view',
+    'starred',
+    'recent',
+    'trash',
+    'editor',
+    'settings',
+    'gallery',
+  ];
+  /** What `encodeURIComponent` leaves as is, plus the route's own `#`, `/`, `?`, `=` and `&`. */
+  const ENCODED_HASH = /^#\/[\w.!~*'()%/?=&-]*$/u;
+
+  /** The parsed route, its canonical hash (encoded, and parsed back to the same route) and the `normalized` flag. */
+  const check = (hash: string, allowGallery = false): Route => {
+    const { route, normalized } = parseHashDetailed(hash, { allowGallery });
+    expect(ROUTE_KINDS, hash).toContain(route.kind);
+    const canonical = formatRoute(route);
+    expect(canonical, hash).toMatch(ENCODED_HASH);
+    if (route.kind !== 'gallery') {
+      expect(parseHash(canonical), hash).toEqual(route);
+      expect(normalized, hash).toBe(hash.trim() !== canonical);
+    }
+    return route;
+  };
+
+  it('maps every crafted hash to a known route, keeps hostile ids as text and gives an encoded canonical hash', () => {
+    const cases: readonly (readonly [string, Route])[] = [
+      ['#/n/<script>', { kind: 'editor', notebookId: '<script>' }],
+      [
+        '#/n/%3Cscript%3Ealert(1)%3C%2Fscript%3E',
+        { kind: 'editor', notebookId: '<script>alert(1)</script>' },
+      ],
+      ['#/n/id?page=<img onerror>', { kind: 'editor', notebookId: 'id', pageId: '<img onerror>' }],
+      [
+        '#/n/id?page=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E&page2=x',
+        { kind: 'editor', notebookId: 'id', pageId: '<img src=x onerror=alert(1)>' },
+      ],
+      ['#/n/__proto__', { kind: 'editor', notebookId: '__proto__' }],
+      ['#/tag/__proto__', { kind: 'tag', tagId: '__proto__' }],
+      ['#/view/constructor', { kind: 'view', viewId: 'constructor' }],
+      ['#/?q="><svg onload>', { kind: 'library', query: '"><svg onload>' }],
+      [
+        '#/?folder=__proto__&q=x&constructor=1',
+        { kind: 'library', folderId: '__proto__', query: 'x' },
+      ],
+      ['#/settings/<xss>', { kind: 'settings', section: 'general' }],
+      ['#/settings/__proto__', { kind: 'settings', section: 'general' }],
+      ['#/settings/toString', { kind: 'settings', section: 'general' }],
+      ['#/settings/%3Cxss%3E', { kind: 'settings', section: 'general' }],
+      ['#//evil.example/x', { kind: 'library' }],
+      ['#javascript:alert(1)', { kind: 'library' }],
+      ['#/n/%E0%A4%A', { kind: 'library' }],
+      ['#/n/%ED%A0%80', { kind: 'library' }],
+      ['#/n/a/b', { kind: 'library' }],
+      ['#/__gallery/x?__proto__=1', { kind: 'library' }],
+    ];
+    for (const [hash, expected] of cases) expect(check(hash), hash).toEqual(expected);
+    expect(Object.keys(Object.prototype)).toEqual([]);
+  });
+
+  it('never throws on fuzzed hashes, and every route it yields has an encoded, stable canonical hash', () => {
+    // A real location.hash is percent-encoded ASCII (the URL parser encodes every code point above U+007E and
+    // turns a lone surrogate into U+FFFD), so the fuzzer builds well-formed strings.
+    const piece = fc.constantFrom(
+      '#',
+      '/',
+      '//',
+      '?',
+      '&',
+      '=',
+      '%',
+      '%25',
+      '%3C',
+      '%2F',
+      '%E0%A4%A',
+      '%ED%A0%80',
+      '<',
+      '>',
+      '"',
+      "'",
+      '`',
+      ' ',
+      '\t',
+      'n',
+      'tag',
+      'view',
+      'settings',
+      'starred',
+      '__gallery',
+      '__proto__',
+      'constructor',
+      'prototype',
+      'page',
+      'folder',
+      'q',
+      'javascript:',
+      '<script>',
+      '<img onerror=x>',
+      'é',
+      '\u{1F600}',
+    );
+    const hash = fc.oneof(
+      fc.array(piece, { maxLength: 12 }).map((parts) => parts.join('')),
+      fc.array(piece, { maxLength: 12 }).map((parts) => `#/${parts.join('')}`),
+      fc.string({ unit: 'grapheme', maxLength: 40 }),
+    );
+    fc.assert(
+      fc.property(hash, fc.boolean(), (raw, allowGallery) => {
+        const route = check(raw, allowGallery);
+        if (route.kind === 'gallery') expect(allowGallery).toBe(true);
+        if (route.kind === 'settings') expect(SETTINGS_SECTIONS).toContain(route.section);
+      }),
+      { numRuns: 2000, seed: 0x5ec7 },
+    );
+    const gallery = parseHash('#/__gallery/x?__proto__=polluted&constructor=1', {
+      allowGallery: true,
+    });
+    expect(gallery.kind).toBe('gallery');
+    expect(Object.keys(Object.prototype)).toEqual([]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('route ids reach the library only through Map, Set and Array lookups, so prototype keys find nothing', () => {
+    const files = [...productionFiles('src/app'), ...productionFiles('src/features')];
+    expect(files.length).toBeGreaterThan(50);
+    const field = '(?:notebookId|pageId|tagId|viewId|folderId|query|section|fixture)';
+    const keyed = new RegExp(`\\[\\s*route\\.${field}\\s*\\]|\\broute\\.${field}\\s+in\\b`, 'u');
+    for (const file of files) expect(readSource(file), file).not.toMatch(keyed);
+    const library = readSource('src/app/library/index.tsx');
+    expect(library).toContain('smartViews.find((sv) => sv.id === route.viewId)');
+    expect(library).toContain('folders.byId.has(route.folderId)');
+    expect(library).toContain('tagById.get(route.tagId)');
+    expect(readSource('src/app/editor/EditorScreen.tsx')).toContain(
+      'library.notebooks.get(notebookId)',
+    );
+
+    // The library model behind those lookups reads Y.Maps: a prototype key is just a missing id.
+    const clock = createFakeClock(NOW, 0);
+    const ctx: ModelContext = {
+      origins: createOriginRegistry(),
+      hlc: createHlc({ clock }),
+      clock,
+      ids: createIdFactory(),
+      deviceId: 'dev-s1',
+      isReadOnly: () => false,
+    };
+    const lib = libraryOf(new Y.Doc(), ctx);
+    lib.notebooks.create({ title: 'Route target' });
+    for (const key of ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty']) {
+      expect(lib.notebooks.get(key), key).toBeNull();
+      expect(lib.tags.get(key), key).toBeNull();
+      expect(lib.smartViews.get(key), key).toBeNull();
+      expect(lib.folders.get(key), key).toBeNull();
+    }
+    expect(Object.keys(Object.prototype)).toEqual([]);
   });
 });
 
