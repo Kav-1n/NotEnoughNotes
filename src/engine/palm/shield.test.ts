@@ -538,19 +538,16 @@ describe('[GEST-1] palm shield: pointercancel on a held touch (B12-fix ruling 2)
     expect(r.touch('move', 1, { size: 120 })).toBe('pass');
   });
 
-  it('lets the rest of the group through at the end of their own windows', () => {
+  it('discards the rest of the group when one held member is cancelled (HF4c rank 5)', () => {
     const r = rig();
     r.touch('down', 1);
     r.clock.advance(10);
     r.touch('down', 2);
     r.clock.advance(10);
     r.touch('cancel', 1);
-    expect(r.hooks.discard.mock.calls).toEqual([[1]]);
-    r.clock.advance(39);
+    expect(r.hooks.discard.mock.calls).toEqual([[1], [2]]);
+    r.clock.advance(60);
     expect(r.hooks.releaseAll).not.toHaveBeenCalled();
-    r.clock.advance(1);
-    // 60 ms: Touch 2's window is over; the cancelled Touch 1 never comes back.
-    expect(r.hooks.releaseAll.mock.calls).toEqual([[[2]]]);
     expect(r.palms).toEqual([]);
   });
 

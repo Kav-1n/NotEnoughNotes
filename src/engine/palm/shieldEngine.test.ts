@@ -578,3 +578,40 @@ describe('HF4c: stale pen timeout in router (Rank 2)', () => {
     await r.destroy();
   });
 });
+
+describe('HF4c: held-group pointercancel (Rank 5)', () => {
+  it('discards the whole held group when 1 finger of a 3-finger tap is cancelled (no undo2)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 220, y: 400 });
+    r.touch('down', 2, 4, 62.5, { x: 300, y: 400 });
+    r.touch('down', 3, 8, 62.5, { x: 380, y: 400 });
+    r.at(20);
+    r.touch('cancel', 3, 20, 62.5, { x: 380, y: 400 });
+    r.at(40);
+    r.touch('up', 1, 40, 62.5, { x: 220, y: 400 });
+    r.touch('up', 2, 42, 62.5, { x: 300, y: 400 });
+    r.at(200);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+    expect(r.events.some((e) => e.kind === 'redo3')).toBe(false);
+    expect(r.palms()).toEqual([]);
+    await r.destroy();
+  });
+
+  it('discards the whole held group when 1 finger of a 2-finger pinch is cancelled (no 1-finger scroll)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 500 });
+    r.touch('down', 2, 4, 62.5, { x: 340, y: 500 });
+    r.at(20);
+    r.touch('cancel', 2, 20, 62.5, { x: 340, y: 500 });
+    r.at(70);
+    r.touch('move', 1, 70, 62.5, { x: 260, y: 340 });
+    r.at(120);
+    r.touch('up', 1, 120, 62.5, { x: 260, y: 340 });
+    r.at(300);
+    expect(r.camera().topPt).toBeCloseTo(top0, 1);
+    expect(r.events.some((e) => e.kind === 'scroll1')).toBe(false);
+    expect(r.palms()).toEqual([]);
+    await r.destroy();
+  });
+});

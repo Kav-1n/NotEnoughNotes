@@ -429,7 +429,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     else touches.delete(id);
   }
 
-  /** The system cancelled the touch: a held one is dropped with its buffer, never replayed, and is not a palm. */
+  /**
+   * The system cancelled the touch: a held one is dropped with its buffer, never replayed, and is not a palm.
+   * When it belonged to a multi-touch held group, the rest of the group is discarded too so a partial system
+   * cancel never inverts a 3-finger tap into undo2 or a pinch into a 1-finger scroll (HF4c rank 5).
+   */
   function touchCancel(e: PalmContactEvent): void {
     const id = e.pointerId;
     palms.delete(id);
@@ -438,11 +442,23 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (k === undefined) return;
     touches.delete(id);
     if (k.state !== 'held') return;
-    dropFromGroup(id);
+    let group: Group | null = null;
+    for (const g of groups) {
+      if (g.ids.includes(id)) {
+        group = g;
+        break;
+      }
+    }
+    const toDiscard = group !== null ? [...group.ids] : [id];
+    if (group !== null) closeGroup(group);
     const h = hooks;
-    if (h === null) return;
-    if (h.discard !== undefined) h.discard(id);
-    else h.reject(id);
+    for (const memberId of toDiscard) {
+      touches.delete(memberId);
+      forgetClaimId(memberId);
+      if (h === null) continue;
+      if (h.discard !== undefined) h.discard(memberId);
+      else h.reject(memberId);
+    }
   }
 
   function cancelGroups(): void {
