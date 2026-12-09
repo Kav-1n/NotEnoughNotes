@@ -47,7 +47,7 @@ the coordinator moves them to **Resolved**.
   step) and B3s routes `selection.selectAt` there (merge train 1), but B12's one-finger tap is still owed; the
   unfocused-checkbox and link-chip E2Es follow.
 - (B2, Q3) Orphan `pg:` docs of a purged notebook whose `nb:` doc never reached this device stay stored until Repair
-  runs `reconcilePurges({ scanOrphanPages: true })`; Repair has no UI entry yet (`problems.ts:13`).
+  runs `reconcilePurges({ scanOrphanPages: true })`; Repair has no UI entry yet (`src/app/sync/ui/problems.ts:13`).
 - (U1) The `pickFiles` cancel path (`<input type="file">` `cancel` event, `focus` fallback) is unverified on real
   iPadOS Safari and the installed PWA (H1).
 - (U1) WebKit support for the `prefers-reduced-transparency: reduce` media query is unverified on iPadOS; the in-app
