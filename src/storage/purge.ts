@@ -63,8 +63,10 @@ export interface ReconcilePurgesOptions {
   readonly recoveredTitle: (originalTitle: string) => string;
   /**
    * Repair only (Q3 ruling R2): also sweep purged notebooks whose `nb:` doc is not stored but whose orphan
-   * `pg:` docs are, and copy pages the source notebook does not list (true orphans) into the recovery copy.
-   * A normal sweep leaves both alone.
+   * `pg:` docs are. A normal sweep skips such a notebook at once, with no scan and no decode. Either way,
+   * every sweep that makes a notebook recovery copy puts the source's true orphans in it as visible pages:
+   * stored `pg:` docs that name the notebook and that no stored notebook lists, found through the orphan
+   * index (Q3 fix round 1, Q3-F4 ruling).
    */
   readonly scanOrphanPages?: boolean;
 }
@@ -275,12 +277,6 @@ interface RecoveryCopyResume {
   readonly reuse?: PurgeRecoveryIntent | undefined;
   /** Stored in the new intent; see {@link PurgeRecoveryIntent.forDeletedAt}. */
   readonly forDeletedAt?: HlcTimestamp;
-  /**
-   * Repair only (Q3 ruling R2, fix round 1 ruling 2): also pair the `pg:` ids in the watermark set that the
-   * source notebook does not list at all (true orphans). Pages the source lists, live, trashed or purged, are
-   * never paired this way.
-   */
-  readonly pairOrphanPages?: boolean;
   /**
    * Validly purged pages of the source that a notebook-level copy keeps as visible pages (Q3 fix round 1,
    * ruling 3; D8): their own `pg:` doc holds unuploaded work or work later than their own purge marker, or an
@@ -991,18 +987,18 @@ async function copyNotebookWithNewIdsInternal(
       }
     }
 
-    if (
-      explicitFilter === null &&
-      targetWatermarkDocIds !== undefined &&
-      resume.pairOrphanPages === true
-    ) {
+    // Every notebook recovery copy, in a normal sweep or in Repair, also takes the source's true orphans: the
+    // `pg:` ids in its watermark set that the source does not list at all, which came from the orphan index
+    // (Q3 fix round 1, Q3-F4 ruling, amending ruling 2). They get fresh entries with no trash or purge marker.
+    if (explicitFilter === null && targetWatermarkDocIds !== undefined) {
       const seenPageIds = new Set(pageIdPairs.map((p) => p.oldPageId));
       for (const docId of targetWatermarkDocIds) {
         if (!docId.startsWith('pg:')) {
           continue;
         }
         const oldPageId = docId.slice(3);
-        // True orphans only: a page the source lists is the loop above's to keep or leave out.
+        // True orphans only: a page the source lists, live, trashed or purged, is the loop above's to keep or
+        // leave out, so a validly purged page is never paired here.
         if (oldPageId.length > 0 && !seenPageIds.has(oldPageId) && !sourcePagesMap.has(oldPageId)) {
           seenPageIds.add(oldPageId);
           pageIdPairs.push({
@@ -1591,7 +1587,6 @@ export async function reconcilePurges(
           {
             reuse: pendingIntent,
             forDeletedAt: deletedAt,
-            pairOrphanPages: options.scanOrphanPages === true,
             keepPurgedPageIds,
           },
         );
