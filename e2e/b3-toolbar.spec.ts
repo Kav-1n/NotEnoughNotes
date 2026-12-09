@@ -398,6 +398,7 @@ test('[TOOL-3] previous tool, radial palette entry point, and keyboard-only radi
     );
   });
   await expect(radial).toBeVisible({ timeout: 2000 });
+  await settleTransitions(page);
   const vp = page.viewportSize() ?? { width: 1180, height: 820 };
   const radialBox = await radial.boundingBox();
   expect(radialBox).not.toBeNull();
