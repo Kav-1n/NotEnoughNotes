@@ -41,7 +41,9 @@ export default defineConfig({
   // the merged suite runs 538+ tests at 2 workers, about 3.2 s each under load (merge train 2, 2026-12-08). Then
   // from 3_600_000: train 6 reached 746 of 807 tests in 60 minutes at a load average near 45 (ticket 157). Then
   // from 5_400_000: train 9's 970 tests ran about 3.4 a minute at a load average near 55 (ticket 223, 2026-12-09).
-  globalTimeout: 10_800_000,
+  // Then from 10_800_000: ticket 223 averaged 3.4 to 5.4 tests a minute at a load average of 50 to 68, and B3e, B10
+  // and B7 take the suite past 1,000 tests, so the final train 9 run needs 3 to 5 hours on a server this busy.
+  globalTimeout: 21_600_000,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
