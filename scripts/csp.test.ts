@@ -41,10 +41,28 @@ describe('scripts/csp.ts (single CSP source)', () => {
     expect(file).toContain(
       'Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=()',
     );
-    for (const p of ['/index.html', '/sw.js', '/manifest.webmanifest']) {
+    for (const p of ['/', '/index.html', '/sw.js', '/manifest.webmanifest']) {
       expect(file).toContain(`\n${p}\n  Cache-Control: no-cache`);
     }
     expect(file).toContain('/assets/*\n  Cache-Control: public, max-age=31536000, immutable');
+  });
+
+  it('H2: revalidates the shell at "/" too, because Cloudflare Pages serves index.html there', () => {
+    // Cloudflare Pages 308-redirects `/index.html` to `/`, so a rule on `/index.html` alone only lands on the
+    // redirect and `/` keeps Cloudflare's default `public, max-age=0, must-revalidate` (live check, 2026-12-09).
+    const blocks = formatHeadersFile()
+      .split('\n\n')
+      .map((block) =>
+        block
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0),
+      );
+    expect(blocks.find(([pattern]) => pattern === '/')).toEqual(['/', 'Cache-Control: no-cache']);
+    // The `/*` block carries no Cache-Control, so `/` never receives two values joined by a comma.
+    const all = blocks.find(([pattern]) => pattern === '/*') ?? [];
+    expect(all.length).toBeGreaterThan(1);
+    expect(all.some((line) => line.startsWith('Cache-Control:'))).toBe(false);
   });
 
   // region S1
