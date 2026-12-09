@@ -90,6 +90,11 @@ export interface PalmShieldControl extends PalmShield {
    * shield tracks the touch: from its down through a held touch's release, which covers the recogniser's first down.
    */
   tapOwned(id: number): boolean;
+  /**
+   * Latest grazing-buffer release deadline (ms) among held touches that landed within `windowMs` of `sinceT`,
+   * or `null` when none is held (HF4c rank 6 / HF4b review finding 6).
+   */
+  heldDeadlineWithin(sinceT: number, windowMs: number): number | null;
   /** Every contact ended without its events (blur, hidden page): forget them. */
   reset(): void;
   destroy(): void;
@@ -562,6 +567,23 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     },
     tapOwned(id) {
       return touches.get(id)?.owned === true;
+    },
+    heldDeadlineWithin(sinceT, windowMs) {
+      let latest: number | null = null;
+      for (const g of groups) {
+        for (const id of g.ids) {
+          const k = touches.get(id);
+          if (
+            k !== undefined &&
+            k.state === 'held' &&
+            k.startT >= sinceT &&
+            k.startT - sinceT <= windowMs
+          ) {
+            latest = latest === null ? g.deadline : Math.max(latest, g.deadline);
+          }
+        }
+      }
+      return latest;
     },
     reset() {
       cancelGroups();

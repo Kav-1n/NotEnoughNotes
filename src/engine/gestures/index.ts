@@ -160,6 +160,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     lastPenAt: () => shield.lastPenAt(),
     penBusy: (t) => shield.penBusy(t),
     tapOwned: (id) => shield.tapOwned(id),
+    heldDeadlineWithin: (sinceT, windowMs) => shield.heldDeadlineWithin(sinceT, windowMs),
   };
 
   function emit(kind: string, extra: Omit<GestureEvent, 'kind' | 'at'> = {}): void {

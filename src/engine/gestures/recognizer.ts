@@ -44,6 +44,11 @@ export interface RecognizerEnv {
    * the box on that tap's up, B5-fix ruling 3). Read at the touch's first down.
    */
   tapOwned(id: number): boolean;
+  /**
+   * Latest grazing-buffer release deadline (ms) among held touches that landed within `windowMs` of `sinceT`,
+   * or `null` when none is held (HF4c rank 6 / HF4b review finding 6).
+   */
+  heldDeadlineWithin?(sinceT: number, windowMs: number): number | null;
 }
 
 /** The gesture an action came from; also the `GestureEvent.kind` the installer emits (J8 chips). */
@@ -300,7 +305,7 @@ function runDeadlines(x: Ctx, t: number, strict: boolean): void {
     if (next === null || (strict ? next.at >= t : next.at > t)) return;
     switch (next.kind) {
       case 'tap':
-        fireTap(x, next.at);
+        fireTap(x, next.at, t);
         break;
       case 'longPress':
         fireLongPress(x, next.at);
@@ -329,11 +334,18 @@ function flushMulti(x: Ctx): void {
 }
 
 /** The 1-finger tap after its arrival window (J11): Text inserts, else select; empty-canvas double tap zooms. */
-function fireTap(x: Ctx, at: number): void {
+function fireTap(x: Ctx, at: number, nowT = at): void {
   const { d, env, config } = x;
   const tap = d.tap;
-  d.tap = null;
   if (tap === null) return;
+  // HF4c rank 6: if a second finger landed within `multiFingerArrivalMs` and is still in the grazing buffer,
+  // defer `tap1` until after that group releases so a staggered 2-finger tap is not split into `tap1` x2.
+  const heldUntil = env.heldDeadlineWithin?.(tap.downT, config.multiFingerArrivalMs) ?? null;
+  if (heldUntil !== null) {
+    d.tap = { ...tap, fireAt: Math.max(heldUntil, nowT) + 1 };
+    return;
+  }
+  d.tap = null;
   // A pen event between the touch-down and now marks the touch as the writing hand landing (ADR-0006 §2).
   const pen = env.lastPenAt();
   if (pen >= tap.downT && pen <= at) return;
@@ -476,6 +488,14 @@ function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
   const { t } = input;
   // Tracks the router no longer lists (claimed by a tool, reclassified) are gone.
   d.tracks = d.tracks.filter((k) => input.contacts.some((c) => c.id === k.id));
+  const pendingTap =
+    d.tracks.length === 0 &&
+    d.tap !== null &&
+    t >= d.tap.downT &&
+    t <= d.tap.liftT &&
+    t - d.tap.downT <= config.multiFingerArrivalMs
+      ? d.tap
+      : null;
   if (d.tracks.length === 0) beginSequence(x, input.contacts, t);
   // The new touch, and any first finger a draw stroke handed back, join the sequence.
   for (const c of input.contacts) if (!d.tracks.some((k) => k.id === c.id)) addTrack(d, c);
@@ -483,6 +503,17 @@ function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
   const n = d.tracks.length;
   const k = d.tracks.find((c) => c.id === input.id);
   if (k === undefined) return;
+
+  if (n === 1 && pendingTap !== null) {
+    // HF4c rank 6: finger 1 lifted while finger 2 was still in the grazing buffer (51–75 ms stagger);
+    // join finger 1's deferred tap as a 2-finger chord so lifting finger 2 fires `undo2`.
+    d.firstT = pendingTap.downT;
+    d.starts = [pendingTap.point, { x: k.x, y: k.y }];
+    d.maxFingers = 2;
+    d.lastTap = null;
+    d.phase = 'multi';
+    return;
+  }
 
   if (n === 1) {
     d.maxFingers = 1;
@@ -741,7 +772,11 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
         t - k.t0 <= config.tapMaxDurationMs &&
         drift(k) <= config.tapSlopPt
       ) {
-        const fireAt = k.t0 + config.multiFingerArrivalMs;
+        const heldUntil = x.env.heldDeadlineWithin?.(k.t0, config.multiFingerArrivalMs) ?? null;
+        const fireAt =
+          heldUntil !== null
+            ? Math.max(k.t0 + config.multiFingerArrivalMs, heldUntil + 1)
+            : k.t0 + config.multiFingerArrivalMs;
         d.tap = { point: { x: k.x0, y: k.y0 }, downT: k.t0, liftT: t, fireAt };
         if (fireAt <= t) fireTap(x, t);
       } else {

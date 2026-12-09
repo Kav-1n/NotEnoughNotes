@@ -714,3 +714,38 @@ describe('HF4c: size reject within multiFingerArrivalMs cancels sequence (Rank 3
     await r.destroy();
   });
 });
+
+describe('HF4c: grazing-buffer stagger corner case (Rank 6 / Finding 6)', () => {
+  it.each([55, 60, 70, 75])(
+    '2-finger tap with %i ms stagger where finger 1 lifts at 85 ms fires undo2 (not tap1)',
+    async (staggerMs) => {
+      const r = await rig({ oneFingerMode: 'scroll' });
+      r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+      r.at(staggerMs);
+      r.touch('down', 2, staggerMs, 62.5, { x: 340, y: 400 });
+      r.at(85);
+      r.touch('up', 1, 85, 62.5, { x: 260, y: 400 });
+      r.at(120);
+      r.touch('up', 2, 120, 62.5, { x: 340, y: 400 });
+      r.at(250);
+      expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
+      expect(r.events.some((e) => e.kind === 'tap1')).toBe(false);
+      await r.destroy();
+    },
+  );
+
+  it('still fires tap1 when finger 2 lands at 80 ms (> multiFingerArrivalMs 75 ms)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(80);
+    r.touch('down', 2, 80, 62.5, { x: 340, y: 400 });
+    r.at(85);
+    r.touch('up', 1, 85, 62.5, { x: 260, y: 400 });
+    r.at(120);
+    r.touch('up', 2, 120, 62.5, { x: 340, y: 400 });
+    r.at(250);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+    expect(r.events.filter((e) => e.kind === 'tap1').length).toBeGreaterThanOrEqual(1);
+    await r.destroy();
+  });
+});
