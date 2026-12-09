@@ -2,8 +2,10 @@ VERDICT: FIX NEEDED
 
 # Q2-review — Independent review of Q2 (WCAG 2.2 AA audit and remediation)
 
+- **Q2b review** (head `1b64a66`): FIX NEEDED, with 1 blocker, 0 majors, 4 minors and 6 nits. See "Q2b review" at
+  the end of this file.
 - **Round A re-review** (head `3246f74`): FIX NEEDED, with 0 blockers, 1 major, 2 minors and 6 nits. See
-  "Round A re-review" at the end of this file.
+  "Round A re-review" after the first review.
 - **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). The builder was gemini-4-neon. Date: 2026-12-09 (UTC).
 - **Change:** branch `Kav-1n/q2-a11y`, head `d9ee692`, reviewed as `git diff 8cb83a9...HEAD`: 43 files, +2,189/−104.
   First-parent history, 16 commits:
@@ -1173,3 +1175,428 @@ Checked with `git merge-tree --write-tree` at 16:00. Every merge is clean (rc 0)
   - how VoiceOver reads the "Additional options" region and group (A7).
 - The cause of the 0 that (c) received in ticket 62, because the trace was lost (A1).
 - D4d's compact-Settings geometry once both branches have landed.
+
+---
+
+# Q2b review
+
+**VERDICT for Q2b (head `1b64a66`): FIX NEEDED.**
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). The builder was the neon builder (gemini-4-neon in the earlier
+  rounds; the note does not name it). Date: 2026-12-09 (UTC).
+- **Change:** branch `Kav-1n/q2b-audit`, reviewed as `git diff 58055a3..1b64a66`: 16 files, +981/−166. Seven commits:
+  - `1a3a52f` (16:56): issues 4–6, A7 and the 320 pt segment wrap;
+  - `bf74623` (17:01): nit 18;
+  - `25449e1` (17:01): merge of train-12 `7e0c10b` (H1, T12b);
+  - `83199dc` (17:03): the GalleryScreen search label and the gallery status and sync sweeps;
+  - `203850f` (17:07): merge of train-12 `58055a3` (D4d);
+  - `a918b77` (17:13): minor 8, nit 14 and KI (d);
+  - `1b64a66` (17:21): the note.
+- **Contract:**
+  - the build briefs, `/tmp/coordmsg/train12/handoff-Q2b.md` and `handoff-Q2b-merge.md`;
+  - my review brief, `handoff-Q2b-review.md`, and its ten checks;
+  - the "Suggested fix" of each item in this file, A7 (`:950–966`) and the issue 10 residual (`:1125–1137`);
+  - KI (d), `docs/notes/D4d-review.md:920–929`;
+  - the builder's "Q2b" section, `docs/notes/Q2.md:496–581`.
+- **Scope:** issues 4, 5 and 6; minors 8 and 9; nits 12, 14 and 18; A7; the issue 10 residual; KI (d); and the
+  GalleryScreen label. Items closed in round A are not re-raised.
+- **`npm run ci`:** not run.
+  - My one queued run was ticket 123.
+  - Everything else ran directly, one spec and one project per command, under `nice -n 10` and `timeout`, on port
+    5896.
+  - Mutants and probes ran in `/tmp` copies, which I deleted at the end.
+- **Evidence kept**, in the gitignored `.shots/Q2b-review/`: 90 screenshots in 45 head/base pairs, listed under
+  "Screenshots (Q2b)".
+
+## Summary (Q2b)
+
+**FIX NEEDED: 1 blocker, 0 majors, 4 minors and 6 nits.**
+
+- **The audit now fails on `webkit-split` (B1, blocker).**
+  - At head, three of its four tests fail at 507 × 1180. At base `58055a3`, all four pass.
+  - The new focus-walk floors and the Settings readiness wait key off the project name `webkit-slim`. So 507 pt gets
+    the regular floors, and waits for a 'General' heading that its stack layout never shows.
+  - Full CI runs every project with `retries: 0`, so train 12's full CI would be red.
+  - Neither build brief's run shape included the `@layout` projects, so the builder's runs could not show it.
+- **The product fixes are right.**
+  - KI (d): with the coach dismissed, the three Settings → Sync controls stay inside their card at 320 pt, at 100, 150
+    and 200 %, in both themes. With the base CSS, they run past the card at 200 %.
+  - A7, the issue 10 residual at 100 %, minor 8 (one copy of the maths), nit 14 and the GalleryScreen label are done.
+- **The audit's new checks catch what they claim, with gaps.**
+  - The five builder mutants I reran are all caught, and so is my `mb0`.
+  - Trash's "Delete now" dialog is never swept (B2), and no focus walk runs inside an overlay (B3).
+  - The pe:none scan misses a painted child of a transparent fixed wrapper (B7), and the ring check has gaps (B8).
+- **At 320 pt the install coach mark covers the KI (d) controls, and runs off the top at 150 and 200 % (B4).** The
+  coach predates Q2b; Q2b makes it 61 px taller at 200 %.
+- **One-word segment labels still spill out at 320 pt (B6).** Head is better than base, or within 1 px, in every
+  segment.
+- **No new strings.** `src/ui/strings` (with `en.ts`) and `ia.md` are unchanged.
+- **Seams are clean** against train-12 and four open branches. V1 shares only `Button.a11y.test.tsx`, and merges
+  cleanly.
+
+## Findings (Q2b)
+
+### B1. blocker: the audit fails three of its four tests on `webkit-split`, so train 12's full CI would be red
+
+- **File:line:**
+  - `e2e/q2-a11y-audit.spec.ts:137`, `:237` and `:421` set `isCompactProject` to
+    `testInfo.project.name === 'webkit-slim'`.
+  - That flag picks the focus-walk floors at `:191` (4 or 10 stops), `:248` (3 or 6) and `:442` (6 or 10), and the
+    Settings readiness branch at `:436–441`.
+  - It also gates `:447` and `:475`, and the `!isCompactProject` branches at `:263`, `:309`, `:370` and `:409`. No run
+    has reached those branches at 507 pt, because the Editor test fails first, at `:248`.
+  - The floor is asserted at `e2e/support/geometry.ts:412–415`.
+  - `playwright.config.ts:166–176` defines `webkit-split` (507 × 1180, `grep: /@layout/`), `:89` sets `retries: 0`,
+    and `scripts/ci.ts:59–61` runs all eight projects.
+- **What is wrong:**
+  - 507 pt is the `medium` width class (`src/design/tokens.ts:480–486`, `src/app/layout/widthClass.ts:10–16`), but
+    the audit treats every project except `webkit-slim` as regular.
+  - Below 744 pt, Settings uses the single-column stack (`SettingsScreen.tsx:92`, `:202`), so the 'General' heading
+    that the readiness wait expects never appears.
+  - At 507 pt, the Library walk reaches 9 stops and the Editor walk 5, under the regular floors of 10 and 6.
+  - The base audit has neither floors nor the 'General' wait, which is why base passes.
+  - Neither build brief's run shape included `webkit-split`, `webkit-1024` or `webkit-pro13`, so the builder's runs
+    could not show it.
+- **Evidence:**
+  - Direct runs on `webkit-split` at head: 3 failed and 1 passed, twice (23.4 s and 22.6 s):
+    - Library (`:134`): "Focus walk visited only 9 stops (expected >= 10)";
+    - Editor (`:233`): "Focus walk visited only 5 stops (expected >= 6)";
+    - Settings (`:418`): `toBeVisible` on the 'General' heading at `:439` found no element;
+    - Reflow (`:824`) passed.
+  - The same spec at base `58055a3` on `webkit-split`: 4 passed (29.4 s).
+  - At head, `webkit-1024` passed 4 of 4 (52.1 s) and `webkit-pro13` 4 of 4 (59.3 s).
+- **Suggested fix:**
+  - Key the branches on the viewport width (`page.viewportSize()?.width`), not the project name. Expect the stack
+    below 744 pt, and pick the floors by width class.
+  - Set the medium floors from the counts at 507 pt (Library 9, Editor 5). Measure the Settings count at 507 pt after
+    the readiness fix.
+  - Rerun the audit on `webkit-split`, `webkit-1024` and `webkit-pro13` as well as the brief's four projects.
+  - For the coordinator: when a brief changes an `@layout` test, put the `@layout` projects in its run shape.
+
+### B2. minor: Trash's "Delete now" dialog is never swept
+
+- **File:line:** `e2e/q2-a11y-audit.spec.ts:158–174`: the locator `/Options for Old Scratchpad/i` (`:159–161`) and
+  the guard `if (await trashedOptions.isVisible())` (`:162`). The claim is at `docs/notes/Q2.md:520`, and coverage
+  row 2 at `:545`.
+- **What is wrong:**
+  - The trashed seed is 'Old Draft' (`:89`), not 'Old Scratchpad'. So the guard is always false, and the block is
+    skipped without a failure.
+  - The Trash row has a direct "Delete now, Old Draft" button (`src/app/library/index.tsx:1384`,
+    `library.deleteNowA11y` at `en.ts:747`). It opens the `deleteNow` dialog (`index.tsx:1016–1031`), an
+    `alertdialog` (`Dialog.tsx:32`).
+  - Empty Trash (`:175–185`) is swept, but behind the same kind of guard (`:176`).
+- **Evidence:** an instrumented copy logged `trashedOptions=false` on `chromium-landscape` and `webkit-slim`.
+- **Suggested fix:**
+  - Use `getByRole('button', { name: 'Delete now, Old Draft' })` with hard expects. Sweep the dialog in both schemes,
+    press Escape, and assert that it closed.
+  - Make the Empty Trash sweep unconditional too.
+  - Correct `Q2.md:520` and row 2.
+
+### B3. minor: no focus walk runs inside an overlay, and the sheet walk is light only
+
+- **File:line:**
+  - Walks run only at `:191`, `:248` and `:442`, on the resting screens.
+  - The new-notebook sheet gets one light-only `expectFocusNotObscured` at `:208` (`maxSteps: 20`, `minStops: 4`).
+  - In the Pen popover, six Tabs check only that focus stays inside (`:267–277`).
+- **What is wrong:** issue 5's suggested fix (`:297` of this file) asked for walks "in dark too, and inside each
+  overlay the audit opens". The note's issue 5 entry (`Q2.md:514–518`) does not mention overlays.
+- **Suggested fix:** walk, in at least light and dark, inside the Pen popover, the More menu, Elements, the page
+  navigator, the Find bar, the canvas menu, the selection More menu and the new-notebook sheet, with caps and floors
+  sized to each. Or say in the note why not.
+
+### B4. minor: at 320 pt the coach mark covers the KI (d) controls and runs off the top at 150 and 200 %
+
+- **File:line:**
+  - `src/app/settings/sections/Sync.tsx:178–182` mounts `InstallCoachMark` in the Sync pane, and
+    `src/app/pwa/installHint.module.css:2` fixes its card to the viewport.
+  - Q2b's `.actions` changes (`installHint.module.css:75–84`) wrap the coach's buttons, which makes the coach 61 px
+    taller at 200 %.
+  - The KI (d) test is `e2e/q2-a11y-audit.spec.ts:553–693`. Its edge checks are at `:595–603`.
+- **What is wrong:**
+  - While the coach is up, a pointer cannot reach the covered controls, and keyboard focus on them can be hidden
+    (2.4.11).
+  - At 150 % the coach's top is above the viewport. At 200 % its heading, intro and Close are off-screen, and nothing
+    scrolls them into view (1.4.4, 1.4.10). It does not close on Escape.
+  - The KI (d) test measures the Settings controls themselves, which is right. But it checks only their left and right
+    edges, so it passes with the coach over them.
+  - The coach predates Q2b, and the KI (d) entry did not name it.
+- **Evidence:**
+  - Probe with the coach up: at 100 %, the hit-test on "Request protection" lands on a coach list item, and on "Check
+    for updates" on the coach's actions row. At 150 %, "Check for updates" hits "Remind later".
+  - The coach card is fixed with its bottom at y 784. Its top is at y 307.7 at 100 %. At 150 % it is at −25.5 (base
+    −20.8), with Close at y 2.6. At 200 % it is at −543.5 (base −482.1).
+  - The builder's `settings-sync-320-200-{light,dark}.png` are byte-identical to its
+    `install-coach-320-200-{light,dark}.png` (md5 `f8183fd5…` and `062e3200…`). They show the lower part of the
+    coach, with the Settings controls behind it.
+  - My shots: `coach-320-*` and the with-coach `settings-sync-320-*` set.
+- **Suggested fix:**
+  - At compact widths, cap the card at `max-block-size: calc(100dvh - 2 * var(--size-edge-band))` with
+    `overflow-y: auto`. Consider closing it on Escape.
+  - In the test, assert that the coach's top is ≥ 0 (or that it scrolls). Measure the controls after "Remind later",
+    or assert that nothing covers them.
+  - Or record it as a KNOWN_ISSUES line.
+
+### B5. nit: coverage rows 1, 4 and 5 claim more than the audit sweeps
+
+- **File:line:** the coverage map, `docs/notes/Q2.md:544–548`; the Settings loop, `e2e/q2-a11y-audit.spec.ts:444–520`.
+- **What is wrong:**
+  - **Row 5 (`:548`).** `stackView` is set only on mount (`SettingsScreen.tsx:93–95`), so the hash `goto` at `:445`
+    does not open a section in the stack. The loop then returns to the list (`:471–473`, `:513–514`). So on
+    `webkit-slim` all eight sweeps scan the section list, and Sync at 320 pt gets only KI (d)'s edge checks. The loop
+    predates Q2b; the row's claim is new.
+  - **Row 1 (`:544`).** Its `u1-a11y-and-shell` cases and `t10a-notifications` never open `InstallCoachMark`. Axe
+    reaches the coach only through [SET-1]'s Sync pass at 820 and 1180 pt, which the row does not name. At 320 pt the
+    coach gets no axe pass: the KI (d) test (`:553–693`) has no `expectNoAxeViolations`, `expectGeometryPass` or
+    `sweepSchemes`.
+  - **Row 4 (`:547`)** claims 507 × 800, but no spec runs at 507 × 800. Other specs run at 507 × 820, 507 × 900 and
+    507 × 1180.
+- **Evidence:** an instrumented copy showed no back button and the section list on all eight passes at 320 pt. Rows 1
+  and 4 are from reading the named specs.
+- **Suggested fix:** in the loop, tap `settings-nav-<id>`, wait for `settings-pane-<id>`, sweep, then go back. Add an
+  axe and geometry sweep to the KI (d) case. Or correct the rows.
+
+### B6. minor: one-word segment labels still spill out of their segments at 320 pt
+
+- **File:line:** `src/ui/primitives/Forms.module.css:55–62`, the new `max-width: 400px` rule.
+- **What is wrong:**
+  - The rule lets a label wrap between words, but a single word wider than its segment still overflows.
+  - At 100 %, "Automatic" (Focus puck corner, in Toolbar & presets) overflows by 13 px: the text spans x 29.5–99.0 in
+    a segment at x 42.0–86.4. "Bottom left" and "Bottom right" run from edge to edge.
+  - At 200 %, five groups still overflow (table).
+- **Evidence:** overflow per segment in px, from a probe of every SegmentedControl a 320 pt user can reach, on
+  `webkit-slim`:
+
+  | Group, text size | Head | Base |
+  |---|---|---|
+  | One-finger drag, 100 % | fits | 13 |
+  | Focus puck corner, 100 % | 13 ("Automatic") | 12/3/8/14/17 |
+  | Appearance, 200 % | 2 ("System") | the group's right edge at x 354 |
+  | One-finger drag, 200 % | 44/13/24 | 88/12/24 |
+  | Writing hand, 200 % | fits | 31/26 |
+  | Default dock, 200 % | 1/10/2/5 | 0/12/1/5 |
+  | Focus puck corner, 200 % | 48/3/9/25/23 | 47/28/38/50/58 |
+  | Width, 200 % | fits | 19/20 |
+  | Gestures, 100 and 200 % | fits | fits |
+
+  - Head is better than base, or within 1 px, in every segment.
+  - Segments stay at least 44 pt tall and equal in height, with centred text.
+  - Shots: `seg-320-*`.
+- **Suggested fix:** at compact widths, stack the segments or let the group wrap (`flex-wrap: wrap`). Optionally add
+  a 320 pt × 200 % overflow check to the audit.
+
+### B7. nit: the pe:none scan misses a painted child of a transparent fixed wrapper
+
+- **File:line:** `e2e/support/geometry.ts:279–289`.
+- **What is wrong:** `pointer-events: none` is inherited, but the scan looks only at nodes that are fixed or sticky
+  themselves (`:282`) and painted themselves (`:287–289`). A painted static child of a transparent fixed wrapper is
+  skipped.
+- **Evidence:** `mc4t` (the `mc3t` bar as a transparent fixed wrapper with a painted child) passes. `mc3t` is caught.
+- **Suggested fix:** also scan the painted descendants of fixed and sticky nodes, or set `pointer-events: auto` on
+  them for the hit-test and restore it after.
+
+### B8. nit: gaps in the focus-ring check
+
+- **File:line:** `e2e/support/geometry.ts`: `parseColor` at `:141–151`, the shadow ring at `:339–341`, the border
+  fallback at `:355–362` and the ratio gate at `:364`.
+- **What is wrong:**
+  - An outline colour that `parseColor` cannot read (`oklch()`, `color()`) leaves `bestRatio` at 0, and `:364`
+    passes it.
+  - Only the first colour in `box-shadow` is judged (`:339`).
+  - With a shadow ring and no outline, a resting border of at least 1 px at 3:1 or more also counts (`:355–362`). So a
+    control can pass with no visible change on focus.
+  - Nothing compares the focused style with the unfocused one.
+- **Evidence:** reading, and `mb0`. It is caught only because the alpha of the first shadow colour, 0.08, is under
+  the 0.1 cut-off at `:341`.
+- **Suggested fix:** fail on a colour it cannot read, parse every shadow colour, and require a change from the style
+  after `blur()`.
+
+### B9. nit: minor 8's unit test pins neither the 3:1 boundary nor the 8-digit path
+
+- **File:line:** `src/app/editor/toolbarItems.a11y.test.ts:58–108` (the presets at `:87–89`);
+  `src/app/editor/toolbarItems.ts:195–200`.
+- **What is wrong:** the test colours sit at 1.03–1.21:1 or 13.1–17.1:1 against the surfaces, and all are 6-digit.
+  The real presets are `#RRGGBBFF`.
+- **Evidence:** `u8-thr2`, `u8-thr12` and `u14-noslice` survive. The Reflow test's seeded `#RRGGBBFF` presets
+  (`e2e/q2-a11y-audit.spec.ts:955–1030`) probably catch `u14-noslice` (**unverified**).
+- **Suggested fix:** add presets at about 2.9:1 and 3.1:1 against each surface, and one `#RRGGBBFF` preset.
+
+### B10. nit: the A7 check does not assert that the region goes away
+
+- **File:line:** `e2e/q2-a11y-audit.spec.ts:240` (no region at rest), `:367` (one region with the canvas menu open)
+  and `:375` (after Escape, only the menu's count is checked).
+- **What is wrong:** nothing asserts that the "Additional options" region is removed after the menu closes or the
+  selection clears.
+- **Evidence:** my A7 probe shows the product is right: no region at rest, one while a menu is open, none after
+  Escape.
+- **Suggested fix:** assert `toHaveCount(0)` on the region after `:375` and after the selection is cleared.
+
+### B11. nit: details in the KI (d) test
+
+- **File:line:** `e2e/q2-a11y-audit.spec.ts:559`, `:585–592`, `:620`, `:639` and `:651–678`.
+- **What is wrong:**
+  - `closest('[class*="card"], section')` (`:585`) falls back to 0 and 320 when nothing matches. "Not clipped by the
+    card" then silently becomes "inside the viewport".
+  - The non-waiting `isVisible()` guards (`:559`, `:620`, `:639`) can skip checks without failing.
+  - The `else` branch (`:651–678`) is dead: in an instrumented copy, the embedded "Don't show again" button was
+    visible in all six runs (100, 150 and 200 %, light and dark).
+- **Suggested fix:** assert that the card exists, use `await expect(…).toBeVisible()`, and drop the `else` branch or
+  make it its own case.
+
+## Q2b items: status
+
+| Item | Status | Guard and notes |
+|---|---|---|
+| Issue 4 (2.4.7 focus visible) | done | `mb` and `mb0` caught; B8 |
+| Issue 5 (full 2.4.11 walks) | mostly done: readiness waits, a settle after each Tab, the centre and four inset corners, the pe:none scan, `requireCycle`, floors, caps of 45/30/20 steps, and light, dark and HC walks | not done: walks inside overlays and the dark sheet walk (B3); the floors at 507 pt (B1); B7. `mc3t` caught; `mc1t` and `mc2t` not rerun |
+| Issue 6 (coverage) | done except B2 and B5 | the 5-row coverage map; [ONB-1] opens Welcome through Settings → Help; the SafetyBanner and the gallery status and sync sweeps |
+| Minor 8 | done | one copy of the maths (`toolbarItems.ts:195–200`), with the same surfaces (`#FCFCFC`, `#202025`) and threshold; the DOM attributes are unchanged; `u8-swap` and `u8-nolight` caught; B9 |
+| Minor 9 | done | plain stylesheet markers; the audit is named as R3's proof (`Settings.a11y.test.tsx:5–8`) |
+| Nit 12 | done | `geometry.ts:83` |
+| Nit 14 | done; a colour that fails the strict check is never flagged and does not throw | `u14-noguard` caught; B9 |
+| Nit 18 | done | the ratios match |
+| A7 | done: `OverlayRegion` (`EditorScreen.tsx:34–57`) renders the region only while a `MutationObserver` on `childList` sees a child; the stepper group is now "Size" | `mA7` caught; B10 |
+| Issue 10 residual | done at 100 % for "Scroll (recommended)" | `mRes10` caught; B6 |
+| KI (d) | done for the three controls at 100, 150 and 200 %, in both themes; my no-coach shots confirm it | `mKId` caught; B4, B11 |
+| GalleryScreen label (`83199dc`) | done | `u1-a11y-and-shell.spec.ts:93–97`; `mGal` not rerun |
+
+## Fail-first proofs: mutation table (Q2b)
+
+| Copy | Mutation | Result |
+|---|---|---|
+| `mb` | the builder's: `.indicatorPill:focus-visible { outline: none !important; box-shadow: none !important; }` | caught: "step 5 `<BUTTON>` "1 of 2, page navigator": no visible focus ring (outline: none 3px, box-shadow: none)" |
+| `mb0` (mine) | `Pages.module.css:48–51`: the pill's `outline: 2px solid var(--focus-ring)` became `outline: none`, keeping its resting `--shadow-glass` | caught: "…box-shadow: rgba(0, 0, 0, 0.08) 0px 1px 3px 0px, rgb…", only because that first alpha is under 0.1 (B8) |
+| `mc3t` | the builder's: a fixed 288 × 50 bar at top 250, `#c00`, z-index 70, `pointer-events: none`, added to `index.html` | caught: "step 2 `<BUTTON>` "Gestures" obscured by fixed/sticky(pointer-events:none) DIV" |
+| `mc4t` (mine) | the same bar as a transparent fixed wrapper with a painted child | **passes** (B7) |
+| `mA7` | the builder's: `OverlayRegion` always renders the region | caught at `:240`: `toHaveCount(0)`, received 1 |
+| `mRes10` | the builder's: the 400 px `.segBtn` rule back to `white-space: nowrap`, on `webkit-slim` | caught: `segOverflow` received 10 |
+| `mKId` | the builder's: `Settings.module.css` and `installHint.module.css` at `58055a3`, on `webkit-slim` | caught: "Request protection (200% light) right <= 300 pt", received 312.03125 |
+| `u8-thr2` (mine) | `toolbarItems.ts`: the threshold `< 3` became `< 2` | passes (B9) |
+| `u8-thr12` (mine) | the threshold became `< 12` | passes (B9) |
+| `u8-swap` (mine) | the light and dark surfaces swapped | fails: "expected undefined to be true" |
+| `u8-nolight` (mine) | the `lowContrastLight` spread removed | fails |
+| `u14-noguard` (mine) | the `validRgbHex &&` guard removed | fails: "expected #RRGGBB or #RRGGBBAA, got not-hex" |
+| `u14-noslice` (mine) | `slice(0, 7)` removed | passes (B9) |
+| `u14-loosere` (mine) | a looser hex regex | passes; an equivalent mutant |
+
+The E2E rows ran on `chromium-landscape` unless noted. The unit rows ran `toolbarItems.a11y.test.ts`, which passes 2 of
+2 unmutated. My first `mc3t` and `mc4t` runs were invalid: a `sed` delimiter bug left them unmutated, so the table
+shows the reruns. I did not rerun the builder's `mc1t`, `mc2t` or `mGal`.
+
+## Screenshots (Q2b)
+
+- **The builder's six shots in `.shots/Q2b/`** (the Pencil pair at 16:54, the others at 17:12):
+  - `settings-sync-320-200-{light,dark}.png` are byte-identical to `install-coach-320-200-{light,dark}.png`, and
+    both pairs match my `settings-sync-320-200-{light,dark}-dontshowagain-head.png`.
+  - They show only the lower part of the coach. Its heading, intro and Close are cut off at the top, and the Settings
+    controls are behind it, so these shots do not show the KI (d) fix (B4).
+- **My 90 shots** (45 head/base pairs) in `.shots/Q2b-review/`, at 320 × 800 on `webkit-slim` unless the name gives
+  another width (those ran on `webkit-landscape` and `webkit-portrait`):
+  - `settings-sync-320-{100,150,200}-{light,dark}-{requestprotection,checkforupdates}-nocoach-*` (12 pairs), with
+    the coach dismissed through "Remind later":
+    - at head, each control sits inside the card (x 20–300), all five hit points land on it, and it is at least 44 pt
+      tall: 44, 46.3 and 93.6 pt at 100, 150 and 200 %;
+    - the buttons wrap below their labels and sit at the left at 100 and 150 %; at 200 % they are full-width
+      (x 37–283), two-line and centred;
+    - at base, at 200 %, both run past the card's right edge (to x 312 and 319.8), their right corners are clipped,
+      and "Check for update" is cut off.
+  - `settings-sync-320-*-{requestprotection,checkforupdates,dontshowagain}-*` with the coach up (12 pairs): the
+    coach covers the controls (B4).
+  - `coach-320-{100,150,200}-{light,dark}-*` (6 pairs): the coach runs off the top at 150 and 200 % (B4).
+  - `coach-{820,1180}-*` and `settings-sync-{820,1180}-*` (8 pairs, 820 × 1180 and 1180 × 820): head equals base.
+  - `settings-sync-{600,744}-200-light-*` (2 pairs): everything fits.
+  - `seg-320-*` (5 pairs): the segment overflow (B6).
+
+## Runs (Q2b)
+
+- **Ticket 123 (mine)**, slot 2, 17:29:45. Log:
+  `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/q2-a11y-20261209-172944.log`.
+  - The audit: 26 passed (3.6 min), 7 each on `chromium-landscape`, `webkit-landscape` and `webkit-portrait`, and 5 on
+    `webkit-slim`.
+  - `u1-a11y-and-shell`: 13 passed (36.4 s).
+  - Total: 39 of 39.
+- **Ticket 119 (the builder's)**, 17:14:05. Log: `…/ci-logs/q2-a11y-20261209-171405.log`. 65 passed (6.0 min), as the
+  note says.
+- **Direct runs of the audit:**
+
+  | Project | Head `1b64a66` | Base `58055a3` |
+  |---|---|---|
+  | `webkit-split` (507 × 1180) | 3 failed, 1 passed, twice (23.4 s, 22.6 s) (B1) | 4 passed (29.4 s) |
+  | `webkit-1024` | 4 passed (52.1 s) | not run |
+  | `webkit-pro13` | 4 passed (59.3 s) | not run |
+
+- **Checks run:**
+
+  | Check | Where | Result |
+  |---|---|---|
+  | Read the 16 changed files, the three briefs and the note's Q2b section | worktree | findings above |
+  | Mutants: 7 E2E; 7 unit plus a baseline | `/tmp` copies | table above |
+  | SegmentedControl probe: every group a 320 pt user can reach, at 100 and 200 % | `/tmp` copies of head and base, `webkit-slim` | B6 |
+  | KI (d) probes: with the coach up, and after "Remind later" | `/tmp` copies of head and base, `webkit-slim` | the fix holds; B4 |
+  | Width scope: Settings → Sync at 507, 600, 700, 744, 834 and 1024 pt at 100 and 200 %; the coach at 820 × 1180 and 1180 × 820 | `/tmp` copies of head and base | everything fits; head equals base |
+  | Instrumented audit copies: the Trash guard, the Settings loop and the KI (d) branches | `/tmp` copy | B2, B5, B11 |
+  | A7 probe: the region at rest, with the canvas menu and the selection More menu open, and after Escape | `/tmp` copy, `chromium-landscape` | correct; focus returns to Pen and to "More selection actions" |
+  | The coverage map: all 5 rows, their 25 spec files and the named audit cases | worktree | all exist; rows 1, 2, 4 and 5 overstate (B2, B5) |
+  | `git merge-tree --write-tree` at 18:13 against train-12 and four branches | worktree | all clean |
+
+## Seams and fences (Q2b)
+
+Checked with `git merge-tree --write-tree` at 18:13. Every merge is clean (rc 0).
+
+| Branch | Head | Files shared with Q2b |
+|---|---|---|
+| train-12 | `a5a7a12` | none |
+| `v1-visual` | `24d3b92` | `src/ui/primitives/Button.a11y.test.tsx` (minor 9's file); clean |
+| `ipad-hotfix-2` | `a4ee9c6` | none |
+| `d4d-handoff` | `f8297cd` | none |
+| `t12b-ui` | `884b44d` | none; it is an ancestor of the head |
+
+- **Fences:** `src/ui/strings`, `ia.md` and `e2e/d4d-geometry.spec.ts` are unchanged. HF2 shares no file with Q2b,
+  and V1 shares only `Button.a11y.test.tsx`.
+- **Product files:** each belongs to a listed item: `EditorScreen.tsx` and `SelectionMoreMenu.tsx` (A7);
+  `toolbarItems.ts`, `ToolbarCapsule.tsx` and `src/ui/toolbar/types.ts` (minor 8 and nit 14; the maths moved out of
+  the capsule); `Forms.module.css` (the residual); `Settings.module.css` and `installHint.module.css` (KI (d)); and
+  `GalleryScreen.tsx` (the label, disclosed in the note).
+- **The `@/ink` import** (`toolbarItems.ts:8`) is allowed:
+  - `docs/ARCHITECTURE.md:103` gives colour maths to `ink/**`;
+  - `src/app/editor/selection/barModel.ts:8` already imports from `@/ink`;
+  - ESLint's `nen/import-boundaries` rule (`eslint.config.js:125–128`) passes.
+
+## Outside Q2b
+
+Head equals base for each of these.
+
+- **`findTruncatedControls` at 200 %:**
+  - the Settings nav labels "General & appearance" and "Handwriting search" at 744–1024 pt;
+  - "Scroll (recommended)" and "Nothing" at 507 and 744 pt, and "Scroll (recommended)" at 834 pt;
+  - the toolbar position segments at 507–1024 pt.
+- **The font family picker** ("JetBrains Mono") overflows by 11 px at 320 pt and 200 %.
+- **The coach at 1180 × 820** sits fixed at the top right, over the Sync pane's "Library backup" card. So [SET-1]'s
+  Sync sweep at the wide sizes includes the coach, in axe and in geometry.
+- **The App updates card:** the "Check for updates" icon touches its label, and the card has an empty band at the
+  bottom.
+
+## Checked and fine (Q2b)
+
+- **The ring exceptions** are real rings: `Forms.module.css:250`, the high-contrast rules at `:397` and `:413`, and
+  `Library.module.css:311`.
+- **The hit-test** uses the centre and four corners inset up to 4 px, clamped to the viewport (`geometry.ts:224–233`),
+  and `settleTransitions` runs after each Tab (`:83`). No false hit-test failure on six projects.
+- **`requireCycle`** (`geometry.ts:416–419`) fails a walk that reaches `maxSteps` without a repeat, and no run
+  reached a cap. The floors are the problem, at 507 pt only (B1).
+- **Touch targets:** segments and the KI (d) buttons stay at least 44 pt tall; segments are equal in height, with
+  centred text.
+- **KI (d) beyond 320 pt** fits at 507–1024 pt, and the coach at 820 and 1180 pt is unchanged.
+- **A7:** Escape closes each menu and returns focus to Pen and to "More selection actions". No region is left behind.
+  No copy changed: `selection.size` is an existing key.
+- **[ONB-1]** (`:523–551`) opens Welcome through Settings → Help and sweeps it.
+- **Nit 14:** a colour that fails `/^#[0-9a-fA-F]{6}$/` after `slice(0, 7)` gets neither flag, adds no attribute, and
+  does not throw.
+- **The note's ticket 119 totals** match the log.
+
+## Unverified (Q2b)
+
+- The floors and the stack branch at 507 pt after B1's fix, and the Settings stop count at 507 pt.
+- Whether the Reflow test catches `u14-noslice` (B9).
+- The builder's `mc1t`, `mc2t` and `mGal`, which I did not rerun.
+- On a real iPad: how VoiceOver reads the "Size" group and the "Additional options" region, and the coach in Slide
+  Over with large text.
