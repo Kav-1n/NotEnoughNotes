@@ -315,6 +315,7 @@ export function PageNavigator({
     readonly index: number;
     readonly anchor: AnchorRect;
     readonly measuredHeight: number;
+    readonly portalTarget: HTMLElement | null;
   } | null>(null);
   const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
   const [bookmarkDraft, setBookmarkDraft] = useState('');
@@ -756,7 +757,13 @@ export function PageNavigator({
     index: number,
     ev: MouseEvent<HTMLButtonElement>,
   ): void => {
-    const rect = ev.currentTarget.getBoundingClientRect();
+    const triggerEl = ev.currentTarget;
+    const rect = triggerEl.getBoundingClientRect();
+    const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
+    const portalTarget =
+      dialogEl?.getAttribute('aria-modal') === 'true'
+        ? dialogEl
+        : triggerEl.closest<HTMLElement>('[role="region"], main, aside, nav, header, footer');
     setMenuState({
       page,
       index,
@@ -769,6 +776,7 @@ export function PageNavigator({
         height: rect.height,
       },
       measuredHeight: 360,
+      portalTarget,
     });
   };
 
@@ -1353,7 +1361,7 @@ export function PageNavigator({
               </div>
             );
           })(),
-          document.body,
+          menuState.portalTarget?.isConnected ? menuState.portalTarget : document.body,
         )}
     </>
   );

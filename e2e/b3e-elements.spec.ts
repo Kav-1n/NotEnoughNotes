@@ -745,6 +745,9 @@ test.describe('B3e — Elements (stickers)', () => {
     await invokeAction(page, 'selection.saveAsElement');
     await invokeAction(page, 'selection.saveAsElement');
     await expect.poll(() => getElementsCount(page)).toBe(2);
+    // The two "Saved ... to Elements" action toasts queue for >= 8 s each above the sheet; at 320 pt they cover the
+    // menu's last row, so let them clear before the hit tests (KI: action toast over the card menu at 320 pt).
+    await expect(page.getByTestId('nen-toast-pill')).toHaveCount(0, { timeout: 30_000 });
 
     const viewports = [
       { w: 320, h: 800, isSheet: true, snap: true },

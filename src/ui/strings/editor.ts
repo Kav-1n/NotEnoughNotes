@@ -821,4 +821,12 @@ export const editorStrings = {
   // src: docs/design/ia.md §8
   'hud.penTilt': 'tilt X {x}° · Y {y}°',
   // endregion Q1
+  // region C2
+  // endregion C2
+  // region C8
+  // endregion C8
+  // region C3
+  // endregion C3
+  // region C6
+  // endregion C6
 } as const;

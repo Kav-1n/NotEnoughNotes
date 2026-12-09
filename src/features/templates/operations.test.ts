@@ -213,6 +213,7 @@ async function setupHarness(options?: { readonly readOnly?: boolean }) {
       subscribe: () => () => undefined,
       registerPasteSource: () => () => undefined,
       registerTapHandler: () => () => undefined,
+      renderSelection: () => Promise.reject(new Error('no canvas')),
     },
     items,
     model: services.model,

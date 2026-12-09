@@ -258,8 +258,18 @@ function menuitem(name: string): HTMLElement {
   return screen.getByRole('menuitem', { name });
 }
 
+/**
+ * The Stepper group named `name`. Since Q2b (Q2 review A7) the More menu's control group takes the Size Stepper's
+ * name, so two groups answer to Size: take the innermost one.
+ */
 function stepper(name: string): HTMLElement {
-  return screen.getByRole('group', { name });
+  const groups = screen.getAllByRole('group', { name });
+  const inner = groups.filter((g) => !groups.some((other) => other !== g && g.contains(other)));
+  const [only, ...rest] = inner;
+  if (only === undefined || rest.length > 0) {
+    throw new Error(`expected one innermost ${name} group, found ${String(inner.length)}`);
+  }
+  return only;
 }
 
 function stepButton(group: HTMLElement, dir: 'up' | 'down'): HTMLElement {
@@ -707,13 +717,19 @@ describe('SelectionActionBar More menu (rulings 13, 14 and 17)', () => {
     expect(within(size).getByText(t('selection.sizeValue', { value: 120 }))).toBeTruthy();
   });
 
-  it('puts the Size Stepper in the menu’s control group under the ContextMenu default name (ruling 17)', () => {
+  it('puts the Size Stepper in the menu’s control group, which Q2b names Size (Q2 review A7, after ruling 17)', () => {
     registerActions();
     renderBar(createFakeEngine({ selection: inkSelection() }));
     const menu = openMore();
-    const controls = screen.getByRole('group', { name: t('a11y.menuControls') });
+    // Q2b: the control group takes the Stepper's name instead of repeating the "Additional options" region's name.
+    expect(screen.queryByRole('group', { name: t('a11y.menuControls') })).toBeNull();
+    const [controls, size, ...extra] = screen.getAllByRole('group', { name: t('selection.size') });
+    if (controls === undefined || size === undefined)
+      throw new Error('expected the Size control group');
+    expect(extra).toHaveLength(0);
     expect(menu.contains(controls)).toBe(false);
-    expect(within(controls).getByRole('group', { name: t('selection.size') })).toBeTruthy();
+    expect(controls.contains(size)).toBe(true);
+    expect(size).toBe(stepper(t('selection.size')));
     // B3s-fix2 ruling 1: the stroke width moved to the recolour row.
     expect(within(controls).queryByRole('group', { name: t('toolOptions.width') })).toBeNull();
   });

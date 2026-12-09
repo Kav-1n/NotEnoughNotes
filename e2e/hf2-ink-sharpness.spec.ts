@@ -111,6 +111,55 @@ async function selectTool(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitem', { name }).click();
 }
 
+interface GestureSnapshotView {
+  readonly seq: number;
+  readonly last: { readonly kind: string } | null;
+}
+
+async function gestureSnapshot(page: Page): Promise<GestureSnapshotView> {
+  return page.evaluate(() => {
+    const g = globalThis as unknown as {
+      __nen?: {
+        editor?: { snapshot(topic: 'gesture'): GestureSnapshotView };
+      };
+    };
+    return g.__nen?.editor?.snapshot('gesture') ?? { seq: 0, last: null };
+  });
+}
+
+async function disablePenSnap(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      __nen?: {
+        services?: {
+          services?: {
+            prefs?: { accessor?: { setGesture(key: string, value: unknown): void } };
+          };
+        };
+      };
+    };
+    g.__nen?.services?.services?.prefs?.accessor?.setGesture('snap.enabled', false);
+  });
+}
+
+async function disableHighlighterStraight(page: Page): Promise<void> {
+  await selectTool(page, 'Highlighter');
+  const btn = page.getByRole('button', { name: 'Highlighter', exact: true }).first();
+  if (await btn.isVisible().catch(() => false)) {
+    await btn.click();
+  } else {
+    await page.getByRole('button', { name: 'More options', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Highlighter' }).click();
+  }
+  const sw = page.getByRole('switch', { name: 'Hold to snap straight line' });
+  await expect(sw).toBeVisible();
+  if ((await sw.getAttribute('aria-checked')) === 'true') {
+    await sw.click();
+  }
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+}
+
 interface DecodedPng {
   readonly width: number;
   readonly height: number;
@@ -218,6 +267,7 @@ interface InkComparison {
   readonly unionInkPixels: number;
   readonly directMatchRatio: number;
   readonly edgeTolerantMatchRatio: number;
+  readonly moveToUpGapMs?: number;
 }
 
 /**
@@ -309,12 +359,15 @@ async function measureWetVsCommitted(
   samples: readonly TimedSample[],
   clip: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
   pointerId: number,
+  testInfo: TestInfo,
+  label: string,
 ): Promise<InkComparison> {
   const beforeCount = await strokeCount(page);
+  const gestureBefore = await gestureSnapshot(page);
   const stepMs = 8;
 
   // Dispatch pointerdown + timed pointermoves without pointerup so the stroke stays on canvas.wet.
-  const endStamp = await viewport.evaluate(
+  const { endStamp, lastMoveWallMs } = await viewport.evaluate(
     async (el, payload) => {
       const g = globalThis as unknown as {
         PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
@@ -356,7 +409,7 @@ async function measureWetVsCommitted(
         );
       };
       const first = payload.samples[0];
-      if (!first) return startedAt;
+      if (!first) return { endStamp: startedAt, lastMoveWallMs: g.performance.now() };
       send('pointerdown', first, startedAt);
       let lastAt = startedAt;
       for (let i = 1; i < payload.samples.length; i += 1) {
@@ -368,7 +421,7 @@ async function measureWetVsCommitted(
         lastAt = startedAt + i * payload.stepMs;
         send('pointermove', s, lastAt);
       }
-      return lastAt;
+      return { endStamp: lastAt, lastMoveWallMs: g.performance.now() };
     },
     { originX: box.x, originY: box.y, samples, pointerId, stepMs },
   );
@@ -378,12 +431,14 @@ async function measureWetVsCommitted(
 
   const last = samples[samples.length - 1];
   if (!last) throw new Error('Missing last sample');
-  await viewport.evaluate(
+  const pointerUpWallMs = await viewport.evaluate(
     (el, payload) => {
       const g = globalThis as unknown as {
         PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
+        performance: { now(): number };
       };
       const target = el as unknown as { dispatchEvent(ev: unknown): boolean };
+      const upNow = g.performance.now();
       const ev = new g.PointerEvent('pointerup', {
         bubbles: true,
         cancelable: true,
@@ -404,15 +459,31 @@ async function measureWetVsCommitted(
       });
       Object.defineProperty(ev, 'timeStamp', { value: payload.at, configurable: true });
       target.dispatchEvent(ev);
+      return upNow;
     },
     { clientX: box.x + last.x, clientY: box.y + last.y, pointerId, at: endStamp },
   );
 
+  const moveToUpGapMs = pointerUpWallMs - lastMoveWallMs;
+  testInfo.annotations.push({
+    type: 'hf2-move-to-up-ms',
+    description: `${label}: ${moveToUpGapMs.toFixed(1)} ms`,
+  });
+
   await expect.poll(() => strokeCount(page)).toBe(beforeCount + 1);
+  const gestureAfter = await gestureSnapshot(page);
+  expect(
+    gestureAfter.seq,
+    `draw-and-hold snap fired (${gestureAfter.last?.kind ?? 'unknown'}, gap=${moveToUpGapMs.toFixed(1)} ms)`,
+  ).toBe(gestureBefore.seq);
+
   await waitTwoFrames(page);
   const committedPng = await page.screenshot({ clip });
 
-  return compareWetAndCommittedInk(decodePng(wetPng), decodePng(committedPng));
+  return {
+    ...compareWetAndCommittedInk(decodePng(wetPng), decodePng(committedPng)),
+    moveToUpGapMs,
+  };
 }
 
 const STROKE_POINTS: readonly PenStrokePoint[] = [
@@ -435,6 +506,7 @@ test('[HF2] settled tiles map 1:1 to device pixels at fit width, non-grid zoom, 
   expect(dpr).toBe(2);
 
   const viewport = page.locator('.viewport');
+  await disablePenSnap(page);
   await drawPenStroke(page, viewport, STROKE_POINTS);
   await expect.poll(() => strokeCount(page)).toBe(1);
 
@@ -482,6 +554,7 @@ test('[HF2] settled tiles map 1:1 to device pixels at fit width, non-grid zoom, 
   expect(maxSnapPx).toBeGreaterThanOrEqual(0.3);
 
   // Wet vs committed ink-union check at this settled non-grid zoom (F4).
+  await disablePenSnap(page);
   const zoomSamples = buildCurveSamples(190, 380, 195);
   const zoomClip = {
     x: Math.floor(box.x + 215),
@@ -489,12 +562,21 @@ test('[HF2] settled tiles map 1:1 to device pixels at fit width, non-grid zoom, 
     width: 140,
     height: 48,
   };
-  const zoomCmp = await measureWetVsCommitted(page, viewport, box, zoomSamples, zoomClip, 79);
+  const zoomCmp = await measureWetVsCommitted(
+    page,
+    viewport,
+    box,
+    zoomSamples,
+    zoomClip,
+    79,
+    testInfo,
+    'non-grid-pen',
+  );
   expect(zoomCmp.unionInkPixels).toBeGreaterThan(400);
   expect(
     zoomCmp.edgeTolerantMatchRatio,
     `Non-grid zoom wet-vs-committed ink match: ${(zoomCmp.edgeTolerantMatchRatio * 100).toFixed(2)}% ` +
-      `over ${String(zoomCmp.unionInkPixels)} ink pixels`,
+      `over ${String(zoomCmp.unionInkPixels)} ink pixels (gap=${(zoomCmp.moveToUpGapMs ?? 0).toFixed(1)} ms)`,
   ).toBeGreaterThanOrEqual(0.95);
 
   // 3. Scroll by a fractional amount (two-finger pan avoids the post-pen single-finger palm window).
@@ -530,6 +612,7 @@ test('[HF2] wet stroke before pointerup matches committed tile stroke on light p
   if (!box) throw new Error('Missing .viewport');
 
   // 1. Pen stroke (14 timed samples; clip excludes start and end caps).
+  await disablePenSnap(page);
   const penSamples = buildCurveSamples(190, 260, 195);
   const penClip = {
     x: Math.floor(box.x + 215),
@@ -537,16 +620,25 @@ test('[HF2] wet stroke before pointerup matches committed tile stroke on light p
     width: 140,
     height: 48,
   };
-  const penCmp = await measureWetVsCommitted(page, viewport, box, penSamples, penClip, 77);
+  const penCmp = await measureWetVsCommitted(
+    page,
+    viewport,
+    box,
+    penSamples,
+    penClip,
+    77,
+    testInfo,
+    'fit-pen',
+  );
   expect(penCmp.unionInkPixels).toBeGreaterThan(400);
   expect(
     penCmp.edgeTolerantMatchRatio,
     `Pen wet-vs-committed ink match: ${(penCmp.edgeTolerantMatchRatio * 100).toFixed(2)}% ` +
-      `over ${String(penCmp.unionInkPixels)} ink pixels`,
+      `over ${String(penCmp.unionInkPixels)} ink pixels (gap=${(penCmp.moveToUpGapMs ?? 0).toFixed(1)} ms)`,
   ).toBeGreaterThanOrEqual(0.95);
 
   // 2. Highlighter stroke on light paper (14 timed samples; clip excludes start and end caps).
-  await selectTool(page, 'Highlighter');
+  await disableHighlighterStraight(page);
   const hiSamples = buildCurveSamples(190, 360, 195);
   const hiClip = {
     x: Math.floor(box.x + 215),
@@ -554,11 +646,20 @@ test('[HF2] wet stroke before pointerup matches committed tile stroke on light p
     width: 140,
     height: 56,
   };
-  const hiCmp = await measureWetVsCommitted(page, viewport, box, hiSamples, hiClip, 78);
+  const hiCmp = await measureWetVsCommitted(
+    page,
+    viewport,
+    box,
+    hiSamples,
+    hiClip,
+    78,
+    testInfo,
+    'fit-highlighter',
+  );
   expect(hiCmp.unionInkPixels).toBeGreaterThan(800);
   expect(
     hiCmp.edgeTolerantMatchRatio,
     `Highlighter wet-vs-committed ink match: ${(hiCmp.edgeTolerantMatchRatio * 100).toFixed(2)}% ` +
-      `over ${String(hiCmp.unionInkPixels)} ink pixels`,
+      `over ${String(hiCmp.unionInkPixels)} ink pixels (gap=${(hiCmp.moveToUpGapMs ?? 0).toFixed(1)} ms)`,
   ).toBeGreaterThanOrEqual(0.95);
 });
