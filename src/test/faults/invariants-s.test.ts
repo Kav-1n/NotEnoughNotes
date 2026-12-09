@@ -4,10 +4,12 @@ import { installUnhandledRejectionGuard } from '@/test/data';
 import { simScriptArb } from '@/test/sync/arbitraries';
 import {
   addImage,
+  addPage,
   addStroke,
   createNotebook,
   createSimHarness,
   readStrokes,
+  type SimHarness,
   strokeBytes,
 } from '@/test/sync/devices';
 import {
@@ -17,7 +19,8 @@ import {
   rewriteProblems,
 } from '@/test/sync/oracle';
 import { runScript, type ScriptModel } from '@/test/sync/script';
-import type { SimDevice } from '@/sync/testing/simulator';
+import { metaGet } from '@/sync/engine/records';
+import type { SimDevice, Simulator } from '@/sync/testing/simulator';
 import type { FakeFault } from '@/sync/testing/fakeDrive';
 import {
   assertFaultProperty,
@@ -71,6 +74,28 @@ async function timeCommits(
     latenciesMs.push(performance.now() - t0);
   }
   return latenciesMs;
+}
+
+/** The device's stored `sync.pageToken` (the change-feed position its next pull starts from). */
+function pageToken(sim: Simulator, device: SimDevice): Promise<unknown> {
+  return sim.drain(
+    device.services().store.tx(['meta'], 'readonly', (t) => metaGet(t, 'sync.pageToken')),
+    'read page token',
+  );
+}
+
+/** The remote file ids the device recorded as applied to `docId`, in stored order. */
+async function appliedFiles(sim: Simulator, device: SimDevice, docId: string): Promise<string[]> {
+  const record = await sim.drain(
+    device.services().store.tx(['sync'], 'readonly', (t) => t.objectStore('sync').get(docId)),
+    'read sync record',
+  );
+  return [...(record?.applied ?? [])];
+}
+
+/** The Drive file id a `files/{id}` request names. */
+function fileIdOf(request: Request): string {
+  return decodeURIComponent(new URL(request.url).pathname.split('/').at(-1) ?? '');
 }
 
 /**
@@ -243,30 +268,97 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
     }
   }, 20_000);
 
-  it('S4: crash during pull:apply / pull:token does not advance pageToken and retries idempotently', async () => {
-    const { sim } = await createSimHarness({
+  it('S4: a crash right after a pulled file applies, then a failed apply transaction, leave the page token unchanged; the retry applies every file once and advances it', async () => {
+    // Armed by the test: at b's next download of one of a's new files, fail b's next `ops+sync` readwrite
+    // transaction (the apply of that file; DocStore commits a remote file and its `applied` mark in it) with a
+    // non-transient ConstraintError, and take b offline so no automatic retry can run before the token is read.
+    const media = { arm: false, fired: false, fresh: new Set<string>() };
+    const harnessRef: { current: SimHarness | null } = { current: null };
+    const harness = await createSimHarness({
       devices: 2,
       seed: 1004,
       prefix: 'q3-s4',
+      beforeFetch: (request, index) => {
+        if (index === 1 && media.arm && media.fresh.has(fileIdOf(request))) {
+          media.arm = false;
+          media.fired = true;
+          harnessRef.current
+            ?.faultyIdb(1)
+            .failNextTxOn(['ops', 'sync'], 'readwrite', 'ConstraintError', 1);
+          harnessRef.current?.sim.device(1).online.setOnline(false);
+        }
+        return Promise.resolve();
+      },
     });
+    harnessRef.current = harness;
+    const { sim } = harness;
     try {
       await sim.settle();
       const [a, b] = [sim.device(0), sim.device(1)];
-      const { pageId } = await createNotebook(a, 'S4 Pull Crash');
-      await addStroke(a, pageId, 's4-1');
-      await sim.sync(0);
-
-      // Arm crash on b right at `pull:token`.
-      b.crashAt('pull:token', 1);
-      await sim.sync(1).catch(() => undefined);
+      const { notebookId, pageId } = await createNotebook(a, 'S4 Pull Faults');
       await sim.converge();
+      const tokenBefore = await pageToken(sim, b);
+      expect(tokenBefore).toEqual(expect.any(String));
 
+      // a writes a new page and a stroke on each page while b is offline; b then pulls them in one pass.
+      b.online.setOnline(false);
+      const known = new Set(sim.drive.files(sim.account.sub).map((file) => file.id));
+      const secondPageId = await addPage(a, notebookId);
+      await addStroke(a, pageId, 's4-1');
+      await addStroke(a, secondPageId, 's4-2');
+      await sim.sync(0);
+      const fresh = sim.drive
+        .files(sim.account.sub)
+        .filter(
+          (file) => !known.has(file.id) && ['log', 'snap'].includes(file.appProperties.k ?? ''),
+        );
+      expect(fresh.length).toBeGreaterThanOrEqual(3);
+      media.fresh = new Set(fresh.map((file) => file.id));
+      const stepsBefore = b.steps.length;
+
+      // 1. Crash right after the first pulled file's ops write commits, before the pass writes the token.
+      b.crashAt('pull:applied', 1);
+      b.online.setOnline(true);
+      await sim.sync(1);
+      await sim.settle();
+      b.disarm();
+      expect(b.crashes).toEqual(['pull:applied']);
+      b.online.setOnline(false);
+      await b.restart();
+      await sim.settle();
+      expect(await pageToken(sim, b)).toEqual(tokenBefore);
+
+      // 2. The next pass skips the applied file; the apply transaction of the next one fails, so the pass stops.
+      media.arm = true;
+      b.online.setOnline(true);
+      await sim.sync(1);
+      await sim.settle();
+      expect(media.fired).toBe(true);
+      expect(harness.faultyIdb(1).pendingTxFaultCount()).toBe(0);
+      expect(await pageToken(sim, b)).toEqual(tokenBefore);
+
+      // 3. A clean pass applies each remaining file once and advances the token.
+      b.online.setOnline(true);
+      await sim.sync(1);
+      await sim.settle();
+      expect(await pageToken(sim, b)).not.toEqual(tokenBefore);
       expect(await readStrokes(b, pageId)).toEqual(new Map([['s4-1', strokeBytes('s4-1')]]));
+      expect(await readStrokes(b, secondPageId)).toEqual(new Map([['s4-2', strokeBytes('s4-2')]]));
+      // Exactly once: each new file is in its doc's `applied` list once, and b reached `pull:applied` once per file.
+      for (const file of fresh) {
+        const applied = await appliedFiles(sim, b, file.appProperties.doc ?? '');
+        expect(applied.filter((id) => id === file.id)).toHaveLength(1);
+      }
+      expect(b.steps.slice(stepsBefore).filter((step) => step === 'pull:applied')).toHaveLength(
+        fresh.length,
+      );
+
+      await sim.converge();
       expect(await convergenceProblems(sim)).toEqual([]);
     } finally {
       await sim.dispose();
     }
-  }, 20_000);
+  }, 30_000);
 
   it(
     'S5: fast-check truncated/bit-flipped downloads quarantine after retries without mutating live docs',
