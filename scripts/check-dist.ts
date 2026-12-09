@@ -216,6 +216,10 @@ const BIND_POLYFILL_RE = /^Function\s*\(\s*['"`]binder['"`]/;
 const PDF_CHUNK_RE = /^assets\/[^/]*pdf[^/]*\.m?js$/i;
 const PDFJS_WORKER_RE = /^assets\/pdf\.worker[^/]*\.m?js$/;
 const EXPORT_WORKER_RE = /^assets\/export-[\w-]+\.m?js$/;
+/** A built `new Worker(new URL('…/export-<hash>.js', …))`, any quotes; group 1 is the chunk's file name. */
+const EXPORT_WORKER_URL_RE =
+  /new Worker\(\s*new URL\(\s*['"`](?:[^'"`]*\/)?(export-[\w-]+\.m?js)['"`]/g;
+const JS_CHUNK_RE = /^assets\/[^/]+\.m?js$/;
 const FONT_CHUNK_RE =
   /^assets\/(?:inter|jetbrains-mono|newsreader|patrick-hand)-latin-\d{3}-(?:normal|italic)-[\w-]+\.js$/;
 /** The export's inline font chunks: Inter, JetBrains Mono and Newsreader in four cuts, Patrick Hand in one. */
@@ -262,15 +266,33 @@ export function auditStringEval(
   read: (relPath: string) => string,
 ): string[] {
   const errors: string[] = [];
+  const sources = new Map<string, string>();
+  const source = (relPath: string): string => {
+    let text = sources.get(relPath);
+    if (text === undefined) {
+      text = read(relPath);
+      sources.set(relPath, text);
+    }
+    return text;
+  };
   const pdf = allFiles.filter((f) => PDF_CHUNK_RE.test(f));
-  const exportWorker = allFiles.filter((f) => EXPORT_WORKER_RE.test(f));
+  // The export worker is the `export-*` chunk that a chunk starts with `new Worker(new URL(…))`. A name match alone
+  // is not enough: `src/features/export/index.ts` (the lazy .nen backup loaders) builds to an `export-*` chunk too.
+  const workerUrls = new Set(
+    allFiles
+      .filter((f) => JS_CHUNK_RE.test(f))
+      .flatMap((f) =>
+        [...source(f).matchAll(EXPORT_WORKER_URL_RE)].map((m) => `assets/${m[1] ?? ''}`),
+      ),
+  );
+  const exportWorker = allFiles.filter((f) => EXPORT_WORKER_RE.test(f) && workerUrls.has(f));
   const fonts = allFiles.filter((f) => FONT_CHUNK_RE.test(f));
   if (!pdf.some((f) => PDFJS_WORKER_RE.test(f))) {
     errors.push('Missing the pdf.js worker chunk "assets/pdf.worker*.js" in dist/ (B7, [PDF-1]).');
   }
   if (exportWorker.length !== 1) {
     errors.push(
-      `Expected 1 export worker chunk "assets/export-*.js" in dist/, found ${String(exportWorker.length)} (B7).`,
+      `Expected 1 export worker chunk in dist/ (an "assets/export-*.js" that a chunk starts with new Worker(new URL(…))), found ${String(exportWorker.length)} (B7).`,
     );
   }
   if (fonts.length !== EXPORT_FONT_CHUNKS) {
@@ -280,11 +302,11 @@ export function auditStringEval(
   }
   let pdfjsMain = false;
   for (const relPath of [...pdf, ...exportWorker, ...fonts]) {
-    const source = read(relPath);
-    if (!PDFJS_WORKER_RE.test(relPath) && source.includes('GlobalWorkerOptions.workerSrc')) {
+    const text = source(relPath);
+    if (!PDFJS_WORKER_RE.test(relPath) && text.includes('GlobalWorkerOptions.workerSrc')) {
       pdfjsMain = true;
     }
-    for (const site of unguardedStringEval(source)) {
+    for (const site of unguardedStringEval(text)) {
       errors.push(
         `${relPath}: evaluates a string (eval or Function), which the header CSP blocks (B7, [PDF-1]): …${site}…`,
       );

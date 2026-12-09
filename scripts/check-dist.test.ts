@@ -29,8 +29,15 @@ const B7_FONT_CHUNKS = [
 const B7_PDFJS_MAIN = 'pdf-abc.js';
 const B7_PDFJS_WORKER = 'pdf.worker.min-abc.js';
 const B7_EXPORT_WORKER = 'export-abc.js';
+/** The chunk that starts the export worker, as Vite builds `new Worker(new URL('./worker.ts', import.meta.url))`. */
+const B7_WORKER_HOST = 'app-abc.js';
+const b7StartWorker = (name: string): string =>
+  `const w=new Worker(new URL(\`/assets/${name}\`,\`\`+import.meta.url),{type:\`module\`});`;
 
-/** The chunks the B7 string-eval audit expects: pdf.js main and worker, the export worker and 13 font chunks. */
+/**
+ * The chunks the B7 string-eval audit expects: pdf.js main and worker, the export worker (and the chunk that starts
+ * it) and 13 font chunks.
+ */
 function writeB7Chunks(dir: string): void {
   const assets = path.join(dir, 'assets');
   const write = (name: string, text: string): void => {
@@ -38,6 +45,7 @@ function writeB7Chunks(dir: string): void {
   };
   write(B7_PDFJS_MAIN, 'throw new Error(\'No "GlobalWorkerOptions.workerSrc" specified.\');');
   write(B7_PDFJS_WORKER, 'self.onmessage = () => {};');
+  write(B7_WORKER_HOST, b7StartWorker(B7_EXPORT_WORKER));
   write(
     B7_EXPORT_WORKER,
     "var bind = Function.prototype.bind || function () { return Function('binder', 'return 1'); };",
@@ -278,6 +286,29 @@ describe('scripts/check-dist.ts', () => {
       expect.stringContaining(`Expected ${String(EXPORT_FONT_CHUNKS)} inline font chunks`),
     ]);
     expect(auditStringEval(['assets/index-abc.js'], () => '')).toHaveLength(4);
+  });
+
+  it('finds the export worker by the `new Worker(new URL(…))` that starts it, not by its name alone (B7)', () => {
+    const assets = (dir: string): string => path.join(dir, 'assets');
+    // Train 9's src/features/export/index.ts (the .nen backup loaders) builds to a second `export-*` chunk.
+    const dir = createCompliantFixtureDist();
+    fs.writeFileSync(path.join(assets(dir), 'export-def.js'), 'export const a = 1;', 'utf-8');
+    expect(auditDistDirectory(dir).errors).toEqual([]);
+    // Nothing starts a worker from an `export-*` chunk: the worker would pass unscanned.
+    fs.rmSync(path.join(assets(dir), B7_WORKER_HOST));
+    expect(auditDistDirectory(dir).errors).toEqual([
+      expect.stringContaining('Expected 1 export worker chunk'),
+    ]);
+    // Two export workers: the audit cannot tell which one the PDF export uses.
+    fs.writeFileSync(
+      path.join(assets(dir), B7_WORKER_HOST),
+      b7StartWorker(B7_EXPORT_WORKER) + b7StartWorker('export-def.js'),
+      'utf-8',
+    );
+    expect(auditDistDirectory(dir).errors).toEqual([
+      expect.stringContaining('Expected 1 export worker chunk in dist/ (an "assets/export-*.js"'),
+    ]);
+    expect(auditDistDirectory(dir).errors[0]).toContain('found 2 (B7)');
   });
 
   it('fails when dist/ does not exist, with the command to build it (B7: no silent skip)', () => {
