@@ -134,3 +134,58 @@ With **Draw & hold shape snap** and the highlighter's **Straight** option both t
 - 6 mutations (`/tmp/hf3-rev-head`): 6/6 caught.
 - 7 E2E specs on `chromium-landscape`, `webkit-landscape`, `webkit-portrait` (port 5948, `nice -n 10`, `--workers=2`): 90/90 passed.
 - `git merge-tree --write-tree HEAD refs/heads/Kav-1n/{train-12,ipad-hotfix-4a,ipad-hotfix-4b}`: all clean.
+
+---
+
+## Copy round re-check (2026-12-09)
+
+Commit reviewed: `3226153` on `Kav-1n/ipad-hotfix-3` (`git diff 59794dc 3226153`), port 5948.
+
+### VERDICT: PASS
+
+**Counts:** 0 blockers, 0 majors, 1 minor, 1 nit.
+
+### Findings
+
+- **C1 [minor]** `docs/design/ia.md:259`: The added amendment blockquote (`> Amended 2026-12-09 (HF3): ...`) is
+  293 characters on a single unwrapped line, exceeding the 120-character doc line limit (the blockquote immediately
+  above it on lines 255–257 is wrapped to ≤ 120 chars). Concrete fix: wrap `docs/design/ia.md:259` across 3 lines
+  of ≤ 120 chars each. *(The markdown table row at `ia.md:607` is 168 chars because table cells cannot wrap;
+  `docs/design/screens/10-onboarding.md:24` is 124 chars, down from 126 chars before the edit.)*
+- **C2 [nit]** `.shots/HF3/copy-ex4-*`: The builder's shots covered light theme only (no dark-theme card shots).
+  Verified dark theme independently with real-size WebKit captures at 1180×820, 820×1180, and 320×800 — all render
+  cleanly with no overlap, clipping, or new scroll.
+
+### Checks (1–6)
+
+1. **Approved & frozen strings:** `src/ui/strings/en.ts:261-263` carries the exact owner-approved Exercise 4 title
+   (`"Draw a big circle and pause briefly"`) and hint (`"Hold your tip still for half a second to snap clean lines,
+   rectangles, and circles drawn bigger than your writing — or use the Shapes tool."`), em dash and spaces intact.
+   `src/app/onboarding/strings.ts:28-31` (`onboarding.seedV1Ex4Title`, `onboarding.seedV1Ex4Hint`) matches the v1
+   wording byte-for-byte, em dash and spaces intact.
+2. **Seed isolation:** `src/app/onboarding/welcomeContent.ts:372` reads only `tOnboarding('onboarding.seedV1Ex4Title')`
+   and `tOnboarding('onboarding.seedV1Ex4Hint')`. Grep across `src/app/onboarding/` confirms no other seed code reads
+   `ex4Title` or `ex4Hint` (only `WelcomeOverlay.tsx:63-64` for the card, plus tests).
+3. **Golden SHA-256 & mutant:** `EXPECTED_WELCOME_SEED_SHA256` (`5cb56f5c...060ad44`) in
+   `src/app/onboarding/welcomeSeed.test.ts` is unchanged and passes (10/10). Mutated `welcomeContent.ts` in
+   `/tmp/hf3-copy-mut` to point back at `t('onboarding.ex4Title')`: **CAUGHT** — `welcomeSeed.test.ts` failed with 2
+   failures (golden SHA-256 mismatch `e5f85571...` vs `5cb56f5c...`, plus the new ADR-0003 §1 wording assertion).
+4. **Card layout (light & dark):** Inspected builder's light-theme WebKit shots in `.shots/HF3/copy-ex4-compare-*`
+   (`1180x820`, `820x1180`, `320x800`, `320x800-ex4row`, `note-page2-1180x820-ex4`) and captured independent real-size
+   WebKit dark-theme shots at `1180x820`, `820x1180`, and `320x800` (`/tmp/hf3-copy-dark-shots`, deleted after review).
+   In all 6 viewport/theme combinations, Exercise 4 shows the approved title and hint with no overlap, clipping, or new
+   scroll; Welcome page 2 is pixel-identical before and after.
+5. **Parity & docs:** `src/ui/strings/strings.test.ts` passes (7/7), confirming `docs/design/ia.md:606-607` matches
+   `en.ts` verbatim. `docs/design/screens/10-onboarding.md:24` matches (`"Draw a big circle and pause briefly..."`).
+   See C1 for the unwrapped amendment line at `docs/design/ia.md:259`.
+6. **Merges (`git merge-tree --write-tree`):**
+   - `refs/heads/Kav-1n/ipad-hotfix-4b` (`3edf40c`): **clean merge** (`72f416e0`).
+   - `refs/heads/Kav-1n/ipad-hotfix-4a` (`68f6943`): **clean merge** (`dd4a5fa7`).
+   - `refs/heads/Kav-1n/ipad-hotfix-6` (`68f6943`): **clean merge** (`dd4a5fa7`).
+
+### Direct runs
+
+- `npx vitest run --maxWorkers=2 src/app/onboarding/welcomeSeed.test.ts src/app/onboarding/WelcomeOverlay.test.tsx src/ui/strings/strings.test.ts`: 3 files, **22/22 passed** (3.20 s).
+- Mutant in `/tmp/hf3-copy-mut` (`welcomeContent.ts` → `t('onboarding.ex4Title')`): **CAUGHT** (2/10 failed in `welcomeSeed.test.ts`).
+- `npm run build:e2e` (3.33 s), then `E2E_PORT=5948 nice -n 10 dbus-run-session -- npx playwright test e2e/b13/onboarding.spec.ts --project=webkit-landscape --workers=2 --reporter=list`: **5/5 passed** (29.6 s).
+- Independent dark-theme WebKit shot spec (`/tmp/hf3-copy-mut/e2e/review-copy-dark.spec.ts`, `webkit-landscape`, port 5948): **1/1 passed** (9.9 s).
