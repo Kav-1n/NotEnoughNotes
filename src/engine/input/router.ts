@@ -1008,6 +1008,11 @@ export function createRouter(options: RouterOptions): Router {
 
   /** Pointer ids whose down landed in the focused editable (T4): never claimed, captured or prevented. */
   const editableIds = new Set<number>();
+  /**
+   * Active single-touch downs inside a focused editable, updated with each move's latest position so a second
+   * finger can promote them into a 2-finger gesture without a jump (ADR-0006 §3; HF4c rank 4).
+   */
+  const editableTouches = new Map<number, RawPointerEvent>();
 
   function listen<K extends keyof HTMLElementEventMap>(
     type: K,
@@ -1043,12 +1048,27 @@ export function createRouter(options: RouterOptions): Router {
   listen('pointerdown', (e) => {
     // A new down ends any earlier use of this id: an editable down whose up landed elsewhere must not mask it.
     editableIds.delete(e.pointerId);
+    editableTouches.delete(e.pointerId);
     const type = asPointerType(e.pointerType);
     if (type === null || !host.isCanvasTarget(e.target)) return;
-    const editable = (type !== 'touch' || touchCount() === 0) && inFocusedEditable(e.target);
+    const editable =
+      (type !== 'touch' || (touchCount() === 0 && editableTouches.size === 0)) &&
+      inFocusedEditable(e.target);
     if (editable) {
       editableIds.add(e.pointerId);
+      if (type === 'touch') {
+        const down = normalizePointerEvent(e, 'down', host.caps, host.config());
+        if (down !== null) editableTouches.set(e.pointerId, down);
+      }
       return;
+    }
+    if (type === 'touch' && editableTouches.size > 0) {
+      for (const [id, latest] of [...editableTouches]) {
+        editableTouches.delete(id);
+        editableIds.delete(id);
+        host.tap?.(latest);
+        handle(latest, false);
+      }
     }
     const raw = normalizePointerEvent(e, 'down', host.caps, host.config());
     if (raw === null) return;
@@ -1074,7 +1094,21 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   listen('pointermove', (e) => {
-    if (editableIds.has(e.pointerId)) return;
+    if (editableIds.has(e.pointerId)) {
+      const prev = editableTouches.get(e.pointerId);
+      if (prev !== undefined) {
+        editableTouches.set(e.pointerId, {
+          ...prev,
+          x: e.clientX,
+          y: e.clientY,
+          t: e.timeStamp,
+          width: e.width,
+          height: e.height,
+          pressure: e.pressure,
+        });
+      }
+      return;
+    }
     const start = performance.now();
     const c = contacts.get(e.pointerId);
     const kind: RawPointerKind = c === undefined ? 'hover' : 'move';
@@ -1086,6 +1120,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointerup', (e) => {
+    editableTouches.delete(e.pointerId);
     if (editableIds.delete(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'up', host.caps, host.config());
     if (raw === null) return;
@@ -1094,6 +1129,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointercancel', (e) => {
+    editableTouches.delete(e.pointerId);
     if (editableIds.delete(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'cancel', host.caps, host.config());
     if (raw === null) return;
@@ -1392,6 +1428,7 @@ export function createRouter(options: RouterOptions): Router {
     const t = host.now();
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
     editableIds.clear();
+    editableTouches.clear();
     // region B12 (the shield forgets contacts that ended without their events)
     palm?.reset?.();
     // endregion B12
