@@ -245,3 +245,83 @@ Every mutation was applied to one clean tracked file at a time, tested, and imme
   - `src/features/pdf`: `pdf/` **92.5% lines / 85.13% branches**, `pdf/ui/` **57.44% lines / 42.1% branches** (`PdfHostUi.tsx` and `exportRaster.ts` are E2E-only) — combined well above 75% / 65%.
   - `src/features/export` (excluding B2w's `export/nen/`): `export/` **96.5% lines / 91.82% branches**, `export/pdf/` **95.14% lines / 78.22% branches**, `export/ui/` **100% lines / 89.23% branches** — well above 75% / 65%.
 - **Unverified (no real iPad / Mac):** Real-iPad first paint and 20-page export times (Q1), real Safari memory with 500 PDF pages (Q1), iPad Share to Files / AirDrop and WebKit Save landing (H1), Apple Preview blend-mode rendering (H1), VoiceOver announcements on iPadOS.
+
+
+---
+
+## Re-check 1
+
+**VERDICT: PASS** (0 blockers, 0 majors, 0 new minors, 0 new nits)
+
+- **Reviewed range:** `1f316fa..9e939df` on `Kav-1n/b7-pdf` (fix round 1 code head `c42b656`, note `9e939df`, plus `Kav-1n/b7-int` up to `82e617b` and `Kav1n/train-9-stage` at `c8ac422`), 2026-12-09 UTC.
+- **Scope & protected paths:** `git diff --stat c8ac422 9e939df -- src/storage src/sync` is **empty**. Edits outside B7's feature folders stay strictly within allowed regions/files: `src/app/compose.ts` (region B7), `src/app/services/device/keys.ts` (region B7), `src/app/services/device/device.test.ts` (exact 3 lines for `B7` / `pdf.pendingImports`), `src/test/services.ts` (B7 regions only), `scripts/check-dist.ts` + `scripts/check-dist.test.ts`, `src/ui/strings/editor.ts` (+2 B7 keys: `state.pdfImportInterrupted`, `state.pdfImportsInterrupted`), `e2e/b7-pdf.spec.ts`, `e2e/support/pdf.ts`, `src/features/README.md`, `docs/notes/B7.md`, and `docs/notes/B7-int.md`.
+- **`docs/notes/B7-int.md` in `9e939df`:** **Yes** (`22,948 B`, present at `docs/notes/B7-int.md`).
+- **Composition vs `Kav1n/train-9-stage`:** `git merge-tree --write-tree --name-only Kav1n/train-9-stage 9e939df` reports **0 conflicts**.
+- **Merge resolutions (`git show --remerge-diff`):** `09ac8d1` and `2e1aadb` merged cleanly with 0 conflicts; `8f06e43` kept both sides' rows in `src/features/README.md`; `30e314c` resolved `src/features/pdf/csp.test.ts` keeping `it.skipIf` while `224282b` carried `16f29b5`'s Worker-URL detection into `scripts/check-dist.ts` with nothing dropped.
+- **String keys added by fix round 1:** **2 keys** (`state.pdfImportInterrupted`, `state.pdfImportsInterrupted`), bringing B7's total in `editor.ts` to 32. Full `npm run typecheck` across all 4 tsconfigs passes with 0 errors (no TS2590).
+
+### Findings 1–6 and R9 disposition
+
+| # | Item | Status | Test(s) covering it | Pre-fix failure confirmed |
+|---|---|---|---|---|
+| 1 | Major #1: orphan `nb:` doc / pinned blob / B11 relink | **Fixed** (`a1b1be0`, `84c3d05`, `0f192e3`, `1183a69`, `df42ebd`) | `pdf/import.test.ts`, `pdf/pendingImports.test.ts` (34 tests), `pdf/importFaults.test.ts` (3 Q3-style 2-device FakeDrive cases), `src/app/compose.b7.pendingImports.test.ts` (real `deleteFromTrash`), `e2e/b7-pdf.spec.ts` reload row | **Yes** (`import.ts` at `09ac8d1` fails `import.test.ts`; all 6 mutations M1–M6 killed) |
+| 2 | Minor #2: `csp.test.ts` silent pass without `dist/` | **Fixed** (`63b423a`, `224282b`) | `scripts/check-dist.test.ts` (`auditStringEval`, Worker-URL detection), `pdf/csp.test.ts` (`it.skipIf`), `scripts/ci.ts:55` runs `check:dist` after `build` | **Yes** (`check-dist.ts` at `09ac8d1` fails `check-dist.test.ts`; moving `dist/` aside makes `npm run check:dist` exit 1 and `csp.test.ts` skip the row) |
+| 3 | Minor #3: separate 96 MB PDF raster pool | **No code by ruling** | Documented in `KNOWN_ISSUES` lines (`docs/notes/B7.md`) | N/A |
+| 4 | Minor #4: `PDF-2` stroke size budget (2.98×) | **No code by ruling** (Kavin decision 1A, 2026-12-09) | Documented in `KNOWN_ISSUES` lines with post-R9 20-page size (`4,740.1 KiB`) | N/A |
+| 5 | Nit #5: `insertContext` `created` counter | **Fixed** (`a1b1be0`) | `pdf/import.test.ts` (`created: 1`) | **Yes** (review's unclosed-group mutant M7 now fails `import.test.ts`) |
+| 6 | Nit #6: header-CSP row 1 worker routing | **Fixed** (`63b423a`) | `e2e/b7-pdf.spec.ts` asserts both `pdf.worker` and `export-*.js` | **Yes** (test-only assertion; both workers confirmed in `routed` on Chromium & WebKit) |
+| R9 | Pencil `bodyOnly` default (Kavin decision 2A) | **Fixed** (`645adbb`) | `export/pdf/build.test.ts` (default `bodyOnly` + `pencilGrain: true` option kept, no UI/strings), `pdfExport.bench.ts` | **Yes** (`strokes.ts` at `09ac8d1` fails `build.test.ts`) |
+
+### Major #1 fault-test & mutation verification
+
+- **`importFaults.test.ts` audit:** Really faults and really restarts from storage. Each of the 3 cases flushes mid-import after 2 batches (50 pages) or before `lib.create`, syncs device A and asserts `notebookFiles(sim, id).length > 0` (proving `pushDocs` uploads `log:nb:<id>` mid-import, matching `docs/notes/B7.md`), syncs device B and asserts `localDocIds(sim, b)` contains the `nb:` doc, restarts device A from IndexedDB (`await a.restart()`) on reload cases, runs `sweepPendingImports`, converges both devices, and verifies every pushed Drive file has `effectiveTrashed === true`, no `nb:` doc remains on either device, two full `repair` reconciliations 25 h apart emit zero `sync.orphansSeen`/`sync.orphansRelinked`, and `runBlobGc` deletes the blob at +31 days.
+- **E2E reload row (`df42ebd`):** Holds a read-write IDB transaction after the first `nb:` commit, asserts `held.rows > 0` and journal row exists, reloads, asserts one notice (`“hundred.pdf” didn’t finish importing. Import it again.`), and polls IDB directly until `{ rows: [], docRows: 0 }` (confirming no unlisted `nb:` doc remains).
+- **Mutations (all killed, tree restored clean after each):**
+  - M1 skip `journal.put` before `docStore.open` → **KILLED** (`import.test.ts`)
+  - M2 skip boot sweep in `lateBoot.ts` → **KILLED** (`lateBoot.test.ts`, `compose.b7.pendingImports.test.ts`)
+  - M3 ignore Web Lock in `ifImportLockFree` → **KILLED** (`pendingImports.test.ts`)
+  - M4 act on a notebook already listed in Library → **KILLED** (`pendingImports.test.ts`)
+  - M5 skip `deleteForever` (trash only) → **KILLED** (`pendingImports.test.ts`, `compose.b7.pendingImports.test.ts`)
+  - M6 keep doc handles open before purge in `catch` → **KILLED** (`pendingImports.test.ts`)
+  - M7 Nit #5 unclosed extra `history.group()` on batches 2–4 → **KILLED** (`import.test.ts`)
+  - M8 Reconnect ruling (`writeExport` ignoring `state !== 'reconnect' && state !== 'error'`) → **KILLED** (`compose.b7.test.ts`)
+  - E2E-SYNC3 skip `registerPdfBackupExporter` in `compose.ts` → **KILLED** (`[SYNC-3]` row: `Expected: "Export PDF backups"`, not found)
+  - E2E-TAPE force alpha `0.5` on pen strokes in `strokes.ts` → **KILLED** (Study Tape row: `expect(received).toEqual([0.302, 1])` failed)
+
+### Review of `b7-int` commits (first review)
+
+Reviewed every `b7-int` commit in `9e939df`: `8f06e43` (train 9 merge), `3cbb673` (duplicate `registerSlotFill` import cleanup), `54f1c0c` (R8 wiring + `compose.b7.test.ts`), `59e6bbd` (`[SYNC-3]` Drive backups E2E row + Study Tape export E2E row), `16f29b5` (Worker-URL export-worker detection), `af81a18` (R8 entry trim), and `82e617b` (`docs/notes/B7-int.md`), plus fix-round follow-ups `c6afa2e` (Reconnect write-gate ruling), `224282b` (`check-dist.ts` Worker-URL carry-over), and `853b9cf` (undestructured Trash `import()`).
+- **Findings in `b7-int`:** None. B7 code outside `compose.ts` imports nothing from `src/sync/**` and reads `BlobUnavailableError` structurally; `writeExport` gates Drive writes on `account !== null && state !== 'reconnect' && state !== 'error'` and falls back to local save otherwise; `KNOWN_ISSUES` lines cover B8's second `createLateRequestBlob` and the three B11w gate windows not visible on public `SyncStatus`.
+
+### Checks, bundle & R9 bench results (on `9e939df`)
+
+| Check | Exit | Result |
+|---|---|---|
+| `npm run typecheck` (all 4 configs) | 0 | All 4 TypeScript projects passed |
+| `npm run lint` (`eslint . --max-warnings 0`) | 0 | Clean |
+| Scoped Vitest (`pdf`, `export`, `library`, `sync`, `device`, `compose.b7*`, `storage`, `strings`, `check-dist.test.ts`, `catalogue-guards.test.ts`) | 0 | **110 files passed (110), 1,086 tests passed (1,086)** |
+| `check-changed.sh -b 8f06e43` | partial (cancelled at 1200s) | Prettier, ESLint, and all 4 incremental `tsc` configs passed; `vitest related` pulled in 325 files (due to `src/test/services.ts`) at load ~54. The 1 test that failed under load (`src/app/audio/GlobalRecordingPillFill.test.tsx`) passed in 510 ms when rerun alone (`exit 0`). |
+| `npm run build && npm run check:dist && npm run check:bundle` | 0 | `check:dist` passed (362 files); `check:bundle` PASS: Initial **190.7 KB** (≤ 200), Editor **204.6 KB** (≤ 250), Precache **9.59 MB** (358 files, ≤ 12 MB) |
+| `dist/` moved aside: `npm run check:dist` + `csp.test.ts` | 1 / 0 | `check:dist` failed loudly (`exit 1`); `csp.test.ts` reported `5 passed | 1 skipped` |
+| `bundle-report --base 63cc156 --head HEAD` + exact `checkBundleBudgets` bytes | 0 | `63cc156`: Initial **194,042 B** gz (189.5 KB), Editor **188,020 B** gz (183.6 KB) → `9e939df`: Initial **195,281 B** gz (190.7 KB), Editor **209,524 B** gz (204.6 KB). **Delta: +1,239 B gz** (≤ +1,250 B allowance; +21,504 B editor) |
+| `pdfExport.bench.ts` (R9, load 64.8) | 0 | Median CPU **2,941 ms** (≤ 5,000 ms); 20-page file **4,740.1 KiB** (was 4,849.3); pencil part **166.8 KiB** (was 276.0); per 1,000 strokes: words **497 KB** (was 818), letters **205 KB** (was 324) |
+| `e2e/b7-pdf.spec.ts --project chromium-landscape` (`SHOTS=1`) | 0 | **21 passed, 1 skipped** (2.5 m) — reload sweep, Study Tape, `[SYNC-3]` Drive backups all pass |
+| `e2e/b7-pdf.spec.ts --project webkit-landscape` (`SHOTS=1`) | 0 | **7 passed, 15 skipped** (2.9 m) — reload sweep, 400%, header CSP ×2, Share/Save, Study Tape, `[SYNC-3]` all pass |
+| `e2e/b11w-sync-status.spec.ts --project chromium-landscape` | 0 | **10 passed** (1.2 m) |
+| `e2e/b4-pages.spec.ts --project chromium-landscape` | 0 | **11 passed** (2.5 m) |
+
+### UI & screenshots inspected
+
+- **Progress pill Cancel & boot notice:** `PdfHostUi.tsx` renders Cancel via U1 `ToastPill` (`action: { label: t('common.cancel'), onAction: cancel }`), giving a 44×44 pt U1 `Button` with accessible name `Cancel`, polite live-region announcements, and no notebook opened after cancel. Boot notice (`state.pdfImportInterrupted` / `state.pdfImportsInterrupted`) uses plain copy and fires once per sweep (never on subsequent boots once journal clears).
+- **Screenshots visually inspected:**
+  - `.shots/b7-fix1/chromium-landscape-interrupted-import-notice.png`, `webkit-landscape-interrupted-import-notice-dark.png`, `webkit-portrait-interrupted-imports-notice-plural.png`, `webkit-split-interrupted-import-notice-light.png`, `webkit-split-interrupted-import-notice-dark.png`, `webkit-slim-interrupted-import-notice-light.png`
+  - `.shots/b7-recheck1/chromium-landscape-interrupted-import-notice.png`, `chromium-landscape-dark-pdf.png`, `webkit-landscape-interrupted-import-notice.png`
+  - Clean layout, contrast, and wrapping at 1180, 820, and 507 pt in light and dark themes; at 320 pt (`webkit-slim`) the shared U1 `ToastPill` 50vw cap is visible and already tracked as a known U1/Q2 issue.
+
+### Known issues (ready for `docs/KNOWN_ISSUES.md`)
+
+- (B7, Q1) B7's PDF rasters use a separate 96 MB LRU (`RASTER_POOL_BYTES`, `src/features/pdf/constants.ts:16`) outside the engine's 250 MB tile pool (346 MB worst case vs ADR-0002 §6's 250 MB; 500-page browser peak unmeasured). Follow-up: let `BackgroundEnv` charge rasters to the shared pool, then measure in Q1 (B7 review #3).
+- (B7, PRD §5.8 `PDF-2`; owner decision 2026-12-09) A realistic 20-page export is 4,740.1 KiB after R9 (counted part 2,834.1 KiB = 2.98× the 950.7 KiB budget; uniform-width pens up to 8.21×). Follow-up after feature-complete: write Fineliner and Highlighter as stroked centrelines with width `w` and 0.15–0.3 pt RDP tolerance, re-measure, then amend `PDF-2` (B7 review #4).
+- (B7, B11w) PDF backups select Drive vs local save from B11w's public `SyncStatus`, which cannot show three transient windows (pending stash recovery, `bindingState === 'unknown'`, `auth.account.sub` mismatch); in those windows `writeExport` throws "Sync is off" so Drive is never written early, but the notebook counts as a failed backup instead of a local save. Follow-up: expose a write-gate query on B11w and disable the backups row during Reconnect.
+- (B7, B8) `src/app/compose.ts` step 6 keeps B8's second `createLateRequestBlob(() => services.sync)` instead of reusing region B7's instance (B7-int issue 2).
+- (B7, U1) The interrupted-import toast inherits U1's `ToastPill` issues (outside a landmark; ~50vw cap at 320 pt causes long filenames to cross the rounded edge).
