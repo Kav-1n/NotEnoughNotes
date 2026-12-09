@@ -320,7 +320,8 @@
   flex-shrink: 0;
 }
 
-.menuItemActive .menuShortcut {
+.menuItemActive .menuShortcut,
+.menuItem:active:not(:disabled) .menuShortcut {
   color: var(--text-secondary);
 }
 
