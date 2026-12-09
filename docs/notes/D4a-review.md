@@ -1,4 +1,4 @@
-VERDICT: FIX NEEDED
+VERDICT: PASS (re-check 1)
 
 # D4a review: D4 apply part A, tokens, Inter and design docs
 
@@ -440,10 +440,9 @@ the spec itself expects (its likely follow-ups); they are not guards that cannot
 
 ## 12. Follow-ups for KNOWN_ISSUES
 
-- (D4a) `public/theme-hint.js:6` still writes the old theme-color pair (`#191820` / `#F8F7FC`) before JS runs for a
-  stored Light or Dark choice, until `applyTheme` sets `THEME_COLORS`;
-  `src/app/settings/themePersistence.test.ts:238,245` pins the old pair, and no test compares the script with
-  `THEME_COLORS`. D4a fix round (paths widened) or B13.
+Updated by re-check 1 (2026-12-09): the `theme-hint.js` line and the ratio line are removed (fixed in `a0d2474` and
+`0e692c6`); the `icon-sheet.ts` line (nit 12) is new.
+
 - (D4a) `e2e/d4a-tokens.spec.ts:221–263` checks only the computed `font-family`, so it passes if the Inter face fails
   to load; assert the FontFace `status` after `document.fonts.ready` (not `document.fonts.check`). D4d.
 - (D4a) `e2e/d4a-tokens.spec.ts:265–329` reads only the first wordmark lockup; the hero mark (20px, `--shadow-md`,
@@ -460,9 +459,9 @@ the spec itself expects (its likely follow-ups); they are not guards that cannot
   (`--glass-rt-border`, :516–529) is now `#32323C` on `#202025`, 1.28:1 (base 1.59:1). D4c.
 - (D4a) Light `text.tertiary` on `bg.selected` is 4.43:1 on the active TagChip count
   (`src/ui/primitives/Indicators.module.css:63–64`, :91–94); older than D4a, which raised it from 4.30. Q2 or D4c.
-- (D4a) `docs/design/tokens.json:434` gives `darkFocusRing` 12.66:1 on `#101011` (it is 11.84); `:87` and `:96`
-  truncate 7.316 and 14.688; `docs/design/components.md:170` claims ≥ 5.23:1 for the placeholder, which is 4.78:1
-  on the field's `bg.surfaceSubtle`. D4a fix round or D4d.
+- (D4a) `scripts/icon-sheet.ts` `THEMES` (:272–299) and the sheet page (:737) hard-code the pre-D4 chrome
+  (`#f8f7fc` / `#191820` app, `#ffffff` / `#222129` surface, `#d6d2e3` / `#322f3f` borders); nothing runs it, so
+  the next icon sheet would show glyphs on the old chrome. Take the values from `THEME_COLORS`. D4c or a G task.
 - (D4a) `e2e/d4-shots.spec.ts:105–107` seeds cards that tie on "Last edited", so the card order changes between runs
   and between shot sets; seed distinct timestamps. D4d.
 - (D4a) `docs/design/screens/01-library.md:20–21` gives a 24 pt main gutter (312 / 292 pt), but `.main` pads with
@@ -547,3 +546,204 @@ the spec itself expects (its likely follow-ups); they are not guards that cannot
   trees, the mutant build), per Kavin's disk rule of 01:14 UTC. The three `node_modules` entries inside it are
   symlinks to this worktree's `node_modules`; I unlink them first and leave the worktree's `node_modules` in place.
   The evidence this review needs is quoted above.
+
+## Re-check 1 (2026-12-09)
+
+Re-checker: Antigravity, Claude Opus 5.5 (the original reviewer). Fixer: gemini-4-neon. Head `5b28d67` on
+`Kav-1n/d4a-tokens`; the fix round is `git log --first-parent 80617fe..5b28d67`. The merge base is still `63cc156`.
+Worktree `d4a-tokens`, port 5910, 02:08 to about 02:45 UTC, server load 42 to 64. Brief: the coordinator's re-check
+1 dispatch, checked against the "Fix round 1" section of `docs/notes/D4a.md`.
+
+**Verdict: PASS (re-check 1).** 0 blockers, 0 majors, 0 minors, 1 nit (new). Issues 3–7, 9 and 10 go to
+KNOWN_ISSUES by the coordinator's ruling and are not counted.
+
+- All four briefed items are fixed as briefed. Issue 1 and issue 2 each have a test that fails on the `80617fe`
+  file (I re-ran both), and the issue 2 guard also kills a mutant on either side of the pair. Nit 8's ratios are
+  right (seven recomputed), and nit 11's heads are named.
+- The Ruling 12 grep finds no assertion that still pins a replaced chrome value, on the head or on the merge with the
+  stage, so the post-CP-19 CI has no D4a leftover to trip over.
+- One new nit: the dev-only `scripts/icon-sheet.ts` keeps the old chrome palette (nit 12, R1.7). §12 is updated.
+
+### R1.1 Head, base and start state
+
+- `git status --short` at the start: empty. `git log --merges --oneline 80617fe..5b28d67`: empty.
+- The four commits (times UTC):
+
+| Commit | Time | Subject | Item |
+|---|---|---|---|
+| `61fdb14` | 01:39:06 | test(e2e): update D4a chrome token assertions in b13 settings and u2 presets | issue 1 |
+| `a0d2474` | 01:40:18 | fix(theme): update public/theme-hint.js to D4a neutral theme-color pair and guard against drift | issue 2 |
+| `0e692c6` | 01:41:26 | docs(design): correct recomputed contrast ratios in tokens.json and components.md | nit 8 |
+| `5b28d67` | 02:07:53 | docs(design): record D4a fix round 1, grep audit, quoted failures, and run heads | nit 11 |
+
+- `git diff --stat 80617fe 5b28d67`: 7 files, +124 / −44 (R1.4). `git diff --stat 0e692c6 5b28d67`: only
+  `docs/notes/D4a.md`, +92 / −27, so the fixer's runs on `0e692c6` cover all the code at the head.
+
+### R1.2 Items
+
+| Item | Fixed | Change | Test | Fails on the `80617fe` file |
+|---|---|---|---|---|
+| Issue 1 (major) | yes | b13 :141 `'#101011'`, :170 `'rgb(16, 16, 17)'`; u2 :664, :665, :722, :723 `'rgb(244, 244, 246)'`, :747 `'rgb(17, 17, 20)'`; comments u2 :615, :701, :725 | the specs themselves: b13 `:54` "[SET-1] System/Light/Dark persists with theme-color, …" and u2 `:536` "[TOOL-2] large text badge cap …" | yes: b13 at `141:53`, u2 at `664:35` (R1.6 rows 10, 11) |
+| Issue 2 (minor) | yes | `public/theme-hint.js:6` `'#101011' : '#F9FAFB'`; `themePersistence.test.ts:238`, `:245` | new case `src/app/settings/themePersistence.test.ts:263` "public/theme-hint.js theme-color literals match THEME_COLORS.dark.bg.app and THEME_COLORS.light.bg.app", plus the `:218` case | yes: `238:61` and `274:39` (row 12); both mutants fail too (rows 13, 14) |
+| Nit 8 | yes | `tokens.json:87` 7.32, `:96` 14.69, `:434` 11.84; `components.md:170` names `bg.surfaceSubtle` `#EDF0F2` (4.78) and `bg.surface` `#FCFCFC` (5.33) | none needed (`$description` text) | n/a |
+| Nit 11 | yes | `docs/notes/D4a.md:97–114` name a head per run; `:122` qualifies the Inter sentence | n/a | n/a |
+
+- **Issue 1:** every new value equals `src/design/tokens.css`. Dark `--bg-app` `#101011` (:347, :425) is
+  `rgb(16, 16, 17)`, dark `--glass-hc-border` `#f4f4f6` (:408, :486) is `rgb(244, 244, 246)`, and light
+  `--glass-hc-border` `#111114` (:113) is `rgb(17, 17, 20)`. Dark `--glass-rt-border` `#32323c` (:405, :483) is the
+  value in the :615 and :701 comments. The note lists each swap with its commit (`docs/notes/D4a.md:87–91`).
+- All seven swapped assertions sit at the top level of their test bodies, so the passing head runs (rows 7 and 8)
+  executed each one against the new value. The old value therefore fails at each of them, and the first one in each
+  spec fails for real (rows 10 and 11). This settles the derived b13:170 and u2:665–747 item in §13. Row 10 also
+  shows that the page has theme-color metas, so the `every()` at b13:141 cannot pass on an empty list.
+- **Issue 2:** the new case reads the script through `@/test/nodeFs` (`getNodeFs`, `getNodePath`, `getRepoRoot`)
+  and takes the pair out with one regex. It asserts that the match is not null, so a reshaped script fails instead
+  of passing, then compares both literals, upper-cased, with `THEME_COLORS.dark.bg.app` and `.light.bg.app`
+  (`src/design/tokens.ts:79`, `:17`). The `:218` case still runs the real script in jsdom and pins the pair.
+- The new case catches drift from either side: a script mutant fails both cases (row 13), and a `THEME_COLORS`
+  mutant fails only the new case (row 14), which is the drift the literal-pinning `:218` case cannot see.
+  `dist/theme-hint.js` and `dist-e2e/theme-hint.js` carry the new pair and neither old value.
+- **Nit 8:** I recomputed every ratio with my own WCAG 2.x code, not with `contrast.py`:
+
+| Pair | Ratio | Written |
+|---|---|---|
+| `#D4C4FA` on `#101011` | 11.8414 | 11.84 (`tokens.json:434`) |
+| `#4E545C` on `#F9FAFB` / `#FCFCFC` | 7.3164 / 7.4524 | 7.32 / 7.45 (`tokens.json:87`) |
+| `#232529` on `#F9FAFB` / `#FCFCFC` | 14.6883 / 14.9614 | 14.69 / 14.96 (`tokens.json:96`) |
+| `#636A73` on `#EDF0F2` / `#FCFCFC` | 4.7783 / 5.3309 | 4.78 / 5.33 (`components.md:170`) |
+
+- Only the three `$description` strings changed in `tokens.json`: three −/+ pairs, each with the same `$value`.
+  `scripts/tokens.ts` reads only `$value` (`unwrapTokenValue` :80–86, `resolveTokenValue` :88–94) and never
+  `$description`, so no `tokens.css` or `tokens.ts` change is due, and `npm run tokens:check` agrees (row 4). No
+  copy of the old wrong ratios is left in `docs/design`, the README or the PRD.
+- **Nit 11:** the note now gives `7d51fa7` for tokens and contrast; `460c017` for typecheck, lint, Vitest, build,
+  bundle, dist and build:e2e; `4046bc8` for Playwright; the shot sets as before; and `0e692c6` for the fix-round runs
+  (:188). The Inter sentence says the Linux shots cannot show the change and names the checks that do. It cites
+  "Chromium/WebKit … precache/offline probes", but my precache and offline probes ran on Chromium only (WebKit had
+  the face-load test). That wording follows my own §11 line, so it is not a finding.
+
+### R1.3 Ruling 12 grep
+
+- **Old values:** a script parsed `src/design/tokens.css` at `63cc156` and at `5b28d67` block by block, resolving
+  `var()` to primitives. 114 declarations changed value, 12 were added (the brand-mark keys) and none were removed.
+  Their old values give 40 colour literals (`#f8f7fc`, `#191820`, `#222129`, `#2c273c`, `#322f3f`, `#4b4561`,
+  `#f5f3fa`, `#d6d2e3`, `#ebe4fa`, `#2e234a`, `#565169` and 29 more). Accent and white count only in the alpha forms
+  that changed.
+- **Search:** every tracked text file in `e2e/`, `src/`, `public/`, `scripts/`, `index.html`, `harness.html` and
+  `vite.config.ts`, except `tokens.css`, `tokens.ts` and the fixture. Each colour was searched as `#rrggbb[aa]` in
+  any case, as `rgb()` / `rgba()`, and as a bare `r, g, b` triple: 164 hits in 45 files, every one classified below.
+- **Non-colour values:** `e2e/` has no `blur(20px`, `saturate(160` or `boxShadow` assertion, and `toHaveCSS` checks
+  only opacity and pointer-events. The only radius checks are the 22px pre-JS mark (`pwa-shell.spec.ts:114`) and
+  D4a's own brand-mark checks. `backdropFilter` is checked only as `'none'` under reduced transparency
+  (`u1-a11y-and-shell.spec.ts:178`). The base `tokens.css` has no `color-mix()`, so no computed colour escapes the
+  literal search.
+
+| Class | Where | Verdict |
+|---|---|---|
+| Ink: obsidian `#191820` / `#191820FF` and its tape variants, `#2D2A3AFF` | engine, ink, tape, tools, presets, inkExtras, zoomBox, templates and onboarding tests; `src/test/ink/fixtures.ts:18`; `core/defaults.ts:25`, `toolsState.ts:35`, `ink/color.ts:46`; `overlays.test.tsx:809` (swatch); e2e `b3-ink`, `b3x-ink-extras:527`, `u2-presets:495,545`, `u2-sheet:50` | frozen ink, OK |
+| Page content: text-box, template and welcome defaults | `features/text/style.ts:22`, `templates/worker.ts:22`, `thumbnails.test.ts:90–91`, text `integration` / `render` / `units` tests, `welcomeContent.ts` (`#191820`; `#565169` at :286, :299) with `welcomeSeed.test.ts:384,386`, `accessors.test.ts:589`, `selection.textTap.test.ts:270` | content on paper, OK |
+| Dark paper `#222129` / `[34, 33, 41, 255]` | `ink/color.ts:125`, `features/audio/replay.ts:136`, `b3-ink.spec.ts:369`, `test/ink/adaptiveGolden.ts:8`, `color.test.ts` | frozen paper, OK |
+| `scripts/tokens.test.ts` (28 hits) | paper token rows, brand-mark keys (:375–387), the `#19182052` formatter case (:38) | frozen paper, Ruling 3, generator unit test: OK |
+| `e2e/d4a-tokens.spec.ts` (11 hits) | brand-mark pins (:312–328) | Ruling 3, OK |
+| `src/engine/tools/hover.ts:13` `rgba(25, 24, 32, 0.7)` | eraser hover ring on the overlay canvas, B3's contrast ring over paper | not a token, OK |
+| `src/ui/toolbar/Toolbar.module.css:514` | comment naming `#2c273c` / `#322f3f` / `#4b4561` | known: issue 7 (D4c) |
+| `scripts/check-dist.test.ts:42–43` | synthetic manifest with `theme_color` / `background_color` `#F8F7FC`; `check-dist.ts:120–135` only checks that they are non-empty strings | harmless; swap it when the file is next touched |
+| `scripts/icon-sheet.ts` (14 hits) | `THEMES` (:272–299) and the sheet page background (:737) | new nit 12 (R1.7) |
+
+- **Result:** no assertion in `e2e/` or `src/` still pins a replaced chrome value. The fixer's audit
+  (`docs/notes/D4a.md:159–164`) reached the same answer with a shorter list.
+- **Merged tree:** the same search over the 36 files in those paths that differ between the head and the tree that
+  `git merge-tree --write-tree Kav1n/train-9-stage 5b28d67` writes (`6cfac13`). It finds 6 hits: 4 are also at the
+  head (ink, paper, a swatch) and 2 are new, at `src/features/audio/replay.test.ts:636` and `:723`, both `#2e234a`.
+  That is today's dark `--accent-wash` (`var(--nen-lavender-900)`, which D4a did not change; `#2e234a` is an old
+  value only of dark `--bg-pressed`), and the test sets it on `<html>` itself, so it is not a leftover.
+- Apart from that, the stage's added lines in `e2e/` and `src/` hold only `--nen-lavender-*` primitive literals
+  (`#bca5f2`, `#9373d1`, `#a88be3`, unchanged by D4a), and its new CSS uses tokens. The merge with
+  `Kav1n/feat-notenoughnotes-ipad-app` (`c16a1ca`) differs from the head only in docs.
+
+### R1.4 Scope and frozen values
+
+- `git diff --name-only 80617fe 5b28d67`: `docs/design/components.md`, `docs/design/tokens.json`,
+  `docs/notes/D4a.md`, `e2e/b13/settings.spec.ts`, `e2e/u2-presets.spec.ts`, `public/theme-hint.js`,
+  `src/app/settings/themePersistence.test.ts`. All are inside the paths the fix round allowed.
+- `git diff --stat 80617fe 5b28d67 --` on `src/design/tokens.css`, `src/design/tokens.ts`,
+  `src/design/frozenPalette.fixture.json`, `src/ui/brand`, `src/ink`, `src/engine` and `docs/design/brand`: empty.
+  No ink, paper, accent or brand value moved.
+- `tokens.json`: the three `$description` edits only; every `$value` is unchanged.
+- Prettier on the three changed code files: clean (`public/` and `docs/` are in `.prettierignore`).
+
+### R1.5 Composition (nothing resolved)
+
+| Target | Ref | Merge base | `git merge-tree --write-tree --name-only <ref> 5b28d67` | Conflicts |
+|---|---|---|---|---|
+| `Kav1n/train-9-stage` | `35932da` | `63cc156` | exit 1 | `docs/design/ia.md` (known: B8's S12 / S13 / S13b) |
+| `Kav1n/feat-notenoughnotes-ipad-app` | `089574c` | `c2d9813` | exit 0 | none |
+
+- The stage moved one commit after my review (`81f4fa9` to `35932da`, Playwright timeouts in `playwright.config.ts`).
+- Neither branch touches the seven fix-round files or `src/design` after its merge base, so the fixes survive both
+  merges.
+
+### R1.6 Checks (all on `5b28d67`)
+
+One command at a time, under `nice -n 10` and `timeout`, with `E2E_PORT=5910` and `E2E_WORKERS=2`. `$P` is
+`npx playwright test --project chromium-landscape --workers=2`. No queued run, no `npm run ci` and no WebKit.
+
+| # | Command | Exit | Output tail |
+|---|---|---|---|
+| 1 | `npm run lint` | 0 | `eslint . --max-warnings 0`, no findings (5m12s) |
+| 2 | `npm run typecheck` | 0 | `All 4 TypeScript projects passed.` (2m17s) |
+| 3 | `npx vitest run --maxWorkers=2 src/design src/app/settings src/app/theme scripts/tokens.test.ts scripts/prejs-splash.test.ts` | 0 | `Test Files 11 passed (11)`, `Tests 40 passed (40)`, 16.98s |
+| 4 | `npm run tokens:check` | 0 | `Token files match docs/design/tokens.json.`; `SUMMARY: 320/320 checks PASSED, 0 FAILED` |
+| 5 | `npm run build && npm run check:dist && npm run check:bundle` | 0 | `check:dist passed (322 files checked; CSP verified in index.html).`; initial 189.6 KB (≤ 200.0), editor 183.6 KB (≤ 250.0), precache 6.13 MB (≤ 12.00), all PASS |
+| 6 | `npm run build:e2e` | 0 | `precache 343 entries (6310.37 KiB)` |
+| 7 | `$P e2e/b13/settings.spec.ts` | 0 | `7 passed (56.0s)` |
+| 8 | `$P e2e/u2-presets.spec.ts` | 0 | `4 passed (57.2s)` |
+| 9 | `$P e2e/d4a-tokens.spec.ts` | 0 | `5 passed (43.6s)` |
+| 10 | `git show 80617fe:e2e/b13/settings.spec.ts > e2e/b13/settings.spec.ts`, then `$P` on it | 1 | `1 failed`: `:54:3` "[SET-1] System/Light/Dark persists with theme-color, …", at `141:53` `Expected: true`, `Received: false`; `6 passed (1.2m)` |
+| 11 | the same for `e2e/u2-presets.spec.ts` | 1 | `1 failed`: `:536:1` "[TOOL-2] large text badge cap (150% and 200%) and dark/high-contrast ring specificity", at `664:35` `Expected: "rgb(245, 243, 250)"`, `Received: "rgb(244, 244, 246)"`; `3 passed (52.9s)` |
+| 12 | `git show 80617fe:public/theme-hint.js > public/theme-hint.js`, then `npx vitest run --maxWorkers=2 src/app/settings/themePersistence.test.ts` | 1 | `2 failed`, `4 passed (6)`: the `:218` case at `238:61` "expected [ '#191820', '#191820' ] to deeply equal [ '#101011', '#101011' ]"; the new case at `274:39` "expected '#191820' to be '#101011'" |
+| 13 | mutant: `'#F9FAFB'` to `'#F9FAFC'` in `public/theme-hint.js`, the same Vitest command | 1 | `2 failed`, `4 passed (6)`: the `:218` case at `245:62`; the new case at `275:39` "expected '#F9FAFC' to be '#F9FAFB'" |
+| 14 | mutant: `THEME_COLORS.light.bg.app` to `'#F9FAFC'` (`src/design/tokens.ts:17`), the same Vitest command | 1 | `1 failed`, `5 passed (6)`: only the new case, at `275:39` "expected '#F9FAFB' to be '#F9FAFC'" |
+| 15 | the two `git merge-tree` commands | 1, 0 | R1.5 |
+
+- The failures in rows 10 to 12 are the ones the fixer quotes (`docs/notes/D4a.md:155–158`, `:168–169`).
+- The bundle figures equal the review's (189.6 / 183.6 KB) and the note's (194,128 / 188,022 B).
+- After each of rows 10 to 14 I restored the file with `git checkout -- <file>`; `git status --short` and
+  `git diff --stat` were empty each time. Rows 5 and 6 built `dist/` and `dist-e2e/` from the clean head, and the
+  proofs change only files that Playwright or Vitest read directly, so nothing was rebuilt from a mutant.
+
+### R1.7 New findings
+
+#### 12. NIT: `scripts/icon-sheet.ts` still draws icon sheets on the pre-D4 chrome
+
+- **What is wrong:** `THEMES` (:272–299) hard-codes the old chrome: `bgApp` `#f8f7fc` / `#191820`, `bgSurface`
+  `#ffffff` / `#222129`, `iconPrimary` `#2d2a3a` / `#eae6f5`, `textPrimary` `#191820` / `#f5f3fa`, `textSecondary`
+  `#565169` / `#beb8cf`, `borderSubtle` `#d6d2e3` / `#322f3f` and `bgSelected` `#ebe4fa` / `#2e234a`. The sheet page
+  is `#111017` (:737). Only `d4Surface` holds D4 values, so the next sheet would show glyphs on the old chrome.
+- **Why only a nit:** nothing runs or imports it (no `package.json` script, no test, no `scripts/ci.ts` step), and it
+  is outside D4a's paths. My first review missed it.
+- **Suggested fix:** take the values from `THEME_COLORS` (`src/design/tokens.ts:14`) when the script is next used.
+  Owner: the next icon-sheet task (D4c or a G task).
+
+### R1.8 Rulings, KNOWN_ISSUES and what is left
+
+- Ruling 12: now done. b13 and u2 are updated and listed (`docs/notes/D4a.md:87–91`), and no other assertion pins a
+  replaced chrome value (R1.3).
+- Deliverable 7 and its acceptance line: now done (`public/theme-hint.js` and the two specs).
+- §12 is updated: the `theme-hint.js` line and the ratio line are gone (fixed in `a0d2474` and `0e692c6`), and the
+  `icon-sheet.ts` line is new. The lines for issues 3–7, 9 and 10, the two CP-19 follow-ups and the H1 line stand.
+- Left for later, outside this re-check: the post-CP-19 merge of the integration branch, the `docs/design/ia.md`
+  conflict with B8, B8's two runtime vars in `RUNTIME_SET_VARS`, and the one full CI gate after CP-19.
+
+### R1.9 Unverified
+
+- The full CI, WebKit, and every E2E spec except the three above; those were searched by grep only (R1.3).
+- That b13 and u2 pass on the base `63cc156` (still inferred from the literals, §13).
+- Real-iPad behaviour (§13 stands).
+
+### R1.10 Clean-up
+
+- No mutation is left: rows 10 to 14 were restored with `git checkout`, and `git status --short` was empty before
+  the commit.
+- At the end I delete `/tmp/nen-d4arc1` (logs, the grep scripts and their outputs, the start-state files) and nothing
+  else.
