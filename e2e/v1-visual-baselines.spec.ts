@@ -342,7 +342,11 @@ async function openSeededEditor(page: Page): Promise<void> {
   await insertViaPicker(page, [await makeImage(page, { width: 220, height: 140 })]);
   await expectImageCount(page, 1);
 
-  // Return to Pen tool with nothing selected
+  // Deselect image and return to Pen tool so resting shots have no selection box
+  await invokeAction(page, 'selection.clear');
+  await expect(page.getByRole('toolbar', { name: 'Selection actions', exact: true })).toHaveCount(
+    0,
+  );
   await invokeAction(page, 'tool.select:pen');
   await waitForSharpInkTiles(page);
 }
@@ -604,13 +608,17 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     await waitForSharpInkTiles(page);
     await expectBaselineShot(page, 'editor-focus-dark.png');
 
-    // Exit Focus Mode, switch to left-handed + left vertical dock rail
+    // Exit Focus Mode, switch to left-handed + left vertical dock rail via Toolbar dock popover
     await invokeAction(page, 'view.focusToggle');
     await page.evaluate(async () => {
       const { services } = (globalThis as unknown as SeedHooks).__nen.services;
       await services.device.set('handedness', 'left');
     });
-    await invokeAction(page, 'toolbar.dock', { dock: 'left' });
+    await selectMoreItem(page, 'Toolbar dock');
+    await expect(page.getByRole('dialog', { name: 'Toolbar dock' })).toBeVisible();
+    await page.getByRole('radio', { name: 'Left', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Toolbar dock' })).toHaveCount(0);
     await setColorScheme(page, 'light');
     await waitForSharpInkTiles(page);
     await expectBaselineShot(page, 'editor-left-rail-light.png');
@@ -735,11 +743,10 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     await expect.poll(() => countRecChunks(page), { timeout: 6000 }).toBeGreaterThanOrEqual(1);
     await page.getByTestId('nen-recording-pause-resume').click();
     await expect.poll(async () => (await audioState(page)).kind).toBe('paused');
-    const recMask = [page.getByTestId('nen-recording-elapsed')];
-    await expectBaselineShot(page, 'audio-recording-pill-light.png', { mask: recMask });
+    await expectBaselineShot(page, 'audio-recording-pill-light.png');
 
     await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'audio-recording-pill-dark.png', { mask: recMask });
+    await expectBaselineShot(page, 'audio-recording-pill-dark.png');
 
     // Stop recording -> open AudioPlayerBar -> pause for deterministic playback bar
     await page.getByTestId('nen-recording-stop').click();
@@ -750,12 +757,11 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     if (await pausePlayBtn.isVisible().catch(() => false)) {
       await pausePlayBtn.click();
     }
-    const playerMask = [page.getByTestId('nen-audio-time')];
     await setColorScheme(page, 'light');
-    await expectBaselineShot(page, 'audio-player-bar-light.png', { mask: playerMask });
+    await expectBaselineShot(page, 'audio-player-bar-light.png');
 
     await setColorScheme(page, 'dark');
-    await expectBaselineShot(page, 'audio-player-bar-dark.png', { mask: playerMask });
+    await expectBaselineShot(page, 'audio-player-bar-dark.png');
   });
 
   test('[SYNC-1] [SYNC-2] baseline: SyncPopover (reconnect & error) & VersionHistorySheet (light & dark)', async ({
@@ -774,6 +780,10 @@ test.describe('V1 D4 WebKit visual baselines — webkit-landscape (1180x820)', (
     await seedDeterministicLibrary(page);
     await page.goto('./#/settings/sync');
     await expect(page.getByRole('heading', { name: 'Sync & storage' })).toBeVisible();
+    const dismissInstallHint = page.getByRole('button', { name: "Don't show again" });
+    if (await dismissInstallHint.isVisible().catch(() => false)) {
+      await dismissInstallHint.click();
+    }
     await page.getByRole('button', { name: 'Version history' }).click();
     await expect(page.getByRole('dialog', { name: 'Version history' })).toBeVisible();
     await expectBaselineShot(page, 'version-history-sheet-light.png');
@@ -942,7 +952,11 @@ test.describe('V1 D4 WebKit visual baselines — webkit-slim (320x800)', () => {
     await setColorScheme(page, 'light');
     await page.goto('./#/settings/general');
     await waitForAppReady(page);
+    const generalBtn = page.getByRole('button', { name: 'General & appearance' });
+    await expect(generalBtn).toBeVisible();
+    await generalBtn.click();
     await expect(page.getByRole('heading', { name: 'General & appearance' })).toBeVisible();
+    await expect(page.getByText('Reduce transparency')).toBeVisible();
     await expectBaselineShot(page, 'settings-general-light.png');
 
     await setColorScheme(page, 'dark');
