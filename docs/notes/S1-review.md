@@ -183,3 +183,58 @@ All probes were written by the reviewer, executed against live modules on `c52c6
 2. **Real Google OAuth redirect round trip on iPadOS (`H1`):** End-to-end sign-in, consent screen scope display, return redirect `#access_token` scrubbing, Back-button history behaviour, and Google Account permission revocation against live `accounts.google.com` / `oauth2.googleapis.com` in real iPad Safari and installed Home Screen standalone mode are **unverified** here (tested against mocked Google endpoints in unit and Playwright E2E).
 3. **Live Google Drive API responses:** Real `www.googleapis.com/drive/v3` / `/upload/drive/v3` wire responses (including confirming `alt=media` downloads stay on `www.googleapis.com` without `*.googleusercontent.com` redirects in production) are **unverified** in this sandboxed review environment.
 4. **Full merged CI (`npm run ci`):** Skipped pre-review by coordinator instruction (`msg_47f8c5ad35d0`); **unverified** on this branch in isolation and gated by Train 11's full `ci-slot.sh` run.
+
+---
+
+## Re-check 1 (`8fcc8d3..d0921e8`, 2026-12-09 UTC)
+
+- **Re-check verdict:** `VERDICT: PASS`
+- **Range reviewed:** `8fcc8d3..d0921e8` (`d0921e82f1854ca5b9fbe98144d2c95587fbbe0f`, code head `50d0dd5`; 12 files changed, `950` insertions, `77` deletions)
+- **Remaining / new issue counts:** **0 blocker, 0 major, 0 minor, 0 nit** (all 5 items from initial review fixed; 0 new issues introduced)
+
+### Item-by-item verification
+
+1. **Minor 1 (boot OAuth fragment scrub before first `await` / render) — FIXED** (`aa34efd`: `src/main.tsx:78-80,95-102`, `src/app/sync/bootRedirect.ts:29-53,66-72`, `src/app/sync/bootRedirect.test.ts:143-228`, `e2e/s1-security.spec.ts:1176-1234`, `docs/notes/S1.md:170-171,464-504`).
+   - **Boot order & isolation:** `scrubBootAuthFragment()` is synchronous and import-free, invoked in `src/main.tsx:80` immediately after the `VITE_NEN_SP1 === '1'` guard (`D9`: stripped from production builds and enforced by `check-dist`), before `import('@/app/e2eHooks')`, `createRoot`, `<Splash />` render, and `openLocalStore`. The raw fragment lives only in closure variable `bootHash`, which `openLocalStoreFn` (`src/main.tsx:97-100`) hands once to `completeBootAuthRedirect(store, { location: { hash } })` and immediately clears (`bootHash = ''`).
+   - **Rejected & blocked storage probes:** Re-ran reviewer probe (`__probe__recheck1.test.ts`, deleted after run) for both `openLocalStore` rejecting (`StorageUnavailableError`) and a genuine `IDBFactory` `blocked` upgrade (v1 connection held open while v2 upgrade waits), plus Playwright `[SEC-1]` (`e2e/s1-security.spec.ts:1176-1234`) on `chromium-landscape` and `webkit-landscape`. In every case `history.replaceState(history.state, '', '#/')` fired synchronously at event index `0` before `<Splash />` rendered (`render:0`) and before `openLocalStore` started, ending with `#/` and zero `access_token` across `location.href`, session history, storage, console, and diagnostics.
+   - **Fast path, resilience & single consumption:** Confirmed ordinary launches (`''`, `'#/'`, `'#/n/123'`, `'#/search?q=error=1'`, `'#/search?q=access_token'`) perform zero `replaceState` calls, zero chunk imports, and zero IDB transactions; throwing `replaceState` or a throwing `history.state` getter never breaks boot; normal sign-in still completes once via `takeBootRedirectResult()` (and `e2e/b11w-sync-sign-in.spec.ts` passed 4/4).
+   - **Docs & reload vs in-page retry trade-off:** `ADR-0004` §13 (`docs/adr/0004-drive-sync-and-auth.md:408-409`) and `docs/notes/S1.md:170-171,484-486,658-659` now match the implementation. **Reviewer view on trade-off:** **Acceptable and properly recorded** where `ADR-0004` §13 requires. Discarding the short-lived implicit bearer token across a full page reload after a terminal storage failure (`BootFailureScreen`) is strictly safer than keeping `#access_token=…` in URL/history, while **in-page recovery genuinely completes**: reviewer probe verified that both (a) calling `openLocalStoreFn` again in-page after a failed open and (b) unblocking a `blocked` IndexedDB open in-page (`holdDb.close()`) complete `completeBootAuthRedirect` with the captured `bootHash` once, write `meta.auth` (`verified: false`), and clear `bootHash` so subsequent calls are no-ops.
+2. **Minor 2 (`scripts/check-dist.ts` HTML inline-script/handler audit) — FIXED** (`9028b66`: `scripts/check-dist.ts:121-280`, `scripts/check-dist.test.ts:366-434`).
+   - Replaced the regex stripper with WHATWG-aligned `readStartTag` (applied at every `/<[a-z]/gi`, including inside outer quoted attributes), `EVENT_HANDLER_NAME_RE = /^on[a-z]+$/`, `decodeCharacterReferences` + `urlText` (numeric hex/decimal entities with or without `;`, `&#0;` -> `U+FFFD`, `&Tab;`/`&NewLine;`/`&colon;`, C0/space trim, tab/CR/LF strip, `\` -> `/`), and `scriptElementProblems` (`/<\/script[\t\n\f\r />]/i`, unclosed `<script>` reporting, empty body, same-origin `src`).
+   - Verified all 4 original reviewer probes fail, all 10 true negatives hold (`check-dist.test.ts:402-419`), real built `dist/index.html` passes (`npm run build && npm run check:dist`), and 6 fresh reviewer variants (`<svg><script href="https://evil.example/x.js"></script></svg>`, `<svg><script xlink:href="data:text/javascript,alert(1)"/></svg>`, `<a href="&#09;JaVa&#x0A;ScRiPt&#x3a;alert(1)">x</a>`, `<math><a xlink:href="&#x000006A;avascript:1">x</a></math>`, `<iframe/srcdoc="<script>1</script>"/onload=alert(1)>`, `<script/type=module>import('//evil.example')</script\tbar>`) all fail the gate.
+3. **Minor 3 (live `nen-device` and `nen-derived` `BroadcastChannel` tests) — FIXED** (`50d0dd5`: `src/test/security/auth-and-sync.test.ts:1069-1219`).
+   - Replaced the source-substring test with two live structured-clone `channelHarness` tests exercising `openDeviceSettings` (`nen-device`: 9 malformed payloads, 5 prototype/1 MiB unknown keys, 1 value-bearing known key, plus positive cross-tab update) and `createIndexer` (`nen-derived`: 17 hostile/prototype/1 MiB payloads plus `dispose()` listener removal). Verified both tests fail when their production guards are mutated (`M3a`, `M3b` below).
+4. **Nit 4 (`scripts/check-deps.ts` `texts[textKey]` & §4 vendored rows) & Nit 5 (`stripPng` 8-byte signature) — FIXED** (`fcc59e9`: `scripts/check-deps.ts:471-507,617`, `scripts/check-deps.test.ts:377-421`; `f38c754`: `src/features/images/strip.ts:141-147`, `src/features/images/strip.test.ts:60-71`).
+   - `auditLicenceTexts` verifies via `Object.hasOwn(texts, key)` that every package's `textKey` maps to a non-empty string and both §4 vendored notices (`perfect-freehand (vendored)`, `fdlibm k_sin / k_cos (vendored)`) are present. `stripPng` checks all 8 bytes of `PNG_SIGNATURE` (`89 50 4E 47 0D 0A 1A 0A`). Both are pinned by new unit tests and verified in `__probe__recheck1.test.ts`.
+5. **Failing-first & `/tmp` mutation verification — VERIFIED.**
+   - Repeated in an isolated `/tmp/nen-s1r-mut` archive copy (deleted immediately after run):
+     - `M1a` (`8fcc8d3:src/main.tsx` -> `bootRedirect.test.ts`): **RED** (exit 1).
+     - `M1b` (`8fcc8d3:src/main.tsx` + `npm run build:e2e` -> Playwright `e2e/s1-security.spec.ts -g "an OAuth fragment leaves the address bar"` on `chromium-landscape`, port `5898`): **RED** (exit 1: expected `http://localhost:5898/#/`, received `http://localhost:5898/#access_token=ya29.s1-fix1-boot-token&token_type=Bearer&expires_in=3599&state=s1fix1`).
+     - `M2` (`8fcc8d3:scripts/check-dist.ts` -> `check-dist.test.ts`): **RED** (exit 1).
+     - `M3a` (`src/app/services/device/broadcast.ts` `isValidDeviceBroadcastMessage` weakened -> `auth-and-sync.test.ts -t "nen-device:"`): **RED** (exit 1).
+     - `M3b` (`src/features/search/indexer.ts` `markDirty` owner check removed -> `auth-and-sync.test.ts -t "nen-derived:"`): **RED** (exit 1).
+     - `M4` (`8fcc8d3:scripts/check-deps.ts` -> `check-deps.test.ts`): **RED** (exit 1).
+     - `M5` (`8fcc8d3:src/features/images/strip.ts` -> `strip.test.ts`): **RED** (exit 1).
+6. **Scope & path check — CLEAN.** All 12 changed files in `8fcc8d3..d0921e8` are inside S1's allowed paths plus the coordinator-cleared R5 files (`src/main.tsx`, `src/app/sync/bootRedirect.ts`, `src/app/sync/bootRedirect.test.ts`, and `src/features/images/strip.test.ts`). Zero coordinator-owned files touched.
+7. **Merge-tree check — CLEAN.** `git merge-tree --write-tree Kav-1n/train-11 Kav-1n/s1-security` exited `0` (`221d8f72e0241bae0bb19e59eb44301f7149a543`).
+
+### New issues
+
+None (**0 blocker, 0 major, 0 minor, 0 nit**).
+
+### Re-check 1 commands and results (`d0921e8`)
+
+All commands ran sequentially under `. scripts/env.sh`, `nice -n 10`, and `timeout`, with port `5898` verified free before and after every Playwright run:
+
+| Command | Head SHA | Result |
+|---|---|---|
+| `git merge-tree --write-tree Kav-1n/train-11 Kav-1n/s1-security` | `d0921e8` | **PASS** (exit 0, tree `221d8f72e0241bae0bb19e59eb44301f7149a543`) |
+| `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -b 8fcc8d3` | `d0921e8` | **PASS** (97 s; 12 changed files, Prettier, ESLint `--max-warnings 0`, 4 incremental `tsc` configs, 51 related Vitest files / **565 tests** passed) |
+| `npx vitest run src/test/security scripts src/app/sync src/features/images/strip.test.ts --maxWorkers=2` | `d0921e8` | **PASS** — 56 files, **628 tests** passed |
+| `npm run build && npm run check:dist && npm run check:deps && npm run check:bundle` | `d0921e8` | **PASS** (`check:dist` 387 files; `check:deps` 597 packages / 35 direct notices; `check:bundle` `192.8 KB` / `223.6 KB` / `9.89 MB`) |
+| Reviewer probe `npx vitest run src/test/security/__probe__recheck1.test.ts --maxWorkers=1` (deleted immediately) | `d0921e8` | **PASS** — 5/5 probes (Minor 1a rejected + in-page retry, Minor 1b genuine IDB blocked + unblock, Minor 1c fast path, Minor 2 10 bypasses + `dist/index.html`, Nits 4 & 5) |
+| `/tmp/nen-s1r-mut` failing-first & guard mutations `M1a`, `M1b` (browser E2E), `M2`, `M3a`, `M3b`, `M4`, `M5` (deleted immediately) | `d0921e8` vs `8fcc8d3` | **PASS** — all 7 mutations turned their target tests **RED** (exit 1) |
+| `npm run build:e2e` | `d0921e8` | **PASS** (1.94 s; 408 precache entries) |
+| `E2E_PORT=5898 E2E_WORKERS=2 npx playwright test e2e/s1-security.spec.ts --project=chromium-landscape --workers=2` | `d0921e8` | **PASS** — **7 passed** (21.1 s) |
+| `E2E_PORT=5898 E2E_WORKERS=2 npx playwright test e2e/s1-security.spec.ts --project=webkit-landscape --workers=2` | `d0921e8` | **PASS** — **7 passed** (18.4 s) |
+| `E2E_PORT=5898 E2E_WORKERS=2 npx playwright test e2e/b11w-sync-sign-in.spec.ts --project=chromium-landscape --workers=2` | `d0921e8` | **PASS** — **4 passed** (9.3 s) |
