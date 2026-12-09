@@ -193,13 +193,14 @@ async function penPath(
 
 /** Picks a tool from the toolbar (or the More menu where it overflows); never re-taps the active tool. */
 async function selectTool(page: Page, name: string): Promise<void> {
-  const button = page.getByRole('button', { name, exact: true }).first();
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const button = page.getByRole('button', { name: new RegExp(`^${escaped}(, locked)?$`) }).first();
   if (await button.isVisible()) {
     if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
     return;
   }
   await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await page.getByRole('menuitem', { name }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${escaped}(, locked)?$`) }).click();
 }
 
 /** A one-finger tap (B12's real touch path) at a client point. */

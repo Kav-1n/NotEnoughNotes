@@ -3,7 +3,8 @@
  */
 import { ariaKeyShortcuts, type ActionRegistry } from '@/engine/actions';
 import type { ToolSettingsSnapshot } from '@/engine/types';
-import { DEFAULT_PEN_STYLE, type ToolbarPrefs } from '@/engine/tools/prefs';
+import { DEFAULT_PEN_STYLE, DEFAULT_TOOL_LOCKS, type ToolbarPrefs } from '@/engine/tools/prefs';
+import type { LockableToolId } from '@/engine/types';
 import { isIconName, type IconName } from '@/ui/icons';
 import type { MoreRowItem, ToolbarItem, ToolbarSlotId } from '@/ui/toolbar';
 import { t } from '@/ui/strings';
@@ -94,6 +95,25 @@ export interface ToolbarItemsOptions {
   readonly openToolPopoverId?: string | null;
 }
 
+const LOCKABLE_SLOT_TOOL: Partial<Record<ToolbarSlotId, LockableToolId>> = {
+  eraser: 'eraser',
+  shapes: 'shape',
+  text: 'text',
+};
+
+function isSlotLocked(
+  slot: ToolbarSlotId,
+  toolSettings: ToolSettingsSnapshot | undefined,
+): boolean {
+  const lockId = LOCKABLE_SLOT_TOOL[slot];
+  if (lockId === undefined) return false;
+  if (lockId === 'eraser') {
+    if (toolSettings?.eraser !== undefined) return !toolSettings.eraser.autoDeselect;
+    return toolSettings?.toolLocks?.eraser ?? DEFAULT_TOOL_LOCKS.eraser;
+  }
+  return toolSettings?.toolLocks?.[lockId] ?? DEFAULT_TOOL_LOCKS[lockId];
+}
+
 function popoverSlotForTool(toolId: string | null | undefined): ToolbarSlotId | null {
   if (!toolId) return null;
   if (
@@ -163,10 +183,13 @@ export function toolbarItems(
       slot === 'shapes' ||
       slot === 'lasso' ||
       slot === 'text';
+    const lockableTool = LOCKABLE_SLOT_TOOL[slot];
+    const locked = lockableTool !== undefined && isSlotLocked(slot, toolSettings);
+    const label = locked ? t('editor.toolLockedLabel', { label: action.title }) : action.title;
     items.push({
       id,
       slot,
-      label: action.title,
+      label,
       icon,
       disabled: !action.enabled(ctx),
       ...(action.checked && { pressed: action.checked(ctx) }),
@@ -174,7 +197,8 @@ export function toolbarItems(
       ...(slot === 'pen' ? { inkColor: penColor } : {}),
       ...(slot === 'highlighter' ? { inkColor: hlColor } : {}),
       ...(hasPopover ? { hasPopover: true, expanded: openPopoverSlot === slot } : {}),
-      ...(slot === 'previousTool' ? { menu: true } : {}),
+      ...(slot === 'previousTool' || lockableTool !== undefined ? { menu: true } : {}),
+      ...(locked ? { locked: true } : {}),
     });
   }
 

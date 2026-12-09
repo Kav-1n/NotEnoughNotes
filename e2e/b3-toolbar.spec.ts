@@ -39,13 +39,14 @@ interface ServicesBridge {
 }
 
 async function selectTool(page: Page, name: string): Promise<void> {
-  const btn = page.getByRole('button', { name, exact: true }).first();
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const btn = page.getByRole('button', { name: new RegExp(`^${escaped}(, locked)?$`) }).first();
   if (await btn.isVisible()) {
     await btn.click();
     return;
   }
   await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await page.getByRole('menuitem', { name }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${escaped}(, locked)?$`) }).click();
 }
 
 async function openDockPopover(page: Page): Promise<void> {
@@ -172,9 +173,9 @@ test('[TOOL-1] four toolbar docks via popover and drag-to-dock keep 72x44 zone a
   if (eraserBox && penBox) {
     expect(eraserBox.y).toBeLessThan(penBox.y);
   }
-  await expect(toolbar.getByRole('button', { name: 'Shapes', exact: true })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: /^Shapes(, locked)?$/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: 'Shapes' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^Shapes(, locked)?$/ })).toBeVisible();
   await page.keyboard.press('Escape');
 });
 

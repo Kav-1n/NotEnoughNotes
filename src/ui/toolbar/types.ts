@@ -53,6 +53,8 @@ export interface ToolbarItem {
   readonly disabled?: boolean;
   readonly ariaKeyShortcuts?: string;
   readonly badge?: 'warning' | 'danger';
+  /** When true, renders the corner pin badge on lockable tool buttons (C8). */
+  readonly locked?: boolean;
   /** Optional ink color CSS variable (e.g. `var(--ink-lavender)`) for pen/highlighter bars. */
   readonly inkColor?: string;
   /** Preset rendering variant: `'filled'` renders pen glyph + ink bar + width badge; `'add'` renders dashed well. */

@@ -18,8 +18,10 @@ import {
 } from 'react';
 import {
   DEFAULT_RADIAL_SLOTS,
+  DEFAULT_TOOL_LOCKS,
   getToolsRuntime,
   parseToolbarPrefs,
+  type LockableToolId,
   type PenToolId,
   type ToolbarDock,
 } from '@/engine/tools';
@@ -145,6 +147,7 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   const [, refresh] = useReducer((v: number) => v + 1, 0);
   const popover = useToolsUiStore((s) => s.popover);
   const presetMenu = useToolsUiStore((s) => s.presetMenu);
+  const toolMenu = useToolsUiStore((s) => s.toolMenu);
   const pipetteActive = useToolsUiStore((s) => s.pipetteActive);
   const clearConfirm = useToolsUiStore((s) => s.clearConfirm);
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
@@ -563,6 +566,9 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
           onShapeAngleLockChange={(enabled) => {
             runtime?.settings.setShapeAngleLock?.(enabled);
           }}
+          onShapeLockChange={(locked) => {
+            runtime?.settings.setToolLocked?.('shape', locked);
+          }}
           onSavePreset={handleSavePreset}
           onReorderPreset={handleReorderPreset}
           onDeletePreset={handleDeletePreset}
@@ -648,6 +654,82 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
             },
           ]}
         />
+      )}
+
+      {toolMenu !== null && (
+        <div
+          style={{
+            position: 'fixed',
+            left: Math.max(
+              12,
+              Math.min(
+                (typeof window !== 'undefined' && window.innerWidth > 0
+                  ? window.innerWidth
+                  : 1024) - 232,
+                toolMenu.anchorRect.left,
+              ),
+            ),
+            top:
+              toolMenu.anchorRect.bottom + 120 <=
+              (typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 768)
+                ? toolMenu.anchorRect.bottom + 8
+                : Math.max(12, toolMenu.anchorRect.top - 112),
+            zIndex: 'var(--z-popover)',
+          }}
+        >
+          <ContextMenu
+            open
+            onClose={() => {
+              toolsUiStore.closeToolMenu();
+            }}
+            label={
+              toolMenu.toolId === 'eraser'
+                ? t('editor.toolEraser')
+                : toolMenu.toolId === 'shape'
+                  ? t('editor.toolShapes')
+                  : toolMenu.toolId === 'text'
+                    ? t('editor.toolText')
+                    : t('editor.elements')
+            }
+            groups={[
+              {
+                id: 'tool-lock-actions',
+                items: [
+                  {
+                    id: 'toggle-lock',
+                    label: t('editor.toggleToolLock'),
+                    icon: 'pin',
+                    checked:
+                      toolMenu.toolId === 'eraser'
+                        ? !(snapshot.eraser?.autoDeselect ?? true)
+                        : (snapshot.toolLocks?.[toolMenu.toolId as LockableToolId] ??
+                          DEFAULT_TOOL_LOCKS[toolMenu.toolId]),
+                    onSelect: () => {
+                      const targetTool = toolMenu.toolId;
+                      toolsUiStore.closeToolMenu();
+                      void services.actions.invoke(
+                        'tool.toggleLock',
+                        { screen: 'editor', source: 'menu' },
+                        { toolId: targetTool },
+                      );
+                    },
+                  },
+                  {
+                    id: 'tool-options',
+                    label: t('editor.toolOptions'),
+                    icon: 'sliders-horizontal',
+                    onSelect: () => {
+                      const { toolId, anchorRect } = toolMenu;
+                      toolsUiStore.closeToolMenu();
+                      runtime?.selectTool(toolId);
+                      toolsUiStore.openToolPopover(toolId, anchorRect, false);
+                    },
+                  },
+                ],
+              },
+            ]}
+          />
+        </div>
       )}
 
       {renamingPresetId !== null && (

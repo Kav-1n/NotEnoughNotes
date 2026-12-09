@@ -23,7 +23,12 @@ import { INPUT_CONFIG } from '../input/config';
 import type { CancelReason, Tool, ToolContext, ToolFactory, ToolPointer } from '../types';
 import { createHoverPreview } from './hover';
 import { audioAtPenDown, splitForStorage } from './pen';
-import { DEFAULT_HOVER_PREVIEW, DEFAULT_TOOLS_STATE, TOOL_ID_TO_CODE } from './prefs';
+import {
+  DEFAULT_HOVER_PREVIEW,
+  DEFAULT_TOOL_LOCKS,
+  DEFAULT_TOOLS_STATE,
+  TOOL_ID_TO_CODE,
+} from './prefs';
 
 export const SHAPE_ID = 'shape';
 
@@ -155,10 +160,20 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
       const c = contacts.get(p.pointerId);
       if (c === undefined) return;
       c.builder.push(p.samples);
+      const hadSamples = c.builder.sampleCount > 0;
       try {
         commit(c);
       } finally {
         drop(p.pointerId);
+      }
+      if (hadSamples && !ctx.readOnly()) {
+        const locked =
+          ctx.settings.isToolLocked?.(SHAPE_ID) ??
+          ctx.settings.snapshot().toolLocks?.shape ??
+          DEFAULT_TOOL_LOCKS.shape;
+        if (!locked) {
+          ctx.settings.returnToPrevious?.();
+        }
       }
     },
     onPointerCancel(p, _reason: CancelReason) {

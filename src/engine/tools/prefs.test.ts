@@ -226,4 +226,32 @@ describe('engine/tools/prefs validators', () => {
     expect(fromTransientPrev.activeId).toBe('highlighter');
     expect(fromTransientPrev.previousId).toBeNull();
   });
+
+  it('[INK-5] parseToolsState round-trips toolLocks, defaults corrupt inputs, and syncs eraser.autoDeselect', () => {
+    const parsed = parseToolsState({
+      toolLocks: { eraser: true, text: true, shape: false, elements: true },
+    });
+    expect(parsed.toolLocks).toEqual({
+      eraser: true,
+      text: true,
+      shape: false,
+      elements: true,
+    });
+    expect(parsed.eraser.autoDeselect).toBe(false);
+
+    const fromAutoDeselect = parseToolsState({
+      eraser: { mode: 'stroke', size: 24, highlighterOnly: false, autoDeselect: false },
+    });
+    expect(fromAutoDeselect.toolLocks.eraser).toBe(true);
+
+    const corrupt = parseToolsState({
+      toolLocks: { eraser: 'yes', text: 123, shape: null, elements: {} },
+    });
+    expect(corrupt.toolLocks).toEqual({
+      eraser: false,
+      text: false,
+      shape: true,
+      elements: false,
+    });
+  });
 });

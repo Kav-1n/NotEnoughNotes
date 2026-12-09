@@ -168,7 +168,7 @@ export function createController(
     stopEditing('escape');
   }
 
-  function stopEditing(_reason: StopReason, skipStamp = false): void {
+  function stopEditing(reason: StopReason, skipStamp = false): void {
     const s = session;
     if (!s) return;
     session = null;
@@ -196,6 +196,24 @@ export function createController(
           ctx.pages.edit(s.pageId, 'text.discard', (page) => {
             page.deleteItem(s.itemId);
           });
+      }
+    }
+    if (
+      (reason === 'action' || reason === 'escape' || reason === 'pointer' || reason === 'focus') &&
+      ctx.tools.activeId() === 'text'
+    ) {
+      const toolSettings = ctx.engine.getSnapshot('toolSettings');
+      const isTextLocked = toolSettings.toolLocks?.text ?? false;
+      if (!isTextLocked) {
+        if (
+          toolSettings.previousId != null &&
+          ctx.actions.get('tool.previous')?.enabled({ screen: 'editor', source: 'gesture' }) ===
+            true
+        ) {
+          void ctx.actions.invoke('tool.previous', { screen: 'editor', source: 'gesture' });
+        } else {
+          ctx.tools.select(toolSettings.penType ?? 'ballpoint');
+        }
       }
     }
   }

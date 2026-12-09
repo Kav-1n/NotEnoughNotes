@@ -54,4 +54,34 @@ describe('[TOOL-1] Q2 toolbarItems aria-expanded regression (KNOWN_ISSUES:197)',
     expect(shapesOpen.items.find((i) => i.slot === 'shapes')?.expanded).toBe(true);
     expect(shapesOpen.items.find((i) => i.slot === 'pen')?.expanded).toBe(false);
   });
+
+  it('[INK-5] C8 lockable toolbar slots expose menu=true, locked badge flag, and "{label}, locked" WCAG 2.5.3 name', () => {
+    const actions = stubActions();
+    const defaults = toolbarItems(actions, { mounted: true });
+    expect(defaults.items.find((i) => i.slot === 'shapes')?.locked).toBe(true);
+    expect(defaults.items.find((i) => i.slot === 'shapes')?.label).toBe('Shapes, locked');
+    expect(defaults.items.find((i) => i.slot === 'shapes')?.menu).toBe(true);
+    expect(defaults.items.find((i) => i.slot === 'text')?.locked).toBeUndefined();
+    expect(defaults.items.find((i) => i.slot === 'text')?.label).toBe('Text');
+    expect(defaults.items.find((i) => i.slot === 'text')?.menu).toBe(true);
+    expect(defaults.items.find((i) => i.slot === 'eraser')?.locked).toBeUndefined();
+    expect(defaults.items.find((i) => i.slot === 'eraser')?.menu).toBe(true);
+
+    const lockedTextAndEraser = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        styles: {},
+        eraser: { mode: 'stroke', size: 24, highlighterOnly: false, autoDeselect: false },
+        toolLocks: { eraser: true, text: true, shape: false, elements: false },
+      },
+    });
+    expect(lockedTextAndEraser.items.find((i) => i.slot === 'text')?.locked).toBe(true);
+    expect(lockedTextAndEraser.items.find((i) => i.slot === 'text')?.label).toBe('Text, locked');
+    expect(lockedTextAndEraser.items.find((i) => i.slot === 'eraser')?.locked).toBe(true);
+    expect(lockedTextAndEraser.items.find((i) => i.slot === 'eraser')?.label).toBe(
+      'Eraser, locked',
+    );
+    expect(lockedTextAndEraser.items.find((i) => i.slot === 'shapes')?.locked).toBeUndefined();
+    expect(lockedTextAndEraser.items.find((i) => i.slot === 'shapes')?.label).toBe('Shapes');
+  });
 });

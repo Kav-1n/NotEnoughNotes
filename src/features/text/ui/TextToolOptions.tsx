@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import type { PrefsAccessor } from '@/model';
 import { PEN_PALETTE } from '@/ink/color';
-import { ColorSwatch, SegmentedControl, Stepper } from '@/ui/primitives';
+import { ColorSwatch, SegmentedControl, Stepper, Switch } from '@/ui/primitives';
 import { t, type StringKeyWithoutParams } from '@/ui/strings';
 import { MAX_SIZE_PT, MIN_SIZE_PT, parseTextDefaults, type NoteFace } from '../style';
 import { FaceRadio } from './FaceRadio';
@@ -14,8 +14,18 @@ const FACE_KEY: Record<NoteFace, StringKeyWithoutParams> = {
   'patrick-hand': 'text.faceHand',
 };
 
+export interface TextToolOptionsProps {
+  readonly prefs: PrefsAccessor;
+  readonly locked?: boolean | undefined;
+  readonly onLockedChange?: ((locked: boolean) => void) | undefined;
+}
+
 /** Tool options for the text tool (03 §2.6): synced `prefs.textDefaults` (JSON LWW). */
-export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): JSX.Element {
+export function TextToolOptions({
+  prefs,
+  locked = false,
+  onLockedChange,
+}: TextToolOptionsProps): JSX.Element {
   const read = (): { style: ReturnType<typeof parseTextDefaults>; autoWidth: boolean } => {
     const raw: unknown = prefs.get('textDefaults');
     const autoWidth = !(
@@ -77,6 +87,20 @@ export function TextToolOptions({ prefs }: { readonly prefs: PrefsAccessor }): J
           write({ autoWidth: v === 'auto' });
         }}
       />
+      {onLockedChange ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 'var(--space-3)',
+            marginBlockStart: 'var(--space-3)',
+          }}
+        >
+          <span>{t('editor.toggleToolLock')}</span>
+          <Switch checked={locked} label={t('editor.toggleToolLock')} onChange={onLockedChange} />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -6,7 +6,7 @@
  * `PEN_PALETTE` and `HIGHLIGHTER_PALETTE` in `prefs.test.ts`.
  */
 import type { StrokeStyle } from '@/ink';
-import type { EraserMode, EraserOptions, PenToolId, ToolsState } from '../types';
+import type { EraserMode, EraserOptions, LockableToolId, PenToolId, ToolsState } from '../types';
 
 export const PEN_TOOL_IDS = [
   'ballpoint',
@@ -30,6 +30,30 @@ export const TRANSIENT_TOOL_IDS: ReadonlySet<string> = new Set(['laser']);
 export function isTransientToolId(id: string): boolean {
   return TRANSIENT_TOOL_IDS.has(id);
 }
+
+/** One-shot / auto-returning tools that support tool lock (C8). */
+export const LOCKABLE_TOOL_IDS = [
+  'eraser',
+  'text',
+  'shape',
+  'elements',
+] as const satisfies readonly LockableToolId[];
+
+export const _lockableToolIdsCheck: AssertEqual<
+  (typeof LOCKABLE_TOOL_IDS)[number],
+  LockableToolId
+> = true;
+
+export function isLockableToolId(id: string): id is LockableToolId {
+  return (LOCKABLE_TOOL_IDS as readonly string[]).includes(id);
+}
+
+export const DEFAULT_TOOL_LOCKS: Readonly<Record<LockableToolId, boolean>> = Object.freeze({
+  eraser: false,
+  text: false,
+  shape: true,
+  elements: false,
+});
 
 /** Obsidian `ink.pen.obsidian` (`#191820FF`) and Sunbeam Yellow (`#FCE87AFF`); pinned in `prefs.test.ts`. */
 export const DEFAULT_PEN_COLOR = '#191820FF';
@@ -114,6 +138,7 @@ export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({
   eraser: DEFAULT_ERASER_OPTIONS,
   highlighterStraight: true,
   shapeAngleLock: true,
+  toolLocks: DEFAULT_TOOL_LOCKS,
 });
 
 const HEX6_RE = /^#[0-9A-F]{6}$/;
@@ -194,6 +219,7 @@ export function parseToolsState(raw: unknown): ToolsState {
   }
 
   let eraser = DEFAULT_ERASER_OPTIONS;
+  let hasExplicitAutoDeselect = false;
   if (isPlainRecord(raw.eraser)) {
     const mode: EraserMode =
       raw.eraser.mode === 'precise' || raw.eraser.mode === 'stroke' ? raw.eraser.mode : 'stroke';
@@ -207,12 +233,35 @@ export function parseToolsState(raw: unknown): ToolsState {
       typeof raw.eraser.highlighterOnly === 'boolean'
         ? raw.eraser.highlighterOnly
         : DEFAULT_ERASER_OPTIONS.highlighterOnly;
+    if (typeof raw.eraser.autoDeselect === 'boolean') {
+      hasExplicitAutoDeselect = true;
+    }
     const autoDeselect =
       typeof raw.eraser.autoDeselect === 'boolean'
         ? raw.eraser.autoDeselect
         : DEFAULT_ERASER_OPTIONS.autoDeselect;
     eraser = Object.freeze({ mode, size, highlighterOnly, autoDeselect });
   }
+
+  let eraserLocked = !eraser.autoDeselect;
+  let textLocked = DEFAULT_TOOL_LOCKS.text;
+  let shapeLocked = DEFAULT_TOOL_LOCKS.shape;
+  let elementsLocked = DEFAULT_TOOL_LOCKS.elements;
+  if (isPlainRecord(raw.toolLocks)) {
+    if (!hasExplicitAutoDeselect && typeof raw.toolLocks.eraser === 'boolean') {
+      eraserLocked = raw.toolLocks.eraser;
+      eraser = Object.freeze({ ...eraser, autoDeselect: !eraserLocked });
+    }
+    if (typeof raw.toolLocks.text === 'boolean') textLocked = raw.toolLocks.text;
+    if (typeof raw.toolLocks.shape === 'boolean') shapeLocked = raw.toolLocks.shape;
+    if (typeof raw.toolLocks.elements === 'boolean') elementsLocked = raw.toolLocks.elements;
+  }
+  const toolLocks: Readonly<Record<LockableToolId, boolean>> = Object.freeze({
+    eraser: eraserLocked,
+    text: textLocked,
+    shape: shapeLocked,
+    elements: elementsLocked,
+  });
 
   const highlighterStraight =
     typeof raw.highlighterStraight === 'boolean'
@@ -231,5 +280,6 @@ export function parseToolsState(raw: unknown): ToolsState {
     eraser,
     highlighterStraight,
     shapeAngleLock,
+    toolLocks,
   });
 }

@@ -262,6 +262,7 @@ export function ToolbarItemButton({
       disabled={item.disabled}
       ariaKeyShortcuts={item.ariaKeyShortcuts}
       badge={item.badge}
+      locked={item.locked}
       inkColor={item.inkColor}
       tabIndex={tabIndex}
       onFocus={onFocus}

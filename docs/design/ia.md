@@ -1365,3 +1365,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `common.save` | `Save` |
 | `common.delete` | `Delete` |
 | `common.dismiss` | `Dismiss` |
+| `editor.toggleToolLock` | `Keep tool selected` |
+| `editor.toolLockedLabel` | `{label}, locked` |
+| `editor.toolLockedAnnounce` | `{tool} locked` |
+| `editor.toolUnlockedAnnounce` | `{tool} unlocked` |

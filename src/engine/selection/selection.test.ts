@@ -215,7 +215,7 @@ describe('selection state, claims and ops', () => {
   });
 });
 
-import { dragMatrix, hitHandle, snapRotationDeg } from './transform';
+import { dragMatrix, hitHandle, snapRotationDeg, startTransformClaim } from './transform';
 
 describe('transform box maths', () => {
   const box = { x: 100, y: 100, w: 200, h: 100 };
@@ -238,5 +238,225 @@ describe('transform box maths', () => {
     expect(snapRotationDeg(87)).toBe(90);
     expect(snapRotationDeg(80)).toBe(80);
     expect(snapRotationDeg(-3)).toBe(0);
+  });
+});
+
+describe('[SEL-2] C8 Option-drag duplicate', () => {
+  function makeOptionEnv(opts?: { readOnly?: boolean }) {
+    const strokes = new Map<string, Uint8Array>();
+    const items = new Map<string, ItemRecord>();
+    const deleted = new Set<string>();
+    let runs = 0;
+    let nextId = 1;
+    let hlcCounter = 1;
+    const excludeFromTiles = vi.fn(() => vi.fn());
+    const prepareClone = vi.fn((rec: ItemRecord) =>
+      Promise.resolve({
+        kind: rec.kind,
+        frame: { ...rec.frame },
+        z: rec.z,
+      }),
+    );
+    const page = {
+      strokeIds: () => [...strokes.keys()],
+      stroke: (id: string) => strokes.get(id) ?? null,
+      setStroke: (id: string, b: Uint8Array) => void strokes.set(id, b),
+      deleteStroke: (id: string) => void strokes.delete(id),
+      item: (id: string) => items.get(id) ?? null,
+      items: () => [...items.values()],
+      createItem: (input: {
+        id?: string;
+        kind: string;
+        frame: ItemRecord['frame'];
+        z?: string;
+      }) => {
+        const rec = {
+          id: input.id ?? `item-${String(nextId++)}`,
+          kind: input.kind,
+          frame: input.frame,
+          z: input.z ?? 'a0',
+          createdAt: { ms: 1_700_000_000_000, counter: hlcCounter++ },
+          edits: {},
+        } as unknown as ItemRecord;
+        items.set(rec.id, rec);
+        return rec;
+      },
+      updateItem: (id: string, patch: { frame?: ItemRecord['frame'] }) => {
+        const r = items.get(id);
+        if (r) items.set(id, { ...r, frame: patch.frame ?? r.frame });
+        return items.get(id) ?? null;
+      },
+      deleteItem: (id: string) => void deleted.add(id),
+      isDeleted: (id: string) => deleted.has(id),
+    } as unknown as PageAccessor;
+    const env = {
+      actions: { changed: vi.fn() },
+      pages: {
+        page: () => page,
+        record: () => ({ id: 'p', size: { w: 612, h: 792 } }),
+        notebook: () => ({ registerAsset: vi.fn() }),
+        subscribe: () => () => undefined,
+        edit: (_id: string, _label: string, fn: (p: PageAccessor) => unknown) => {
+          if (opts?.readOnly === true) return null;
+          runs += 1;
+          return { value: fn(page) };
+        },
+        itemEnv: () => ({ notebookId: 'nb-1' }),
+        bounds: () => ({ x: 0, y: 0, w: 612, h: 792 }),
+      },
+      items: {
+        get: (kind: string) =>
+          kind === 'text'
+            ? {
+                kind: 'text',
+                bounds: (rec: ItemRecord) => rec.frame,
+                capture: () => ({ text: 'hello' }),
+                prepareClone,
+                transform: (rec: ItemRecord) => ({ frame: rec.frame }),
+              }
+            : undefined,
+      },
+      hit: {
+        strokesInRect: (): string[] => [...strokes.keys()],
+        stroke: (_p: string, id: string) => {
+          const b = strokes.get(id);
+          const r = b ? decodeStroke(b) : null;
+          return r?.ok ? r.stroke : null;
+        },
+      },
+      history: { subscribe: () => () => undefined, busy: false },
+      ids: { newId: () => `clone-${String(nextId++)}` },
+      hlc: { now: () => ({ ms: 1_800_000_000_000, counter: hlcCounter++ }) },
+      clock: { now: () => 1_800_000_000_000 },
+      overlay: { request: vi.fn() },
+      camera: { toClient: (_p: string, pt: { x: number; y: number }) => pt, zoom: () => 1 },
+      strings: {},
+      status: { readOnly: () => opts?.readOnly === true },
+      setPointerInterceptor: () => () => undefined,
+      excludeFromTiles,
+      renderSelection: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })),
+    } as unknown as SelectionEnv;
+    return { env, strokes, items, runs: () => runs, excludeFromTiles, prepareClone };
+  }
+
+  for (const pointerType of ['pen', 'touch', 'mouse'] as const) {
+    it(`duplicates strokes and items with altKey (${pointerType}) without hiding originals`, async () => {
+      const { env, strokes, items, runs, excludeFromTiles, prepareClone } = makeOptionEnv();
+      const origStroke = stroke(0);
+      strokes.set('orig-s', encodeStroke(origStroke));
+      items.set('orig-i', {
+        id: 'orig-i',
+        kind: 'text',
+        frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 },
+        z: 'a0',
+      } as unknown as ItemRecord);
+      const sel = createSelection(env).selection;
+      const ctrl = must(controllerFor(sel));
+      sel.set({ empty: false, pageId: 'p', strokeIds: ['orig-s'], itemIds: ['orig-i'] });
+
+      const ptr = (x: number, y: number): ToolPointer =>
+        ({
+          pageId: 'p',
+          at: { x, y },
+          client: { x, y },
+          pointerType,
+          altKey: true,
+        }) as ToolPointer;
+
+      const claim = startTransformClaim(env, ctrl, 'move', ptr(50, 50), 'Move');
+      claim.onPointerMove(ptr(110, 90));
+      // Allow renderSelection microtask to settle
+      await Promise.resolve();
+      expect(excludeFromTiles).not.toHaveBeenCalled();
+
+      claim.onPointerUp(ptr(110, 90));
+      // Wait for async commitDuplicateAtDelta
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(prepareClone).toHaveBeenCalledOnce();
+      expect(runs()).toBe(1);
+      expect(strokes.size).toBe(2);
+      expect(items.size).toBe(2);
+
+      // Selection now points to the newly minted clone IDs
+      const after = sel.get();
+      expect(after.strokeIds).toHaveLength(1);
+      expect(after.strokeIds[0]).not.toBe('orig-s');
+      expect(after.itemIds).toHaveLength(1);
+      expect(after.itemIds[0]).not.toBe('orig-i');
+
+      // Cloned stroke has strictly greater createdAt HLC and translated coordinates (+60, +40)
+      const clonedStrokeRes = decodeStroke(must(strokes.get(must(after.strokeIds[0]))));
+      expect(clonedStrokeRes.ok).toBe(true);
+      if (clonedStrokeRes.ok) {
+        expect(clonedStrokeRes.stroke.createdAt.ms).toBeGreaterThan(origStroke.createdAt.ms);
+        expect(
+          Math.abs(
+            must(clonedStrokeRes.stroke.samples.x[0]) - (must(origStroke.samples.x[0]) + 60),
+          ),
+        ).toBeLessThan(1 / 32);
+      }
+
+      // Cloned item translated by (+60, +40) and original untouched
+      const clonedItem = must(items.get(must(after.itemIds[0])));
+      expect(clonedItem.frame.x).toBe(80);
+      expect(clonedItem.frame.y).toBe(70);
+      expect(must(items.get('orig-i')).frame.x).toBe(20);
+      expect(must(items.get('orig-i')).frame.y).toBe(30);
+    });
+  }
+
+  it('rolls back on palm cancel, Escape, zero-distance lift, and blocks in read-only', async () => {
+    const { env, strokes, runs } = makeOptionEnv();
+    strokes.set('orig-s', encodeStroke(stroke(0)));
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: ['orig-s'], itemIds: [] });
+
+    const ptr = (x: number, y: number): ToolPointer =>
+      ({
+        pageId: 'p',
+        at: { x, y },
+        client: { x, y },
+        pointerType: 'pen',
+        altKey: true,
+      }) as ToolPointer;
+
+    // 1. Palm cancel
+    const c1 = startTransformClaim(env, ctrl, 'move', ptr(50, 50), 'Move');
+    c1.onPointerMove(ptr(120, 120));
+    c1.onPointerCancel(ptr(120, 120), 'palm');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs()).toBe(0);
+    expect(strokes.size).toBe(1);
+
+    // 2. Escape mid-drag (cancelActive)
+    const c2 = startTransformClaim(env, ctrl, 'move', ptr(50, 50), 'Move');
+    c2.onPointerMove(ptr(120, 120));
+    expect(ctrl.cancelActive()).toBe(true);
+    c2.onPointerUp(ptr(120, 120));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs()).toBe(0);
+    expect(strokes.size).toBe(1);
+
+    // 3. Zero-distance / sub-slop lift
+    const c3 = startTransformClaim(env, ctrl, 'move', ptr(50, 50), 'Move');
+    c3.onPointerUp(ptr(51, 51));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runs()).toBe(0);
+    expect(strokes.size).toBe(1);
+
+    // 4. Read-only blocks duplication
+    const ro = makeOptionEnv({ readOnly: true });
+    ro.strokes.set('orig-s', encodeStroke(stroke(0)));
+    const roSel = createSelection(ro.env).selection;
+    const roCtrl = must(controllerFor(roSel));
+    roSel.set({ empty: false, pageId: 'p', strokeIds: ['orig-s'], itemIds: [] });
+    const c4 = startTransformClaim(ro.env, roCtrl, 'move', ptr(50, 50), 'Move');
+    c4.onPointerMove(ptr(120, 120));
+    c4.onPointerUp(ptr(120, 120));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ro.runs()).toBe(0);
+    expect(ro.strokes.size).toBe(1);
   });
 });

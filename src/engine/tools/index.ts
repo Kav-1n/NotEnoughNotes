@@ -51,7 +51,7 @@ import {
 } from './prefs';
 import { createToolSettings, type ToolSettingsController } from './settings';
 import { SHAPE_ID, createShapeTool } from './shape';
-import { isTransientToolId } from './toolsState';
+import { isLockableToolId, isTransientToolId } from './toolsState';
 
 export {
   BALLPOINT_DEFAULT_STYLE,
@@ -125,6 +125,7 @@ export interface ToolsRuntime {
     select: (id: ToolId) => boolean,
     activeId: () => ToolId | null,
     subscribeTool: (cb: () => void) => Unsubscribe,
+    announce?: (message: string) => void,
   ): Unsubscribe;
 }
 
@@ -158,6 +159,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
   let destroyed = false;
   let boundSelect: (id: ToolId) => boolean = env.select ?? ((id) => env.tools.select(id));
   let boundActiveId: () => ToolId | null = env.activeId ?? (() => env.tools.activeId());
+  let boundAnnounce: ((message: string) => void) | null = null;
   let confirmClear: ClearPageConfirm | null = null;
   let lastPresetIndex = -1;
 
@@ -378,6 +380,37 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     },
   });
 
+  function lockableToolLabel(toolId: ToolId): string {
+    if (toolId === ERASER_ID) return s.eraser;
+    if (toolId === SHAPE_ID) return s.shapes;
+    if (toolId === 'text') return s.text ?? 'Text box';
+    if (toolId === 'elements') return s.elements ?? 'Elements';
+    return toolId;
+  }
+
+  pushAction<{ readonly toolId?: ToolId } | undefined>({
+    id: 'tool.toggleLock',
+    group: 'tools',
+    title: s.toggleToolLock ?? 'Keep tool selected',
+    icon: 'pin',
+    enabled: isEnabled,
+    checked: () => settings.isToolLocked?.(currentActiveId()) ?? false,
+    run: (_ctx, args) => {
+      const target = args?.toolId ?? currentActiveId();
+      if (!isLockableToolId(target)) return;
+      if (args?.toolId !== undefined && currentActiveId() !== target) {
+        selectTool(target);
+      }
+      const next = !(settings.isToolLocked?.(target) ?? false);
+      settings.setToolLocked?.(target, next);
+      const label = lockableToolLabel(target);
+      const msg = next
+        ? (s.toolLockedAnnounce?.(label) ?? `${label} locked`)
+        : (s.toolUnlockedAnnounce?.(label) ?? `${label} unlocked`);
+      boundAnnounce?.(msg);
+    },
+  });
+
   pushAction({
     id: 'tool.toggleEraser',
     group: 'tools',
@@ -518,9 +551,10 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     setClearPageConfirm(fn) {
       confirmClear = fn;
     },
-    bindSelector(select, activeId, subscribeTool) {
+    bindSelector(select, activeId, subscribeTool, announce) {
       boundSelect = select;
       boundActiveId = activeId;
+      boundAnnounce = announce ?? null;
       const persisted = settings.state.activeId;
       const persistedPrev = settings.state.previousId;
       if (persisted !== BALLPOINT_ID && env.tools.get(persisted) !== undefined) {
@@ -535,6 +569,7 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
         unsub();
         boundSelect = env.select ?? ((id) => env.tools.select(id));
         boundActiveId = env.activeId ?? (() => env.tools.activeId());
+        boundAnnounce = null;
       };
     },
   };
@@ -577,6 +612,9 @@ export const createToolsExtension: EngineExtensionFactory = (ctx) => {
     (id) => ctx.tools.select(id),
     () => ctx.tools.activeId(),
     (cb) => ctx.engine.subscribe('tool', cb),
+    (msg) => {
+      ctx.announce(msg);
+    },
   );
   return {
     destroy(): void {

@@ -1084,3 +1084,52 @@ describe('B5 fix round: caret colour', () => {
     expect(block).toMatch(/caret-color:\s*var\(--accent-solid\)/);
   });
 });
+
+describe('[TXT-1] C8 text tool lock on stopEditing', () => {
+  it('returns to previous tool on stopEditing when unlocked and stays on text when locked', async () => {
+    const h = await boot();
+    try {
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      await h.controller.insertAt({ x: 100, y: 100 });
+      expect(h.controller.editing()).not.toBeNull();
+      // Unlocked by default -> stopEditing('action') returns to ballpoint
+      h.controller.stopEditing('action');
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // When text is locked -> stopEditing('escape') stays on text
+      const origSnap = h.engine.getSnapshot.bind(h.engine);
+      vi.spyOn(h.engine, 'getSnapshot').mockImplementation(
+        (topic: Parameters<typeof origSnap>[0]) => {
+          if (topic === 'toolSettings') {
+            return {
+              ...origSnap('toolSettings'),
+              toolLocks: { eraser: false, text: true, shape: true, elements: false },
+            };
+          }
+          return origSnap(topic);
+        },
+      );
+
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      await h.controller.insertAt({ x: 140, y: 140 });
+      expect(h.controller.editing()).not.toBeNull();
+      h.controller.stopEditing('escape');
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
+});

@@ -11,8 +11,10 @@ import {
 } from '@/ink';
 import type { Matrix, Point, Rect } from '@/lib/pure/geometry';
 import type { ItemRecord, PageAccessor } from '@/model';
+import { duplicateSelectionAtDelta, type PasteResult } from './clipboard';
 import { TAP_TOLERANCE_PT } from './constants';
 import { isHandwriting, isPen, type LassoFilters, type SelectionController } from './state';
+import { selectionStrings } from './strings';
 import type { SelectionSnapshot } from '../types';
 import type { SelectionEnv } from './index';
 
@@ -261,4 +263,25 @@ export function selectAll(env: SelectionEnv, ctrl: SelectionController, pageId: 
     .filter((rec) => !page.isDeleted(rec.id) && env.items.get(rec.kind) !== undefined)
     .map((rec) => rec.id);
   ctrl.api.set({ empty: strokeIds.length + itemIds.length === 0, pageId, strokeIds, itemIds });
+}
+
+/** Duplicates the active selection at page-pt delta `(dx, dy)` in ONE `pages.edit` step (C8 Option-drag). */
+export function commitDuplicateAtDelta(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  dx: number,
+  dy: number,
+  label?: string,
+): Promise<PasteResult | null> {
+  return duplicateSelectionAtDelta(
+    env,
+    ctrl,
+    dx,
+    dy,
+    selectionStrings(env.strings),
+    (m) => {
+      ctrl.announce(m);
+    },
+    label,
+  );
 }

@@ -135,7 +135,8 @@ export const createEraser: ToolFactory = (ctx: ToolContext): Tool => {
         c.group.cancel();
       }
       const opts = ctx.settings.snapshot().eraser ?? DEFAULT_ERASER_OPTIONS;
-      if (opts.autoDeselect) {
+      const locked = ctx.settings.isToolLocked?.(ERASER_ID) ?? !opts.autoDeselect;
+      if (!locked) {
         ctx.settings.returnToPrevious?.();
       }
     },
