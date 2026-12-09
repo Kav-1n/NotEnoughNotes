@@ -1,4 +1,4 @@
-import { AUDIO_ORIGIN, type NotebookAccessor } from '@/model';
+import { AUDIO_ORIGIN, type NotebookAccessor, type RecordingSegment } from '@/model';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import { CHUNK_TIMESLICE_MS } from './constants';
 
@@ -551,6 +551,13 @@ export interface SealSegmentOptions {
   readonly peaks?: Uint8Array | undefined;
   readonly chunks?: readonly NormalizedRecChunk[] | undefined;
   readonly afterBlobPut?: (() => void) | undefined;
+  /**
+   * Overrides which existing segment counts as "this same segment" for M2 idempotence. The default
+   * is the same content hash AND the same rounded `startMs`. Boot recovery passes its own matcher
+   * when `startMs` was derived rather than stored. `index` is the position in `segments`.
+   */
+  readonly isSameSegment?:
+    ((existing: RecordingSegment, index: number, sha256: string) => boolean) | undefined;
 }
 
 export interface SealedSegmentResult {
@@ -558,14 +565,16 @@ export interface SealedSegmentResult {
   readonly bytes: number;
   readonly durationMs: number;
   readonly alreadySealed?: boolean;
+  /** Position in `segments` of the segment this seal appended or matched. */
+  readonly segmentPosition?: number;
 }
 
 /**
  * Seals `[recordingId, segmentIndex, 0..N]` into `BlobStore` and `nb:<id>` following strict
  * invariants `D5` (`registerAsset` before `appendSegment`), `D6` (`AUDIO_ORIGIN`), `A12`
  * (`recChunks` rows deleted ONLY after `docStore.flush()` resolves; kept on any failure),
- * and `M2` idempotence (skips `appendSegment` if a segment with the same content-addressed
- * `sha256` already exists, while still flushing and deleting leftover `recChunks`).
+ * and `M2` idempotence (skips `appendSegment` if the same segment (content-addressed
+ * `sha256` AND `startMs`; hash alone is not identity, T12a) already exists, while still flushing and deleting leftover `recChunks`).
  */
 export async function sealSegmentFromChunks(
   opts: SealSegmentOptions,
@@ -594,7 +603,13 @@ export async function sealSegmentFromChunks(
   opts.afterBlobPut?.();
 
   const existingRec = opts.notebook.recordings.get(opts.recordingId);
-  const existingSeg = existingRec?.segments.find((s) => s.blob === sha256) ?? null;
+  const sealStartMs = Math.max(0, Math.round(opts.startMs));
+  // M2 identity is the segment (hash AND startMs), never the hash alone: two segments of one
+  // recording can encode to identical bytes (T12a) and both must be kept.
+  const isSame =
+    opts.isSameSegment ?? ((s: RecordingSegment) => s.blob === sha256 && s.startMs === sealStartMs);
+  const existingIdx = existingRec?.segments.findIndex((s, i) => isSame(s, i, sha256)) ?? -1;
+  const existingSeg = existingIdx >= 0 ? (existingRec?.segments[existingIdx] ?? null) : null;
 
   if (existingSeg === null) {
     // Step 2 (D5, D6): Register asset in `nb:<id>` BEFORE appending segment reference, with AUDIO_ORIGIN
@@ -613,7 +628,7 @@ export async function sealSegmentFromChunks(
       opts.recordingId,
       {
         blob: sha256,
-        startMs: Math.max(0, Math.round(opts.startMs)),
+        startMs: sealStartMs,
         durationMs: effectiveDurationMs,
         mime: effectiveMime,
         ...(effectivePeaks !== undefined && effectivePeaks.length > 0
@@ -635,10 +650,15 @@ export async function sealSegmentFromChunks(
     // Best-effort post-flush cleanup; segment is already durably committed.
   }
 
+  const segmentPosition =
+    existingSeg !== null
+      ? existingIdx
+      : Math.max(0, (opts.notebook.recordings.get(opts.recordingId)?.segments.length ?? 1) - 1);
   return {
     sha256,
     bytes: segmentBlob.size,
     durationMs: existingSeg?.durationMs ?? effectiveDurationMs,
     alreadySealed: existingSeg !== null,
+    segmentPosition,
   };
 }
