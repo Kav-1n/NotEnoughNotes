@@ -24,8 +24,29 @@ control) with camera-only relaxed touches (coordinator ruling `msg_f969a43f534c`
 
 ## Standalone head
 
-- Code + tests: `e95b345` (`feat(palm)`), `8da733b` (`test(palm)`) on base `eee8c87`.
-- Standalone head (including this note commit): recorded in the **Merge with HF4c** section below once committed.
+- Code + tests: `e95b345` (`feat(palm)`), `8da733b` (`test(palm)`), `c8393fd` (`fix(palm)` R1), `b8eb6ba` (`test(palm)` R2) on base `eee8c87`.
+- Standalone head (including the `docs(notes)` commit): recorded in the **Merge with HF4c** section below.
+
+### HF4b re-check additions (R1 & R2)
+
+- **R1 (age guard on early rollback, `c8393fd`):**
+  - `src/engine/palm/shield.ts`: changed `if (c !== null && (early || e.t - c.since < cfg.penArrivalMs))` to
+    `if (c !== null && e.t - c.since < cfg.penArrivalMs)` so a palm joining a running scroll (`> 750 ms`) and growing
+    past the cap within 150 ms ends in place instead of undoing the entire scroll.
+  - **Interaction with relaxed-touch rule:** inside the pen window (or in Draw mode), a joining contact at `62.5 →
+    104.2 pt` within 150 ms exceeds the strict `100 pt` cap, is rejected as `'size'`, and R1's age guard keeps the
+    running scroll. Outside the pen window in Scroll/Nothing mode, `104.2 pt` is within the `124 pt` relaxed early cap,
+    so the relaxed-touch rule decides first: the contact becomes relaxed and keeps driving the camera gesture; only
+    growth past `124 pt` (e.g. `125 pt`) triggers palm rejection, where R1's age guard then keeps the running scroll.
+  - **Fail-first (probe G1 in `shieldEngine.test.ts`):** failed before R1 (`expected -24 to be greater than 126`, whole
+    1000 ms scroll undone); passed after R1 (`123 passed` in `shield.test.ts` + `shieldEngine.test.ts`).
+- **R2 (E2E case 8 settle + early ~140 ms rollback case, `b8eb6ba`):**
+  - `e2e/gestures-touch.spec.ts`: added `settledTopPt()` (two viewport snapshots 250 ms apart within `0.01 pt`) before
+    reading `topBeforeSlowPalm` and after case 8, replacing the blind `expect.poll` with a single assertion, and added
+    case 9 (`62.5 → 104.2 pt` at ~140 ms inside the 150 ms window, checked the same way).
+  - **Fail-first (mutant `d` — no rollback in `touchMove`, run in `/tmp/hf4d-r2-mut`, deleted after):**
+    `e2e/gestures-touch.spec.ts -g "HF4b"` on `chromium-landscape` **caught** mutant `d` at case 8
+    (`Expected: < 2, Received: 85.33130194676133`). Passes with rollback enabled (`1 passed`, 1.3 m).
 
 ## Rule table at 64, 80, 88 and 112 pt
 
