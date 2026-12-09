@@ -172,8 +172,17 @@ test('[APP-1] D4 visual refresh shots', async ({ page }, testInfo) => {
           },
         ];
 
-        for (const entry of entries) {
-          services.library.accessor.notebooks.create(entry, 'local');
+        const baseMs = Date.now() - 60_000;
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
+          if (!entry) continue;
+          services.library.accessor.notebooks.create(
+            {
+              ...entry,
+              createdAt: { ms: baseMs - (i + 1) * 3_600_000, counter: 0, deviceId: 'd4-seed' },
+            },
+            'local',
+          );
         }
       }, 'local');
       await services.docStore.flush();
