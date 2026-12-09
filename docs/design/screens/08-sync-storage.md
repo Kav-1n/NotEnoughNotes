@@ -6,7 +6,7 @@
 
 ---
 
-> Amended 2026-12-08 (B10 R7): the English HWR model download is ≈ 76 MB (model plus ONNX Runtime).
+> Amended 2026-12-08 (B10 R7): the English HWR model download is ≈ 83 MB (model plus ONNX Runtime).
 
 ## 1. Google Drive Connect Sheet, Account Merge & Missing Permission (`SYNC-2`, `R2a`, `R2m`)
 
@@ -86,4 +86,4 @@ All system states use plain language (zero developer badges, zero error codes, z
 12. **Recovered content (`R2h`)** — `"Recovered {title}"`, `"Recovered notebook"`, `"Recovered recording – {date}"` + **`Move to folder…`** / **`Keep`**.
 13. **Missing-blob placeholders (`R2g`)** — `"Downloading…"`, `"Available when online"`, `"Not uploaded yet from {device}"`.
 14. **Import error (`PDF-1`)** — `"Couldn't import 'Scan_09.pdf' — the file appears damaged or unsupported."` *(separate from handwriting model download!)*.
-15. **Handwriting model download & recognition (`R2n`)** — dedicated card (*"Downloading English handwriting model · 38 of 76 MB · Runs on this iPad"* + **`Cancel`**; *"Recognizing handwriting · 4 of 8 pages"*).
+15. **Handwriting model download & recognition (`R2n`)** — dedicated card (*"Downloading English handwriting model · 38 of 83 MB · Runs on this iPad"* + **`Cancel`**; *"Recognizing handwriting · 4 of 8 pages"*).

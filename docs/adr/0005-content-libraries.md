@@ -251,11 +251,11 @@ Rules:
 ### 6. Handwriting recognition: in-house TrOCR on onnxruntime-web
 > Amended 2026-12-06 (A4 F14): P0 ships only `ort-wasm-simd-threaded.{wasm,mjs}`; a later WebGPU build is chunked.
 
-- **Opt-in:** Settings → Handwriting recognition → download the English model (≈ 76 MB: the ≈ 61 MB model plus the
+- **Opt-in:** Settings → Handwriting recognition → download the English model (≈ 83 MB: the ≈ 68 MB model plus the
   ≈ 15 MB ORT runtime, which is not precached; the UI shows the manifest's total as `{size}`, amended 2026-12-08,
-  B10 R7). Nothing is downloaded before that. English only in P0.
-- **Model:** TrOCR-small-handwritten (MIT), ONNX export `Xenova/trocr-small-handwritten` (quantised encoder ≈ 22 MB,
-  merged quantised decoder ≈ 39 MB); line-level; IAM character error rate ≈ 4.2 % (R6).
+  B10 R7; sizes corrected 2026-12-09). Nothing is downloaded before that. English only in P0.
+- **Model:** TrOCR-small-handwritten (MIT), ONNX export `Xenova/trocr-small-handwritten` (quantised encoder ≈ 23 MB,
+  merged quantised decoder ≈ 40.5 MB, tokenizer ≈ 4.5 MB); line-level; IAM character error rate ≈ 4.2 % (R6).
 - **Runtime:** `onnxruntime-web` imported as `onnxruntime-web/wasm` inside the `recognition` worker, with
   `env.wasm.numThreads = 1` (threads would need cross-origin isolation, which we do not enable),
   `env.wasm.proxy = false` (we already are in a worker) and `env.wasm.wasmPaths` set to the versioned
@@ -297,6 +297,10 @@ Rules:
   (Stage B) can use Apple's Vision text recogniser through `PlatformBridge`. P2: pix2text-mfr (MIT) for handwritten
   maths; Moonshine or Whisper for audio transcription (transformers.js may be reconsidered then, if its dependency
   problems are gone).
+- **Licence question (owner decision 3A, 2026-12-09):** TrOCR stays. Microsoft fine-tuned the weights on the IAM
+  Handwriting Database, whose terms allow research and non-commercial use; whether those terms reach weights trained
+  on it is an open legal question **(unverified)**, recorded in `THIRD_PARTY_LICENSES.md` §5. We ship no IAM data.
+  The owner decides before any public release, using Q1's PP-OCRv5 comparison.
 
 ### 7. Images
 > Amended 2026-12-07 (B6 I3): JPEG and PNG sources ≤ 4096 px with EXIF orientation 1 are stored byte-for-byte after
@@ -435,6 +439,9 @@ Rules:
 - 2026-12-08 · coordinator (B10 R3, R4, R5, R7) · §5, §6 · page documents have the fields `typed`, `pdf` and `hwr`;
   folders are not indexed; the main thread persists the index under the Web Lock `'nen-index'`; ORT loads from the
   versioned `<BASE_URL>ort/1.31.1/`; the opt-in download is ≈ 76 MB (model plus ORT), shown from the manifest.
+- 2026-12-09 · owner (decision 3A) and coordinator (B10 review) · §6 · TrOCR stays; the IAM licence question is
+  decided before any public release using Q1's PP-OCRv5 comparison. The opt-in download is ≈ 83 MB
+  (82,984,037 B), not ≈ 76 MB.
 
 ## Verification
 - **PDF round trip (E2E):** import fixture PDFs (text, a link, a rotated page, a password-protected file, 100 pages),
