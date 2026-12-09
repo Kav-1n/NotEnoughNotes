@@ -68,6 +68,12 @@ export interface SyncRecord {
   readonly pendingSnap?: unknown;
   readonly lastLocalAt: HlcTimestamp | null;
   readonly problem?: unknown;
+  /**
+   * Drive files of this doc that sync listed but has not applied yet (written by `src/sync` for
+   * `nb:` and `pg:` docs; absent when there are none). Blob GC holds the notebook meanwhile
+   * (B11-fix ruling 7).
+   */
+  readonly unapplied?: readonly string[] | undefined;
 }
 
 export function emptySyncRecord(docId: string): SyncRecord {

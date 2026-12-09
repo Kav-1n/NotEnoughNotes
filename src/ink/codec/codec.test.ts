@@ -407,10 +407,16 @@ describe('[D3] the decoder is total', () => {
     for (let v = 1; v <= 6; v++) expect(decodeStroke(patch(base, 1, v)).ok).toBe(true);
   });
 
-  it('reserved flag bits 7–15', () => {
-    for (let bit = 7; bit < 16; bit++) {
-      const f = 1 << bit;
-      expectFail(patch(base, 2, f & 0xff, f >> 8), 'unknown-flags');
+  it('reserved flag bits 9–15 (bits 7 filled and 8 dotted decode since C6a)', () => {
+    for (let bit = 9; bit < 16; bit++) {
+      for (const f of [1 << bit, (1 << bit) | FLAG.filled | FLAG.dotted]) {
+        expectFail(patch(base, 2, f & 0xff, f >> 8), 'unknown-flags');
+      }
+    }
+    for (const f of [FLAG.filled, FLAG.dotted, FLAG.filled | FLAG.dotted]) {
+      const d = decodeOk(patch(base, 2, f & 0xff, f >> 8));
+      expect(d.style.filled).toBe((f & FLAG.filled) !== 0 ? true : undefined);
+      expect(d.style.dotted).toBe((f & FLAG.dotted) !== 0 ? true : undefined);
     }
   });
 

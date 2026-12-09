@@ -61,7 +61,7 @@ describe('LassoOptionsPanel (ruling 11, 03 §2.4)', () => {
       within(filterGroup())
         .getAllByRole('switch')
         .map((s) => s.getAttribute('aria-checked')),
-    ).toEqual(['true', 'true', 'true']);
+    ).toEqual(['true', 'true', 'true', 'true']); // B3x named exception 5: +Study Tape switch
     for (const name of [
       t('toolOptions.lassoHandwriting'),
       t('toolOptions.lassoTypedText'),

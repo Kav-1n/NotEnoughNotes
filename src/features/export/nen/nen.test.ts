@@ -1,17 +1,28 @@
 import { unzipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sha256Hex } from '@/lib/sha256';
 import { notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import { createTestServices, inspectDecodedNenDoc } from '@/test/services';
 import * as exportEntry from '../index';
-import { loadNenWriter, type NenManifest } from '../index';
+import { isBackupExportError, loadNenWriter, type NenManifest } from '../index';
+// B11v: the archive entry limit (V12).
+import { MAX_ARCHIVE_ENTRIES } from '../backup/limits';
+// End B11v.
 
 const VALID_ENTRY_PATH_RE =
   /^(?:manifest\.json|docs\/(?:nb|pg):[A-Za-z0-9_-]+\.ybin|blobs\/[0-9a-f]{64})$/;
 
 describe('src/features/export — lazy .nen writer & ADR-0003 §10 archive contract', () => {
-  it('exports only loadNenWriter at runtime from src/features/export/index.ts', async () => {
-    expect(Object.keys(exportEntry)).toEqual(['loadNenWriter']);
+  it('exports only lazy loaders and error guards at runtime from src/features/export/index.ts', async () => {
+    // B11v: the backup loaders and their error guards join the `.nen` writer's loader (Deliverable 3).
+    expect(Object.keys(exportEntry).sort()).toEqual([
+      'importNenBackup',
+      'isBackupExportError',
+      'isBackupImportError',
+      'loadNenWriter',
+      'writeNenBackup',
+    ]);
+    // End B11v.
     const writeNen = await loadNenWriter();
     expect(typeof writeNen).toBe('function');
   });
@@ -248,4 +259,72 @@ describe('src/features/export — lazy .nen writer & ADR-0003 §10 archive contr
       await dispose();
     }
   });
+
+  // B11v (V12): the `.nen` writer refuses more entries than the importers accept, before it reads a blob.
+  it('refuses more than MAX_ARCHIVE_ENTRIES entries with a BackupExportError before reading any blob', async () => {
+    const { services, dispose } = await createTestServices();
+    try {
+      const entry = services.library.accessor.notebooks.create({ title: 'Entry Limit' }, 'local');
+      const writeNen = await loadNenWriter();
+      const docs = [{ docId: notebookDocId(entry.id), state: new Uint8Array([0, 0]) }];
+      const shared = new Blob([new Uint8Array([1])], { type: 'image/png' });
+      const reads = vi.spyOn(shared, 'arrayBuffer');
+      const distinctBlobs = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          sha256: i.toString(16).padStart(64, '0'),
+          mime: 'image/png',
+          data: shared,
+        }));
+
+      // One doc, 65,534 blobs and manifest.json: 65,536 entries.
+      const tooMany = writeNen({
+        entry,
+        docs,
+        blobs: distinctBlobs(MAX_ARCHIVE_ENTRIES - 1),
+        appVersion: '0.1.0',
+        exportedAt: 1000,
+      });
+      await expect(tooMany).rejects.toSatisfy(isBackupExportError);
+      await expect(tooMany).rejects.toMatchObject({
+        code: 'tooManyEntries',
+        entries: MAX_ARCHIVE_ENTRIES + 1,
+        totalBytes: 2 + (MAX_ARCHIVE_ENTRIES - 1),
+      });
+      expect(reads).not.toHaveBeenCalled();
+
+      // Exactly at the limit the guard lets the export through (it then fails on the first fake digest).
+      await expect(
+        writeNen({
+          entry,
+          docs,
+          blobs: distinctBlobs(MAX_ARCHIVE_ENTRIES - 2),
+          appVersion: '0.1.0',
+          exportedAt: 1000,
+        }),
+      ).rejects.toThrow(/Blob SHA-256 mismatch/);
+
+      // A blob listed many times is one entry.
+      const bytes = new TextEncoder().encode('one attachment');
+      const sha256 = await sha256Hex(bytes);
+      const archive = await writeNen({
+        entry,
+        docs,
+        blobs: Array.from({ length: MAX_ARCHIVE_ENTRIES }, () => ({
+          sha256,
+          mime: 'text/plain',
+          data: bytes,
+        })),
+        appVersion: '0.1.0',
+        exportedAt: 1000,
+      });
+      expect(Object.keys(unzipSync(new Uint8Array(await archive.arrayBuffer()))).sort()).toEqual([
+        `blobs/${sha256}`,
+        `docs/${notebookDocId(entry.id)}.ybin`,
+        'manifest.json',
+      ]);
+    } finally {
+      await dispose();
+    }
+  });
+  // End B11v.
 });

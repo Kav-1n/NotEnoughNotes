@@ -7,7 +7,15 @@
  *   `HitTestApi`, and renders ToolOptionsPopover, DockPopover, Preset ContextMenu & Dialogs.
  * - `RadialOverlay` (`b3.radial`): registers `palette.radial` and renders `RadialQuickMenu`.
  */
-import { useCallback, useEffect, useReducer, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import {
   DEFAULT_RADIAL_SLOTS,
   getToolsRuntime,
@@ -21,7 +29,13 @@ import { useViewportSize, type WidthClass } from '@/app/layout';
 import { useServices } from '@/app/services';
 import { showToast } from '@/app/status';
 import { useAnnounce } from '@/ui/a11y';
-import { ContextMenu, Dialog, type AnchorRect, type WritingHand } from '@/ui/overlays';
+import {
+  ContextMenu,
+  Dialog,
+  getOverlayStack,
+  type AnchorRect,
+  type WritingHand,
+} from '@/ui/overlays';
 import { Button, TextField } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { barPresetCapacity, findDuplicatePresetIndex } from '../presets';
@@ -55,64 +69,74 @@ function pointToAnchor(
   };
 }
 
-function focusAfterPresetSave(newOneBasedIndex: number): void {
-  const applyFocus = (): void => {
-    const newSlot = document.querySelector<HTMLElement>(
-      `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex)}"][data-preset-kind="filled"]`,
-    );
-    if (newSlot && !newSlot.hasAttribute('disabled')) {
-      newSlot.focus();
-      return;
-    }
-    const roving = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '[role="toolbar"] [data-roving-item]:not([disabled]):not([aria-disabled="true"])',
-      ),
-    );
-    const prevPreset =
-      newOneBasedIndex > 1
-        ? document.querySelector<HTMLElement>(
-            `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex - 1)}"]`,
-          )
-        : null;
-    if (prevPreset && !prevPreset.hasAttribute('disabled')) {
-      prevPreset.focus();
-      return;
-    }
-    const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
-    (penBtn ?? roving[0])?.focus();
-  };
-  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(applyFocus);
-  } else {
-    applyFocus();
-  }
+/** Max animation frames to wait for the DOM to show a preset change before the fallback focus. */
+const PRESET_FOCUS_MAX_FRAMES = 10;
+
+interface PendingPresetFocus {
+  readonly kind: 'save' | 'remove';
+  /** One-based slot of the new preset (save) or zero-based index of the removed one (remove). */
+  readonly slot: number;
+  /** `presetDomSignature()` taken before the prefs change; the hand-off waits until it differs. */
+  readonly before: string;
 }
 
-function focusAfterPresetRemove(removedSlotIndex: number): void {
-  const applyFocus = (): void => {
-    const replacement = document.querySelector<HTMLElement>(
-      `[role="toolbar"] [data-item-id="preset${String(removedSlotIndex + 1)}"][data-preset-kind="filled"]`,
-    );
-    if (replacement && !replacement.hasAttribute('disabled')) {
-      replacement.focus();
-      return;
-    }
-    const addSlot = document.querySelector<HTMLElement>(
-      '[role="toolbar"] [data-preset-kind="add"]:not([disabled])',
-    );
-    if (addSlot) {
-      addSlot.focus();
-      return;
-    }
-    const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
-    penBtn?.focus();
-  };
-  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(applyFocus);
-  } else {
-    applyFocus();
+/** What the toolbar currently shows for filled preset slots (their accessible names, in order). */
+function presetDomSignature(): string {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[role="toolbar"] [data-preset-kind="filled"], [role="toolbar"] [data-preset-kind="add"]',
+    ),
+  )
+    .map(
+      (el) => `${el.getAttribute('data-preset-kind') ?? ''}:${el.getAttribute('aria-label') ?? ''}`,
+    )
+    .join('|');
+}
+
+function applyPresetSaveFocus(newOneBasedIndex: number): void {
+  const newSlot = document.querySelector<HTMLElement>(
+    `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex)}"][data-preset-kind="filled"]`,
+  );
+  if (newSlot && !newSlot.hasAttribute('disabled')) {
+    newSlot.focus();
+    return;
   }
+  const roving = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[role="toolbar"] [data-roving-item]:not([disabled]):not([aria-disabled="true"])',
+    ),
+  );
+  const prevPreset =
+    newOneBasedIndex > 1
+      ? document.querySelector<HTMLElement>(
+          `[role="toolbar"] [data-item-id="preset${String(newOneBasedIndex - 1)}"]`,
+        )
+      : null;
+  if (prevPreset && !prevPreset.hasAttribute('disabled')) {
+    prevPreset.focus();
+    return;
+  }
+  const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+  (penBtn ?? roving[0])?.focus();
+}
+
+function applyPresetRemoveFocus(removedSlotIndex: number): void {
+  const replacement = document.querySelector<HTMLElement>(
+    `[role="toolbar"] [data-item-id="preset${String(removedSlotIndex + 1)}"][data-preset-kind="filled"]`,
+  );
+  if (replacement && !replacement.hasAttribute('disabled')) {
+    replacement.focus();
+    return;
+  }
+  const addSlot = document.querySelector<HTMLElement>(
+    '[role="toolbar"] [data-preset-kind="add"]:not([disabled])',
+  );
+  if (addSlot) {
+    addSlot.focus();
+    return;
+  }
+  const penBtn = document.querySelector<HTMLElement>('[role="toolbar"] [data-item-id="pen"]');
+  penBtn?.focus();
 }
 
 export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps): JSX.Element {
@@ -125,6 +149,96 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
   const clearConfirm = useToolsUiStore((s) => s.clearConfirm);
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+
+  // Keyboard hand-off after a preset save/remove (U2 ruling 3). The request waits (at most
+  // PRESET_FOCUS_MAX_FRAMES frames) until the toolbar DOM differs from what it showed before the
+  // change, then focuses, so the query never sees the stale toolbar that React is about to replace
+  // and the context menu's own focus return cannot win.
+  const pendingFocusRef = useRef<PendingPresetFocus | null>(null);
+  const focusFrameRef = useRef<number | null>(null);
+  const framesRef = useRef(0);
+  const disarmRef = useRef<(() => void) | null>(null);
+
+  /** Drops the pending hand-off: frame cancelled, request cleared, focusin listener removed. */
+  const cancelPresetFocus = useCallback((): void => {
+    pendingFocusRef.current = null;
+    if (focusFrameRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(focusFrameRef.current);
+    }
+    focusFrameRef.current = null;
+    disarmRef.current?.();
+    disarmRef.current = null;
+  }, []);
+
+  useLayoutEffect(() => cancelPresetFocus, [cancelPresetFocus]);
+
+  const requestPresetFocus = useCallback(
+    (request: PendingPresetFocus): void => {
+      cancelPresetFocus();
+      const runNow = (): void => {
+        if (request.kind === 'save') applyPresetSaveFocus(request.slot);
+        else applyPresetRemoveFocus(request.slot);
+      };
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+        runNow();
+        return;
+      }
+      // Focus the hand-off may expect to find: the page itself, the closing menu, and the exact
+      // invoker element (the slot the menu returns focus to, or the add slot a bar save started
+      // from). Focus anywhere else means the user or a test moved on: never steal it back.
+      const invokers = new Set<Element>();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest('[role="menu"]') === null) {
+        invokers.add(active);
+      }
+      if (request.kind === 'remove') {
+        const slotEl = document.querySelector(
+          `[role="toolbar"] [data-item-id="preset${String(request.slot + 1)}"]`,
+        );
+        if (slotEl) invokers.add(slotEl);
+      }
+      // The open menu returns focus once, to whatever OverlayHost recorded as its invoker: with a
+      // pointer-opened menu (long-press, right-click) that is the previously focused element, not
+      // the slot. Let that single return pass; every later move elsewhere still cancels.
+      let menuReturnTo: Element | null =
+        request.kind === 'remove' ? (getOverlayStack().at(-1)?.returnFocusTo ?? null) : null;
+      const onFocusIn = (ev: FocusEvent): void => {
+        const target = ev.target;
+        if (!(target instanceof Element)) return;
+        if (target === document.body || target === document.documentElement) return;
+        if (target.closest('[role="menu"]') !== null) return;
+        if (menuReturnTo !== null && target === menuReturnTo) {
+          menuReturnTo = null;
+          return;
+        }
+        if (invokers.has(target)) return;
+        cancelPresetFocus();
+      };
+      document.addEventListener('focusin', onFocusIn, true);
+      disarmRef.current = () => {
+        document.removeEventListener('focusin', onFocusIn, true);
+      };
+      pendingFocusRef.current = request;
+      framesRef.current = 0;
+      const tick = (): void => {
+        focusFrameRef.current = null;
+        const pending = pendingFocusRef.current;
+        if (pending === null) return;
+        framesRef.current += 1;
+        const settled = presetDomSignature() !== pending.before;
+        if (!settled && framesRef.current < PRESET_FOCUS_MAX_FRAMES) {
+          focusFrameRef.current = window.requestAnimationFrame(tick);
+          return;
+        }
+        // Settle first, so our own focus() below cannot trip the listener.
+        cancelPresetFocus();
+        if (pending.kind === 'save') applyPresetSaveFocus(pending.slot);
+        else applyPresetRemoveFocus(pending.slot);
+      };
+      focusFrameRef.current = window.requestAnimationFrame(tick);
+    },
+    [cancelPresetFocus],
+  );
 
   const saveCurrentPreset = useCallback(
     (fromBar: boolean): void => {
@@ -154,18 +268,19 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
       const newId = services.ids.newId();
       const newIdx = existingPresets.length;
       const nextNum = newIdx + 1;
+      const domBefore = presetDomSignature();
       services.prefs.accessor.setPreset(newId, val);
+      if (fromBar) {
+        requestPresetFocus({ kind: 'save', slot: nextNum, before: domBefore });
+      }
       if (newIdx < capacity) {
         toolsUiStore.flashPresetFeedback(newId, 'enter');
         announce(t('toolOptions.presetSavedAnnounce', { n: nextNum }));
       } else {
         showToast({ key: 'toolOptions.presetSavedAnnounce', params: { n: nextNum } });
       }
-      if (fromBar) {
-        focusAfterPresetSave(nextNum);
-      }
     },
-    [announce, engine, services],
+    [announce, engine, requestPresetFocus, services],
   );
 
   // Reset ephemeral Focus Mode & popovers when mounting a notebook editor.
@@ -523,9 +638,10 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
                   danger: true,
                   onSelect: () => {
                     const removedIdx = presetMenu.slotIndex;
+                    const domBefore = presetDomSignature();
                     handleDeletePreset(presetMenu.presetId);
                     toolsUiStore.closePresetMenu();
-                    focusAfterPresetRemove(removedIdx);
+                    requestPresetFocus({ kind: 'remove', slot: removedIdx, before: domBefore });
                   },
                 },
               ],

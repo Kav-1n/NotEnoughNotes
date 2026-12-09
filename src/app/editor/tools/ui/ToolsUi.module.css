@@ -88,6 +88,23 @@
   gap: var(--space-2);
 }
 
+/* B3x: 4-segment pen type at 320 pt fits with >= 44 pt targets (icon-only with accessible names) */
+@media (max-width: 380px) {
+  .penTypeCompact button {
+    min-width: 44px;
+    padding-inline: var(--space-1);
+  }
+
+  .penTypeCompact button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .colorSquare {
   position: relative;
   width: 100%;

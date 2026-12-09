@@ -1,6 +1,7 @@
 import type { AppServices } from '@/app/services';
 import { registerSlotFill } from '@/app/slots';
-import { showToast } from '@/app/status';
+import { showToast } from '@/app/status'; // B4
+import { createLateRequestBlob } from '@/app/sync/lateRequestBlob'; // B11w
 import { createScribbleFilter, SCRIBBLE_FILTER_ID } from '@/engine/gestures/scribbleFilter'; // B12
 import { lassoToolFactory, selectionExtension } from '@/engine/selection';
 import {
@@ -9,21 +10,31 @@ import {
   FINELINER_ID,
   FOUNTAIN_ID,
   HIGHLIGHTER_ID,
+  PENCIL_ID, // B3x
   SHAPE_ID,
   createBallpoint,
   createEraser,
   createFineliner,
   createFountain,
   createHighlighter,
+  createPencil, // B3x
   createShapeTool,
   createToolsExtension,
 } from '@/engine/tools';
+import { createTapeExtension, createTapeTool, TAPE_ID } from '@/engine/tape'; // B3x
+import {
+  createZoomBoxAdvanceFilter,
+  createZoomBoxExtension,
+  ZOOM_BOX_FILTER_ID,
+} from '@/engine/zoomBox'; // B3x
+import { install as installAudio } from '@/features/audio';
 import { install as installImages } from '@/features/images';
 import { installTemplatesEditor } from '@/features/templates'; // B4
 import { installSearchEditor } from '@/features/search'; // B10
 import { installRecognitionEditor } from '@/features/recognition'; // B10
 import { install as installText } from '@/features/text';
 import { t } from '@/ui/strings'; // B12
+import { AudioOverlayFill, FocusPuckBadgeFill, ResumeBannerFill } from './audio/fills';
 import { registerHudAction } from './hud/hudAction'; // B12
 import { HudOverlay } from './hud/HudOverlay'; // B12
 import { registerTextHandleOwners } from './hud/textHandleOwner'; // B12
@@ -33,6 +44,7 @@ import { ConvertSheetFill, FindBarFill } from './search/fills'; // B10
 import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
+import { TapeOptionsPanel, ZoomBoxPane } from './inkExtras'; // B3x
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
@@ -136,8 +148,27 @@ export function installEditor(services: AppServices): () => void {
   );
   // endregion B12
   // region B3x
+  cleanups.push(
+    services.tools.register(PENCIL_ID, createPencil),
+    services.tools.register(TAPE_ID, createTapeTool),
+    services.extensions.register('b3x.tape', createTapeExtension),
+    services.extensions.register('b3x.zoomBox', (ctx) =>
+      createZoomBoxExtension(ctx, { contacts: services.scheduler }),
+    ),
+    services.strokeFilters.register(ZOOM_BOX_FILTER_ID, createZoomBoxAdvanceFilter),
+    registerSlotFill('editor.toolOptionsPanel', {
+      id: 'b3x.tapeOptions',
+      order: 25,
+      Component: TapeOptionsPanel,
+    }),
+    registerSlotFill('editor.dockedPane', {
+      id: 'b3x.zoomBoxPane',
+      Component: ZoomBoxPane,
+    }),
+  );
   // endregion B3x
   // region B6
+  const requestSyncBlob = createLateRequestBlob(() => services.sync);
   cleanups.push(
     installImages({
       items: services.items,
@@ -157,7 +188,10 @@ export function installEditor(services: AppServices): () => void {
           icon: 'triangle-exclamation-point',
         });
       },
-      // requestBlob: createLateRequestBlob(() => services.sync) — wired by whichever of B6 and B11w merges second.
+      // B11w Deliverable 4: the cache asks once per missing hash, for an image item it is rendering.
+      requestBlob: async (sha256) => {
+        await requestSyncBlob(sha256, 'visible');
+      },
     }),
     registerSlotFill('editor.overlay', { id: 'b6.imagesOverlay', Component: ImagesOverlayFill }),
   );
@@ -165,6 +199,25 @@ export function installEditor(services: AppServices): () => void {
   // region B7
   // endregion B7
   // region B8
+  cleanups.push(
+    installAudio({
+      extensions: services.extensions,
+      audio: services.audio,
+    }),
+    registerSlotFill('editor.overlay', {
+      id: 'b8.audioOverlay',
+      order: 30,
+      Component: AudioOverlayFill,
+    }),
+    registerSlotFill('editor.banner', {
+      id: 'b8.resumeBanner',
+      Component: ResumeBannerFill,
+    }),
+    registerSlotFill('editor.puckAccessory', {
+      id: 'b8.puckBadge',
+      Component: FocusPuckBadgeFill,
+    }),
+  );
   // endregion B8
   // region B10
   cleanups.push(

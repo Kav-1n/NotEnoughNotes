@@ -55,10 +55,16 @@ export interface SlotMap {
   // region B7
   // endregion B7
   // region B10
-  // B13's key (R9): declared here until B13 merges; whichever of B10 and B13 merges second drops the copy.
-  'settings.recognition': Record<string, never>;
   // endregion B10
   // region B13
+  'settings.general': Record<string, never>;
+  'settings.pencil': Record<string, never>;
+  'settings.gestures': Record<string, never>;
+  'settings.toolbar': Record<string, never>;
+  'settings.sync': Record<string, never>;
+  'settings.recognition': Record<string, never>;
+  'settings.help': Record<string, never>;
+  'settings.about': Record<string, never>;
   // endregion B13
 }
 

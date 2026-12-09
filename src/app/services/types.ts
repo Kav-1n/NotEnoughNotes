@@ -1,4 +1,5 @@
 import type { createEditorRegistries } from '@/engine/registries';
+import type { AudioService } from '@/features/audio/boot'; // B8
 import type { RecognitionClient } from '@/features/recognition/boot'; // B10
 import type { SearchClient } from '@/features/search/boot'; // B10
 import type { Clock } from '@/lib/clock';
@@ -17,6 +18,8 @@ import type {
 } from '@/storage';
 import type { Keymap } from '../keyboard/lazyKeymap'; // B12
 import type { IdleGate } from '../pwa'; // B14
+import type { SyncHandle } from '@/sync'; // B11w
+import type { WebTokenAuth } from '@/sync/auth'; // B11w
 import type { BlobPins } from './blobPins';
 import type { DeviceBroadcast, DeviceSettingsStore, DeviceStorageProblem } from './device';
 import type { AppSession } from './session';
@@ -72,11 +75,13 @@ export interface AppServices {
   readonly extensions: ReturnType<typeof createEditorRegistries>['extensions'];
   // endregion B1b
   // region B8
-  // audio
+  readonly audio: AudioService;
   // endregion B8
   // region B11w
   // auth, sync
   canCollect?: Parameters<typeof runBlobGc>[0]['canCollect'];
+  auth?: WebTokenAuth; // step 6, when a Google client id exists
+  sync?: SyncHandle; // step 6, when a Google client id exists
   // endregion B11w
   // region B12
   readonly keymap: Keymap; // the app keymap (compose step 5); inert outside compose()

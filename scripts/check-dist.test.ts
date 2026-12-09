@@ -9,6 +9,7 @@ import {
   scanTextForForbiddenTokens,
   validateHeadersFile,
 } from './check-dist.ts';
+import { SP1_DIST_MARKER } from '../src/app/sync/sp1/marker.ts'; // B11w
 
 const tempDirs: string[] = [];
 
@@ -115,6 +116,16 @@ describe('scripts/check-dist.ts', () => {
     expect(scanTextForForbiddenTokens('a.js', 'params.delete("client_secret")')).toEqual([]);
     expect(scanTextForForbiddenTokens('a.js', 'const client_secret = "short";')).toEqual([]);
   });
+
+  // B11w: the SP1a check page exists only in builds made with VITE_NEN_SP1=1
+  it('flags any asset that holds the SP1a check page marker', () => {
+    // B11w
+    const chunk = `const id = "${SP1_DIST_MARKER}";`; // B11w
+    expect(scanTextForForbiddenTokens('assets/sp1.js', chunk)).toEqual([
+      'assets/sp1.js: contains the SP1a check page; build without VITE_NEN_SP1.',
+    ]); // B11w
+    expect(scanTextForForbiddenTokens('assets/main.js', 'const sp1 = false;')).toEqual([]); // B11w
+  }); // B11w
 
   it('passes on a clean compliant dist directory', () => {
     const dir = createCompliantFixtureDist();

@@ -269,7 +269,7 @@ describe('D5: a blob is never deleted while a live doc, trash entry, version or 
     history.destroy(); // Releases `pg:p1` pin!
     expect(docStore.isOpen(pgId)).toBe(false);
 
-    // 3. Non-empty `versions` store blocks ALL blob deletions!
+    // 3. A malformed `versions` row blocks ALL blob deletions (B11v V2; valid rows only pin their blobs).
     await store.tx(['versions'], 'readwrite', async (tx) => {
       await tx.objectStore('versions').put({ snap: true }, ['nb-1', 'v1']);
     });
@@ -771,7 +771,8 @@ describe('crash-point resilience & [SYNC-1] no-lost-stroke torture property', ()
         { recoveredTitle: (t) => `Recovered ${t}` },
       ),
     );
-    // `findRecoveredFrom` found `manualPreCrashCopy`, so ZERO duplicate copies were created, and `nb-sweep-crash` was purged!
+    // The copy wrote this device's `purge.recoveries` record for `nb-sweep-crash` and no later op exists, so ZERO
+    // duplicate copies were created, and `nb-sweep-crash` was purged!
     expect(sweepAfterPreCrashCopy.recovered).toEqual([]);
     expect(sweepAfterPreCrashCopy.purged).toEqual(['nb-sweep-crash']);
     expect(manualPreCrashCopy.notebookId).toBeTruthy();

@@ -36,10 +36,14 @@ export const selectionExtension: EngineExtensionFactory = (ctx): EngineExtension
     ctx.announce(message);
   });
   const s = selectionStrings(ctx.strings);
-  // The lasso options panel writes `selection.lassoFilters` through the device store; the engine follows it.
+  // The lasso options panel writes `selection.lassoFilters` and `tape.lassoFilter` (B3x) through the device store.
   const syncFilters = (): void => {
-    if (ctx.device.lassoFilters !== undefined) {
-      ctrl.setFilters(ctx.device.lassoFilters);
+    const base = ctx.device.lassoFilters;
+    const studyTape = ctx.device.tapeLassoFilter ?? true; // B3x: named exception 5
+    if (base !== undefined) {
+      ctrl.setFilters({ ...base, studyTape });
+    } else if (ctx.device.tapeLassoFilter !== undefined) {
+      ctrl.setFilters({ ...ctrl.filters(), studyTape });
     }
   };
   syncFilters();

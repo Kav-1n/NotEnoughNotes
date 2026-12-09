@@ -1,6 +1,7 @@
 import { parseLastView, type LastView } from '@/engine/camera/lastView';
 import { createEditorRegistries } from '@/engine/registries';
 import type { ToolsState } from '@/engine/types';
+import { createAudioService, type AudioService } from '@/features/audio'; // B8
 import * as Y from 'yjs';
 import {
   loadNenWriter,
@@ -37,6 +38,8 @@ import type { PlatformBridge } from '@/platform';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
 import { createTestIdleGate, type TestIdleGate, type TestIdleGateHandle } from './idle'; // B14
 import { createTestKeymap, type TestKeymap } from './keymap'; // B12
+import type { SyncHandle } from '@/sync'; // B11w
+import type { WebTokenAuth } from '@/sync/auth'; // B11w
 import {
   type BlobStore,
   createBlobStore,
@@ -115,7 +118,7 @@ export interface TestDeviceSettingValueMap {
   // B5: none yet
   // endregion B5
   // region B8
-  // B8: audio device-only state
+  readonly 'audio.playbackRate': 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2;
   // endregion B8
   // region B9
   readonly 'library.view': 'grid' | 'list';
@@ -143,6 +146,13 @@ export interface TestDeviceSettingValueMap {
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state
+  readonly 'appearance.theme': 'system' | 'light' | 'dark';
+  readonly 'appearance.reduceTransparency': boolean;
+  readonly 'tips.enabled': boolean;
+  readonly 'tips.shown': readonly string[];
+  readonly 'onboarding.progress': readonly string[];
+  readonly 'onboarding.completed': boolean;
+  readonly 'onboarding.welcomeCopies': readonly string[];
   // endregion B13
   // region B14
   readonly 'pwa.installDismissed': boolean;
@@ -150,6 +160,9 @@ export interface TestDeviceSettingValueMap {
   // endregion B14
   // region B3x
   // B3x: tape.lassoFilter, zoomBox.magnification, zoomBox.autoAdvance
+  readonly 'tape.lassoFilter': boolean;
+  readonly 'zoomBox.magnification': number;
+  readonly 'zoomBox.autoAdvance': boolean;
   // endregion B3x
   // region B7
   // B7: PDF / export device-only state
@@ -224,11 +237,13 @@ export interface TestServices {
   readonly extensions: ReturnType<typeof createEditorRegistries>['extensions'];
   // endregion B1b
   // region B8
-  // audio
+  readonly audio: AudioService;
   // endregion B8
   // region B11w
   // auth, sync
   canCollect?: Parameters<typeof runBlobGc>[0]['canCollect'];
+  auth?: WebTokenAuth; // step 6, when a Google client id exists
+  sync?: SyncHandle; // step 6, when a Google client id exists
   // endregion B11w
   // region B12
   readonly keymap: TestKeymap;
@@ -478,10 +493,25 @@ const TEST_DEVICE_RULES: {
   },
   // endregion B14
   // region B3x
+  'tape.lassoFilter': testBoolRule(true),
+  'zoomBox.magnification': {
+    defaultValue: 2.5,
+    parse: (raw: unknown): number =>
+      typeof raw === 'number' && Number.isFinite(raw) ? Math.min(4, Math.max(1.5, raw)) : 2.5,
+  },
+  'zoomBox.autoAdvance': testBoolRule(true),
   // endregion B3x
   // region B7
   // endregion B7
   // region B8
+  'audio.playbackRate': {
+    defaultValue: 1,
+    parse(raw: unknown): 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 {
+      return raw === 0.5 || raw === 0.75 || raw === 1 || raw === 1.25 || raw === 1.5 || raw === 2
+        ? raw
+        : 1;
+    },
+  },
   // endregion B8
   // region B10
   'recognition.model': {
@@ -504,6 +534,34 @@ const TEST_DEVICE_RULES: {
   },
   // endregion B10
   // region B13
+  'appearance.theme': testEnumRule(['system', 'light', 'dark'] as const, 'system'),
+  'appearance.reduceTransparency': testBoolRule(false),
+  'tips.enabled': testBoolRule(true),
+  'tips.shown': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.progress': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
+  'onboarding.completed': testBoolRule(false),
+  'onboarding.welcomeCopies': {
+    defaultValue: [],
+    parse(raw: unknown): readonly string[] {
+      return Array.isArray(raw)
+        ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+        : [];
+    },
+  },
   // endregion B13
 };
 
@@ -899,12 +957,29 @@ export async function createTestServices(
     await bridge.saveFile(outBlob, fileName);
   };
 
+  const idle = createTestIdleGate(); // B14
+  const audio = createAudioService({
+    store,
+    docStore,
+    blobStore,
+    library: libraryAccessor,
+    model,
+    scheduler,
+    bridge,
+    idle,
+    clock,
+    ids,
+    device: deviceHandle.device,
+    autoRecover: false,
+  }); // B8
+
   let disposePromise: Promise<void> | null = null;
   const dispose = (): Promise<void> => {
     if (disposePromise !== null) {
       return disposePromise;
     }
     disposePromise = (async () => {
+      await audio.dispose(); // B8
       sessionEmitter.clear();
       actionMap.clear();
       pinEntries.clear();
@@ -926,9 +1001,9 @@ export async function createTestServices(
     return disposePromise;
   };
 
-  const idle = createTestIdleGate(); // B14
   const services: TestServices = {
     ...createEditorRegistries(),
+    audio, // B8
     bridge,
     store,
     deviceId: deviceInfo.deviceId,

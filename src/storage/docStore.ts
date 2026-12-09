@@ -113,6 +113,13 @@ export interface DocStore extends DocProvider {
   exportState(docId: DocId | (string & {})): Promise<Uint8Array>;
   gateRemoteApply(gate: (docId: DocId) => boolean): Unsubscribe;
   isOpen(docId: DocId): boolean;
+  /**
+   * Resolves once no holder has `docId` open: at once when `isOpen(docId)` is `false`, otherwise on
+   * the `release()` that drops the last reference (or when the pending `open()` fails). One-shot:
+   * a later `open()` needs a new call. Rejects with `StoreClosedError` when the store is destroyed
+   * first or already. Lets a purge that met `DocInUseError` retry without polling.
+   */
+  whenReleased(docId: DocId): Promise<void>;
   compactNow(docId: DocId): Promise<boolean>;
   /**
    * `destroy()` commits what is queued but does not wait for it; `await flush()` first when you
@@ -481,6 +488,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
   }
   const flushWaiters = new Set<FlushWaiter>();
 
+  // `whenReleased` waiters per doc, settled when the doc's last holder lets go.
+  interface ReleaseWaiter {
+    readonly resolve: () => void;
+    readonly reject: (error: StoreClosedError) => void;
+  }
+  const releaseWaiters = new Map<DocId, ReleaseWaiter[]>();
+
   // Remote serialization queues per docId
   const remoteChains = new Map<DocId, Promise<void>>();
 
@@ -774,6 +788,26 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       return true;
     }
     return false;
+  }
+
+  function isDocOpenInternal(docId: DocId): boolean {
+    const entry = loaded.get(docId);
+    if (entry !== undefined && entry.refCount > 0) {
+      return true;
+    }
+    const openEntry = opening.get(docId);
+    return openEntry !== undefined && openEntry.refCount > 0;
+  }
+
+  function settleReleaseWaiters(docId: DocId): void {
+    const waiters = releaseWaiters.get(docId);
+    if (waiters === undefined || isDocOpenInternal(docId)) {
+      return;
+    }
+    releaseWaiters.delete(docId);
+    for (const waiter of waiters) {
+      waiter.resolve();
+    }
   }
 
   function maybeUnloadZeroRefDoc(docId: DocId): void {
@@ -1938,6 +1972,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           return doc;
         } catch (err: unknown) {
           opening.delete(id);
+          settleReleaseWaiters(id);
           throw err;
         }
       })();
@@ -1958,6 +1993,7 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
       const openEntry = opening.get(id);
       if (openEntry !== undefined && openEntry.refCount > 0) {
         openEntry.refCount -= 1;
+        settleReleaseWaiters(id);
         return;
       }
       const entry = loaded.get(id);
@@ -1970,16 +2006,30 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
           drainSingleTextBuffer(id);
         }
         maybeUnloadZeroRefDoc(id);
+        settleReleaseWaiters(id);
       }
     },
 
     isOpen(id: DocId): boolean {
-      const entry = loaded.get(id);
-      if (entry !== undefined && entry.refCount > 0) {
-        return true;
+      return isDocOpenInternal(id);
+    },
+
+    whenReleased(id: DocId): Promise<void> {
+      if (destroyed) {
+        return Promise.reject(new StoreClosedError('DocStore has been destroyed.'));
       }
-      const openEntry = opening.get(id);
-      return openEntry !== undefined && openEntry.refCount > 0;
+      if (!isDocOpenInternal(id)) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve, reject) => {
+        const waiter: ReleaseWaiter = { resolve, reject };
+        const waiters = releaseWaiters.get(id);
+        if (waiters === undefined) {
+          releaseWaiters.set(id, [waiter]);
+        } else {
+          waiters.push(waiter);
+        }
+      });
     },
 
     isReadOnly(id: DocId): boolean {
@@ -2367,6 +2417,13 @@ export function createDocStore(options: CreateDocStoreOptions): DocStore {
         entry.doc.destroy();
       }
       loaded.clear();
+
+      // Nothing releases a doc after this; `whenReleased` waiters fail as destroyed.
+      const waiters = [...releaseWaiters.values()].flat();
+      releaseWaiters.clear();
+      for (const waiter of waiters) {
+        waiter.reject(new StoreClosedError('DocStore has been destroyed.'));
+      }
 
       statusEmitter.clear();
       committedEmitter.clear();
