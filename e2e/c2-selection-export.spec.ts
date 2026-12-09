@@ -2,7 +2,7 @@
  * C2 Tests: *Share as image* exports the selection as one cropped PNG, SVG or PDF file ([SEL-2], [PDF-2]).
  *
  * Projects: the export, Cancel and axe rows run on chromium-landscape, webkit-landscape and webkit-portrait (the PNG
- * text, Cancel, too-large and failed rows on chromium-landscape only), and the sheet layout row (`@layout`) runs on
+ * text, too-large and failed rows on chromium-landscape only), and the sheet layout row (`@layout`) runs on
  * webkit-split (507 pt), webkit-1024 and webkit-slim (320 pt). The PNG text row is expected to fail until C2b.
  *
  * The files are read the way B7's spec reads them: Save to Files is a browser download and Share goes through a
@@ -840,7 +840,7 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
   test('[PDF-2] Cancel stops a selection export and keeps its choices', async ({
     page,
   }, testInfo) => {
-    onlyOn(testInfo, CHROMIUM);
+    onlyOn(testInfo, EXPORT_ROWS);
     await holdExportWorker(page);
     await inkAndSelectAll(page);
     const crop = expectedCrop((await selectionSnapshot(page)).bounds ?? { x: 0, y: 0, w: 0, h: 0 });
