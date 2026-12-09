@@ -226,8 +226,31 @@ No DOM overlay or UI state remained stuck over `.viewport` in any of the 25 prob
 - **`router.ts:415, 1396` (`endAll` → `noteEnd`) & `shield.ts:523` (`reset`):** write `host.now()` / `deps.now()` (`performance.now()`) into `penBusyUntil` and `lastPenT`, which are later compared against `e.t` (`e.timeStamp`). If `performance.now()` is ahead of `e.timeStamp` by `Δ`, every touch is locked out for `Δ + 300 ms`, also surviving tool and app switches.
 - **`router.ts:1210` (`scheduleGestureTimer`):** computes `Math.max(0, at - host.now())` mixing `e.timeStamp`-derived `at` with `performance.now()`.
 
-**Smallest safe fix (awaiting coordinator OK, stays inside `src/engine/palm/shield.ts` and `src/engine/input/router.ts`):**
-1. Clamp `scheduleGroup` delay to `[0, cfg.grazingMs]` (and compute from `g.deadline - lastEventT` or `deps.now()` clamped to `cfg.grazingMs`), so clock skew can never hold a touch past `grazingMs`.
-2. In `endAll()` / `shield.reset()`, do not stamp `performance.now()` into `penBusyUntil` / `lastPenT` when comparing against `e.timeStamp` (use the pen contact's `lastT` or clear `penBusyUntil` on `blur`/`hidden` so app-switch cannot lock out touches).
+**Smallest safe fix (implemented in `b42c6ef`, strictly on the clock lines in `src/engine/palm/shield.ts` and `src/engine/input/router.ts` so HF4d's size-rule changes merge cleanly):**
+1. Clamped `scheduleGroup` delay to `[0, cfg.grazingMs]` (`Math.min(cfg.grazingMs, Math.max(0, g.deadline - deps.now()))`), so clock skew can never hold a touch past `grazingMs` while preserving late-event arrival timing.
+2. Tracked the latest monotonic event-clock sample `(lastEventT, lastEventWallT)` and derived `eventNow()` in both `shield.ts` and `router.ts` so `shield.reset()`, `router.endAll()`, `reclassifyAsPalm()`, `scheduleGestureTimer()`, and `onGestureTimer()` stay on the event clock and never stamp `performance.now()` into event-time lockouts or timers.
+3. **Fail-first proof (`src/engine/palm/shieldEngine.test.ts`):** two unit tests placing event `timeStamp` 10 minutes behind and 10 minutes ahead of `performance.now()` across `endAll()`, `reset()`, and a `hidden → visible` cycle failed **2 failed | 36 skipped** before `b42c6ef` and passed **2 passed | 36 skipped** after (full `src/engine/{palm,gestures,input}` suite: **13 files, 494 passed, 0 failed**). Note: whether iPadOS Safari actually exhibits `timeStamp` vs `performance.now()` drift after sleep or app switch remains **unverified on device** until a real trace arrives.
+
+## Queued gate (pre-merge, ticket 172)
+
+- **Command:** `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5895 -r /home/kav1nraavii/orca/workspaces/NotEnoughNotes/hf4c-notes -F -c 'timeout 3600 dbus-run-session -- sh -c "npm run typecheck && npm run lint && npx vitest run src/engine --maxWorkers=2 && npm run build:e2e && npx playwright test e2e/hf4c-notes-gestures.spec.ts e2e/gestures-touch.spec.ts e2e/gestures-hud.spec.ts e2e/gestures-keyboard.spec.ts e2e/harness.spec.ts e2e/b13/settings.spec.ts --project=chromium-landscape --project=webkit-landscape --project=webkit-portrait --workers=2"'`
+- **Ticket / log:** ticket **172** (slot 1, started 2026-12-09 22:39:44 UTC), log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/hf4c-notes-20261209-222427.log`.
+- **Result on `323d655` (before `b42c6ef`):**
+  - `npm run typecheck`: all 4 TypeScript projects passed.
+  - `npm run lint`: 0 errors, 0 warnings.
+  - `npx vitest run src/engine --maxWorkers=2`: **47 files, 907 passed, 0 failed**.
+  - Playwright (6 specs × 3 projects): **118 passed, 31 skipped, 1 failed** (6.6 m). The single failure was `[chromium-landscape] e2e/hf4c-notes-gestures.spec.ts:549` (Rank 6 stagger test) caused by `scheduleGestureTimer` mixing `performance.now()` with synthetic `timeStamp` under load — resolved by the event-clock fix (`b42c6ef`) and verified green below.
+
+## Merge with the HF4b fix round
+
+- **Merged ref:** `refs/heads/Kav-1n/ipad-hotfix-4b` at `eee8c87` into `323d655` via `--no-ff` (`e09e100`), followed by the event-clock fix (`b42c6ef`).
+- **Conflicts:** **0 conflicts.** `git merge-tree --write-tree 323d655 eee8c87` exited 0 (`a3293dff7fcd86ae65b5636048e9bc25ffc2bece`); `shield.ts`, `shield.test.ts`, and `shieldEngine.test.ts` auto-merged cleanly, keeping both HF4b's 109 pt late cap / legacy migration and all HF4c fixes intact.
+- **Post-merge verification (on `b42c6ef`):**
+  - `scripts/check-changed.sh -b 323d655 -V`: **PASS** (Prettier, ESLint `--cache`, all 4 `tsc` projects).
+  - `npx vitest run src/engine/palm src/engine/gestures src/engine/input --maxWorkers=2`: **13 files, 494 passed, 0 failed**.
+  - Fresh `npm run build:e2e`, followed by direct single-spec runs (`E2E_PORT=5895 nice -n 10 dbus-run-session -- ... --workers=2`) across `chromium-landscape`, `webkit-landscape`, and `webkit-portrait`:
+    - `e2e/hf4c-notes-gestures.spec.ts`: **12 passed, 0 failed** (32.9 s) — including Rank 6 on `chromium-landscape` and caret/selection stability on `webkit-landscape`.
+    - `e2e/gestures-touch.spec.ts`: **38 passed, 22 skipped, 0 failed** (2.8 m) — including HF4b's 72.9 → 93.8 pt and real-time late-palm rollback proofs.
+
 
 
