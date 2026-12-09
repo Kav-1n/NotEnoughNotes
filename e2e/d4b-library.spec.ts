@@ -332,6 +332,7 @@ test.describe('D4b Library shell and flush sidebar', () => {
       expect(drawerStyle.borderRight).toBe(expectedBorder);
       expect(drawerStyle.boxShadow).toBe(expectedShadow);
 
+      await settleAnimations(page);
       await expectGeometryPass(page);
       await page.keyboard.press('Escape');
       await expect(drawer).toHaveCount(0);
@@ -748,25 +749,33 @@ test.describe('D4b Library shell and flush sidebar', () => {
         });
         for (let step = 0; step < 16; step++) {
           await page.keyboard.press('Tab');
-          const focusCheck = await page.evaluate((bTop) => {
-            const g = globalThis as unknown as GlobalDomLike;
-            const active = g.document.activeElement;
-            if (!active?.closest('#main-content')) return null;
-            const r = active.getBoundingClientRect();
-            const topEl = g.document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-            return {
-              bottom: r.bottom,
-              bannerTop: bTop,
-              hitStatusHost: topEl?.closest('[data-testid="nen-status-host"]') !== null,
-            };
-          }, bannerTop);
-          if (focusCheck) {
-            expect(
-              focusCheck.bottom,
-              `focused control under banner on ${route} at ${String(vp.width)}`,
-            ).toBeLessThanOrEqual(bannerTop + 1);
-            expect(focusCheck.hitStatusHost).toBe(false);
-          }
+          // Wait for WebKit's async focus-scroll to settle before reading the focused rect.
+          await expect
+            .poll(
+              async () =>
+                page.evaluate((bTop) => {
+                  const g = globalThis as unknown as GlobalDomLike;
+                  const active = g.document.activeElement;
+                  if (!active?.closest('#main-content')) return { ok: true };
+                  const r = active.getBoundingClientRect();
+                  const topEl = g.document.elementFromPoint(
+                    r.left + r.width / 2,
+                    r.top + r.height / 2,
+                  );
+                  const hitStatusHost = topEl?.closest('[data-testid="nen-status-host"]') !== null;
+                  return {
+                    ok: r.bottom <= bTop + 1 && !hitStatusHost,
+                    bottom: r.bottom,
+                    bannerTop: bTop,
+                    hitStatusHost,
+                  };
+                }, bannerTop),
+              {
+                timeout: 2000,
+                message: `focused control under banner on ${route} at ${String(vp.width)}`,
+              },
+            )
+            .toMatchObject({ ok: true });
         }
       }
     }
