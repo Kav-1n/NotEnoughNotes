@@ -3,7 +3,8 @@
 Task `task_eef80dabdb0c` (2026-12-09). Investigator: Antigravity (Claude Opus 5.5). Branch `Kav-1n/t9a-anothertab`
 at `3e87139`, the CP-19 candidate. Its non-docs tree equals train 9's head `50038de`. This was debugging only. The
 diagnostics in `e2e/b11w-sync-status.spec.ts` and `e2e/b11w-sync-layout.spec.ts` were temporary and have been
-reverted. This note is the only file committed.
+reverted. This note is the only file committed. Main at `6091088` (CP-19) was merged afterwards; it changes only docs
+and four other spec files, so the findings hold. `docs/KNOWN_ISSUES.md` line numbers below are after that merge.
 
 ## Executive summary
 
@@ -26,7 +27,7 @@ reverted. This note is the only file committed.
   2. **Blank app.** B14's `event.preventDefault()` makes Vite's wrapped `import()` resolve to `undefined` instead of
      rejecting. The lazy sheet caches `undefined`. The next tap on New notebook, Rename, Move, Tags or a smart view
      throws React error #130 and blanks the whole app (verified in WebKit; only a reload recovers).
-- **Partly known already.** `docs/KNOWN_ISSUES.md:423-438` (from sync-train round 2) lists both effects in general.
+- **Partly known already.** `docs/KNOWN_ISSUES.md:421-436` (from sync-train round 2) lists both effects in general.
   T9a adds the evidence and one correction: `docs/notes/sync-train.md` round 2 §D calls the lazy sheets "already
   safe", but in the built code `.then((m) => m.X)` sits inside Vite's preload callback, so nothing throws and the
   `undefined` sticks.
@@ -98,11 +99,11 @@ reverted. This note is the only file committed.
 
 ## Relation to earlier findings
 
-- **The offline banner is a known open issue.** `docs/KNOWN_ISSUES.md:436-438` (B14, from `docs/notes/sync-train.md`
+- **The offline banner is a known open issue.** `docs/KNOWN_ISSUES.md:434-436` (B14, from `docs/notes/sync-train.md`
   round 2, open issue 1) says a chunk that fails offline raises the outdated banner, and that "whether it shows only
   once is unverified". It shows once and stays: one banner after 7 events ("offline and back" below), because
   `anotherTab` is a boolean and the banner has no dismiss.
-- **The `undefined` resolve is known too.** `docs/KNOWN_ISSUES.md:423-435` (B14, U1) lists the loaders it breaks and
+- **The `undefined` resolve is known too.** `docs/KNOWN_ISSUES.md:421-433` (B14, U1) lists the loaders it breaks and
   suggests a helper that turns `undefined` into a rejection in every loader, plus a screen error boundary. P1b and P1c
   below remove the `undefined` at its source instead (offline, or always).
 - **Correction: the lazy sheets are not safe.** `docs/notes/sync-train.md` round 2 §D ("Already safe") says of
@@ -113,9 +114,13 @@ reverted. This note is the only file committed.
   in the KNOWN_ISSUES group that crashes the page.
 - **The cover was already hardened** for `undefined` and for a rejection (`48de910`, in `c8ac422`). The banner it
   raises is the part still open.
-- **A neighbouring sheet issue.** `docs/KNOWN_ISSUES.md:295-299` (P1, Q2): a cold sheet open whose chunk is rejected
+- **A neighbouring sheet issue.** `docs/KNOWN_ISSUES.md:291-295` (P1, Q2): a cold sheet open whose chunk is rejected
   leaves an empty panel. Its suggested fix (close, and toast the existing `library.operationFailed` copy) could ride
   with P2.
+- **One more loader of the same family.** `docs/KNOWN_ISSUES.md:545-549` (B13, B14): when the `install` chunk fails,
+  a theme change in that session is not saved. It already points at the lazy-loader follow-up (P4).
+- **This failure's own entry.** `docs/KNOWN_ISSUES.md:756-760` (T9a, B14, B11w) records #350 with "a lazy chunk
+  failing while the device is offline" as the leading guess. This note verifies it and names the chunks.
 
 ## Evidence
 
@@ -554,8 +559,11 @@ window-control and skip-link overlaps, but not banners covering controls, so it 
 
 - `docs/notes/T9a.md` (this note). Nothing else. The spec diagnostics (in the quarantine test, in "offline and
   back" and in the `[SYNC-3]` layout test) were reverted with `git checkout`.
-- **Suggested for the coordinator's files** (I did not edit them): in `docs/KNOWN_ISSUES.md`, mark line 437's "whether
-  it shows only once" as answered (once, no dismiss), and add the lazy sheets to the crash group at line 423.
+- **Suggested for the coordinator's files** (I did not edit them), in `docs/KNOWN_ISSUES.md`:
+  - line 435: mark "whether it shows only once" as answered (once, and it stays: no dismiss);
+  - line 421: add the lazy sheets to the group that crashes the page;
+  - lines 756-760: replace the guess with the cause (the sheet warm-up in the offline window; see this note), and add
+    the `[SYNC-3]` layout test and "offline and back", which show the same banner and pass.
 
 ## Open issues and unverified points
 
