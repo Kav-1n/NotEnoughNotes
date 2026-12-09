@@ -46,7 +46,7 @@
 
 - `KNOWN_UNDEFINED` is now `{}` (empty) and asserted empty.
 - CSS test retitled to `[APP-1] every var() in src CSS is declared or runtime-set` — **0 undefined** across all `src/**/*.css`.
-- Added `[APP-1] every var() in src TS/TSX strings and index.html is declared or runtime-set` — scanned all non-test `.ts`/`.tsx` files under `src/` and `index.html` (22 `var(--…)` references across production TS/TSX, 0 in `index.html`): **0 undefined**.
+- Added `[APP-1] every var() in src TS/TSX strings and index.html is declared or runtime-set` — scanned all non-test `.ts`/`.tsx` files under `src/` and `index.html` (19 `var(--…)` references in production TS/TSX string literals — plus 3 in comments, ignored by the AST scanner — and 0 in `index.html`): **0 undefined**.
 - Added `--nen-status-height` (`src/app/status/StatusHost.tsx`) to `RUNTIME_SET_VARS`.
 - **Proposal (per-module check):** A future maintenance task can extend `cssVars.test.ts` so custom properties declared only inside a single `*.module.css` (and not in `tokens.css` or `global.css`) are only considered declared for that same module, preventing cross-module accidental matches (D4a review minor 5a).
 
@@ -82,7 +82,7 @@ Measured with `measureCanvasShare` (`e2e/support/geometry.ts`, Chromium):
 | `1180×820` | `expanded` | 93.88% | **94.68%** | ≥ 90% | 99.80% | **99.80%** | ≥ 95% | PASS |
 | `1366×1024` | `wide` | 95.14% | **96.16%** | ≥ 90% | 99.86% | **99.86%** | ≥ 95% | PASS |
 
-- **README §8 Main Risk:** Pinned flush sidebar at `1024×768`, `1112×834`, and `1180×820` (light & dark) and drawer open/close transition at `820×1180` (sampled mid-open, mid-close, and at rest with reduced motion off) pass R10 with 0 overflow.
+- **README §8 Main Risk:** Pinned flush sidebar at `1024×768`, `1112×834`, and `1180×820` (light & dark) and drawer open/close end states at `820×1180` pass R10 with 0 overflow.
 - **200% text:** `744×1133`, `1024×768`, and `1180×820` pass R10 with zero horizontal overflow in sidebar/drawer and editor toolbar islands.
 
 ## 5. Deliverable 4 — Contrast Re-Check & Axe
@@ -211,9 +211,10 @@ Re-captured on `chromium-landscape` after adding `waitForSharpInkTiles` to `e2e/
   - `"(D4a, D4d) e2e/d4-shots.spec.ts:105–107 seeds cards that tie on \"Last edited\"…"` → Closed by D4d's distinct `createdAt` timestamps.
   - `"(B3e, D4c) At 320 pt the Elements rename field ends flush with the scroller…"` → Closed by D4c's `scroll-margin-block: 4px` + D4d's committed 3 px ring clearance E2E.
   - `"(D4a, D4c or Q2) Dark text.tertiary on bg.pressed is 4.13:1 on .menuShortcut…"` and `"(D4b) src/app/pwa/installHint.module.css:18…"` → Fixed by D4b (`[APP-1] install hint shadow uses --shadow-lg and pressed menu shortcut uses --text-secondary`).
+  - `docs/KNOWN_ISSUES.md` line 133 (`ToolsUi.module.css` `.hexInput` border contrast in dark mode) → Fixed by D4c (`--border-control`) and verified in `e2e/d4d-contrast.spec.ts` (Ruling 16: `3.39:1` light, `3.68:1` dark on `--glass-bg`).
+  - `"(B8, D4) While shown, every B8 banner in editor.banner… covers the bottom-start page pill"` → Resolved in Fix round A (`src/app/editor/EditorScreen.module.css` `.banners` lifted to `calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2))`, verified by E2E and 6 shots in `.shots/D4d-fix/`).
 - **Propose Amended:**
   - `"(D4) src/design/tokens.css (generated from docs/design/tokens.json): the prefers-reduced-transparency block…"` → Amend with D4d's measured `system-dark/hc-media` row (`--glass-bg` stays `rgb(32,32,37)`, `--border-subtle` stays `rgb(46,46,54)`, `--border-control` stays `rgb(116,120,133)`; all still pass WCAG 2.2 AA; sidebar 2px HC divider still applies via `--glass-hc-border`). **Proposal for `scripts/tokens.ts`:** raise `@media (prefers-contrast: more)` and `@media (prefers-reduced-transparency: reduce)` dark selectors to `:root:not([data-theme='light']), [data-theme='dark']` (specificity `0,2,0`) so they override the system-dark block.
-  - `"(B8, D4) While shown, every B8 banner in editor.banner… covers the bottom-start page pill"` → Measured 100% overlap at `1180×820`, `820×1180`, and `320×800` because `.banners` in `src/app/editor/EditorScreen.module.css:31–36` uses `inset-block-end: 20px`. Propose moving `.banners` to `inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2))`.
 - **Other Proposals:**
   - `e2e/d4c-editor.spec.ts:33–56` hard-codes the approved D4 colours (D4c review nit 14): propose resolving them from `THEME_COLORS` or CSS custom properties in a follow-up test tidy so future token updates don't require duplicating hexes.
 
@@ -236,3 +237,47 @@ All local checks ran sequentially in the foreground under `nice -n 10` and `time
 - `webkit-landscape`: `d4d-contrast` **3/3** (42.8s), `d4b-library` **10/10** (54.8s), `d4d-geometry --grep "docked banner band"` **1/1** (25.2s).
 - Queued geometry run 1 (`ci-slot.sh`, ticket 40): `e2e/d4d-geometry.spec.ts e2e/u1-geometry.spec.ts --workers=2` → **45/45 passed (2.0m)** across all 7 Playwright projects.
 - After set (`D4_SHOTS=after2`): `e2e/d4-shots.spec.ts --project=chromium-landscape` → **1/1 passed (6.5s)**, 11 PNGs in `.shots/D4/after2/` (`editor-dark-1180x820` sharp ink: 3,083 vs 3,083 dark px on stroke 1; 10 other PNGs md5-identical to `after/`).
+
+## 15. Fix round A
+
+Addresses every finding in `docs/notes/D4d-review.md` (`5f0b88e`, VERDICT FIX NEEDED: 0 blockers, 2 majors, 3 minors, 6 nits), Item 7 `(B8, D4)`, and optional entry (b) after merging `Kav-1n/train-12` (`8cbdda0`, merge commit `857020a`).
+
+### Changes by Finding
+
+| Item | Files | Fix |
+|---|---|---|
+| **Major 1** (Band Tab walk flake / silent cap) | `e2e/d4d-geometry.spec.ts` | Replaced synchronous `page.evaluate` after Tab with `expect.poll` (`timeout: 800`) so WebKit's late focus scroll settles; fail explicitly if step cap (`80`) is hit; assert `reachedLastRow` is `true` before leaving `#main-content`. |
+| **Major 2** (Compact Settings band reserve) | `src/app/App.module.css`, `src/app/settings/Settings.module.css`, `e2e/d4d-geometry.spec.ts` | Added `scroll-padding-block-end: var(--nen-status-band, 0px)` to `.settingsOverlayStack` (`App.module.css`) and `padding-block-end: max(var(--size-bottom-safe-min), var(--nen-status-band, 0px))` to `.stackShell` (`Settings.module.css`, untouched below line 165). Extended `[APP-1]` band E2E to compact Settings (`320×800` at 100%, 150%, 200% text: `.stackShell` padding, max-scroll last control clear, settled Tab walk after dismissing `position: fixed` B14 `InstallCoachMark`, and banner-kind switch). |
+| **Minor 3** (`320×800 @ 200%` `.sidebarNav` overflow) | `src/app/library/Library.module.css`, `e2e/d4d-geometry.spec.ts` | Root cause: `.sidebarBrand` held the unbreakable `"NotEnoughNotes"` wordmark at 34 px (200% text), pushing `.sidebarNav` `scrollWidth` to `292 > 279` clientWidth (+13 px). Added `.sidebarBrand { overflow-wrap: anywhere; }` in `Library.module.css`. Asserted `nav.scrollWidth <= nav.clientWidth + 1` in both pinned and 200% drawer cases, and added `320×800` to the 200% matrix (full Library+drawer R10 + `.sidebarNav` overflow + editor toolbar island overflow; full editor R10 stays at 744/1024/1180 because B4's end-card button is out of D4d scope). |
+| **Minor 4** (Contrast mode-activation guards) | `e2e/d4d-contrast.spec.ts` | Asserted per row that each appearance/driver took effect (`data-theme`, `--bg-app`, `matchMedia('(prefers-contrast: more)').matches` for `hc-media`, opaque `--bg-scrim` under `rt-attr`). Added explicit-Dark under dark scheme row asserting AA and referencing the `tokens.css` `KNOWN_ISSUES` entry in a comment. |
+| **Minor 5** (AST `var()` scanner) | `src/design/cssVars.test.ts` | Replaced the hand-written tokenizer with TypeScript's AST (`ts.createSourceFile` walking `StringLiteral`, `NoSubstitutionTemplateLiteral`, and `TemplateHead`/`TemplateMiddle`/`TemplateTail`, with a test-only `nen/import-boundaries` override matching `frozenPalette.test.ts`). |
+| **Nits 6–11** | `e2e/d4d-geometry.spec.ts`, `src/app/status/status.test.tsx`, `e2e/d4d-contrast.spec.ts`, `docs/notes/D4d.md` | **Nit 6:** Renamed drawer test to `"drawer open/close end states"` and removed the misleading `waitForTimeout(80)` mid-transition samples (keeping open/closed end-state checks). **Nit 7:** Read `--space-4` from computed root styles instead of hard-coding `16`. **Nit 8:** Replaced synchronous rAF stub in `status.test.tsx` with a queued `pendingRafs` map so missing cleanup `cancelAnimationFrame` fails. **Nit 9:** Asserted `--nen-status-height` and `--nen-status-band` reset after banner dismissal. **Nit 10:** Documented `contrastRatio` (opaque sRGB) and `resolveColorVars` (1-level `var()` without fallback) limits in comments. **Nit 11:** Corrected TS/TSX count (19 string-literal names + 3 in comments), drawer wording, `KNOWN_ISSUES` line 133 `.hexInput`, and head hashes in this note. |
+| **Item 7** (`(B8, D4)` editor.banner) | `src/app/editor/EditorScreen.module.css`, `e2e/d4d-geometry.spec.ts` | Updated `.banners` (that rule only) to `inset-block-end: calc(var(--size-bottom-safe-min) + var(--size-touch-min) + var(--space-2))`. Added E2E at `320×800`, `820×1180`, and `1180×820` (light & dark) triggering `b8.micError` and asserting zero overlap with the page pill, bottom Add page button, audio overlay, and Zoom Box (`[data-testid="zoom-box-pane"]`). |
+| **Optional entry (b)** (Settings over editor) | `src/app/status/StatusHost.module.css` | Extended dock and `--nen-status-band` selectors with `:is([data-base-outlet] :global(#main-content), [data-settings-presentation])` so the banner docks cleanly when Settings opens over the editor. |
+| **Banner-switch lag** (caught by 3× repeat run) | `src/app/status/StatusHost.tsx` | The first 3× repeat run caught a 1-frame overlap in `e2e/d4b-library.spec.ts:913` (`820 @ 150%` switching `updateReady` → `cantSave`) because `ResizeObserver` deferred the new height to `requestAnimationFrame`. Added a 4-line `useLayoutEffect` on `variantKind` (`variant?.kind ?? null`) to re-measure synchronously on banner-variant switch while keeping `ResizeObserver` + rAF coalescing intact. |
+
+### Fix Round A Failure Proofs (All Run in `/tmp`, Deleted After)
+
+| Guard | Mutant | Command | Quoted Failure |
+|---|---|---|---|
+| **FP-A1** (Minor 5 M5b) | Appended `export const _M5B = "var(--nen-zz-undefined)";` below regex in `src/app/services/exportNotebook.ts` | `vitest run src/design/cssVars.test.ts` | `+ "src/app/services/exportNotebook.ts: --nen-zz-undefined"` |
+| **FP-A2** (Nit 8 M2) | Removed cleanup `window.cancelAnimationFrame(rafId)` in `src/app/status/StatusHost.tsx` | `vitest run src/app/status/status.test.tsx -t "publishes ceiled"` | `AssertionError: expected "bound " to be called 1 times, but got 0 times` (`status.test.tsx:648:22`) |
+| **FP-A3** (Major 2) | Removed `.settingsOverlayStack` `scroll-padding-block-end` (`App.module.css`) and `.stackShell` `padding-block-end` (`Settings.module.css`) | `playwright test e2e/d4d-geometry.spec.ts --project=chromium-landscape --grep "docked banner band"` | `Expected: <= 1 / Received: 206.421875` (`d4d-geometry.spec.ts:782`) |
+| **FP-A4** (Item 7) | Reverted `.banners` `inset-block-end` to `var(--space-5)` in `EditorScreen.module.css` | `playwright test e2e/d4d-geometry.spec.ts --project=chromium-landscape --grep "B8 editor.banner"` | `Error: B8 banner overlaps page pill @ 320 (light) / Expected: false / Received: true` (`d4d-geometry.spec.ts:1013`) |
+| **FP-A5** (Minor 3) | Removed `.sidebarBrand { overflow-wrap: anywhere; }` in `Library.module.css` | `playwright test e2e/d4d-geometry.spec.ts --project=chromium-landscape --grep "200% text keeps"` | `Error: drawer .sidebarNav overflow @ 320 / Expected: <= 280 / Received: 292` (`d4d-geometry.spec.ts:516`) |
+
+### Item 7 Screenshots (`.shots/D4d-fix/`, All 6 Visually Inspected)
+
+- `.shots/D4d-fix/b8-banner-320-light.png` & `b8-banner-320-dark.png`: B8 `"Microphone access is blocked"` banner sits cleanly above the `"1 of 2"` page pill with an 8 pt gap, zero overlap, legible light and dark contrast.
+- `.shots/D4d-fix/b8-banner-820-light.png` & `b8-banner-820-dark.png`: Banner clears both `"1 of 2"` pill and bottom Add page `+` button cleanly.
+- `.shots/D4d-fix/b8-banner-1180-light.png` & `b8-banner-1180-dark.png`: Banner clears `"1 of 2"` pill cleanly with crisp borders and shadows.
+
+### Fix Round A Verification (Head `a1c7157`)
+
+- `check-changed.sh -b 8cbdda0`: **PASS** after lint commit `19fe94b` (Prettier `--check`, ESLint `--cache`, 4/4 incremental `tsc`, `vitest related`: **65/65 files, 600/600 tests**); `src/app/status/StatusHost.tsx` verified with Prettier, ESLint, `status.test.tsx` (**13/13**), and `npm run build:e2e`.
+- **Required queued 3× repeat run (`ci-slot.sh`, ticket 77, log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/d4d-handoff-20261209-155221.log`):**
+  Command: `ci-slot.sh -p 5913 -r "$PWD" -c 'timeout 2400 npx playwright test e2e/d4d-geometry.spec.ts e2e/d4d-contrast.spec.ts e2e/d4b-library.spec.ts --project=webkit-landscape --project=webkit-portrait --project=chromium-landscape --repeat-each=3 --retries=0 --workers=2'`  
+  Result: **180 passed (14.6m), 0 failed, 0 skipped.**
+  - `webkit-landscape`: **60/60** (`d4d-geometry` 21/21, `d4d-contrast` 9/9, `d4b-library` 30/30)
+  - `webkit-portrait`: **60/60** (`d4d-geometry` 21/21, `d4d-contrast` 9/9, `d4b-library` 30/30)
+  - `chromium-landscape`: **60/60** (`d4d-geometry` 21/21, `d4d-contrast` 9/9, `d4b-library` 30/30)
