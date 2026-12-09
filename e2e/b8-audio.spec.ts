@@ -442,13 +442,8 @@ test('[AUD-1][AUD-2] @layout RecordingPill and AudioPlayerBar pass R10 geometry 
 
   await page.getByTestId('nen-audio-close').click();
   await expect(page.getByTestId('nen-audio-player')).toHaveCount(0);
-  const focusedTag = await page.evaluate(() => {
-    const doc = (
-      globalThis as unknown as { document?: { activeElement?: { tagName?: string } | null } }
-    ).document;
-    return doc?.activeElement?.tagName ?? 'BODY';
-  });
-  expect(focusedTag).not.toBe('BODY');
+  // Ru4: closing the player opened from the Saved toast's Play returns focus to the Recordings pill
+  await expect(recPillBtn).toBeFocused();
 
   // Rn2: opening the player from the Recordings pill and closing returns focus directly to the pill
   await recPillBtn.focus();
