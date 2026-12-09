@@ -6,6 +6,9 @@ Task `task_1a21d8a9b79f`, dispatch `ctx_6d2f76ad710f` (the resumed round; the fi
 coordinator decision B (06:47 UTC): smooth cubic centrelines. The task message is the spec (there is no
 `docs/task-specs/B7f.md`). Date: 2026-12-09.
 
+Fix round 1 (`task_b8d517572704`, dispatch `ctx_959d0cebdb98`) answers review Issue 1 with a per-pen
+bytes-per-stroke test: see [Fix round 1](#fix-round-1-review-issue-1) at the end.
+
 ## Outcome
 
 **Succeeded.** Head `af32838` (code; this note and the gate tail are docs-only commits on top). The pre-review
@@ -47,7 +50,7 @@ gate (every CI stage except E2E) passed at `85a0abf`.
 | `src/features/export/pdf/strokes.ts`         | `strokePaint`: the centreline, else the outline (built once, also the check's reference); `writePaint`: `RG w J j … S` or `rg … f`.                                                                                                  |
 | `src/features/export/pdf/build.test.ts`      | Highlighter rows count `S` in the group; new row for the centreline operators of both pens.                                                                                                                                          |
 | `src/features/export/pdf/budget.ts`          | New. `PDF_SIZE_BUDGET` `{ sourceFactor: 2, variableStrokeBytes: 520, uniformStrokeBytes: 360 }` (frozen) and `pdfSizeBudget()`. No imports, so the E2E spec loads it directly.                                                       |
-| `src/features/export/pdf/budget.test.ts`     | New. 2 cases.                                                                                                                                                                                                                        |
+| `src/features/export/pdf/budget.test.ts`     | New. 2 cases; fix round 1 adds 7 per-pen cases (see the end).                                                                                                                                                                        |
 | `src/features/export/pdfExport.bench.ts`     | Reads the budget; per-pen size probes (Flate and raw bytes, segments, subpaths); the fineliner at its default 2 pt; loadavg at start and end.                                                                                        |
 | `e2e/b7-pdf.spec.ts`                         | Only the `[PDF-2]` row: `pdfSizeBudget(source, 6, 1)` instead of `2 × source + 6 × 180 + 60`, and its import (line 13).                                                                                                              |
 | `docs/notes/B7f.md`                          | This note.                                                                                                                                                                                                                           |
@@ -494,3 +497,139 @@ GATE_EXIT=0 at 10:48:56
 - The first round's code and wind-down are in `53cce83` (on origin); this round rewrote that note.
 - `eaf3a7a` merged main `6091088` (only docs and four E2E specs: `e2e/b13/settings.spec.ts`,
   `e2e/b3e-elements.spec.ts`, `e2e/u2-presets.spec.ts`, `e2e/gestures-keyboard.spec.ts`); clean.
+
+## Fix round 1 (review Issue 1)
+
+Task `task_b8d517572704`, dispatch `ctx_959d0cebdb98`, from `5b66b1a`. Date: 2026-12-09.
+
+The review (`docs/notes/B7f-review.md`, Issue 1, medium) found that the budget of the `[PDF-2]` E2E row has kilobytes
+of headroom over its seven strokes, so the review's mutant M9a (every filled outline written twice, the copy's
+coordinates shifted) and even the pre-B7f writer stay green there. Issue 2 (`src/test/bench/pdf.bench.ts` on train 11)
+is outside this branch: the coordinator handles it with the PRD `PDF-2` and ADR-0005 §3 amendments.
+
+### Outcome (fix round 1)
+
+**Succeeded.** Test commit `719d649`; this section is a docs-only commit on top. `budget.test.ts` now holds each pen's
+bytes per stroke, through the real writer, to PDF-2 and to a regression guard 10 % above what the pen measures today,
+with a second guard on the decoded content. It fails on M9a for every pen that has filled outlines, on the fineliner
+and highlighter written as filled outlines again, on a centreline path written twice, and on the pre-B7f writer for all
+seven pens. The file runs in under a second. No source, E2E row, bench or budget value changed.
+
+### The test
+
+`describe('PDF-2 bytes per stroke, per pen (B7f fix round 1)')`: seven cases (`it.each`) after the two earlier ones.
+
+- **Corpus:** 100 seeded strokes per pen, laid out as in `pdfExport.bench.ts`: its handwritten words (`wordSamples`, 48
+  samples, rows of 20, seed `0xb7f1`; every pen writes the same words) or its 115 pt highlighter swipes with a hand's
+  wave (rows of 4, seed `0xb7f2`). The straight-mode swipes are the same swipes as `shapeSamples` stores them: snapped
+  to the horizontal through the first sample, samples 2 pt apart, one pressure.
+- **Path:** the strokes are encoded with `encodeStroke` into a one-page `ExportPlan` (612 × 792 pt, light, blank: no
+  source, images, fonts or text) and written by `buildPdf`, which the export worker's `handleExportRequest` runs. Bytes
+  per stroke = (file − the same page without strokes, 908 B) / 100, as the bench measures. With no source, the whole
+  file is PDF-2's counted part.
+- **Assertions, per pen:**
+  1. Every stroke is painted once: `f` plus `S` in the decoded content streams (the page and the highlighter group) adds
+     exactly 100.
+  2. PDF-2, except for the pencil (R9 keeps it outside the budget): bytes per stroke ≤ 520 B (ballpoint, fountain pen)
+     or 360 B (fineliner, highlighter), and the whole file, blank page included, ≤
+     `pdfSizeBudget(0, variable, uniform)`.
+  3. Bytes per stroke ≤ the pen's guard.
+  4. Decoded content bytes per stroke ≤ the pen's content guard. Flate stores a path written twice verbatim as a
+     back-reference of a few bytes, so only the decoded content sees it (the verbatim mutant below).
+
+  Assertions 2–4 use `expect.soft`, so a failure lists every bound a pen breaks.
+
+- **Guards:** 110 % of the value measured at `5b66b1a` (kept in the `CASES` table), rounded up to 5 B (to 1 B under
+  100 B). The export is deterministic (the same strokes give the same bytes; the measurement and the mutation control
+  gave the same values), so the headroom is only for deliberate changes to the pens, the fit or the writer: one that
+  grows a pen's strokes by more than about a tenth fails here and records a new measurement. PDF-2's limits alone would
+  let the ballpoint grow by 27 % and a straight swipe to 22 times its size. The pencil has the guards only; they catch a
+  return to the grain outline (R9) or a doubled path.
+- **Run time:** the file's nine tests take 482–756 ms; `npx vitest run` of the file takes 1.33–2.12 s wall (loads
+  4–12).
+
+### Per pen: measured, guards and limits (bytes per stroke)
+
+| Pen, corpus                        | File  | Decoded content | Centrelines | Guards (file / content) | PDF-2 | Share of PDF-2 | Bench, 1,000 strokes |
+| ---------------------------------- | ----- | --------------- | ----------- | ----------------------- | ----- | -------------- | -------------------- |
+| Ballpoint 2 pt, words              | 409.0 | 1,277.0         | 0 of 100    | 450 / 1,405             | 520   | 0.79           | 415                  |
+| Fountain pen 2.5 pt, words         | 372.3 | 1,148.0         | 0           | 410 / 1,265             | 520   | 0.72           | 382                  |
+| Fineliner 1.5 pt, words            | 135.7 | 383.3           | 90          | 150 / 425               | 360   | 0.38           | 129                  |
+| Fineliner 2 pt, words              | 279.9 | 854.3           | 45          | 310 / 940               | 360   | 0.78           | 268                  |
+| Highlighter 16 pt, straight swipes | 16.2  | 61.2            | 100         | 18 / 68                 | 360   | 0.05           | not measured         |
+| Highlighter 16 pt, wavy swipes     | 110.4 | 285.8           | 94          | 125 / 315               | 360   | 0.31           | 97                   |
+| Pencil 2 pt, words (R9)            | 407.1 | 1,271.6         | 0           | 450 / 1,400             | none  | —              | 416                  |
+
+- "Centrelines" counts the strokes written as stroked centrelines (`S`); the rest are filled outlines (`f`).
+- The 100-stroke figures lie within −2.5 % to +13.8 % of the bench's 1,000-stroke figures.
+- The review suggested guards of 450 B (ballpoint), 200 B (fineliner 1.5 pt) and 160 B (highlighter); these are 450 B,
+  150 B, and 125 B (wavy) or 18 B (straight).
+- The ballpoint's whole file, 41,806 B, holds `pdfSizeBudget(0, 100, 0)` = 52,000 B.
+
+### Mutation proofs (fix round 1)
+
+In `/tmp/b7f-fix1` (`git archive 5b66b1a`, this test, this worktree's `node_modules`): each mutation applied alone to
+`strokes.ts` and `paths.ts` from untouched copies, then `npx vitest run src/features/export/pdf/budget.test.ts`. The
+copy has been deleted.
+
+| Mutation                                                                                 | Failed (assertions) | Bytes per stroke under the mutant                                                                                                                                            |
+| ---------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| None (control)                                                                           | 0 of 9              | as measured                                                                                                                                                                  |
+| M9a: each filled outline written twice, the copy's numbers +0.1 pt (the review's mutant) | 6 of 9 (17)         | ballpoint 783.2, fountain pen 714.1, fineliner 1.5 pt 180.2, 2 pt 496.7, wavy swipes 123.1 (content 322.1 > 315), pencil 779.8; the straight swipes have no outline and pass |
+| The fineliner and highlighter as filled outlines at ε 0.15 (the centreline skipped)      | 4 of 9 (12)         | fineliner 1.5 pt 554.0, 2 pt 577.0, straight swipes 76.4, wavy swipes 274.3                                                                                                  |
+| The same at ε 0.3                                                                        | 4 of 9 (12)         | fineliner 1.5 pt 408.7, 2 pt 423.6, straight swipes 78.3, wavy swipes 220.3                                                                                                  |
+| Each centreline path written twice, verbatim                                             | 4 of 9 (5)          | file: fineliner 1.5 pt 143.9, 2 pt 284.9, wavy swipes 119.2 (all inside their guards), straight swipes 19.0 > 18; content: 616.7 > 425, 970.5 > 940, 526.6 > 315, 119.9 > 68 |
+| Each centreline path written twice, the copy +0.1 pt                                     | 4 of 9 (8)          | fineliner 1.5 pt 212.3, 2 pt 318.2, straight swipes 28.1, wavy swipes 189.8                                                                                                  |
+| The pre-B7f writer (`strokes.ts` and `paths.ts` from `3e87139`)                          | 7 of 9 (18)         | ballpoint 489.5, fountain pen 457.7, fineliner 1.5 pt 486.9, 2 pt 510.3, straight swipes 63.3, wavy swipes 249.3, pencil 490.4                                               |
+
+- The `[PDF-2]` E2E row stays green under M9a and the pre-B7f writer (review §5); this test fails both, for every pen
+  they change.
+- PDF-2's limits alone catch only part of this: M9a on the ballpoint, fountain pen and 2 pt fineliner, and the outline
+  mutants and the pre-B7f writer on the fineliner. The guards catch the rest, for example the pre-B7f ballpoint (489.5
+  B, inside 520 B) and the highlighter as outlines (76.4 and 274.3 B, inside 360 B).
+- The verbatim duplicate is why the content guard exists: in the file, Flate hides it for three of the four pens.
+
+### Commands and results (fix round 1)
+
+At `5b66b1a` plus the new test (the same code as `719d649`), under `nice -n 10` and `timeout`:
+
+| Command                                                                                            | Result                                                                                              | Load  |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----- |
+| `check-changed.sh -b 5b66b1a`                                                                      | PASS in 20 s: Prettier, ESLint, `tsc` on the 4 projects, `vitest related` (1 file, 9 tests, 640 ms) | 10.10 |
+| `npx vitest run src/features/export --maxWorkers=2`                                                | 31 files, 326 tests passed in 10.62 s (`budget.test.ts` 482 ms)                                     | 7.85  |
+| `npx vitest run src/features/export/pdf/budget.test.ts`, once per mutation in `/tmp/b7f-fix1`      | the mutation table above                                                                            | 4–12  |
+| `npx prettier --ignore-path /dev/null --check docs/notes/B7f.md` (`docs/` is in `.prettierignore`) | passes                                                                                              | —     |
+
+No E2E file changed, so no E2E run; no queued run (light checks only, as the task asked).
+
+### Files changed (fix round 1)
+
+| File                                     | Change                                                                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `src/features/export/pdf/budget.test.ts` | The per-pen test: the corpus, `exportPage`, `CASES` with the measured values, `guard`; the two earlier cases unchanged. |
+| `docs/notes/B7f.md`                      | This section, the pointer under the title and the `budget.test.ts` row of the files table.                              |
+
+### Decisions (fix round 1)
+
+- **In `budget.test.ts`**, next to the constant it checks; `build.test.ts` stays about the operators.
+- **100 strokes per pen**, as the review proposed: within 15 % of the bench, and fast enough for every CI run.
+- **Guards at 110 % of a deterministic measurement**, because PDF-2 alone leaves 27 % to 22 times of headroom per pen.
+- **A content guard next to the file guard**, because Flate hides verbatim duplicates.
+- **The centreline share is not pinned** (90, 45, 100 and 94 of 100; it is in the `CASES` comment): the byte guards
+  catch a pen that loses its centrelines (the outline mutants), and a pinned share would fail on harmless changes to
+  the parity check.
+- **The pencil has guards but no PDF-2 assertion**, since R9 keeps it outside the budget.
+
+### Open issues and follow-ups (fix round 1)
+
+1. **Thin margins where a mutant touches few of a pen's strokes.** Under M9a the wavy swipes (6 of 100 are outlines)
+   fail only their content guard, by 2.3 % (322.1 against 315 B). Under the centreline mutants the 2 pt fineliner (45
+   of 100 are centrelines) fails by 3.2 % (content 970.5 against 940 B) and 2.6 % (file 318.2 against 310 B). For each
+   mutant, the cases where it touches most strokes (the ballpoint and fountain pen for M9a; the 1.5 pt fineliner and
+   both swipe sets for the centreline mutants) fail by 40 % or more.
+2. **The guards are measurements.** A deliberate change to the pens, the fit or the writer that moves a pen by more
+   than 10 % fails here: re-measure, update `measured` in `CASES` (the failure message gives the new value) and say why
+   in that task's note. The PDF-2 follow-up should do this for the pens it changes.
+3. **Not covered:** tape (no PDF-2 share; open issue 4 above), the 40 pt highlighter swipes and the bench's single
+   letters. The bench still prints those.
+4. The `[PDF-2]` E2E row is unchanged and keeps its headroom; this test is the per-pen check.
