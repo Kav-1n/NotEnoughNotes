@@ -266,6 +266,26 @@ export function ElementsPopover({
     };
   }, []);
 
+  // RC4-2: dismiss the transient card menu on viewport resize/rotation or Popover <-> Sheet switch
+  // so it never stays off-screen, detached from its trigger, or behind a newly mounted Sheet scrim.
+  const [prevCompact, setPrevCompact] = useState(compact);
+  if (prevCompact !== compact) {
+    setPrevCompact(compact);
+    if (menuState !== null) {
+      setMenuState(null);
+    }
+  }
+  useEffect(() => {
+    if (menuState === null) return;
+    const onResize = (): void => {
+      setMenuState(null);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+    };
+  }, [menuState]);
+
   // RC3-1: measure the rendered card menu and clamp with the 20 pt edge band, flipping upward if needed.
   useLayoutEffect(() => {
     if (menuState === null) return;

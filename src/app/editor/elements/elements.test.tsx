@@ -1002,4 +1002,47 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       ext.destroy();
     }
   });
+
+  it('closes the card options menu on window resize and when switching between Popover and Sheet (RC4-2)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Resize Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { rerender, unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
+        </ServicesProvider>,
+      );
+
+      // 1. Window resize closes the open card menu
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Resize Card' }));
+      expect(screen.getByRole('menu', { name: 'Options for Resize Card' })).toBeTruthy();
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(screen.queryByRole('menu', { name: 'Options for Resize Card' })).toBeNull();
+
+      // 2. Switching widthClass from Popover (regular) to Sheet (compact) closes the card menu
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Resize Card' }));
+      expect(screen.getByRole('menu', { name: 'Options for Resize Card' })).toBeTruthy();
+      rerender(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <ElementsPopover engine={env.engine} widthClass="compact" hand="right" />
+        </ServicesProvider>,
+      );
+      expect(screen.queryByRole('menu', { name: 'Options for Resize Card' })).toBeNull();
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
 });
