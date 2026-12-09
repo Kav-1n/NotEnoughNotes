@@ -351,245 +351,245 @@ export const en = {
   'common.dismiss': 'Dismiss',
 
   // --- U1 additions (every key carries a // src: provenance comment) ---
-  // src: docs/design/ia.md §5
+  // src: docs/design/ia.md §8
   'a11y.skipToContent': 'Skip to content',
-  // src: docs/design/ia.md §5
+  // src: docs/design/ia.md §8
   'a11y.libraryNav': 'Library navigation',
-  // src: docs/design/ia.md §5
+  // src: docs/design/ia.md §8
   'a11y.notebooksMain': 'Notebooks',
-  // src: docs/design/ia.md §5
+  // src: docs/design/ia.md §8
   'a11y.documentControls': 'Document controls',
-  // src: docs/design/ia.md §5
+  // src: docs/design/ia.md §8
   'a11y.notebookCanvas': 'Notebook canvas',
   // src: docs/design/ia.md §8
   'a11y.notifications': 'Notifications',
-  // src: docs/design/components.md §3.5
+  // src: docs/design/ia.md §8
   'a11y.clearSearch': 'Clear search',
-  // src: docs/design/components.md §3.4
+  // src: docs/design/ia.md §8
   'a11y.stepperDecrease': 'Decrease',
-  // src: docs/design/components.md §3.4
+  // src: docs/design/ia.md §8
   'a11y.stepperIncrease': 'Increase',
-  // src: docs/design/ia.md §4.2
+  // src: docs/design/ia.md §8
   'a11y.loading': 'Loading…',
-  // src: docs/design/components.md §2.3
+  // src: docs/design/ia.md §8
   'a11y.menuControls': 'Additional options',
-  // src: docs/design/screens/12-help-splash.md §2
+  // src: docs/design/ia.md §8
   'splash.openingA11y': 'Opening NotEnoughNotes',
-  // src: docs/design/screens/12-help-splash.md §2
+  // src: docs/design/ia.md §8
   'splash.openingLibrary': 'Opening library…',
-  // src: docs/ARCHITECTURE.md §8
+  // src: docs/design/ia.md §8
   'save.saved': 'Saved',
-  // src: docs/ARCHITECTURE.md §8
+  // src: docs/design/ia.md §8
   'save.saving': 'Saving…',
-  // src: docs/ARCHITECTURE.md §8
+  // src: docs/design/ia.md §8
   'save.error': "Can't save",
-  // src: docs/design/ia.md §7
+  // src: docs/design/ia.md §8
   'save.savedOnIpad': 'Saved on this iPad',
-  // src: docs/design/toolbar-rows.json
+  // src: docs/design/ia.md §8
   'sync.offlineOneA11y': 'Offline · 1 change saved on this iPad, sync details',
-  // src: docs/design/toolbar-rows.json
+  // src: docs/design/ia.md §8
   'sync.offlineManyA11y': 'Offline · {count} changes saved on this iPad, sync details',
-  // src: docs/design/ia.md §4.1
+  // src: docs/design/ia.md §8
   'sync.announceOfflineEmpty': 'Offline.',
-  // src: docs/design/ia.md §4.1
+  // src: docs/design/ia.md §8
   'sync.announceOfflineOne': 'Offline. 1 change saved on this iPad.',
-  // src: docs/design/ia.md §4.1
+  // src: docs/design/ia.md §8
   'sync.announceOfflineMany': 'Offline. {count} changes saved on this iPad.',
-  // src: docs/design/ia.md §4.1
+  // src: docs/design/ia.md §8
   'sync.announceReconnect':
     'Reconnect Google Drive to resume backup. Your notes stay saved on this iPad.',
-  // src: docs/design/ia.md §4.1
+  // src: docs/design/ia.md §8
   'sync.announceError': 'Sync needs attention. Open sync details for actions.',
-  // src: docs/task-specs/U1.md §9
+  // src: docs/design/ia.md §8
   'library.emptyShellBody': 'Your notebooks live on this iPad.',
 
   // --- Per-task owner blocks (add keys only inside your task's block) ---
   // region B1b
-  // src: docs/adr/0002-app-architecture-and-ink-engine.md §4
+  // src: docs/design/ia.md §8
   'editor.notFound': 'Notebook not found',
   // endregion B1b
   // region B2w
-  // src: docs/task-specs/B2w.md §1
+  // src: docs/design/ia.md §8
   'state.storageUnavailableTitle': "NotEnoughNotes can't open local storage",
-  // src: docs/task-specs/B2w.md §1
+  // src: docs/design/ia.md §8
   'state.storageUnavailableBody':
     'Browser storage is blocked or unavailable in this window. Turn off Private Browsing or check browser settings, then reload.',
   // endregion B2w
   // region B3
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.toggleEraser': 'Toggle eraser',
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.toolOptions': 'Tool options',
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.colorPalette': 'Color palette',
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.applyPreset': 'Apply preset {n}',
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.nextPreset': 'Next preset or color',
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.widthDecrease': 'Decrease stroke width',
-  // src: docs/task-specs/B3.md §13
+  // src: docs/design/ia.md §8
   'editor.widthIncrease': 'Increase stroke width',
-  // src: docs/design/screens/03-tool-options.md §2.3
+  // src: docs/design/ia.md §8
   'toolOptions.clearPage': 'Clear page',
-  // src: docs/design/screens/03-tool-options.md §2.2
+  // src: docs/design/ia.md §8
   'toolOptions.highlighterTitle': 'Highlighter options',
-  // src: docs/design/screens/03-tool-options.md §2.3
+  // src: docs/design/ia.md §8
   'toolOptions.eraserTitle': 'Eraser options',
-  // src: docs/design/screens/03-tool-options.md §2.5
+  // src: docs/design/ia.md §8
   'toolOptions.shapesTitle': 'Shapes options',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.penType': 'Pen type',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.nibAuto': 'Auto (tilt/barrel roll)',
-  // src: docs/design/screens/03-tool-options.md §2.3
+  // src: docs/design/ia.md §8
   'toolOptions.eraserSize': 'Eraser size',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.usbcPressure': 'Velocity width active for USB-C Pencil',
-  // src: docs/design/screens/03-tool-options.md §2.2
+  // src: docs/design/ia.md §8
   'toolOptions.drawsBehindInk': 'Draws behind ink',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.hexLabel': 'Hex color',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.pipette': 'Pick color from page',
-  // src: docs/design/screens/03-tool-options.md §2.5
+  // src: docs/design/ia.md §8
   'toolOptions.shapeHoldSnap': 'Hold to snap with any pen',
-  // src: docs/design/screens/03-tool-options.md §2.5
+  // src: docs/design/ia.md §8
   'toolOptions.shapeAngleLock': 'Snap angle lock',
-  // src: docs/design/screens/03-tool-options.md §2.3
+  // src: docs/design/ia.md §8
   'toolOptions.clearPageConfirmTitle': 'Clear this page?',
-  // src: docs/design/screens/03-tool-options.md §2.3
+  // src: docs/design/ia.md §8
   'toolOptions.clearPageConfirmBody':
     'Removes all strokes and items from this page. You can undo this.',
-  // src: docs/design/screens/03-tool-options.md §4
+  // src: docs/design/ia.md §8
   'toolOptions.widthValue': '{value} points',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.presetLabel': 'Preset {n}',
-  // src: docs/task-specs/B3.md §11
+  // src: docs/design/ia.md §8
   'toolOptions.presetUpdate': 'Update from current',
-  // src: docs/task-specs/B3.md §11
+  // src: docs/design/ia.md §8
   'toolOptions.presetRename': 'Rename',
-  // src: docs/task-specs/B3.md §11
+  // src: docs/design/ia.md §8
   'toolOptions.presetRemove': 'Remove',
-  // src: docs/design/screens/03-tool-options.md §3.1
+  // src: docs/design/ia.md §8
   'editor.radialClose': 'Close radial palette',
-  // src: docs/design/screens/02-editor.md §3.3
+  // src: docs/design/ia.md §8
   'editor.puckCorner': 'Focus puck corner',
-  // src: docs/task-specs/B3.md §18
+  // src: docs/design/ia.md §8
   'editor.puckCornerAuto': 'Automatic',
-  // src: docs/design/screens/02-editor.md §3.3
+  // src: docs/design/ia.md §8
   'editor.puckCornerTopLeft': 'Top left',
-  // src: docs/design/screens/02-editor.md §3.3
+  // src: docs/design/ia.md §8
   'editor.puckCornerTopRight': 'Top right',
-  // src: docs/design/screens/02-editor.md §3.3
+  // src: docs/design/ia.md §8
   'editor.puckCornerBottomLeft': 'Bottom left',
-  // src: docs/design/screens/02-editor.md §3.3
+  // src: docs/design/ia.md §8
   'editor.puckCornerBottomRight': 'Bottom right',
-  // src: docs/design/screens/11-settings.md §2.2
+  // src: docs/design/ia.md §8
   'settings.hoverPreview': 'Apple Pencil hover preview',
-  // src: docs/design/screens/11-settings.md §2.4
+  // src: docs/design/ia.md §8
   'settings.defaultDock': 'Default dock',
-  // src: docs/design/screens/11-settings.md §2.4
+  // src: docs/design/ia.md §8
   'settings.visibleTools': 'Visible toolbar tools',
-  // src: docs/task-specs/B3.md §17
+  // src: docs/design/ia.md §8
   'settings.radialPalette': 'Radial palette',
-  // src: docs/task-specs/B3.md §18
+  // src: docs/design/ia.md §8
   'settings.radialSlot': 'Slot {n}',
-  // src: docs/task-specs/B3.md §17
+  // src: docs/design/ia.md §8
   'settings.radialReset': 'Reset to defaults',
-  // src: docs/task-specs/B3.md §18
+  // src: docs/design/ia.md §8
   'settings.radialUnavailable': '{label} (unavailable)',
-  // src: docs/task-specs/B3.md §18
+  // src: docs/design/ia.md §8
   'toolOptions.eraseLabel': 'Erase',
-  // src: docs/task-specs/B3.md §18
+  // src: docs/design/ia.md §8
   'toolOptions.shapeLabel': 'Shape',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.moveUp': 'Move up',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.moveDown': 'Move down',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.addCustomColor': 'Save custom color',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.colorSquare': 'Lightness and chroma',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.colorHue': 'Hue',
-  // src: docs/design/screens/03-tool-options.md §2.1
+  // src: docs/design/ia.md §8
   'toolOptions.strokePreview': 'Stroke preview',
   // endregion B3
   // region B3s
-  // src: docs/design/screens/03-tool-options.md §3.2
+  // src: docs/design/ia.md §8
   'selection.paste': 'Paste',
-  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.selectAll': 'Select all',
-  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.cancel': 'Cancel selection gesture',
-  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.clear': 'Clear selection',
-  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.select': 'Select',
-  // src: docs/task-specs/B3s.md §16 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.nudge': 'Nudge',
-  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.moveHere': 'Move here',
-  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.rotateLeft': 'Rotate left 90°',
-  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.rotateRight': 'Rotate right 90°',
-  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.size': 'Size',
-  // src: docs/task-specs/B3s.md §13 (the Size Stepper readout; no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.sizeValue': '{value}%',
-  // src: docs/design/screens/03-tool-options.md §2.1 (the 1 pt, 2 pt and 4 pt quick widths)
+  // src: docs/design/ia.md §8
   'selection.widthValue': '{value} pt',
-  // src: docs/task-specs/B3s.md §11 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'editor.contextMenu': 'Canvas menu',
-  // src: docs/task-specs/B3s.md §9 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.editShape': 'Edit shape',
-  // src: docs/task-specs/B3s.md §9 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.shapeEditFailed': "Couldn't edit that shape",
-  // src: docs/task-specs/B3s.md §9 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.nodeLabel': 'Shape point {index}',
-  // src: docs/task-specs/B3s.md §7 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.more': 'More selection actions',
-  // src: docs/task-specs/B3s.md §7 (landmark name for the floating bar; no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.region': 'Selection',
-  // src: docs/design/components.md §D2.1
+  // src: docs/design/ia.md §8
   'selection.barLabel': 'Selection actions',
-  // src: docs/design/screens/04-selection-objects.md §1.1 (item 5, `sparkles` + "Text")
+  // src: docs/design/ia.md §8
   'selection.convertToTextLabel': 'Text',
-  // src: docs/design/screens/04-selection-objects.md §1.1 (item 6, Move to page…)
+  // src: docs/design/ia.md §8
   'selection.moveToPageTitle': 'Move to page',
-  // src: docs/task-specs/B3s.md §8 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.page': 'Page',
-  // src: docs/task-specs/B3s.md §8 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.moveToPageConfirm': 'Move',
-  // src: docs/design/screens/04-selection-objects.md §1.1 (the degree badge)
+  // src: docs/design/ia.md §8
   'selection.degrees': '{value}°',
-  // src: docs/design/screens/04-selection-objects.md §5
+  // src: docs/design/ia.md §8
   'selection.cleared': 'Selection cleared',
-  // src: docs/task-specs/B3s.md §13 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.moveHerePrompt': 'Tap where the selection should go',
-  // src: docs/task-specs/B3s.md §8 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.pasteSkipped': 'Some items could not be pasted into this notebook',
-  // src: docs/notes/rulings-B3-B3s.md S5 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.pasteFailed': "Couldn't paste",
-  // src: docs/notes/server-handoff/ruling-C1-clipboard.md rule 4 step 5 (no design copy; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.nothingToPaste': 'Nothing to paste',
-  // src: docs/design/screens/03-tool-options.md §2.4
+  // src: docs/design/ia.md §8
   'toolOptions.lassoTitle': 'Lasso',
-  // src: docs/design/screens/03-tool-options.md §2.4
+  // src: docs/design/ia.md §8
   'toolOptions.lassoDescription': 'Draw around ink, text, or images to transform or convert',
-  // src: docs/design/screens/03-tool-options.md §2.4
+  // src: docs/design/ia.md §8
   'toolOptions.lassoHandwriting': 'Handwriting',
-  // src: docs/design/screens/03-tool-options.md §2.4
+  // src: docs/design/ia.md §8
   'toolOptions.lassoTypedText': 'Typed text',
-  // src: docs/design/screens/03-tool-options.md §2.4
+  // src: docs/design/ia.md §8
   'toolOptions.lassoImages': 'Images',
-  // src: docs/design/screens/03-tool-options.md §3.2
+  // src: docs/design/ia.md §8
   'editor.insertTextBox': 'Insert text box',
-  // src: docs/design/screens/03-tool-options.md §3.2
+  // src: docs/design/ia.md §8
   'editor.insertImage': 'Insert image',
-  // src: docs/task-specs/reviews/B3s-fix.md ruling 7 (WCAG 2.5.7 vertex prompt; no design copy yet; V1 to confirm)
+  // src: docs/design/ia.md §8
   'selection.vertexPrompt': 'Tap where the point should go',
   // endregion B3s
   // region B3x
@@ -598,90 +598,90 @@ export const en = {
   // endregion B3e
   // region B4
   // Library-side B4 keys only; editor-only B4 keys live in src/ui/strings/editor.ts (Ruling 2).
-  // src: docs/design/screens/05-pages-templates.md §3.4
+  // src: docs/design/ia.md §8
   'pageSize.a5': 'A5',
-  // src: docs/design/screens/05-pages-templates.md §3.4
+  // src: docs/design/ia.md §8
   'pageSize.square': 'Square',
-  // src: docs/design/screens/05-pages-templates.md §3.3
+  // src: docs/design/ia.md §8
   'pages.tabCustom': 'Custom',
-  // src: docs/task-specs/reviews/B4-fix.md ruling 5
+  // src: docs/design/ia.md §8
   'pages.customTemplateMissingFallback':
     'Custom template was unavailable. Using Lined paper instead.',
   // endregion B4
   // region B5
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.formatBar': 'Text formatting',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.bold': 'Bold',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.italic': 'Italic',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.underline': 'Underline',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.strike': 'Strikethrough',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.blockStyle': 'Text style',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.heading1': 'Heading 1',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.heading2': 'Heading 2',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.heading3': 'Heading 3',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.body': 'Body',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.listBullet': 'Bulleted list',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.listNumbered': 'Numbered list',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.listCheck': 'Checklist',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.face': 'Font',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.faceInter': 'Inter',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.faceNewsreader': 'Newsreader',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.faceMono': 'JetBrains Mono',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.faceHand': 'Patrick Hand',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.size': 'Text size',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.sizeDecrease': 'Smaller text',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.sizeIncrease': 'Larger text',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.color': 'Text colour',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.insertBox': 'Insert text box',
-  // src: docs/design/screens/04-selection-objects.md §2.2
+  // src: docs/design/ia.md §8
   'text.linkOpen': 'Open link',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.linkPrompt': 'Open this link?',
-  // src: docs/design/screens/04-selection-objects.md §2.1
+  // src: docs/design/ia.md §8
   'text.moveHandle': 'Move text box',
-  // src: docs/design/screens/04-selection-objects.md §2.1
+  // src: docs/design/ia.md §8
   'text.resizeStart': 'Resize text box from the left',
-  // src: docs/design/screens/04-selection-objects.md §2.1
+  // src: docs/design/ia.md §8
   'text.resizeEnd': 'Resize text box from the right',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.handleArmed': 'Handle selected. Tap where to place it.',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.deletedElsewhere': 'This text box was deleted on another device.',
-  // src: no design copy; V1
+  // src: docs/design/ia.md §8
   'text.cannotEdit': "This text box was made by a newer version and can't be edited here.",
-  // src: docs/design/screens/03-tool-options.md §2.6
+  // src: docs/design/ia.md §8
   'toolOptions.textFont': 'Font Family',
-  // src: docs/design/screens/03-tool-options.md §2.6
+  // src: docs/design/ia.md §8
   'toolOptions.textSize': 'Default Size',
-  // src: docs/design/screens/03-tool-options.md §2.6
+  // src: docs/design/ia.md §8
   'toolOptions.textColor': 'Default Color',
-  // src: docs/design/screens/03-tool-options.md §2.6
+  // src: docs/design/ia.md §8
   'toolOptions.textWidthMode': 'Width',
-  // src: docs/design/screens/03-tool-options.md §2.6
+  // src: docs/design/ia.md §8
   'toolOptions.textAutoWidth': 'Auto-width',
-  // src: docs/design/screens/03-tool-options.md §2.6
+  // src: docs/design/ia.md §8
   'toolOptions.textFixedWidth': 'Fixed-width',
   // endregion B5
   // region B6
@@ -691,246 +691,246 @@ export const en = {
   // region B8
   // endregion B8
   // region B9
-  // src: PRD §5.1 LIB-5
+  // src: docs/design/ia.md §8
   'library.quickNoteTitle': 'Quick note – {date}',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.optionsFor': 'Options for {title}',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.star': 'Star',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.unstar': 'Unstar',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.pageCount': '{count} pages',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.pageCountOne': '1 page',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.notebookCount': '{count} notebooks',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.trashDaysLeftOne': '1 day left',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.trashLessThanDay': 'Less than a day left',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.sortAsc': 'Ascending',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.sortDesc': 'Descending',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.newFolderTitle': 'New folder',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.folderNameLabel': 'Folder name',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.folderNamePlaceholder': 'Folder name',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.createFolder': 'Create folder',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.moveToRoot': 'All notebooks',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.duplicateSuffix': '{title} copy',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverPage1': 'Show Page 1 Preview',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.openSidebar': 'Open sidebar',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.closeSidebar': 'Close sidebar',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.navLabel': 'Library navigation',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.mainLabel': 'Notebooks',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.breadcrumbLabel': 'Folder path',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.removeTagFilter': 'Clear tag filter',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.deleteNowA11y': 'Delete now, {title}',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.restoreA11y': 'Restore {title}',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverLavender': 'Lavender',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverObsidian': 'Obsidian',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverTeal': 'Deep Teal',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverIvory': 'Warm Ivory',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverForest': 'Forest Green',
-  // src: docs/design/screens/01-library.md §5
+  // src: docs/design/ia.md §8
   'library.coverCrimson': 'Crimson',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.emptyStarredTitle': 'No starred notebooks',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.emptyStarredBody': 'Star a notebook from its options to find it here.',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.emptyRecentTitle': 'No recent notebooks',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.emptyRecentBody': 'Notebooks you open on this iPad appear here.',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.emptyTagTitle': 'No notebooks with this tag',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.emptyTagBody': 'Add this tag to a notebook to find it here.',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.deleteFolderBodyOne': 'The folder and its notebook can be restored for 30 days.',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.deleteFolderBodyEmpty': 'The folder can be restored for 30 days.',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.searchResults': '{count} results',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.searchResultOne': '1 result',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.sortLabel': 'Sort',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.untitled': 'Untitled',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.operationFailed': 'Couldn’t complete the library action. Try again.',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.pageMeta': '{pages} · {edited}',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.extraTags': '+{count}',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.readOnlyLibrary': 'Update NotEnoughNotes to edit your library',
-  // src: docs/design/screens/01-library.md §4.1
+  // src: docs/design/ia.md §8
   'library.moveFolder': 'Move folder {folder}',
-  // src: docs/design/screens/07-search.md §1
+  // src: docs/design/ia.md §8
   'library.searchLabel': 'Search notebooks',
-  // src: docs/design/screens/01-library.md §4.2
+  // src: docs/design/ia.md §8
   'library.removeTag': '#{tag}, remove tag',
-  // src: docs/design/screens/01-library.md §4.3
+  // src: docs/design/ia.md §8
   'library.emptyFolderNoImport': 'Start a fresh notebook to begin writing.',
-  // src: docs/design/screens/01-library.md §2
+  // src: docs/design/ia.md §8
   'library.viewGroupLabel': 'View',
-  // src: docs/design/screens/01-library.md §2
+  // src: docs/design/ia.md §8
   'library.actionsGroupLabel': 'Actions',
   // endregion B9
   // region B9b
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewsHeading': 'Smart Views',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.newSmartView': 'New smart view',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.editSmartView': 'Edit filter',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.editSmartViewEllipsis': 'Edit filter…',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.renameSmartViewTitle': 'Rename smart view',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.renameSmartViewEllipsis': 'Rename…',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.deleteSmartViewTitle': 'Delete smart view?',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.deleteSmartViewEllipsis': 'Delete…',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.deleteSmartViewBody':
     '"{name}" will be deleted. Notebooks matching this Smart View will not be deleted.',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewMenuA11y': 'Smart view options for {name}',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewMissingTitle': 'Smart view not found',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewMissingBody': 'This smart view may have been deleted on another device.',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDeletedTag': 'Deleted tag',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewNameLabel': 'Name',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewNamePlaceholder': 'e.g. Exam Prep',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewTagsLabel': 'Tags',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewTagModeLabel': 'Tag match',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewTagModeAny': 'Any',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewTagModeAll': 'All',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewNoTagsHint': 'Create a tag on any notebook to filter by #tags.',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewStarredLabel': 'Starred',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewStarredAny': 'Any',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewStarredOnly': 'Starred only',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewUnstarredOnly': 'Unstarred only',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateFieldLabel': 'Date',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateAny': 'Any time',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateEdited': 'Last edited',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateCreated': 'Created',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDatePresetLabel': 'Range',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateToday': 'Today',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateLast7d': 'Last 7 days',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateLast30d': 'Last 30 days',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateCustom': 'Custom',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateFrom': 'From',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateTo': 'To',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewDateRangeError': 'Start date must be on or before end date.',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewMatchCountOne': '1 notebook matches',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewMatchCount': '{count} notebooks match',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.smartViewPredicateRequired': 'Choose at least one filter condition to save.',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.emptySmartViewTitle': 'No matching notebooks',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.emptySmartViewBody': 'No notebooks match this Smart View filter right now.',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.undoCreateSmartView': 'Create smart view',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.undoUpdateSmartView': 'Update smart view',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.undoRenameSmartView': 'Rename smart view',
-  // src: docs/design/screens/01-library.md §3 · PRD LIB-5
+  // src: docs/design/ia.md §8
   'library.undoDeleteSmartView': 'Delete smart view',
   // endregion B9b
   // region B10
-  // src: docs/design/screens/07-search.md §1.2 · PRD SRCH-1
+  // src: docs/design/ia.md §8
   'search.pageBadge': 'Page {page}',
-  // src: docs/design/screens/07-search.md §1.2 · PRD SRCH-1
+  // src: docs/design/ia.md §8
   'search.sourceTyped': 'Typed',
-  // src: docs/design/screens/07-search.md §1.2 · PRD SRCH-1
+  // src: docs/design/ia.md §8
   'search.sourcePdf': 'PDF',
-  // src: docs/design/screens/07-search.md §1.2 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'search.sourceHandwriting': 'Handwriting',
-  // src: docs/design/screens/07-search.md §1.1 · PRD SRCH-1
+  // src: docs/design/ia.md §8
   'search.filterLabel': 'Show matches from',
-  // src: docs/task-specs/B10.md item 5 · PRD SRCH-1
+  // src: docs/design/ia.md §8
   'search.partialMatches': 'No result has every word. Showing partial matches.',
-  // src: docs/design/screens/07-search.md §3 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'search.emptyHwrHint': 'Download the handwriting model to include handwritten notes in search.',
-  // src: docs/design/screens/07-search.md §3 · ARCHITECTURE §6.9
+  // src: docs/design/ia.md §8
   'search.resultsAnnounce': '{count} matches found across {notebooks} notebooks',
-  // src: docs/design/screens/07-search.md §3 · ARCHITECTURE §6.9
+  // src: docs/design/ia.md §8
   'search.resultsAnnounceOne': '1 match found in 1 notebook',
-  // src: docs/design/screens/07-search.md §3 · ARCHITECTURE §6.9
+  // src: docs/design/ia.md §8
   'search.resultsAnnounceOneNotebook': '{count} matches found in 1 notebook',
-  // src: docs/design/screens/11-settings.md §2.6 · PRD SET-2
+  // src: docs/design/ia.md §8
   'settings.hwrInstalled': 'Installed · {size} on this iPad',
-  // src: docs/design/screens/11-settings.md §2.6 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'settings.hwrRetry': 'Try again',
-  // src: docs/task-specs/B10.md item 9 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'recognition.downloadFailed': 'The handwriting model could not be downloaded. Nothing was saved.',
-  // src: docs/task-specs/B10.md item 9 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'recognition.downloadOffline': 'You are offline. Connect to the internet to download the model.',
-  // src: docs/task-specs/B10.md item 9 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'recognition.modelMissing':
     'The handwriting model is no longer on this iPad. Download it again to keep recognizing.',
-  // src: docs/task-specs/B10.md item 11 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'recognition.removeTitle': 'Remove handwriting model?',
-  // src: docs/task-specs/B10.md item 11 · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'recognition.removeBody':
     'Handwriting will no longer be searchable or convertible until you download the model again. Your ink stays as it is.',
-  // src: docs/notes/B10.md (a removal that left something behind) · PRD SRCH-2
+  // src: docs/design/ia.md §8
   'recognition.removeFailed': 'The handwriting model could not be fully removed. Try again.',
   // endregion B10
   // region B11
@@ -938,168 +938,168 @@ export const en = {
   // region B11w
   // The sync strings only lazy chunks render are in src/app/sync/strings.ts, registered with registerStrings()
   // (B11w-fix ruling 1). This one stays because U1's showToast takes a typed StringKey.
-  // src: B11w (offline sign-in guard; wording for V1 to confirm, see docs/notes/B11w.md)
+  // src: docs/design/ia.md §8
   'sync.signInOffline': "You're offline. Sign in to Google Drive once you're connected.",
   // endregion B11w
   // region B11v
   // Version history and backup strings that only lazy chunks render are in src/app/sync/versions/strings.ts,
   // registered with registerStrings(). These are toasts: U1's showToast takes a typed StringKey.
-  // src: coordinator (B11v D2)
+  // src: docs/design/ia.md §8
   'sync.versionRestored': 'Restored as “{title}”',
-  // src: coordinator (B11v D2)
+  // src: docs/design/ia.md §8
   'sync.openRestored': 'Open',
-  // src: coordinator (B11v D2)
+  // src: docs/design/ia.md §8
   'sync.versionRestoreFailed': "Couldn't restore this version. Your notebooks are unchanged.",
-  // src: coordinator (B11v D3)
+  // src: docs/design/ia.md §8
   'settings.backupSaved': 'Saved {filename}',
-  // src: coordinator (B11v D3, V7)
+  // src: docs/design/ia.md §8
   'settings.backupTooLarge':
     'Your library is over the 512 MB backup limit. Export notebooks one at a time as .nen files, or turn on sync.',
-  // src: coordinator (B11v D3, V12)
+  // src: docs/design/ia.md §8
   'settings.backupTooManyFiles':
     'Your library has too many files for one backup. Export notebooks one at a time as .nen files, or turn on sync.',
-  // src: coordinator (B11v D3)
+  // src: docs/design/ia.md §8
   'settings.backupExportFailed': "Couldn't export the backup. Nothing was saved.",
-  // src: coordinator (B11v D3)
+  // src: docs/design/ia.md §8
   'settings.backupImportedOne': 'Imported 1 notebook.',
-  // src: coordinator (B11v D3)
+  // src: docs/design/ia.md §8
   'settings.backupImportedMany': 'Imported {count} notebooks.',
-  // src: coordinator (B11v D3)
+  // src: docs/design/ia.md §8
   'settings.backupImportPartial':
     'Imported {count} of {total} notebooks before the import stopped.',
-  // src: coordinator (B11v D3)
+  // src: docs/design/ia.md §8
   'settings.backupImportCancelled': 'Import cancelled. No notebooks were imported.',
   // endregion B11v
   // region B12
-  // src: docs/design/screens/11-settings.md §2.2
+  // src: docs/design/ia.md §8
   'settings.oneFingerFootnote': 'Two fingers always scroll and zoom regardless of this setting.',
-  // src: docs/design/screens/11-settings.md §2.2 (USB-C Pencil note)
+  // src: docs/design/ia.md §8
   'settings.usbcPencilNote':
     'When a Pencil reports no pressure, like Apple Pencil (USB-C), line width follows your writing speed automatically.',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.touchHistoryHeading': 'Touch history gestures',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.canvasGesturesHeading': 'Canvas & pen gestures',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.tap2UndoLabel': '2-finger tap to undo',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.tap3RedoLabel': '3-finger tap to redo',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.holdRepeatLabel': 'Hold to repeat undo and redo',
-  // src: docs/PRD.md §6.1 (2/3-finger hold "600 ms delay", customizable "Delay / Off")
+  // src: docs/design/ia.md §8
   'settings.holdDelayLabel': 'Hold delay',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.longPressLabel': '1-finger long-press',
-  // src: docs/design/mockups/settings.html (Gestures pane, 1-finger long-press row)
+  // src: docs/design/ia.md §8
   'settings.longPressSub': 'Ignored automatically while Apple Pencil is writing',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.longPressContext': 'Context menu',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.scribbleEraseLabel': 'Scribble to erase',
-  // src: docs/design/mockups/settings.html (Gestures pane, Scribble-to-erase row)
+  // src: docs/design/ia.md §8
   'settings.scribbleEraseSub': 'Scratch back and forth over strokes with any pen',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.holdSnapLabel': 'Draw & hold shape snap',
-  // src: docs/design/mockups/settings.html (Gestures pane, Draw & hold shape snap row)
+  // src: docs/design/ia.md §8
   'settings.holdSnapSub': 'Pause briefly at stroke end to snap lines, circles, and polygons',
-  // src: docs/design/screens/11-settings.md §2.3 ("hold delay selector")
+  // src: docs/design/ia.md §8
   'settings.snapDelayLabel': 'Shape hold delay',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.pinchSnapLabel': 'Fast pinch-in fits width',
-  // src: docs/design/screens/11-settings.md §2.3
+  // src: docs/design/ia.md §8
   'settings.tap4FocusLabel': '4-finger stationary tap for Focus mode',
-  // src: docs/design/mockups/settings.html (Gestures pane, 4-finger tap row; "(default Off)" dropped)
+  // src: docs/design/ia.md §8
   'settings.tap4FocusSub': 'Stationary tap only — never interferes with iPadOS swipes',
-  // src: no design copy; V1 (announced after Reset gestures to defaults)
+  // src: docs/design/ia.md §8
   'settings.resetDone': 'Gestures reset to defaults',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 (Test Pad)
+  // src: docs/design/ia.md §8
   'settings.showTouchDetails': 'Show touch details',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §8, §10
+  // src: docs/design/ia.md §8
   'settings.edgeProtectionLabel': 'Edge protection',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §8 (Off / Bottom / All edges)
+  // src: docs/design/ia.md §8
   'settings.edgeProtectionBottom': 'Bottom',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §8 (Off / Bottom / All edges)
+  // src: docs/design/ia.md §8
   'settings.edgeProtectionAll': 'All edges',
-  // src: no design copy; V1 (what edge protection does, native shell only per ADR-0006 §8)
+  // src: docs/design/ia.md §8
   'settings.edgeProtectionHint':
     'System swipes from these edges need a second swipe while you write.',
-  // src: docs/PRD.md INK-9; docs/adr/0006-input-gestures-platform-bridge.md §10
+  // src: docs/design/ia.md §8
   'settings.diagnosticsHud': 'Diagnostics HUD',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §10 ("Palm thresholds (advanced, with Test Pad)")
+  // src: docs/design/ia.md §8
   'settings.palmHeading': 'Palm rejection (advanced)',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmContactSize': 'Contact size',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmPenLockout': 'Pen lockout',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmGrazing': 'Grazing buffer',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmPenArrival': 'Pen arrival',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmCancelShort': 'Cancelled strokes',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmCorner': 'Corner swipes',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmEdgeGuard': 'Edge guard',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §2 (rule table)
+  // src: docs/design/ia.md §8
   'settings.palmHandover': 'Draw-mode handover',
-  // src: no design copy; V1 (slider value in milliseconds)
+  // src: docs/design/ia.md §8
   'settings.msValue': '{value} ms',
-  // src: no design copy; V1 (slider value in points)
+  // src: docs/design/ia.md §8
   'settings.ptValue': '{value} pt',
-  // src: no design copy; V1 (docs/task-specs/B12.md item 7 "Advanced group")
+  // src: docs/design/ia.md §8
   'settings.advancedHeading': 'Advanced',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (Pencil double-tap)
+  // src: docs/design/ia.md §8
   'settings.pencilDoubleTapLabel': 'Pencil double-tap',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (Pencil squeeze)
+  // src: docs/design/ia.md §8
   'settings.pencilSqueezeLabel': 'Pencil squeeze',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`system`: the iPadOS preferred action)
+  // src: docs/design/ia.md §8
   'settings.pencilSystem': 'System setting',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`eraserToggle`)
+  // src: docs/design/ia.md §8
   'settings.pencilEraserToggle': 'Switch to eraser',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`previousTool`)
+  // src: docs/design/ia.md §8
   'settings.pencilPreviousTool': 'Previous tool',
-  // src: docs/adr/0006-input-gestures-platform-bridge.md §4 (`colorPalette`)
+  // src: docs/design/ia.md §8
   'settings.pencilColorPalette': 'Color palette',
-  // src: docs/PRD.md §6.2 (WebKit gap: 1-tap Previous Tool and long-press Radial Palette)
+  // src: docs/design/ia.md §8
   'settings.pencilWebNote':
     'Safari can’t detect Pencil double-tap or squeeze. Use the Previous tool button, and long-press it for the radial palette.',
-  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  // src: docs/design/ia.md §8
   'settings.chipUndo2': '2-Finger Undo',
-  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  // src: docs/design/ia.md §8
   'settings.chipRedo3': '3-Finger Redo',
-  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  // src: docs/design/ia.md §8
   'settings.chipScribbleErase': 'Scribble Erase',
-  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  // src: docs/design/ia.md §8
   'settings.chipHoldShape': 'Hold Shape',
-  // src: docs/design/screens/11-settings.md §2.3 (Test Pad chip strip)
+  // src: docs/design/ia.md §8
   'settings.chipScroll1': '1-Finger Scroll',
-  // src: no design copy; V1 (docs/task-specs/B12.md J8 `longPress1` chip)
+  // src: docs/design/ia.md §8
   'settings.chipLongPress1': 'Long-Press',
-  // src: no design copy; V1 (docs/task-specs/B12.md J8 `palm` chip)
+  // src: docs/design/ia.md §8
   'settings.chipPalm': 'Palm Ignored',
-  // src: docs/PRD.md §6.3 ("Find"; title of `find.open`)
+  // src: docs/design/ia.md §8
   'shortcuts.actionFind': 'Find',
-  // src: docs/PRD.md §6.3 ("Sidebar"; title of `view.sidebarToggle`); V1 wording
+  // src: docs/design/ia.md §8
   'shortcuts.actionSidebar': 'Show or hide sidebar',
   // endregion B12
   // region B13
   // endregion B13
   // region B14
-  // src: docs/design/screens/10-onboarding.md §4 (storage protection reason; ia.md §8 has only the lead-in)
+  // src: docs/design/ia.md §8
   'onboarding.installBenefitStorageBody':
     "Safari can clear a website's saved data after a long time away. The Home Screen app is much less likely to lose it.",
-  // src: docs/design/screens/10-onboarding.md §4 (full-screen reason; ia.md §8 has only the lead-in)
+  // src: docs/design/ia.md §8
   'onboarding.installBenefitFullBody': 'No browser bars, so the page gets all of the screen.',
   // endregion B14
   // region Q1
-  // src: docs/task-specs/Q1.md §4 (Stroke prediction switch under the Diagnostics HUD switch, `diagnostics.prediction`)
+  // src: docs/design/ia.md §8
   'settings.diagnosticsPrediction': 'Stroke prediction',
   // Coordinator ruling 3 of 2026-12-09: the switch applies only while the Diagnostics HUD is on. V1 wording.
-  // src: docs/task-specs/Q1.md §4 and R7 (prediction A/B for the HUD; ADR-0002 §6 caps)
+  // src: docs/design/ia.md §8
   'settings.diagnosticsPredictionHint':
     'Draws a short predicted tail ahead of the Pencil so ink keeps up with fast strokes. This switch applies only while the Diagnostics HUD is on.',
-  // src: docs/task-specs/Q1.md §4 and R8 (local `.nentrace.json` download of the last 60 s)
+  // src: docs/design/ia.md §8
   'settings.diagnosticsExportTrace': 'Export ink trace',
   // endregion Q1
 

@@ -84,6 +84,14 @@ One consistent rule governs corner chrome across both hands (device setting **Wr
 
 Canvas % is measured on resting writing states as `1 − (union area of all visible fixed/absolute/sticky chrome elements not part of the page/canvas ÷ viewport area)` — never self-tagged `[data-chrome]` boxes. Thresholds: **`≥ 90%`** at `regular` and wider, **`≥ 95%`** in Focus Mode, and **`≥ 85%`** target (reported honestly) at `compact` and `medium`. Exact measured numbers for every resting writing shot are logged in `docs/notes/D2f.md` by `shoot_d2.py`.
 
+### 3.5 More Menu Grouping (`MoreMenu.tsx` & `toolbarItems.ts`)
+
+Items that overflow from the toolbar (per [`toolbar-rows.json`](../toolbar-rows.json)) and persistent `EXTRA_MORE` rows are grouped into four sections in `MoreMenu.tsx`:
+- **Tools (`editor.moreGroupTools`):** Overflowing writing tools (`pen`, `highlighter`, `eraser`, `lasso`, `shapes`, `text`, `image`, `previousTool`, `preset1`–`preset4`, `undo`, `redo`), any tools hidden via Settings → Visible Toolbar Tools, plus persistent rows: `palette.radial` (Open radial palette), `toolbar.dockOptions` (Toolbar dock), `tool.select:tape` (Study Tape), `zoomBox.toggle` (Zoom Box), `elements.open` (Elements), `audio.openPlayer` (Recordings), and `tool.select:laser` (Laser pointer).
+- **Page (`editor.moreGroupPage`):** Overflowing page/canvas actions (`addPage`, `pageNavigator`, `record`, `focus`), plus persistent rows: `page.prev`, `page.next`, `page.paperTemplate`, `page.toggleRightMargin`, `view.zoom100`, `view.zoomFit`, `tape.revealAll`, `tape.hideAll`, `pdf.insertPages`, and `find.inNotebook` (the editor renders `find.inNotebook` without a shortcut hint — `⌘F` still opens Find via `find.open`; `MoreMenu`'s legacy `onFind` `⌘F` row only renders when a host passes `onFind`, which the editor does not).
+- **Share (`editor.moreGroupShare`):** Overflowing `share` (`Share & export`) plus persistent `view.presentToggle` (Present).
+- **Help (`editor.moreGroupHelp`):** Persistent `help.shortcuts` (`Gestures & shortcuts`).
+
 ---
 
 ## 4. PDF Pages & Expandable Right Margin (`PDF-1`, `PDF-3`, `PAGE-5`)

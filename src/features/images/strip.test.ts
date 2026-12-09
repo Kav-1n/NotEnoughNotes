@@ -56,4 +56,17 @@ describe('metadata strip', () => {
     expect(stripImageMetadata(makePng({ width: 4, height: 4 }).subarray(0, 40), 'png')).toBeNull();
     expect(stripImageMetadata(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9]), 'png')).toBeNull();
   });
+
+  it('returns null for a PNG whose signature matches only in its first two bytes (S1 nit 5)', () => {
+    const src = makePng({ width: 4, height: 4, text: true });
+    expect(stripPng(src)).not.toBeNull();
+    for (let i = 2; i < 8; i += 1) {
+      const bad = src.slice();
+      bad[i] = (bad[i] ?? 0) ^ 0xff;
+      expect(stripPng(bad)).toBeNull();
+    }
+    const twoBytes = src.slice();
+    twoBytes.fill(0, 2, 8);
+    expect(stripImageMetadata(twoBytes, 'png')).toBeNull();
+  });
 });

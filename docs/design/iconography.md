@@ -77,6 +77,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Duplicate / Copy** | `copy` | `<Copy />` | Selection bar & page actions |
 | **Paste** | `clipboard-paste` | `<ClipboardPaste />` | Canvas context menu |
 | **Cut** | `scissors` | `<Scissors />` | Selection bar |
+| **Crop Image** | `crop` | `<Crop />` | Selection bar image crop (B6) |
 | **Delete / Trash** | `trash` | `<Trash />` | v1.x canonical name (replaces `trash-2`) |
 | **Rotate Page / Selection** | `rotate-cw` / `rotate-ccw` | `<RotateCw />` / `<RotateCcw />` | 90° page rotation & object rotate |
 | **Layers / Ink Order** | `layers` | `<Layers />` | Future layers / PDF overlay toggle |
@@ -87,6 +88,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | Function | Lucide Icon Name | React Component | Notes |
 |---|---|---|---|
 | **Record Audio** | `mic` / `mic-off` | `<Mic />` / `<MicOff />` | Stroke-synced lecture recording |
+| **Stop Recording** | `square` | `<Square />` | Stop button in active `RecordingPill` (B8) |
 | **Audio Playback** | `play` / `pause` | `<Play />` / `<Pause />` | Synced ink replay controls |
 | **Audio Waveform** | `audio-lines` | `<AudioLines />` | Recording pill & timestamp marker |
 | **Audio Skip ±10 s** | `skip-back` / `skip-forward` | `<SkipBack />` / `<SkipForward />` | Scrubbing during replay |
@@ -120,7 +122,7 @@ Every icon name in the tables below was verified directly against `lucide-static
 | **Tool Tuning / Filter / Sort** | `sliders-horizontal`, `list-filter`, `arrow-up-down` | `<SlidersHorizontal />`, `<ListFilter />`, `<ArrowUpDown />` | Stabilization, tag filter, sort order |
 | **Native `#Tags`** | `tag` / `tags` | `<Tag />` / `<Tags />` | Cross-folder tagging |
 | **Starred / Recent** | `star` / `clock` | `<Star />` / `<Clock />` | Smart sidebar sections (`Starred`, `Recent`) |
-| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `chevron-up`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus; `chevron-up` / `chevron-down` for Move up / Move down (B3) |
+| **Navigation & Overflow** | `chevron-left`, `chevron-right`, `chevron-down`, `chevron-up`, `ellipsis`, `ellipsis-vertical` | `<ChevronLeft />`, … `<Ellipsis />` | Disclosure & overflow menus; `chevron-up` (U1 exception added in B3 fix round, V1 R3) / `chevron-down` for Move up / Move down (B3) |
 | **Add / Close / Confirm / Drag** | `plus`, `x`, `check`, `grip-vertical` | `<Plus />`, `<X />`, `<Check />`, `<GripVertical />` | Standard UI actions & reorder handle |
 
 ### 2.5 Sync, Status, Settings & Help

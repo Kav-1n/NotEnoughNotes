@@ -1,6 +1,7 @@
 /* v8 ignore file -- @preserve: a benchmark, never part of coverage. */
 /**
- * P-PDF (Q1 §4), labelled "before B7f" (B7f reworks the export; re-run this file after it). Run alone:
+ * P-PDF (Q1 §4), labelled "B7f format": the export and size rows measure the export as B7f left it (the fineliner
+ * and the highlighter as stroked cubic centrelines, outlines simplified at ε 0.3 pt; `docs/notes/B7f.md`). Run alone:
  *
  *   npx vitest bench --run src/test/bench/pdf.bench.ts --project "node*"
  *
@@ -9,10 +10,12 @@
  *   `createTestServices()` stores, then the `export` worker's handler in process, every message structured-cloned with
  *   its transfer list). Wall and CPU time (`process.cpuUsage`, which a loaded machine inflates less) per export;
  *   target <= 5.0 s desktop (the iPad's 8.0 s is the protocol's).
- * - Size per 1,000 strokes (PRD PDF-2, recorded with a pass/fail column, never asserted): 4 blank pages, then the same
- *   4 pages with 1,000 variable-width strokes (ballpoint, fountain), 1,000 uniform-width strokes (fineliner,
- *   highlighter) or 1,000 pencil strokes; each class's increment over the blank file, against 180 KB and 60 KB per
- *   1,000 (1 KB = 1,000 B); the pencil is recorded only (R9 keeps it outside the budget).
+ * - Size per 1,000 strokes (PRD PDF-2 as amended by B7f, owner decision 1A; recorded with a pass/fail column, never
+ *   asserted): 4 blank pages, then the same 4 pages with 1,000 variable-width strokes (ballpoint, fountain), 1,000
+ *   uniform-width strokes (fineliner, highlighter) or 1,000 pencil strokes; each class's increment over the blank file,
+ *   against `PDF_SIZE_BUDGET`'s bytes per variable-width and per uniform-width stroke (520 B and 360 B since B7f, so
+ *   520 KB and 360 KB per 1,000; 1 KB = 1,000 B). There is no source PDF, so the budget's source factor plays no part.
+ *   The pencil is recorded only (B7 R9 keeps its strokes outside the counted part).
  * - `generateSyntheticPdf(100)` and `(500)` generation time (the fixture's <= 50 ms target, recorded only).
  *
  * Node has no canvas, so two browser-only steps are stubbed as in B7's `pdfExport.bench.ts`: the source tone probe
@@ -24,6 +27,8 @@ import { TOOL } from '@/ink';
 import { runPdfExport, type ExportWorkerPort, type RasterRunBox } from '@/features/export/client';
 // eslint-disable-next-line nen/import-boundaries -- a Q1 Vitest benchmark (`vitest bench` only), never shipped
 import { createFontFiles, type FontFiles } from '@/features/export/fontFiles';
+// eslint-disable-next-line nen/import-boundaries -- a Q1 Vitest benchmark (`vitest bench` only), never shipped
+import { PDF_SIZE_BUDGET } from '@/features/export/pdf/budget';
 // eslint-disable-next-line nen/import-boundaries -- a Q1 Vitest benchmark (`vitest bench` only), never shipped
 import { buildExportPlan } from '@/features/export/plan';
 // eslint-disable-next-line nen/import-boundaries -- a Q1 Vitest benchmark (`vitest bench` only), never shipped
@@ -47,15 +52,12 @@ import { load1, recordRow, round, rowFrom, summarize, vcpus, type LoadCell } fro
 import { cpuMs, seedBenchNotebook } from './seed';
 
 const BENCH_TIMEOUT_MS = 600_000;
-const LABELS = ['before B7f'] as const;
+const LABELS = ['B7f format'] as const;
 const EXPORT_OPTIONS: ExportOptions = { style: 'asShown', includeLines: true };
 /** PRD §7.1: 20 annotated pages in at most 5.0 s on desktop. */
 const EXPORT_TARGET_MS = 5000;
 const EXPORT_PAGES = 20;
 const EXPORT_STROKES_PER_PAGE = 100;
-/** PRD PDF-2: bytes per variable-width and per uniform-width stroke (180 KB and 60 KB per 1,000). */
-const VARIABLE_STROKE_BYTES = 180;
-const UNIFORM_STROKE_BYTES = 60;
 const PROBE_STROKES = 1000;
 const PROBE_PAGES = 4;
 /** The fixture's generation target (Q1 §4 fixtures). */
@@ -158,7 +160,7 @@ function probeNotebook(mix: ToolMix | null): BenchNotebook {
   return { ...nb, title: mix === null ? 'Blank probe' : nb.title };
 }
 
-describe('P-PDF: export speed and size (before B7f)', () => {
+describe('P-PDF: export speed and size (B7f format)', () => {
   test(
     '20-page export, wall and CPU',
     async () => {
@@ -254,8 +256,8 @@ describe('P-PDF: export speed and size (before B7f)', () => {
         const perThousand = (name: string): number =>
           ((sizes.get(name) ?? NaN) - blank) / PROBE_STROKES;
         const rows: [string, string, number | null][] = [
-          ['variable', 'ballpoint 70 %, fountain 30 %', VARIABLE_STROKE_BYTES],
-          ['uniform', 'fineliner 70 %, highlighter 30 %', UNIFORM_STROKE_BYTES],
+          ['variable', 'ballpoint 70 %, fountain 30 %', PDF_SIZE_BUDGET.variableStrokeBytes],
+          ['uniform', 'fineliner 70 %, highlighter 30 %', PDF_SIZE_BUDGET.uniformStrokeBytes],
           ['pencil', 'pencil (outside the PDF-2 budget, R9)', null],
         ];
         for (const [name, mixLabel, budget] of rows) {

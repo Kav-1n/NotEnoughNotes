@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CSP_DIRECTIVES, // S1
   CSP_POLICY,
   formatHeadersFile,
   GOOGLE_CONNECT_ORIGINS,
+  HTTP_CSP_DIRECTIVES, // S1
   HTTP_CSP_POLICY,
   HTTP_SECURITY_HEADERS,
 } from './csp.ts';
@@ -44,4 +46,76 @@ describe('scripts/csp.ts (single CSP source)', () => {
     }
     expect(file).toContain('/assets/*\n  Cache-Control: public, max-age=31536000, immutable');
   });
+
+  // region S1
+  /** The directive's sources, keyed by name (`default-src` → `['self']` with quotes kept). */
+  function directives(policy: string): Map<string, readonly string[]> {
+    const out = new Map<string, readonly string[]>();
+    for (const part of policy.split(';')) {
+      const [name = '', ...sources] = part.trim().split(/\s+/);
+      expect(out.has(name), `${name} appears once`).toBe(false);
+      out.set(name, sources);
+    }
+    return out;
+  }
+
+  it('S1: keeps the ADR-0002 §10 hardening directives strict (no wildcard, no eval, no inline script)', () => {
+    const meta = directives(CSP_POLICY);
+    expect(meta.get('default-src')).toEqual(["'self'"]);
+    expect(meta.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    expect(meta.get('worker-src')).toEqual(["'self'", 'blob:']);
+    for (const name of ['object-src', 'base-uri', 'form-action', 'frame-src']) {
+      expect(meta.get(name), name).toEqual(["'none'"]);
+    }
+    // connect-src: the app, blob:/data: (ADR-0002 §10) and exactly the two Google API origins.
+    expect(meta.get('connect-src')).toEqual([
+      "'self'",
+      'blob:',
+      'data:',
+      ...GOOGLE_CONNECT_ORIGINS,
+    ]);
+    for (const sources of meta.values()) {
+      for (const source of sources) {
+        expect(source, 'no wildcard source').not.toContain('*');
+        expect(source, 'no plain-http source').not.toMatch(/^http:/);
+        expect(["'unsafe-eval'", "'strict-dynamic'", "'unsafe-hashes'"]).not.toContain(source);
+      }
+    }
+    // 'unsafe-inline' exists only for styles (ProseMirror and pdf.js set inline styles; PRD §7.4).
+    const inline = [...meta].filter(([, sources]) => sources.includes("'unsafe-inline'"));
+    expect(inline.map(([name]) => name)).toEqual(['style-src']);
+    expect(CSP_POLICY).toBe(CSP_DIRECTIVES.join('; '));
+  });
+
+  it('S1: keeps googleusercontent.com out of connect-src unless ADR-0002 §10 is amended', () => {
+    for (const text of [CSP_POLICY, HTTP_CSP_POLICY, GOOGLE_CONNECT_ORIGINS.join(' ')]) {
+      expect(text).not.toMatch(/googleusercontent/i);
+      expect(text).not.toContain('accounts.google.com');
+    }
+  });
+
+  it('S1: frame-ancestors exists only in the HTTP form, once, as the last directive', () => {
+    expect(directives(CSP_POLICY).has('frame-ancestors')).toBe(false);
+    const http = directives(HTTP_CSP_POLICY);
+    expect(http.get('frame-ancestors')).toEqual(["'none'"]);
+    expect(HTTP_CSP_DIRECTIVES.at(-1)).toBe("frame-ancestors 'none'");
+    expect(HTTP_CSP_POLICY.match(/frame-ancestors/g)).toHaveLength(1);
+  });
+
+  it('S1 (R2): sends the full H1 security header set, COOP same-origin included, on every path', () => {
+    expect([...HTTP_SECURITY_HEADERS].sort()).toEqual(
+      [
+        `Content-Security-Policy: ${HTTP_CSP_POLICY}`,
+        'Cross-Origin-Opener-Policy: same-origin',
+        'Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=()',
+        'Referrer-Policy: no-referrer',
+        'X-Content-Type-Options: nosniff',
+      ].sort(),
+    );
+    const file = formatHeadersFile();
+    const global = file.slice(0, file.indexOf('\n\n'));
+    expect(global.split('\n')).toEqual(['/*', ...HTTP_SECURITY_HEADERS.map((h) => `  ${h}`)]);
+    expect(file.endsWith('\n')).toBe(true);
+  });
+  // endregion S1
 });

@@ -84,8 +84,9 @@ Drive. Today is 2026-12-07.
 - **Shared files several tasks extend** (coordinator rule, 2026-12-07): add to them only inside your task's marked
   block, so parallel branches merge cleanly.
   - UI strings: `src/ui/strings/en.ts` holds the `docs/design/ia.md` §8 catalog verbatim. A key the catalog lacks goes
-    in your block with a provenance comment on the line above (`// src: <doc> §<section>`); U1's parity test checks
-    both, and V1 folds added keys into `ia.md` §8. List added keys in your note.
+    in your block with a provenance comment on the line above (`// src: <doc> §<section>`), and you add its row to
+    `ia.md` §8 in the same change: since V1 Phase A (2026-12-09) the parity test checks both directions and fails on
+    a key without its row. List added keys in your note; new copy goes to the owner through the coordinator.
   - Device-only settings: `src/app/services/device/keys.ts` (B2w; eleven owner blocks: B1b, B3, B3s, B4, B5, B8,
     B9, B10, B12, B13, B14); `AppServices` members: B2w's owner blocks (including `blobPins`, which B4 registers
     with), the matching seam line in `src/app/compose.ts` and the matching owner block of `TestServices` in

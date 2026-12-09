@@ -21,7 +21,7 @@
 ## 2. Page Navigator Drawer & Full-Screen Page Manager (`PAGE-2`, `PAGE-6`, `PDF-3`)
 
 ### 2.1 Slide-Over Drawer (`regular` / `expanded` / `wide`) vs. Sheet (`compact` / `medium`)
-- **At `≥ 744 pt`:** Floats on the trailing edge (`right: 20 pt`, `top: 84 pt`, `bottom: 24 pt`, `width: 320 pt`; mirrors to left edge in Left-Handed mode) in Lavender Glass (`radius.xl`, `shadow.lg`). Does not push the canvas; tapping paper closes it.
+- **At `≥ 744 pt`:** Floats on the trailing edge (`right: 20 pt`, `top: 84 pt`, `bottom: 24 pt`, `width: 320 pt` per shipped `src/features/templates/ui/Pages.module.css` `.drawer`; mirrors to left edge in Left-Handed mode) in Lavender Glass (`radius.xl`, `shadow.lg`). Does not push the canvas; tapping paper closes it.
 - **At `< 744 pt`:** Presents as a `92%` height `Sheet` (`radius.xl`, `20 pt` horizontal inset on medium, full width on compact with `20 pt` safe button padding).
 - **Expand to Full Grid Manager:** Tapping `layout-grid` in the drawer header expands it into a centered full-width Grid Sheet (`4–6` thumbnail columns at `expanded`/`wide`, `3` at `regular`, `2` at `compact`) for rapid multi-page reorganization.
 
@@ -36,12 +36,10 @@
    - **Insert page before** / **Insert page after** (inherits template, or opens template picker)
    - **Duplicate page**
    - **Move up** (`arrow-up`) / **Move down** (`arrow-down`) — explicit single-tap WCAG SC 2.5.7 parity for drag-to-reorder!
-   - **Rotate 90°** (`rotate-cw`)
    - **Bookmark page** (`bookmark`, P1)
    - **Paper & template…**
-   - **Move to another notebook…**
    - **Delete page** (`trash` in `status.danger`, undoable in one `HIST-1` step; disabled if notebook has only 1 page).
-4. **Multi-Select Mode:** Tapping **Select** in the pinned bottom bar displays `44×44` checkboxes on thumbnails and swaps the bottom bar to batch actions: **Duplicate**, **Rotate**, **Export Selected**, **Delete**.
+4. **Multi-Select Mode:** Tapping **Select** in the pinned bottom bar displays `44×44` checkboxes on thumbnails and swaps the bottom bar to batch actions: **Duplicate**, **Export Selected**, **Delete**.
 5. **Pinned Footer Bar (`min-height: 60 pt`):** **+ Add Page** (`accent.solid` primary button), **Select** toggle, and **Paper & Template** shortcut.
 
 ---

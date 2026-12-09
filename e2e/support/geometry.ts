@@ -528,3 +528,191 @@ export async function expectGeometryPass(
   expect(result.errors, result.errors.join('\n')).toEqual([]);
   return result;
 }
+
+// region V1
+/**
+ * The 15 viewport widths swept by the V1 PRD §10 Visual Craft gate (Deliverable 3 item 2).
+ */
+export const V1_SWEEP_WIDTHS = [
+  320, 375, 414, 506, 507, 590, 744, 820, 834, 911, 912, 1024, 1112, 1180, 1366,
+] as const;
+
+export type V1CanvasShareMode = 'resting' | 'focus';
+
+export interface V1CanvasShareReport {
+  readonly vw: number;
+  readonly vh: number;
+  readonly mode: V1CanvasShareMode;
+  readonly canvasPct: number;
+  readonly minCanvasPct: number;
+  readonly passed: boolean;
+  readonly audit: GeometryAuditResult;
+}
+
+/**
+ * PRD §10 / V1 R8 minimum canvas share: >= 95% in Focus Mode, >= 90% at 744–1366 pt resting,
+ * and >= 85% below 744 pt resting.
+ */
+export function v1MinCanvasPctFor(vw: number, mode: V1CanvasShareMode = 'resting'): number {
+  if (mode === 'focus') return 95;
+  return vw >= 744 ? 90 : 85;
+}
+
+/**
+ * Measures honest canvas share for V1 D3 item 1 by delegating to `auditPageGeometry`.
+ * Computes the R8 threshold once from `audit.vw` so `passed` and `audit.errors` always agree.
+ */
+export async function measureCanvasShare(
+  page: Page,
+  mode: V1CanvasShareMode = 'resting',
+): Promise<V1CanvasShareReport> {
+  const rawAudit = await auditPageGeometry(page, { minCanvasPct: 0 });
+  const minCanvasPct = v1MinCanvasPctFor(rawAudit.vw, mode);
+  const canvasPct = rawAudit.canvasPct ?? 0;
+  const passed = canvasPct >= minCanvasPct;
+  const errors = passed
+    ? rawAudit.errors
+    : [
+        ...rawAudit.errors,
+        `canvas=${canvasPct.toFixed(2)}% < ${String(minCanvasPct)}% @ ${String(rawAudit.vw)}x${String(rawAudit.vh)}`,
+      ];
+  const audit: GeometryAuditResult = passed ? rawAudit : { ...rawAudit, errors };
+  return {
+    vw: audit.vw,
+    vh: audit.vh,
+    mode,
+    canvasPct,
+    minCanvasPct,
+    passed,
+    audit,
+  };
+}
+
+export interface V1TruncationRecord {
+  readonly label: string;
+  readonly tag: string;
+  readonly role: string | null;
+  readonly scrollWidth: number;
+  readonly clientWidth: number;
+  readonly overflowPx: number;
+}
+
+/**
+ * Finds visible non-ellipsis buttons, pills, tabs, segmented controls, menu items, switches,
+ * options and links whose own box or inner overflowing label descendant clips horizontally
+ * (`scrollWidth > clientWidth + 1`) for V1 D3 item 2.
+ */
+export async function findTruncatedControls(page: Page): Promise<readonly V1TruncationRecord[]> {
+  return page.evaluate(() => {
+    interface DomRectLike {
+      width: number;
+      height: number;
+    }
+
+    interface DomStyleLike {
+      display: string;
+      visibility: string;
+      opacity: string;
+      textOverflow: string;
+      overflowX: string;
+    }
+
+    interface DomElementLike {
+      nodeType: number;
+      tagName: string;
+      textContent: string | null;
+      scrollWidth: number;
+      clientWidth: number;
+      parentElement: DomElementLike | null;
+      getAttribute: (name: string) => string | null;
+      getBoundingClientRect: () => DomRectLike;
+      querySelectorAll: (sel: string) => Iterable<DomElementLike>;
+    }
+
+    const g = globalThis as unknown as {
+      document: {
+        querySelectorAll: (sel: string) => Iterable<DomElementLike>;
+      };
+      getComputedStyle: (el: DomElementLike) => DomStyleLike;
+    };
+
+    const isVisible = (el: DomElementLike): boolean => {
+      let cur: DomElementLike | null = el;
+      while (cur?.nodeType === 1) {
+        const st = g.getComputedStyle(cur);
+        if (
+          st.display === 'none' ||
+          st.visibility === 'hidden' ||
+          Number.parseFloat(st.opacity) === 0
+        ) {
+          return false;
+        }
+        cur = cur.parentElement;
+      }
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const CONTROL_SEL = [
+      'button',
+      'a[href]',
+      "[role='button']",
+      "[role='tab']",
+      "[role='radio']",
+      "[role='menuitem']",
+      "[role='menuitemradio']",
+      "[role='menuitemcheckbox']",
+      "[role='switch']",
+      "[role='option']",
+    ].join(',');
+    const truncated: V1TruncationRecord[] = [];
+
+    for (const el of g.document.querySelectorAll(CONTROL_SEL)) {
+      if (!isVisible(el)) continue;
+      const st = g.getComputedStyle(el);
+      const label = (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 64);
+
+      if (
+        st.textOverflow !== 'ellipsis' &&
+        el.clientWidth > 0 &&
+        el.scrollWidth > el.clientWidth + 1
+      ) {
+        truncated.push({
+          label,
+          tag: el.tagName,
+          role: el.getAttribute('role'),
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          overflowPx: el.scrollWidth - el.clientWidth,
+        });
+        continue;
+      }
+
+      // Check descendants whose computed overflow-x clips/scrolls (e.g. inner label spans).
+      for (const child of el.querySelectorAll('*')) {
+        if (!isVisible(child)) continue;
+        const cst = g.getComputedStyle(child);
+        if (cst.overflowX === 'visible') continue;
+        if (cst.textOverflow === 'ellipsis') continue;
+        if (child.clientWidth <= 0) continue;
+        if (child.scrollWidth > child.clientWidth + 1) {
+          truncated.push({
+            label,
+            tag: el.tagName,
+            role: el.getAttribute('role'),
+            scrollWidth: child.scrollWidth,
+            clientWidth: child.clientWidth,
+            overflowPx: child.scrollWidth - child.clientWidth,
+          });
+          break;
+        }
+      }
+    }
+
+    return truncated;
+  });
+}
+// endregion V1
