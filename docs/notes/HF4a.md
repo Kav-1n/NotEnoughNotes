@@ -30,7 +30,10 @@ Headline numbers, all on synthetic Pencil input through the real builder and the
 - **Tests and E2E:**
   - two PDF export tests were updated to the new geometry (see "PDF export");
   - a new E2E spec checks the real input path at 203 % and 179 %, wet and committed. It passes on HF4a in Chromium and
-    WebKit. It also passes on `68f6943`, so it is a guard and not the fail-first proof (see "E2E and shots").
+    WebKit. It also passes on `68f6943`, so it is a guard and not the fail-first proof (see "E2E and shots");
+  - shots of all five pens at 203 % and 179 % (WebKit, base against HF4a) show no paper cut across a stroke on either
+    build. HF4a's lines are fuller and smoother. On stems drawn from whole-px input it shows small beads where the base
+    had notches (see "E2E and shots" and "Residuals").
 
 ## The real cause
 
@@ -396,20 +399,55 @@ Chromium gives the same picture: zigzag 5.66 → 7.49, staircase 0.54 → 0.68. 
 I kept the spec as a guard on the real input path, wet and committed, at Kavin's zoom. Tightening its thresholds to the
 measured gap would make it flaky.
 
-**Shots:** `.shots/HF4a/` (gitignored), 64 files:
+**Shots:** `.shots/HF4a/` (gitignored), 184 files. Each shot is at device pixels 1:1 and has a `-x4.png`
+nearest-neighbour crop.
 
-- `<base|head>-<chromium|webkit>-landscape-<z203|z179>-<zigzag|staircase>-<wet|committed>.png` at device pixels 1:1;
-- a `-x4.png` nearest-neighbour crop of each.
-
-I opened the 203 % ones:
+**Ballpoint, from the spec (64 files):**
+`<base|head>-<chromium|webkit>-landscape-<z203|z179>-<zigzag|staircase>-<wet|committed>.png`. I opened the 203 % ones:
 
 - **Base zigzag:** a thinner line with a dotted, broken top edge and a blob at the start.
 - **HF4a zigzag:** a uniform full-width line with a fine scalloped top edge.
 - **Base staircase:** ragged, with sharp notches cutting into both edges at several steps.
 - **HF4a staircase:** an even width with beaded edges (the round caps at the steps) and no notches.
 
-No shot shows paper inside a stroke, on either build. Wet and committed shots are pixel-identical in the scan, on both
-builds.
+**Every pen, WebKit (120 files):** `<base|head>-webkit-landscape-<pen>-<z203|z179>-<zigzag|staircase|kavin>-committed.png`
+for the Ballpoint, Fountain, Fineliner, Pencil and Highlighter at their default widths, committed ink only.
+
+- They come from a temporary copy of the spec in `/tmp` (not committed). It uses the same input path, snapping off and
+  the same Ctrl+wheel zoom.
+- Each pen draws three strokes: the zigzag, the staircase, and a handwritten "Kavin".
+- "Kavin" uses the fidelity test's letter paths (the K 20 pt tall, the small letters 10 pt), sampled every 0.25 pt at
+  240 Hz (60 pt/s). It adds σ 0.05 pt noise (seed 969), rounds to whole CSS px, and uses pressure 0.3 + 0.2 sin(i/9).
+- The 10 tests (shots only) passed on each build.
+
+I opened every pen's strokes on sheets at ×2 (both zooms, base and HF4a), and the Ballpoint's and the Fountain's "Kavin"
+at ×3:
+
+- **Ballpoint:**
+  - the base's staircase and the stems of its "Kavin" (K, i, n) have sawtooth notches cutting into the line;
+  - HF4a's are fuller and more even. On the vertical stems (whole-px input) it shows small beads, the round caps at the
+    reversals, where the base had notches;
+  - the zigzag is fuller on HF4a.
+- **Fountain:**
+  - the zigzag and the staircase are fuller and smoother on HF4a;
+  - "Kavin" stays ragged on both builds: hairline spikes and notches on the base, beads and blobs on HF4a (the K's stem
+    and the n's right stem);
+  - the K's diagonal is smoother on HF4a. At 179 % both builds show spikes at the K and the n.
+- **Fineliner:**
+  - HF4a's zigzag is thicker and uniform, and its staircase smoother;
+  - the stems of "Kavin" are notched on the base and beaded on HF4a.
+- **Pencil:**
+  - HF4a's zigzag is a clean rounded bar, where the base's has bumps, and the staircase is smoother;
+  - the grain is there on both builds, as intended.
+- **Highlighter (16 pt chisel):**
+  - the zigzag is the same on both builds;
+  - the base's staircase has a jagged edge (at 179 %, a sharp rectangle). HF4a's is rounder (at 179 %, a rounded
+    blob with a small spike);
+  - in "Kavin" the base draws sharp chisel blocks and HF4a rounder lobes. That is a visible change of shape on letters
+    the size of the chisel, as the fidelity test's 6.2 % for the k predicted.
+
+No shot shows paper cut across a stroke, on either build. In the Ballpoint set, the wet and committed shots are
+pixel-identical in the scan, on both builds.
 
 ## What a real trace should confirm
 
@@ -439,6 +477,9 @@ A real trace (HF6 export) should confirm:
    pressure range shows how often that applies.
 5. **Cost on the device.** Per-sample `push` and `peek` time on the iPad Air (A14 class). This server measured 1.3 to
    3.7 µs per sample for `push`, and 5.6 to 23.6 µs for `push` plus `peek`; the total grew by 4.8 %.
+6. **Beads and Highlighter shapes.** Replayed on HF4a at Kavin's zoom, the trace shows two things:
+   - whether his stems show the small beads that whole-px input gives in the shots;
+   - whether his highlighting looks rounder than on the base.
 
 ## Residuals and open issues
 
@@ -463,14 +504,20 @@ A real trace (HF6 export) should confirm:
 3. **No real trace yet,** and no synthetic E2E input that cuts the base visibly at device pixels (see "E2E and shots"
    and "What a real trace should confirm"). The E2E spec is a guard, not a fail-first proof.
 4. **Shots not taken:**
-   - other pens: Fountain, Fineliner, Highlighter and Pencil;
-   - a handwritten "Kavin" in the app;
+   - Chromium and wet shots for the pens other than the Ballpoint;
    - Kavin's own width and pressure range.
-
-   The fidelity test covers "Kavin" for four pens at 203 % in the unit harness.
-5. **PDF content** grows by 7 to 11 % for the Ballpoint, Fountain and Pencil (still within PDF-2's budget). The
+5. **Beads on stems with whole-px input.** Where the input is whole CSS px plus noise, HF4a draws small beads along
+   vertical stems (round caps at reversals under the half-width), where the base drew notches. The Fountain's "Kavin"
+   stays ragged on both builds: spikes on the base, blobs on HF4a. Neither is a cut. A real trace shows whether
+   Kavin's iPad gives that input (see "What a real trace should confirm"). Follow-up (unverified): smooth whole-px
+   input before the outline.
+6. **Highlighter shapes on small letters.** On letters the size of its 16 pt chisel, the Highlighter draws rounder
+   lobes instead of sharp chisel blocks. Its k changes by 6.2 % of its ink, over the spec's 5 % bar; the fidelity test
+   allows 7 % for that one stroke (see "Fidelity"). A real trace of his highlighting should confirm whether this is
+   visible in use.
+7. **PDF content** grows by 7 to 11 % for the Ballpoint, Fountain and Pencil (still within PDF-2's budget). The
    Fineliner shrinks by 10 to 20 %.
-6. **Per-case performance noise** on this server (see "Performance").
+8. **Per-case performance noise** on this server (see "Performance").
 
 ## Files changed
 
@@ -495,12 +542,13 @@ Commits on `Kav-1n/ipad-hotfix-4a`, after `68f6943`:
 - `81b5520` test(ink): HF4a neck matrix, fidelity and perf tests
 - `acf1600` test(pdf): re-measure the PDF budget and the right-angle chamfer after HF4a
 - `7d7db4a` test(e2e): HF4a guard, no paper inside strokes at 203 % and 179 %
-- the commit that adds this note
+- `bdfc1de` docs(hf4a): hand-off note
+- the commit that adds the shots of every pen to this note
 
 ## Commands and results
 
-All in the worktree unless marked `/tmp`, each after `. scripts/env.sh`. The `/tmp` copies were rsynced from `68f6943`
-(base) or from the head.
+All in the worktree unless marked `/tmp`, each after `. scripts/env.sh`. The `/tmp` copies were rsynced (for the shots
+of every pen, exported with `git archive`) from `68f6943` (base) or from the head.
 
 - **Pre-review check:** `/home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh` (Prettier, ESLint
   `--cache`, incremental `tsc` for the four tsconfigs, `vitest related`). It passed at `81b5520` (`-V`). With the PDF
@@ -520,6 +568,9 @@ All in the worktree unless marked `/tmp`, each after `. scripts/env.sh`. The `/t
 - **E2E, single spec** (`/tmp` copies, each with its own `npm run build:e2e`):
   `SHOTS=1 HF4A_BUILD=<base|head> E2E_PORT=5911 nice -n 10 npx playwright test e2e/hf4a-ink-necks.spec.ts --project=<chromium-landscape|webkit-landscape> --workers=1`
   gives 2 passed in each of the four runs (base and head, Chromium and WebKit).
+- **Shots of every pen** (`/tmp` copies, each with its own `npm run build:e2e`, plus the temporary shots spec):
+  `E2E_PORT=5911 HF4A_BUILD=<base|head> timeout 600 nice -n 10 npx playwright test e2e/hf4a-shots.spec.ts --project=webkit-landscape --workers=1`
+  gives 10 passed on each build.
 - **The one queued run:** ticket 175, log
   `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/hf4a-ink-20261209-222531.log`.
   - Command (built with `ci-slot.sh -p 5911 -r <worktree> -c '…'`):
