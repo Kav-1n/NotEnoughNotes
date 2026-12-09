@@ -1,0 +1,748 @@
+VERDICT: FIX NEEDED
+
+# Q2-review — Independent review of Q2 (WCAG 2.2 AA audit and remediation)
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5). The builder was gemini-4-neon. Date: 2026-12-09 (UTC).
+- **Change:** branch `Kav-1n/q2-a11y`, head `d9ee692`, reviewed as `git diff 8cb83a9...HEAD`: 43 files, +2,189/−104.
+  First-parent history, 16 commits:
+  - Stage 1, on `e2bfce9`: `a0ea34f` skips, `f0e6d6d` overlays, `3776c1f` TagChip, pill, PageNavigator and
+    CropOverlay, `8ebaae7` audit, helper and Elements popover, `1049c90` note;
+  - Stage 2 part 1, before the merge (allowed by `reply-Q2-stage1.md`): `79de1ec`, `cc96f14`, `ede438f`, `4f76672`,
+    `6cb2a79`, `5e42c9c`, `5acb3e8`;
+  - `6b0e6a3`, the merge of `Kav-1n/train-12` at `8cb83a9`;
+  - Stage 2 part 2: `149953d` Settings padding, `a1495bf` WebKit settle, `d9ee692` note.
+- **Contract:**
+  - `docs/task-specs/Q2.md` with rulings R1–R4;
+  - the brief, `/tmp/coordmsg/train12/brief-build-Q2.md`, as amended by `reply-Q2-stage1.md`, `reply-Q2-part1.md`
+    and `handoff-Q2-merge.md`;
+  - the coordinator's review message and `docs/task-specs/_review-template.md`;
+  - the builder's note, `docs/notes/Q2.md`.
+- **`npm run ci`:** not run. The brief drops pre-review CI because train 12's full CI is the gate.
+  - My one queued run (ticket 41) covered ten existing specs that exercise the changed overlays, toolbar and
+    navigator, on `chromium-landscape`: **103 tests, 98 passed, 5 failed** (6.1 min).
+  - Everything else ran directly, one spec per command, under `nice -n 10` and `timeout`, on port 5896.
+  - Mutations and reverts ran in `/tmp` copies (`git archive` plus `cp -al` of `node_modules`). I deleted them at the
+    end.
+- **Evidence kept**, in the gitignored `.shots/Q2-review/`:
+  - screenshots: `pen-types-light.png`, `pen-types-dark.png`, `settings-320-dark-general-head.png` and
+    `settings-320-dark-general-base-css.png`;
+  - `pnfix-experiment.diff`, the diff of issue 1's validated experiment (fixes 1–3 only).
+
+## Summary
+
+**FIX NEEDED: 1 blocker, 5 majors, 4 minors and 8 nits.**
+
+- **Train 12's CI would go red.** Q2 breaks seven existing E2E cases in four specs: five in my queued run and two
+  more in `b3s-anatomy`. The five failed again on a direct rerun, and the two `b3s-anatomy` cases failed on their
+  direct run. Each case passes once one Q2 change is reverted.
+  - The PageNavigator change (KNOWN_ISSUES :221 and :226) breaks `b4-pages` R1 and R12. This is a real behaviour
+    regression, and neither fix has a regression test (issue 1).
+  - Removing ContextMenu's outer region breaks `d4c-editor` SEL-1, both `b3s-anatomy` :401 cases and `u1` F4. Once
+    the locators are fixed, `b3s-anatomy` still fails on a shipped axe `region` violation in the canvas context menu
+    (issue 2).
+  - The pill's new accessible name breaks a stale locator in `b4-pages` :126 (issue 3).
+- **The audit can fail, but it has three holes.**
+  - Of eight valid mutations, five turn it red and one more turns red once the walk's cap is raised.
+  - A removed focus ring stays green, because the audit has no `:focus-visible` check (issue 4).
+  - A fixed bar stays green when it has `pointer-events: none`. A bar over Settings stays green because the Settings
+    walk checks one stop, the skip link. A bar over the Library cards stays green because the cards come after the
+    walk's cap (issue 5).
+- **Deliverable 2 is about a third done.**
+  - The audit sweeps the Library routes, the editor's resting chrome with five overlays, and Settings.
+  - Most of the list is not swept: cold boot, SafetyBanner, list view, empty state, Trash dialogs, the canvas menu,
+    the selection bar, PDF, audio, search, sync and ONB-1. The note does not say so (issue 6).
+- **The fixes themselves are good and mostly proven.**
+  - I reverted each fix alone in a copy: 12 of the 14 product fixes have a test that fails without them. The two
+    without are the PageNavigator fixes and the empty Elements scroller.
+  - The skip edits change no assertion and lose no test.
+  - No token value changed, and the bundle grew by +0.33 KB gz.
+  - Merges with train-12 and its open branches are clean.
+
+## Checks run
+
+| Check | Where | Result |
+|---|---|---|
+| `check-changed.sh -b 8cb83a9 -V` | worktree | pass |
+| Vitest, `--maxWorkers=2`: the nine Q2 `*.a11y.test.*` files plus strings, noLiterals and catalogue-guards | worktree | 12 files, 52 tests pass. One stderr line: CropOverlay `NaN` (nit 16) |
+| `python3 docs/design/tools/contrast.py` | worktree | 320/320 |
+| `npm run build`, `npm run check:bundle`, `node scripts/bundle-report.ts --base 8cb83a9` | worktree | pass. Initial 193.9/200 KB, editor 226.2/250 KB, precache 9.93/12 MB. Library entry +0.33 KB gz |
+| `e2e/q2-a11y-audit.spec.ts`, `chromium-landscape` | worktree | 6 passed (39.6 s) |
+| Queued run, 10 specs, `chromium-landscape` | worktree | 103 tests: 98 passed, 5 failed |
+| `e2e/b3s-anatomy.spec.ts`, direct | worktree | 2 failed (:401, both cases), 1 passed |
+| Direct reruns of the five queued failures, and a direct run of `b3s-anatomy` | worktree | all seven fail; none is a flake |
+| Causation reverts: PageNavigator; ContextMenu's region; the pill's name | `/tmp` copies | every failing case passes |
+| My proposed PageNavigator fix, as an experiment | `/tmp` copy | R1 and R12 pass. Full `b4-pages`: 10 of 11; only :126 (issue 3) fails |
+| Audit mutations: 12 tried, 8 valid, plus one rerun with a raised cap | `/tmp` copies | table below |
+| R3 reverts, unit and E2E, for every fix commit's `src/` change | `/tmp` copies | table below |
+| `playwright test --list` per project at `8cb83a9` and head, default and opt-in env | both | no test lost; table below |
+| `git merge-tree --write-tree` against train-12 `b1c688b`, `d4d-handoff` `b78ffbd`, `v1-visual` `5bf7cc2`, `b7g-pdf-refit` `5dc42c6`; again at 14:31 against `8cbdda0`, `66edd49`, `5bf7cc2` and `36a8c52` | worktree | all clean |
+| Settings at 320 and 375 pt in both themes. Pen-type labels at 1180×820, 1366×1024 and 820×1180 | `/tmp` probes | see the concerns section |
+| Tokens, copy and contrast ratios | worktree | see the concerns section |
+
+## Issues
+
+### 1. blocker: the PageNavigator change breaks `b4-pages` R1 and R12, and neither KNOWN_ISSUES fix has a test
+
+- **File:line:** `src/features/templates/ui/PageNavigator.tsx`, commit `3776c1f`:
+  - `:369–378`: the tracking effect records the focused card in `focusedPageIdRef` and
+    `lastViewRef.current.focusedPageId`. Nothing ever clears the second.
+  - `:985–997`: the list's `onFocus` and `onBlur`. `onBlur` clears the ref only when `relatedTarget` is outside the
+    list.
+  - `:405–416`: the mode switch prefers `focusedPageIdRef ?? lastViewRef.focusedPageId` to the scroll anchor, then
+    carries the id into the next mode.
+  - `:500–508`: `stopDragAutoScroll` now also nulls `draggedPageId` (`:502`).
+  - `:517–524`: the tick calls it after 150 ms without a `dragover` (`:521`).
+  - `:555–560`: document capture listeners for `dragend` and `drop` call it as well.
+  - `:957–964`: the body's `onDragOver` acts only while `draggedPageId !== null`.
+  - `:1048–1058` and `:1079–1083`: both drop handlers call `stopDragAutoScroll` before they read `draggedPageId`.
+- **What is wrong:**
+  - **R1, focus restore (KNOWN_ISSUES :226).** Scrolling a focused card out of the virtual window unmounts it, and
+    focus falls to `body`. Any `blur` then has a null `relatedTarget`; `onBlur` clears `focusedPageIdRef` only for a
+    related target outside the list, and nothing clears `lastViewRef.current.focusedPageId`. So both keep the old id.
+    At the next drawer/grid swap the navigator jumps back to that stale card instead of the page the user scrolled to.
+    The id is carried into the next mode (`:416`), so it stays stuck across later swaps too.
+  - **R12, drag auto-scroll (KNOWN_ISSUES :221).**
+    - After 150 ms without a `dragover`, the tick calls `stopDragAutoScroll`, which nulls `draggedPageId`.
+    - From then on the body ignores every `dragover` (`:958`). Auto-scroll is over for the rest of the gesture, even
+      with the pointer still at the edge, and the body stops calling `preventDefault`.
+    - A pointer held still at the edge is exactly when auto-scroll is needed. WHATWG's processing model repeats
+      `dragover` every 350 ms ±200 ms
+      (https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model). Where a browser keeps to that
+      while the pointer is still, the stall stop fires between two events. iPadOS Safari's actual timing is
+      **unverified**.
+  - **The in-memory fallback is now dead.**
+    - The document's capture `drop` listener runs before the card's `onDrop` and nulls the id. Both drop handlers
+      also call `stopDragAutoScroll` before reading it.
+    - So `draggedPageId.current ?? transferred` always falls through: reorder now depends only on `dataTransfer`.
+    - The end card's `getData` (`:1082`) is not inside the `try/catch` that the card handler has (`:1052–1056`),
+      although the comment at `:1043–1044` warns that WebKit can hand a synthetic event a null `dataTransfer`.
+  - **No tests (R3).** KNOWN_ISSUES :221 asks for "an E2E for a cancelled drag", and :226 asks for focus to go back to
+    the card that had it. There is no unit or E2E test for either.
+  - The builder followed :221's prescription to the letter: "after about 150 ms without `dragover`; clear
+    `draggedPageId` in each". That prescription is what breaks R12.
+- **Evidence:**
+  - Queued run, confirmed by direct reruns:
+    - `b4-pages.spec.ts:195` (R1) fails at `:324`. `visibleInBody(drawerScrollBody)` does not contain the anchor
+      page; it holds the first four pages.
+    - `:695` (R12) fails at `:747`: page 60 is still not visible after 30 s.
+  - Copy `rpn`, with `PageNavigator.tsx` reverted to `8cb83a9`: both pass.
+  - Copy `pnfix`, with fixes 1–3 below as an experiment: R1 and R12 pass. The full `b4-pages` on
+    `chromium-landscape` gives 10 passed and 1 failed, `:126`, which is issue 3. Its diff is
+    `.shots/Q2-review/pnfix-experiment.diff`.
+- **Suggested fix** (all in `src/features/*/ui/**`, which the brief allows):
+  1. In the tracking effect, clear both refs when focus is not in the list:
+     `else if (!inList) { focusedPageIdRef.current = null; lastViewRef.current.focusedPageId = null; }`.
+     Validated in `pnfix`.
+  2. Do not let a stall end the gesture. Remove the 150 ms stop: `dragleave` out of the body, `dragend` and `drop`
+     already end it, and the spec fires `dragleave` at the current target when a drag is cancelled. If a stall guard
+     stays, it should pause the loop without clearing `draggedPageId`, so the next `dragover` restarts it. Validated
+     in `pnfix`, which removes the stop.
+  3. Read the id before clearing it. `stopDragAutoScroll` should only stop the loop. Clear `draggedPageId` in the
+     card's `onDragEnd`, and in the document listener through `setTimeout(0)`, after the drop handlers have read it.
+     Prefer the `dataTransfer` id when there is one. Validated in `pnfix`.
+  4. Keep the dragged card mounted while it is dragged, by pinning its index into the virtual window. Then its own
+     `dragend` always fires inside the document.
+     - Without this, fixes 2 and 3 bring back the stale id that :221 describes. A cancelled drag whose source card was
+       virtualised away loses its `dragend`. Its id then stays set, and a later foreign drag dropped on a card, such as
+       an image, would reorder that page.
+     - Also accept a `dragover` only when `ev.dataTransfer.types` includes `text/plain`, or a page-specific type.
+     - `pnfix` did not include this, so it is not a drop-in patch.
+  5. Wrap the end card's `getData` in `try/catch`.
+  6. Add a test for each case:
+     - focus returns to the right card after the focused card has been virtualised away;
+     - a cancelled drag, where `dragleave` leaves the body and `dragend` fires outside it;
+     - auto-scroll with the pointer held still, firing several `dragover` events more than 150 ms apart.
+
+     If any stall stop stays, R12 itself must fire repeated `dragover` events. That is a `b4-pages` change, so it
+     needs the coordinator's OK.
+  7. Coordinator: amend the prescription in KNOWN_ISSUES :221.
+
+### 2. major: removing ContextMenu's outer region breaks four cases and leaves the canvas menu outside any landmark
+
+- **File:line:**
+  - `src/ui/overlays/ContextMenu.tsx:136–142`, commit `f0e6d6d`: the outer `div` lost `role="region"` and its
+    `aria-label`. Only the inner `role="menu"` keeps the name.
+  - `src/app/editor/EditorScreen.tsx:373–383` is `<main>`. `<Slot name="editor.overlay">` at `:389–391` sits outside
+    `<main>` and every other landmark. The canvas menu (`src/app/editor/selection/CanvasContextMenu.tsx:116–123`)
+    renders in that slot, through `SelectionOverlay` (`src/app/editor/installs.ts:76–79`).
+  - Stale locators: `e2e/d4c-editor.spec.ts:835`, `:879` and `:904`; `e2e/b3s-anatomy.spec.ts:64` and `:386`.
+  - `src/app/gallery/GalleryScreen.tsx:641` (`ToolbarFixture`): the gallery's More menu is also outside every
+    landmark.
+- **What is wrong:**
+  - The intent is right. Under U1 P4 the region and the menu had the same name, and the audit now checks that no
+    region is called "More options" (`q2-a11y-audit.spec.ts:213`).
+  - But that region was also the landmark that kept floating menus within axe's best-practice `region` rule. A menu
+    rendered outside a landmark now breaks that rule.
+  - The audit never opens the canvas menu, so it cannot see this.
+- **Evidence:**
+  - Queued run:
+    - `d4c-editor.spec.ts:821` (SEL-1) fails at `:836`: `getByRole('region', { name: 'More options' })` is not
+      found.
+    - `u1-a11y-and-shell.spec.ts:462` (F4) fails with
+      `[moderate] region: All page content should be contained by landmarks (targets: ._morePopoverAnchor_1wa3k_610)`.
+  - Direct run: both `b3s-anatomy.spec.ts:401` cases time out after 240 s waiting for
+    `getByRole('region', { name: 'More selection actions' })`.
+  - Copy `rctxe`, with the outer `role` and `aria-label` restored: all four cases pass.
+  - Copy `locfix`, with the locators changed to `getByRole('menu', …).locator('xpath=..')`:
+    - SEL-1 passes.
+    - `b3s-anatomy:401` then fails in the axe check at `:228`, called from `:394` via `:416`, with
+      `[moderate] region: All page content should be contained by landmarks (targets: ._menuList_irhs4_184)`. That
+      element is the shipped canvas menu.
+- **Suggested fix:**
+  - Render the editor's floating overlays inside a landmark, in `src/app/**` (allowed). Either move
+    `<Slot name="editor.overlay">` inside `<main>` (check stacking), or give the overlay layer one landmark whose name
+    repeats no menu's name. Do the same for the gallery fixture.
+  - Change the five locators to `getByRole('menu', …)`. `d4c-editor` is fenced for D4c and `b3s-anatomy` is outside
+    Q2's paths, so this needs the coordinator's OK.
+  - Add the canvas context menu and the selection More menu to the audit's editor group.
+- **Severity:** major, not blocker. The product change is right, and the shipped harm is a best-practice rule, not a
+  WCAG failure. It still turns four CI cases red, so it must land before train 12 merges.
+
+### 3. major: the pill's new accessible name breaks a stale locator in `b4-pages`
+
+- **File:line:** `src/features/templates/ui/PageIndicatorPill.tsx` (commit `3776c1f`) and `src/ui/strings/en.ts:1106–1109`
+  (`editor.pageIndicatorZoomA11y`) change the name; the stale locator is at `e2e/b4-pages.spec.ts:165`.
+- **What is wrong:** when zoomed, the pill is now named "2 of 3 · 229%, page navigator". `b4-pages:165` still looks
+  for `/of 3, page navigator/i`.
+- **Evidence:**
+  - The queued run and a direct rerun both fail at `:165`: a 240 s timeout waiting for the button.
+  - The `pnfix` full run fails only here.
+  - Copy `rpill`, with the pill reverted to `8cb83a9`: `:126` passes (6.8 s).
+- **Suggested fix:** change the locator at `b4-pages.spec.ts:165` to `/of 3\b.*page navigator/i`. The file is outside
+  Q2's paths, so this needs the coordinator's OK.
+- **Note:** the product change is right (WCAG 2.5.3), and the audit's step 5 (`:233–239`) catches a revert. Copy
+  `rpill` fails with `[serious] label-content-name-mismatch`.
+
+### 4. major: nothing checks that focus is visible (2.4.7)
+
+- **File:line:**
+  - `e2e/q2-a11y-audit.spec.ts`: the whole file.
+  - `docs/task-specs/Q2.md:111–113`: Deliverable 3 item 2, first bullet.
+  - The brief's item 7: "item 2's focus ring".
+- **What is wrong:**
+  - The spec asks that every interactive element show the D1 `:focus-visible` ring: 2.5 px `--focus-ring`, or 3 px
+    under `data-contrast="more"`.
+  - The audit never reads a focus style, and axe does not test 2.4.7. The Tab walks in `expectFocusNotObscured` test
+    only what is under the focused element's centre.
+- **Evidence:**
+  - Mutation `mb`, `.indicatorPill:focus-visible { outline: none }` in `Pages.module.css`: all six audit cases pass.
+  - Only three ring checks exist outside Q2, and none covers the pill: the skip link (`e2e/shell.spec.ts:304–313`), the
+    Pen button (`e2e/d4c-editor.spec.ts:414–424`) and a search hit (`e2e/b10-search.spec.ts`, near `:1066`).
+- **Suggested fix:**
+  - The Tab walk already visits every stop. At each stop, read `getComputedStyle` for the focused element and assert a
+    visible indicator:
+    - `outline-style` is not `none` and `outline-width` is at least 2 px, or there is a non-zero `box-shadow` ring for
+      controls that draw one;
+    - the indicator is at least 3:1 against its background (1.4.11).
+  - Allow a short list of documented exceptions, each with a reason, such as a ring drawn by a wrapper.
+  - Walk in light, dark and high contrast.
+
+### 5. major: `expectFocusNotObscured` passes without checking much of what it walks
+
+- **File:line:**
+  - `e2e/support/geometry.ts:21–137`, inside `// region Q2`:
+    - `:25`: default `maxSteps` of 30;
+    - `:29–41`: press Tab, then wait one rAF;
+    - `:72–78`: stops on `body` and on zero-size elements are skipped;
+    - `:84–85`: only the centre point is tested;
+    - `:86–96`: an element entirely off-screen counts as obscured;
+    - `:97`: the test is `elementFromPoint`;
+    - `:120–121`: the walk ends at the first repeated key.
+  - The calls in `e2e/q2-a11y-audit.spec.ts`: `:135` (Library, `maxSteps: 18`), `:150` (sheet, 12), `:174` (editor,
+    16) and `:286` (Settings, 16).
+  - `e2e/support/test.ts:41–50`: `waitForAppReady` waits only for `__nen.ready`.
+  - `src/app/settings/SettingsScreen.tsx:16–23`: each Settings section is `lazy()`.
+- **What is wrong:**
+  - **The Settings walk is vacuous.** It starts right after `waitForAppReady`, before the lazy Settings chunks have
+    rendered. It sees body, skip link, body, skip link, then stops at the repeat: one stop checked. The axe sweeps that
+    follow, after a scheme switch and `settleTransitions`, do see content: mutation `me` failed on the General
+    section's controls.
+  - **The Library walk ends at its cap.** All notebooks has 22 Tab stops. `maxSteps: 18` ends before the notebook
+    cards, which are stops 19–22, and reaching the cap fails nothing.
+  - **It cannot see overlays that ignore pointer events.** `elementFromPoint` skips `pointer-events: none`, so a fixed
+    bar, banner or toast styled that way can cover a control and still pass. The spec names the sticky bars to watch
+    (ToolbarCapsule, SafetyBanner, SelectionActionBar, Sheet), but the helper never compares their rects with the
+    focused element.
+  - **Nothing checks that a walk is complete.** A walk can end at the first repeat or at the cap without having gone
+    round a full cycle or visited a minimum number of stops.
+  - **The walks cover little.** They run in light only and once per screen: the Library at `#/`, the editor at rest,
+    the new-notebook sheet and Settings General. No walk runs inside the More menu, the Elements popover, the
+    navigator or the Find bar.
+- **What it does check, and why that part is sound:**
+  - An element counts as obscured when the topmost element at its centre, clamped to the viewport, is not the element
+    itself, a descendant or its `<label>`. It also counts as obscured when it is entirely off-screen.
+  - WCAG 2.4.11 fails only when the focused component is **entirely** hidden. A visible centre therefore proves a
+    pass, and a covered centre on a partly visible control is a cautious false failure.
+  - So testing only the centre departs from the spec's "center/corners" wording without missing a 2.4.11 failure. I
+    accept it.
+  - The one-rAF settle (`a1495bf`) cannot hide a covering that is already there. It can miss chrome that takes more
+    than one frame to animate in after focus moves, such as a bar that slides in; a `settleTransitions` call would
+    catch that.
+- **Evidence:**
+  - Mutation `mc2t`: Settings passes although "Gestures" (139, 255, 243×48) is under the bar.
+  - Mutation `mc1t`: the Library walk passes, because the cards come after the cap.
+  - Mutation `mc1tcap`, the same with `maxSteps: 40`: red, with steps 19–22 obscured.
+  - Mutation `mc3t`: all six cases pass.
+  - My instrumented walk at head checked 7 stops in the editor (full cycle), 18 in the Library (cap), 8 in the sheet
+    (full cycle) and 1 in Settings.
+- **Suggested fix:**
+  - Before walking, wait for a sign that the screen is ready: for Settings the section heading, and in general the
+    route's `h1`.
+  - Fail when the cap is reached before a repeat, and assert a minimum number of stops per screen. Raise the Library
+    cap to at least 30.
+  - Also compare the focused rect with every `position: fixed` or `sticky` element, `pointer-events: none` ones
+    included, and fail when one covers it entirely.
+  - Walk in dark too, and inside each overlay the audit opens. Call `settleTransitions` after each Tab.
+
+### 6. major: Deliverable 2's sweep covers about a third of its list, and the note does not say so
+
+- **File:line:**
+  - `docs/task-specs/Q2.md:62–98`: Deliverable 2.
+  - The brief's item 1: "covering Deliverable 2's five screen groups in light and dark, portrait and landscape, and at
+    320×800".
+  - `e2e/q2-a11y-audit.spec.ts:110–296`.
+  - The note, `docs/notes/Q2.md:44–53`.
+- **What is wrong:**
+  - **Swept:**
+    - the six Library routes, the `+ New` menu and the new-notebook sheet;
+    - the editor at rest, Pen options, the More menu, the Elements popover, the zoomed pill, the navigator and the Find
+      bar;
+    - all eight Settings sections at each project's width;
+    - the ⌘/ overlay and the Notifications region.
+  - **Not swept, though Deliverable 2 names each:**
+    - group 1: Splash, every SafetyBanner variant, StorageFullSheet and InstallCoachMark;
+    - group 2: list view, the first-run empty state, the batch bar, Smart View routes and SmartViewSheet, Trash's
+      "Delete now" and "Empty Trash" dialogs, the card and folder Options menus, and OperationSheet;
+    - group 3: the vertical rail and handedness, FocusPuck (toggled at `:348–360` but never swept), the ColorPicker
+      tabs, the dock popover, RadialQuickMenu, the canvas ContextMenu, SelectionActionBar, ZoomBox and the Clear-page
+      dialog;
+    - group 4: PageGridManager, PaperTemplateSheet, TextFormatBar, CropOverlay, the PDF and export sheets, the audio
+      surfaces, the global search overlay, the sync surfaces and VersionHistorySheet;
+    - group 5: ONB-1 and the licences viewer.
+  - The `+ New` menu (`:141`), the zoomed pill (`:239`) and the ⌘/ overlay (`:336`) are swept in light only.
+  - The title at `:270` claims `[ONB-1]`, but nothing in that test opens the welcome notebook.
+  - The real gap is smaller than this list, because 30 other spec files call `expectNoAxeViolations`. But the note has
+    no coverage map saying which surfaces they sweep, in which theme and at which size. The audit's `describe` calls
+    itself a "full-application accessibility audit".
+- **Suggested fix:**
+  - Add a coverage map to the note: each Deliverable 2 surface, with the spec and case that sweeps it, the themes and
+    the sizes.
+  - Add audit cases for the surfaces no spec sweeps: at least the canvas menu and the selection bar (issue 2), the
+    SafetyBanner variants, the Trash dialogs, ONB-1 and the sync surfaces.
+  - Add the ONB-1 check, or drop the `[ONB-1]` tag.
+
+### 7. minor: the empty Elements scroller fix has no test, and repeats the duplicate name Q2 removed elsewhere
+
+- **File:line:** `src/app/editor/elements/ElementsPopover.tsx:684–690`, commit `8ebaae7`. When the list is empty, the
+  body gets `tabIndex=0`, `role="region"` and `aria-label` "Elements", which is also the popover's own title (`:641`).
+- **What is wrong:**
+  - R3 asks for a test that fails without the fix. With the fix reverted, the audit still passes on
+    `chromium-landscape` (copy `rel`), and no unit test covers it.
+  - The new region repeats the dialog's name: the same pattern U1 P4 asked Q2 to remove from ContextMenu.
+- **Suggested fix:** when the list is empty, render no scroll container, so there is nothing to make focusable. If
+  axe flags it only at some size (320 pt is **unverified**), keep the fix, add a test at that size, and name the
+  region from the empty state's heading with `aria-labelledby`.
+
+### 8. minor: the contrast maths in ToolbarCapsule duplicates `src/ink/color.ts`
+
+- **File:line:** `src/ui/toolbar/ToolbarCapsule.tsx:27–50` (`parseHexLuminance`, `contrastRatioHex`,
+  `isLowContrastOnSurface`), used at `:215–222`.
+- **What is wrong:** `src/ui` may import only `design` and `lib`, so the builder copied the WCAG formula. Two copies
+  can drift apart, for example in rounding or in how alpha is handled.
+- **Suggested fix:** pick one.
+  - Compute `lowContrastLight` and `lowContrastDark` in `src/app/editor/toolbarItems.ts`, which may import `@/ink`
+    (`ColorPicker.tsx:20` already does), and pass them on the item.
+  - Or move a `contrastRatio(hexA, hexB)` helper into `src/lib` and use it from both places.
+
+  The first is the smaller change. The concerns section below covers the background it measures against.
+
+### 9. minor: the unit tests for the CSS fixes read the CSS as text
+
+- **File:line:** `src/ui/primitives/Button.a11y.test.tsx` and `src/app/settings/Settings.a11y.test.tsx`. They match
+  regexes against the stylesheet's source, for example `/\.segBtn\s*\{[^}]*flex:\s*1 1 auto;/`.
+- **What is wrong:** these tests pass when the rule is overridden by a later selector or never applies. They fail on
+  harmless reformatting. The real proof for Findings 1, 2, 6 and 7 is the E2E cases (Reflow, and Settings on
+  `webkit-slim`), which do fail on a revert.
+- **Suggested fix:** name the E2E cases as the R3 proof. Then either drop the regexes or keep them as plain markers;
+  jsdom cannot compute CSS-module styles anyway.
+
+### 10. minor: in Settings' compact header the back label runs into the title, and `149953d` makes it worse
+
+- **File:line:** `src/app/settings/Settings.module.css:177` and `:185`. `.stackHeader` inline padding goes from
+  `--space-3` to `--size-edge-band` (12 to 20 px). `.stackBody` goes from `--space-4` to `--size-edge-band` (16 to
+  20 px).
+- **What is wrong:**
+  - At 320 and 375 pt the label of the "Settings" back button overflows its box and is drawn over the section title.
+    This already happens at the base; the extra padding makes it worse by 5–6 px.
+  - The audit's geometry checks cannot see text drawn over text.
+- **Evidence:** `findTruncatedControls` measured the back button's overflow at head and with the base CSS (copy `rf7`):
+
+  | Width, theme, section | Head | Base CSS |
+  |---|---|---|
+  | 320 light, Pencil | 9 px | 3 px |
+  | 320 dark, General | 27 px | 22 px |
+  | 320 dark, Pencil | 9 px | 3 px |
+  | 375, General | 11 px | 6 px |
+
+  - At 320 dark, the "Scroll (recommended)" label also overflows: 14 px at head against 11 px.
+  - `overflowX` is 0 everywhere, and nothing else in Settings moved.
+  - Screenshots: `.shots/Q2-review/settings-320-dark-general-head.png` and `settings-320-dark-general-base-css.png`.
+- **Suggested fix:**
+  - At compact widths, make the back button icon-only, with "Settings" as its accessible name. Or give it
+    `flex-shrink: 0` and truncate the title with an ellipsis.
+  - Add an overlap check on the stack header to the audit.
+  - The edge-band fix itself is right: without it, Settings on `webkit-slim` fails.
+
+### 11. nit: `returnFocusTo` on Sheet and Dialog is unused and untested
+
+- **File:line:** `src/ui/overlays/Sheet.tsx`, `src/ui/overlays/Dialog.tsx` and `src/ui/overlays/Popover.tsx`, all in
+  commit `f0e6d6d`.
+- **What is wrong:** only `Popover` passes the prop on, to `Sheet` at `Popover.tsx:201`. No product code sets it. With
+  the Sheet or Dialog change reverted, every test still passes (copies `rsheet` and `rdialog`).
+- **Suggested fix:** add a unit test for each, or drop the prop until something uses it.
+
+### 12. nit: no case needs the WebKit settle
+
+- **File:line:** `e2e/support/geometry.ts:29–41`, commit `a1495bf`.
+- **What is wrong:** with it reverted (copy `rsettle`), these all still pass:
+  - the Library case on `webkit-slim`, `webkit-portrait` and `webkit-landscape`;
+  - the full audit on `webkit-slim`, 4 of 4.
+
+  The note's reason ("so WebKit completes scrolling…") is not shown by any failure.
+- **Suggested fix:** keep it, since it is harmless, but say in the note that it is a precaution. Issue 5's
+  `settleTransitions` would replace it.
+
+### 13. nit: OverlayHost keeps one module-wide return target and never removes its listeners
+
+- **File:line:** `src/ui/overlays/OverlayHost.tsx`: module state at `:45–46`, `recordExternalTrigger` and the capture
+  listeners at `:48–74`, and the fallback at `:88–90`.
+- **What is wrong:** when an overlay opens while focus is on `body`, it falls back to the last trigger that was pressed
+  or focused, however long ago. Overlays opened by a shortcut or by the app itself can then send focus back to a
+  control far away.
+- **Suggested fix:** keep the fallback only if the trigger was recorded within about a second. Record it per overlay
+  as it opens.
+
+### 14. nit: the contrast regex accepts `#RRGGBBAA` but ignores the alpha
+
+- **File:line:** `src/ui/toolbar/ToolbarCapsule.tsx:29`.
+- **What is wrong:** nothing goes wrong today, because `inkColor` is always cut to seven characters
+  (`src/app/editor/toolbarItems.ts:143–144` and `:200`). The face also draws the opaque colour, so judging it as opaque
+  matches what the user sees.
+- **Suggested fix:** accept only `#RRGGBB`, or composite the alpha over the background before measuring.
+
+### 15. nit: a white ink's 12×3 px bar is invisible on its preset face
+
+- **What is wrong:** Finding 2's ring makes a white preset easy to find, but its colour bar still cannot be seen on the
+  light face.
+- **Suggested fix:** for V1, give low-contrast faces a hairline border around the bar.
+
+### 16. nit: CropOverlay's unit test logs a `NaN` style warning
+
+- **File:line:** `src/features/images/ui/CropOverlay.a11y.test.tsx`. The test logs "`NaN` is an invalid value for the
+  `left` css style property", because jsdom reports zero-size rects.
+- **Suggested fix:** guard zero-size rects in `CropOverlay.tsx`, or give the test a rect mock.
+
+### 17. nit: the note's header and its first audit table are out of date
+
+- **File:line:** `docs/notes/Q2.md:8` still reads "Stage 1 complete (awaiting `merge train 11`…)". The table at
+  `:44–53` still says "Provisional until Stage 2", with "— (Stage 2 queued run)" cells.
+- **What is wrong:** the binding results appear only at the end of the note (`:270–333`).
+- **Suggested fix:** update the header, and put the final outcome first.
+
+### 18. nit: some of the token proposal's ratios are slightly off
+
+- **File:line:** `docs/notes/Q2.md:118–124`.
+- **What is wrong:** the concerns section lists my values next to the note's. Every value still passes.
+
+## The audit as a gate: mutation table
+
+Each mutation was applied alone, in its own `/tmp` copy, and the whole audit spec was run on `chromium-landscape`.
+
+| Id | Mutation | File | Result | Case and message |
+|---|---|---|---|---|
+| ma | Eraser tool button's accessible name removed (`label: ''`) | `src/app/editor/toolbarItems.ts` | **red** (3 of 6) | Editor at rest `:171` `[critical] button-name`; also Keyboard `:336` and Reflow `:463` |
+| mb | `.indicatorPill:focus-visible { outline: none }` | `src/features/templates/ui/Pages.module.css` | **green** (6 of 6) | no gate catches it (issue 4) |
+| mc1t | Fixed bar, `z-index: 40`, over the right of the Library card column (y 150–580) | `index.html` | **green** (6 of 6) | the Library walk stops at `maxSteps: 18`, before the cards. The VoiceOver case went red only because the bar intercepted a click (`:406`) |
+| mc1tcap | mc1t, plus Library `maxSteps: 40` | `index.html`, audit spec | **red** | Library `:135`: steps 19–22 ("Physics 101…", "Options for Physics 101", "Lecture Notes, 2 pages", "Options for Lecture Notes") obscured by `DIV` |
+| mc2t | Fixed bar, `z-index: 40`, x 0–288 and y 250–300 | `index.html` | **partly green** | Library red: `step 5 <A> "Recent" obscured by DIV`. Settings green, although "Gestures" (139, 255, 243×48) is under the bar |
+| mc3t | mc2t, plus `pointer-events: none` | `index.html` | **green** (6 of 6) | `elementFromPoint` sees through the bar (issue 5) |
+| md | Pill `min-height: 36px` | `Pages.module.css` | **red** | Editor at rest `:172`: `hit<44 "1 of 2, page navigator" (89.0x36.0)` |
+| me | Light `--text-secondary` `#4e545c` → `#a0a6ae` (2.3:1 on `#F8F7FC`) | `src/design/tokens.css` | **red** (4 of 6) | `[serious] color-contrast`: Library `:127`, editor `:188`, Settings `:292`, Keyboard `:336` |
+| mf2 | The Elements popover's `onClose` no longer closes it, breaking the Escape chain there | `src/app/editor/elements/ElementsPopover.tsx` | **red** (1 of 6) | Editor at rest `:231`: `toHaveCount(0)`, received 1 |
+| mc1, mc2, mc3 | The same bars at `z-index: 1` | `index.html` | invalid | they sat under the sidebar (`z-index: 30`); redone at 40 |
+| mf | Escape swallowed by a document capture listener | `ElementsPopover.tsx` | invalid | the keymap's window capture listener handles Escape first (`src/app/keyboard/lazyKeymap.ts:187–233`) |
+
+The green and partly green rows are issues 4 and 5. None is caught by another gate.
+
+## Regression proofs (R3)
+
+I reverted each fix's `src/` change alone in a `/tmp` copy, then ran its tests: unit tests with Vitest and E2E cases on
+`chromium-landscape` unless a project is named. A **fail** is the wanted result.
+
+| Fix (commit) | Reverted | Unit test without the fix | E2E without the fix | Builder claimed |
+|---|---|---|---|---|
+| Finding 1: forced-colours selected tool tile (`79de1ec`) | `Button.module.css` | `Button.a11y` **fails** | Reflow **fails** (`:513`) | yes, confirmed |
+| Finding 2: 3:1 ring for low-contrast presets (`79de1ec`, `ede438f`, `6cb2a79`) | `ToolbarCapsule.tsx`, `Toolbar.module.css` | `Button.a11y` **fails** | Reflow **fails** (ratio 1.2068 < 3) | yes, confirmed |
+| Finding 5: tool `aria-expanded` (`79de1ec`) | `toolbarItems.ts`, `EditorScreen.tsx` | `toolbarItems.a11y` **fails** | Editor at rest **fails** (`:182`, `aria-expanded` "") | yes, confirmed |
+| Finding 6: `.segBtn` `flex: 1 1 auto` (`79de1ec`) | `Forms.module.css` | `Button.a11y` **fails** | Reflow **fails** | yes, confirmed |
+| Finding 7: Settings compact padding (`149953d`) | `Settings.module.css` | `Settings.a11y` **fails** | `webkit-slim` Settings **fails** (`edge-band "Done" [238.5,56.0,308.0,100.0] vs [20,20,300,780]`) | yes, confirmed (`chromium-landscape` does not test it) |
+| KNOWN_ISSUES :217: More toggles as `menuitemcheckbox` (`f0e6d6d`, `cc96f14`) | the `MoreMenu.tsx` change in `cc96f14` | `MoreMenu.a11y` **fails** | VoiceOver case **fails** (`:404–405`) | yes, confirmed |
+| U1 P4: ContextMenu duplicate name (`f0e6d6d`) | `ContextMenu.tsx` | `overlays.a11y` **fails** (2 tests) | not run alone. The audit asserts it at `:213`, and the revert fixes issue 2's four cases | yes |
+| KNOWN_ISSUES :193: Popover Tab trap (`f0e6d6d`) | `Popover.tsx` | `overlays.a11y` **fails** (Tab trap) | — | yes |
+| KNOWN_ISSUES :307 and :117: focus return (`f0e6d6d`) | `OverlayHost.tsx` | `overlays.a11y` **fails** (2 tests: Sheet return, pointer return) | not run alone | yes |
+| `returnFocusTo` plumbing (`f0e6d6d`) | `Sheet.tsx`; `Dialog.tsx` | passes (untested) | — | — (nit 11) |
+| KNOWN_ISSUES :821: TagChip count contrast (`3776c1f`) | `Indicators.module.css` | `TagChip.a11y` **fails** | — | yes |
+| Pill, WCAG 2.5.3 (`3776c1f`) | `PageIndicatorPill.tsx` | `PageIndicatorPill.a11y` **fails** | Editor at rest **fails** (`:239`, `label-content-name-mismatch`) | yes, confirmed |
+| CropOverlay exit (`3776c1f`) | `CropOverlay.tsx` | `CropOverlay.a11y` **fails** (2 tests) | — | yes |
+| KNOWN_ISSUES :221 and :226: PageNavigator (`3776c1f`) | `PageNavigator.tsx` | no test | no test. The revert makes `b4-pages` R1 and R12 pass | — (issue 1) |
+| Empty Elements scroller (`8ebaae7`) | `ElementsPopover.tsx` | no test | audit passes | — (issue 7) |
+| WebKit settle (`a1495bf`) | the `geometry.ts` change | — | passes on all three WebKit projects | yes (nit 12) |
+| `dom.ts` ARIA pin (`3776c1f`) | none (test only) | `dom.a11y` passes and pins the existing attributes | — | fine |
+
+I checked every claim the builder makes: Findings 1, 2, 5, 6 and 7, the :217 change, and the settle. All but the
+settle hold.
+
+## Queued run and failures
+
+- **Command:**
+  ```
+  /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/ci-slot.sh -p 5896 -r "$PWD" \
+    -c 'timeout 2400 npx playwright test <10 specs> --project=chromium-landscape --workers=2'
+  ```
+  - The ten specs: `b4-pages`, `d4c-editor`, `b3-toolbar`, `u2-presets`, `b3e-elements`, `u1-a11y-and-shell`,
+    `b6-images`, `b14p-present`, `b3-tools` and `b8-audio`.
+  - I picked them with `grep -l` over `e2e/` for the changed overlays, toolbar, navigator and pill.
+  - Log: `~/.local/state/NotEnoughNotes/ci-logs/q2-a11y-20261209-132420.log`.
+- **Totals:** 103 tests, 98 passed, 5 failed, 6.1 min. `npm run build:e2e` ran once before it.
+- **Every failure, rerun directly once, then traced to its cause:**
+
+| Case | First run | Direct rerun | Cause (proof) |
+|---|---|---|---|
+| `b4-pages:195` R1 | fail, `:324` | fail | PageNavigator focus refs (`rpn` passes; `pnfix` passes) |
+| `b4-pages:695` R12 | fail, `:747` | fail | PageNavigator stall stop (`rpn` passes; `pnfix` passes) |
+| `b4-pages:126` PAGE-3/5/6 | fail, `:165` | fail | stale pill locator, issue 3 (`rpill` passes) |
+| `d4c-editor:821` SEL-1 | fail, `:836` | fail | ContextMenu region removed (`rctxe` passes; `locfix` passes) |
+| `u1-a11y-and-shell:462` F4 | fail, axe `region` | fail | ContextMenu region removed (`rctxe` passes) |
+| `b3s-anatomy:401`, two cases (not in the queued run) | — | fail, 240 s timeout (direct run) | ContextMenu region removed (`rctxe` passes). Under `locfix` it fails on the canvas menu's `region` violation |
+
+No failure is a flake.
+
+## Skip edits
+
+- **Counts from `npx playwright test --list`.** "Opt-in env" means `D4_SHOTS=1 NEN_SHEETS=1`. The base gives the same
+  counts in both envs.
+
+| Project | `8cb83a9` | Head, default env | Head, opt-in env | Removed at head (opt-in env) | Added at head |
+|---|---|---|---|---|---|
+| chromium-landscape | 377 | 373 | 375 | 8 | 6 (the audit) |
+| webkit-landscape | 377 | 373 | 375 | 8 | 6 |
+| webkit-portrait | 377 | 373 | 375 | 8 | 6 |
+| webkit-slim | 35 | 37 | 37 | 2 | 4 (`@layout` audit cases) |
+| webkit-split | 35 | 37 | 37 | 2 | 4 |
+| webkit-1024 | 35 | 37 | 37 | 2 | 4 |
+| webkit-pro13 | 35 | 36 | 36 | 3 | 4 |
+| chromium-desktop | 7 | 7 | 7 | 0 | 0 |
+
+- **Every test is still listed in some project.** Each test removed from a project was skipped there at run time at
+  the base, and is now pinned by tag to the project where it ran:
+  - `b11v` SYNC-4 at 320 → `webkit-slim` (`@slim-only`);
+  - the `b7-pdf` PDF-2 Split View case → `webkit-split` (`@split-only`, `cc96f14`);
+  - `editor-layout` at 200 % text → `webkit-1024` (`@1024-only`);
+  - `b5-text` TXT-1 and TXT-2, `gestures-hud` INK-9, `gestures-keyboard` GEST-4 and `gestures-touch` GEST-1 →
+    `@layout-only`.
+- **Default env.** The opt-in `d4-shots` and `u2-sheet` specs are now left out by `testIgnore` unless their env is
+  set. At the base they were listed but skipped at run time (`d4-shots:80`, `u2-sheet:137`).
+- **No assertion was changed, loosened or deleted.** The spec diffs change only titles and tags and remove skip calls.
+  Separately, they switch `menuitem` to `menuitemcheckbox` to follow the :217 product change: eight places in `b14p`,
+  plus `b3-tools`, `b8-audio` and `e2e/support/audio.ts:413`.
+- **Remaining Chromium skips:** only `b10-search`'s `test.skip(!HAS_MODELS)` (`:1322`), six tests, which skip when the
+  model files are absent. The note groups the WebKit skips by kind (`:94–97`).
+- **`playwright.config.ts`:**
+  - `DEFAULT_TEST_IGNORE` is Q1's `PERF_SPECS` plus the two opt-in specs.
+  - `grepInvert` gains `@layout-only`, `@slim-only`, `@1024-only` and `@split-only`, as each project needs.
+  - Q1's `@perf` exclusions are kept, and V1's snapshot settings are untouched.
+
+## Seams
+
+- `git merge-tree --write-tree` against train-12 (`b1c688b`, its head when I started), `d4d-handoff` (`b78ffbd`),
+  `v1-visual` (`5bf7cc2`) and `b7g-pdf-refit` (`5dc42c6`): all four are clean.
+- At 14:31 the heads had moved: train-12 to `8cbdda0` (T12a, audio and KNOWN_ISSUES), `d4d-handoff` to `66edd49`
+  (one line in `docs/notes/D4d.md`) and `b7g-pdf-refit` to `36a8c52` (`src/features/export/pdf/` only). All four merges
+  are still clean, and none of the new commits touches a file Q2 changed.
+- **D4d.**
+  - It shares one file with Q2, `src/ui/toolbar/ToolbarCapsule.tsx`, in different hunks.
+  - D4d's `9f461fd` changes which items get the tool tile (`TOOL_TILE_SLOTS.has(item.slot)`), while Q2's Finding 1
+    styles `.toolSelected` in forced colours. The two combine. Run Reflow again once both have landed.
+  - D4d's new specs use `getByRole('menu', { name: 'More options' })` and `menuitem`, which still work after Q2.
+- `geometry.ts` and `en.ts` merged without conflict, because each branch kept to its own region.
+
+## Specific concerns
+
+- **ToolbarCapsule's contrast flag.**
+  - **Duplication:** minor (issue 8). Compute the flag in `toolbarItems.ts` through `@/ink`, or move the helper to
+    `src/lib`.
+  - **8-digit hex:** nit (14). No path passes a translucent colour today.
+  - **Background:** measuring against `bg.surface` (light `#FCFCFC`, dark `#202025`) is right today:
+    - **Normal and reduced transparency:** `--glass-bg` and `--glass-rt-bg` both equal `--bg-surface`
+      (`tokens.css:46`, `:105` and `:109` light; `:348`, `:400` and `:404` dark), so the measurement is exact.
+    - **High contrast:** `--glass-bg` is `#FFFFFF` light and `#101011` dark (`tokens.css:112`, `:407`, `:641–664`).
+      Against the surface colour that is 1.026 light and 1.173 dark. Of the 59 palette inks, none that reaches 3:1 on
+      the surface falls below 3:1 on the high-contrast background, so no needed ring is lost.
+    - **The reduced-transparency proposal** (`#F4F5F7`, `#18181D`; 1.063 and 1.091 against the surface):
+      - 9 inks would get a ring they no longer need, for example `#7151B8` in dark, which is 2.76:1 on the surface and
+        3.01:1 on `#18181D`.
+      - Custom inks at 3.00–3.19:1 on `#FCFCFC` would get no ring, although they fall below 3:1 on `#F4F5F7`.
+
+      If V1 adopts the proposal, measure against each mode's real capsule background.
+- **The reduced-transparency token proposal.**
+  - No token value changed: `git diff 8cb83a9...HEAD -- src/design docs/design` is empty, and so is `tokens.css`.
+  - My ratios, with the note's in brackets:
+
+    | Pair | Light, on `#F4F5F7` | Dark, on `#18181D` |
+    |---|---|---|
+    | `text.primary` | 17.28 (17.31) | 16.10 (16.05) |
+    | `text.secondary` | 7.01 (6.96) | 9.22 (9.45) |
+    | `text.tertiary` | 5.01 | 6.13 |
+    | accent and focus | 5.39 (`#7151B8`) | 8.26 (`#BCA5F2`) |
+    | `border.control` | 3.19 (3.20) | 4.02 |
+
+  - Everything passes AA. The differences are nit 18. V1 owns the decision.
+- **`Settings.module.css` (`149953d`).**
+  - The edge-band fix is right and proven (Finding 7).
+  - At 320 and 375 pt, in both themes, `overflowX` is 0 and nothing else moved. D4b's `--nen-status-band` on
+    `.detailBody` is untouched.
+  - The back-label collision in the header is issue 10.
+- **The new copy, `editor.pageIndicatorZoomA11y` = `'{current} of {total} · {zoom}%, page navigator'`.**
+  - The visible text is `<bdi>{current} of {total}</bdi>`, then ` · {zoom}%` when zoomed. It is a prefix of the name in
+    every state I probed:
+    - at fit: "1 of 3", named "1 of 3, page navigator";
+    - zoomed: "1 of 3 · 287%", named "1 of 3 · 287%, page navigator".
+  - axe-core 4.14.1 enables `label-content-name-mismatch` (tags `wcag21a` and `wcag253`, not experimental). It drops
+    "·" and "%" before comparing, and passes.
+  - The old name fails when zoomed (copy `rpill`).
+  - No other user-visible string changed: the `en.ts` diff is this one key, inside region Q2.
+  - How VoiceOver reads "·" is **unverified**; H1 should listen for it. Keep the visible text as the leading part of
+    the name, so do not insert words such as "zoom" before the percentage.
+- **The pen-type labels.**
+  - The note's figures are confirmed at 1180×820, and match at 1366×1024 and 820×1180 (`scrollWidth` −
+    `clientWidth`): Ballpoint 77/72 (5 px), Fountain 73/69 (4), Fineliner 74/69 (5), Pencil 62/60 (2).
+  - This is not clipping, though. The content (icon, gap and label) spills out of both sides of each button, which
+    has visible overflow, by 5.7, 4.6, 4.8 and 1.4 px.
+  - Neighbouring contents overlap: by 8.2 px between Ballpoint and Fountain, and by 7.5 and 4.2 px at the next two
+    joins.
+  - In both themes, "Ballpoint" runs into Fountain's icon: `.shots/Q2-review/pen-types-light.png` and
+    `pen-types-dark.png`.
+  - Q2 improved Ballpoint by 2 px. The rest stays with V1 Phase B part 2 item 11, as the brief says, but V1 should
+    treat it as a visible collision, not as truncation.
+- **Bundle:** confirmed. The library entry grows by +0.33 KB gz (the note says +0.32; rounding), of which OverlayHost
+  is +0.25 KB. All caps hold.
+
+## Scope and process
+
+- **Paths.** Every changed file is within the brief's allowed paths (`:88–108`), including
+  `src/engine/core/dom.a11y.test.ts`; `dom.ts` itself is unchanged.
+  - The fenced files were edited only when they were allowed. `Button.module.css`, `Forms.module.css`,
+    `Toolbar.module.css`, `ToolbarCapsule.tsx` and `b7-pdf.spec.ts` changed only in Stage 2 part 1, which
+    `reply-Q2-stage1.md` allowed before the merge. `Settings.module.css` (D4b) changed only after the merge.
+  - `geometry.ts` changed only inside `// region Q2`, and `en.ts` only inside its region Q2 (`:1106–1109`).
+  - No coordinator-owned doc, `KNOWN_ISSUES.md`, token or design doc was touched.
+- **Run plan.** The builder kept to the brief's plan: the audit spec, the cases whose skips changed, and one queued
+  4-project audit run, with no pre-review CI.
+  - That plan is why seven failures in four existing specs went unseen. A direct run of `b4-pages` or `d4c-editor`,
+    one spec each, would have shown them.
+  - For changes to shared overlays or the navigator, future briefs should add the existing specs that `grep -l`
+    selects.
+- **Commits.** The messages follow the house style, and each fix commit carries its tests.
+- **Note.** It has the hand-off extras, the dispositions, the token proposals and the VoiceOver protocol. The header
+  is out of date (nit 17).
+
+## Deviations and proposals in the builder's note
+
+1. **Testing only the centre point,** where the spec says "center/corners": accepted (see issue 5).
+2. **KNOWN_ISSUES :221's prescription,** followed to the letter: the prescription is wrong. Amend it, and fix the code
+   as issue 1 says.
+3. **The `--glass-rt-bg` proposal** (`#F4F5F7`, `#18181D`): every ratio passes, with small misquotes (nit 18). V1
+   decides. If it is adopted, the ToolbarCapsule check must measure against it.
+4. **`.segBtn` `flex: 1 1 auto` for every segmented control** (note `:256`): accepted.
+   - The Reflow case proves it.
+   - The builder's shots show equal-label controls unchanged.
+   - It fixes the 8 px overflow on the "Color-blind safe" tab.
+5. **Finding 4, closed by D4b without a Q2 edit:** accepted. The builder's `d4b-library` run passed; I did not rerun
+   it.
+6. **The KNOWN_ISSUES dispositions** (`:126–138`): accepted, with two exceptions. :221 and :226 are not resolved until
+   issue 1 lands. I agree that :286 was resolved by T10a: `e2e/` has no `disableRules` left.
+7. **The WebKit settle:** harmless, but unproven (nit 12).
+8. **Leaving the pen-type labels to V1 item 11:** accepted. It should be logged as a collision (see the concerns
+   section).
+9. **Stage 2 part 1 before the merge:** allowed by `reply-Q2-stage1.md`.
+10. **The copy key, for the owner's veto window:** accepted. How VoiceOver reads it is unverified.
+11. **The VoiceOver protocol for H1** (`:146–196`): copy-ready, with the link instructions at `:148`.
+
+## Checked and fine
+
+- **The axe set-up.** It uses the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`
+  (`e2e/support/axe.ts:8–15`). There is no `disableRules` and no `exclude`, in the helper or in the audit.
+- **The swept screens render before axe runs.**
+  - The Library world is seeded: a folder, a tag, a starred notebook, recent notebooks and a trashed notebook.
+  - Each overlay is opened with a hard `expect(...).toBeVisible()`; `6cb2a79` removed the `if (isVisible)` guards.
+  - Themes switch through `setColorScheme`, then `settleTransitions`.
+  - The projects supply 1180×820, 820×1180 and 320×800.
+  - The exception is the Settings walk (issue 5).
+- **The gate fails where it should.** As the mutation table shows, it goes red for:
+  - a missing name (`button-name`);
+  - a target under 44 pt;
+  - a text token below 4.5:1 (`color-contrast`);
+  - an overlay that does not close on Escape;
+  - a reverted 2.5.3 fix (`label-content-name-mismatch`);
+  - a covered Library row.
+- **Popover.**
+  - It is `role="dialog"` with `aria-modal="false"`, and traps Tab, as `docs/design/components.md:107` and
+    KNOWN_ISSUES :193 ask (the entry still cites the old line 88).
+  - The trap handles the keyboard only and sets no `inert`, so pointer and Pencil input reach the canvas as before.
+  - The Pen popover cycles through 19 stops and none escapes.
+- **Focus return.** The unit tests for the Sheet return (:307) and the iPad pointer return (:117) pass, and fail on a
+  revert. In the audit, focus goes back to a control, not `body`, after the new-notebook sheet closes.
+- **ContextMenu and MoreMenu.**
+  - ContextMenu supports `menuitemcheckbox` with `aria-checked`, and `aria-keyshortcuts`. Its roving query includes
+    the new roles.
+  - MoreMenu's Presentation, Focus and Record audio toggles are `menuitemcheckbox`.
+- **Shared code reviewed for regressions:**
+  - the `src/ui/overlays/` diffs (focus handling, Escape and the pointer paths);
+  - the `src/ui/toolbar/` diffs (`aria-expanded`, the ring flags and forced colours);
+  - `CropOverlay.tsx` (an exit by keyboard);
+  - `ElementsPopover.tsx`;
+  - `EditorScreen.tsx` (`aria-expanded` wiring only);
+  - the primitives' CSS: the forced-colours block, the `.segBtn` flex and the TagChip colour.
+
+  Apart from issues 1, 2 and 7, I found no change to pointer, Pencil or Escape behaviour.
+- **Layout from 320 to 1366 pt.** These cases passed in the queued run:
+  - `b3-toolbar:484` (320, 507, 744, 834, 1024 and 1366 pt, both orientations) and `:514`;
+  - `b4-pages:780` (320–1366 pt) and `:839`;
+  - `b3e-elements:730` and `:894` (320 to 1024 pt);
+  - `b6-images:213`, crop mode at 320 pt in both themes;
+  - `d4c-editor` apart from SEL-1 (every dock position, 1180×820 and 820×1180), and `u2-presets` (375 pt, 820×1180
+    and 1180×820).
+- **Strings.** There is one key, inside region Q2, under a `// src:` line. `strings.test.ts`, `noLiterals` and the
+  catalogue guards pass.
+- **Tokens.** No token value changed, and `contrast.py` reports 320/320.
+- **Unit tests.** All 52 pass, and 12 of the 14 product fixes are proven by a revert.
+- **Skip edits and seams:** both fine, as shown above.
+
+## Unverified
+
+- **On a real iPad:**
+  - how VoiceOver reads the pill's "·" and "%";
+  - VoiceOver focus return after Sheets and Popovers;
+  - Full Keyboard Access;
+  - how Safari draws the preset rings and the forced-colours tile in high contrast and with reduced transparency.
+- **Navigator drag-reorder with Pencil and finger:**
+  - how often iPadOS fires `dragover` while the pointer is still;
+  - whether WebKit sets `relatedTarget` on `dragleave`. If it does not, the body's `onDragLeave`
+    (`PageNavigator.tsx:965–970`) stops auto-scroll at every move from one card to the next. Drops would still work,
+    because each card calls `preventDefault` itself.
+- **Settings sweeps:** whether each of the eight section sweeps scans loaded content. The first one does; nothing
+  asserts it for the others.
+- **The empty Elements scroller:** whether it trips axe at 320 pt. `rel` ran on `chromium-landscape` only.
+- **Not rerun:** the builder's `b7-pdf` Split View run on `webkit-split` and the `d4b-library` pressed-shortcut run. I
+  checked only that both tests are listed in the right projects.
+- **507 pt:** how the changed overlays behave at 507 pt (`webkit-split`), beyond the builder's 4-project audit run.
