@@ -88,6 +88,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'recognition.model',
       'palm.fingerDrawTipShown',
       'diagnostics.hud',
+      'diagnostics.prediction',
       'appearance.theme',
       'appearance.reduceTransparency',
       'tips.enabled',

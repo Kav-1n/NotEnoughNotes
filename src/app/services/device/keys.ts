@@ -342,9 +342,11 @@ export const DEVICE_KEY_SPECS = {
   })(),
   // endregion B10
   // region B12
-  // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false)
+  // B12: palm.fingerDrawTipShown (false), diagnostics.hud (false); Q1: diagnostics.prediction (true, Stroke prediction
+  // switch under the HUD switch; applies while the HUD is shown)
   'palm.fingerDrawTipShown': booleanSpec(false),
   'diagnostics.hud': booleanSpec(false),
+  'diagnostics.prediction': booleanSpec(true),
   // endregion B12
   // region B13
   // B13: settings / onboarding device-only state

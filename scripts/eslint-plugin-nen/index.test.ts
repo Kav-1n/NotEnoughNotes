@@ -76,6 +76,12 @@ describe('eslint-plugin-nen RuleTester suite', () => {
           options: BOUNDARY_OPTS,
           code: "import { bootTemplates } from '@/features/templates/boot';",
         },
+        // Q1 R9: the bench fixtures build synthetic PDFs with B7's writer.
+        {
+          filename: 'C:\\repo\\src\\test\\bench\\fixtures.ts',
+          options: BOUNDARY_OPTS,
+          code: "import { PDFDocument } from '@cantoo/pdf-lib';",
+        },
       ],
       invalid: [
         // Issue 5(d): stray root files under src/

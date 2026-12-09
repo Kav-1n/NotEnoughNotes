@@ -85,8 +85,11 @@ export const INPUT_CONFIG = Object.freeze({
   webHapticPulseMs: entry(120),
 
   // --- Prediction (ADR-0002 §6); no ranges documented. ---
-  /** Source: ADR-0002 §6 (predicted tail capped at 2 samples). */
-  predictionMaxSamples: entry(2),
+  /**
+   * Source: ADR-0002 §6 (predicted tail capped at 2 samples). Q1 widens the range to 0–2 (default unchanged) so the
+   * diagnostics HUD can A/B the horizon on a real iPad (`?hud=1&predict=0|1|2`, Settings › Stroke prediction; R4a).
+   */
+  predictionMaxSamples: entry(2, 0, 2),
   /** Source: ADR-0002 §6 (predicted tail capped at 16 ms). */
   predictionMaxMs: entry(16),
 });
