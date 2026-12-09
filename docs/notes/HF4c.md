@@ -190,3 +190,44 @@ Implemented in the requested order (one commit per cause on `bd8e848`, before th
 - **E2E (`e2e/hf4c-notes-gestures.spec.ts` on `chromium-landscape`, `webkit-landscape`, `webkit-portrait`):** **12 passed, 0 failed** (41.8 s).
 - **Pending:** `--no-ff` merge of `refs/heads/Kav-1n/ipad-hotfix-4b` once HF4b's fix round lands, followed by the final queued gate (`ci-slot.sh`).
 
+## Lasting wedge probe
+
+Probed in an isolated `/tmp/hf4c-wedge` copy (built from `349c3fa` with `npm run build:e2e`, port 5954, `webkit-landscape` and `chromium-landscape`) to find any state that keeps finger gestures broken across tool switches and app switches (`blur` / `visibilitychange`).
+
+### Results (each case checked `document.elementFromPoint` at a 3×3 grid over `.viewport`, 2-finger pinch zoom, and 1-finger scroll)
+
+| Case | webkit-landscape | chromium-landscape | Notes |
+|---|---|---|---|
+| More menu (open & close) | PASS | PASS | `hit9=ok`, pinch `1.83→2.91`, scroll `+57 pt` |
+| Elements popover (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Page Navigator (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Find bar (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Tool options & colour picker (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Lasso selection (bar & More menu, active & cleared) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Text box edit → tap away | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Text box edit → switch tool | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| **Text box edit → hide & show page (`visibilitychange` + `blur` + `focus`)** | PASS (`stillFocused=true`) | PASS (`stillFocused=true`) | **Confirmed lasting wedge on `4c226b7`:** the text box stays focused across app switches, so without Rank 4 every 2-finger pinch on it stays swallowed across app switches (switching tools blurs it). |
+| Image inserted (selected) / Crop overlay (open & close) | PASS after clear | PASS after clear | While selected, floating `SelectionActionBar` sits at `(50%,25%)` by design; pinch/scroll still work; `hit9=ok` once cleared. |
+| Export sheet (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Radial menu (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Toast reset (`fingerDrawTipShown`) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Toolbar undo & redo | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Add a page | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Zoom Box (open & closed) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Audio bar (open & close) | PASS | PASS | `hit9=ok`, pinch & scroll work |
+| Persistent settings: Contact size 112 / 80 | PASS | PASS | Both pass with `62.5→83.4 pt` probe fingers |
+| Persistent settings: `oneFingerMode` `'draw'` / `'nothing'` / `'scroll'` | PASS | PASS | `'draw'` and `'nothing'` disable 1-finger scroll persistently (by design); 2-finger pinch still works. |
+
+### Additional lasting-wedge hypothesis found by static audit (unverified on device)
+
+No DOM overlay or UI state remained stuck over `.viewport` in any of the 25 probed cases. However, static audit of `router.ts` and `shield.ts` found **clock mixing between `PointerEvent.timeStamp` (`e.t`) and `performance.now()` (`host.now()` / `deps.now()`)**:
+
+- **`shield.ts:246` (`scheduleGroup`):** computes timer delay as `g.deadline - deps.now()` where `g.deadline = e.t + cfg.grazingMs`. If iPadOS WebKit's `PointerEvent.timeStamp` is ahead of `performance.now()` by `Δ` (e.g., after iPad sleep / app backgrounding — **unverified** on device), every touch is held in the grazing buffer for `Δ + 50 ms`, surviving both tool switches and app switches.
+- **`router.ts:415, 1396` (`endAll` → `noteEnd`) & `shield.ts:523` (`reset`):** write `host.now()` / `deps.now()` (`performance.now()`) into `penBusyUntil` and `lastPenT`, which are later compared against `e.t` (`e.timeStamp`). If `performance.now()` is ahead of `e.timeStamp` by `Δ`, every touch is locked out for `Δ + 300 ms`, also surviving tool and app switches.
+- **`router.ts:1210` (`scheduleGestureTimer`):** computes `Math.max(0, at - host.now())` mixing `e.timeStamp`-derived `at` with `performance.now()`.
+
+**Smallest safe fix (awaiting coordinator OK, stays inside `src/engine/palm/shield.ts` and `src/engine/input/router.ts`):**
+1. Clamp `scheduleGroup` delay to `[0, cfg.grazingMs]` (and compute from `g.deadline - lastEventT` or `deps.now()` clamped to `cfg.grazingMs`), so clock skew can never hold a touch past `grazingMs`.
+2. In `endAll()` / `shield.reset()`, do not stamp `performance.now()` into `penBusyUntil` / `lastPenT` when comparing against `e.timeStamp` (use the pen contact's `lastT` or clear `penBusyUntil` on `blur`/`hidden` so app-switch cannot lock out touches).
+
+
