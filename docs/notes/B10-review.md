@@ -189,3 +189,80 @@ Note: `core.bench.ts` exceeded 150 ms under severe shared-server CPU contention 
 - True offline reload on WebKit (Playwright WebKit `setOffline` limitation; H1).
 - `webkit-split` Find bar layout (taken from author's note per review spec; `chromium-landscape` and `webkit-landscape` were run by reviewer).
 - 10,000-page query p95 and Library typing `longtask` under unloaded CPU conditions (server load was 44–56 during reviewer runs).
+
+
+---
+
+## Re-check 1
+
+**VERDICT: PASS** (0 blocker, 0 major, 0 minor, 0 nit).
+
+- **Range reviewed:** `3f81934..f99f15f` on `Kav-1n/b10-search`, consisting of the train 9 merge `50a80a3` (merging `Kav1n/train-9-stage` at `d38dd7e`) and eight first-parent commits (`22ec03b`, `3004e65`, `b3609cd`, `3c85502`, `b00841a`, `538e532`, `56a11f1`, `f99f15f`).
+- **Allowed paths:** `git diff --name-only 50a80a3 f99f15f` touched only 7 allowed files: `THIRD_PARTY_LICENSES.md`, `docs/notes/B10.md`, `e2e/b10-search.spec.ts`, `src/features/recognition/{models.ts,runtime.ts,runtime.test.ts}`, and `vite.config.ts`.
+- **String keys:** **0 new string keys** added in fix round 1 (`git diff 50a80a3 f99f15f -- src/ui/strings/` is empty; B10's total remains 29 keys, no TS2590 risk).
+- **Train 9 composition (`git merge-tree --write-tree --name-only Kav1n/train-9-stage f99f15f`):** **0 conflicts** against `Kav1n/train-9-stage` at `35932da` (clean tree hash `d107b7c0584f18211b242c250ae5b22addf1e999`).
+
+### Step 0 merge resolution (`50a80a3`, `git show --remerge-diff 50a80a3`)
+
+Only the six ordered files appeared in the remerge diff; every file kept both train 9 (`d38dd7e`) and B10 (`3f81934`) lines as ordered.
+
+| File | Resolution | Dropped lines | Verdict |
+|---|---|---|---|
+| `package.json` | Keeps both `"fetch:models"` (B10) and `"gen:licenses"` (train 9) before `"ci"`, plus all other entries from both sides | None | As ordered |
+| `src/app/compose.ts` | Keeps both sides in region order (`composeAudioLazily` B8, `bootSearch` B10, `bootTemplates` B4; region B10 after region B4) | Duplicate `import { registerSlotFill } from './slots'` (already imported with `resetSlots` from train 9) | As ordered |
+| `src/app/services/types.ts` | Keeps `AudioService` (B8), `RecognitionClient` & `SearchClient` (B10), and all regions | None | As ordered |
+| `src/app/services/device/device.test.ts` | Union of `FILLED_OWNER_BLOCKS` (B1b, B3, B3s, B4, B8, B9, B10, B12, B13, B14, B3x), `EXPECTED_OWNER_BLOCKS` (`recognition.model` & `audio.playbackRate`), and expected keys | None | As ordered |
+| `src/features/README.md` | Keeps train 9's updated B8 audio row and B10's search and recognition rows | None | As ordered |
+| `src/app/slots/index.tsx` | Drops B10's temporary `'settings.recognition'` + R9 comment; keeps B13's single declaration in region B13 (`:65`) and preserves region B10 markers | Only the duplicate `'settings.recognition'` declaration | As ordered |
+
+### Issues 1–3 and Fixes 3–4
+
+| Item | Status | Mechanism / Verification | Test name | Failure confirmed on revert/mutant? |
+|---|---|---|---|---|
+| Issue 1 (Major) / Fix 1: SW `nen-models` route (`b3609cd`) | **Fixed** | `vite.config.ts:276` replaces `cacheableResponse: { statuses: [200] }` with `plugins: [{ cacheWillUpdate: () => Promise.resolve(null) }]`. Verified in `node_modules/workbox-strategies/StrategyHandler.js:255,482-491` (`_ensureResponseSafeToCache` invokes `cacheWillUpdate` and skips `cache.put` on `null`) and in generated `dist/sw.js` (`nen-models",plugins:[{cacheWillUpdate:()=>Promise.resolve(null)}]`). E2E has SW in control (`isControlled`), uses `context.route`, checks `Range: bytes=0-`, checks every cache (`cachesHolding`), retries to install, and verifies cache hit with 0 network requests; offline case also passed on Chromium. | `[SRCH-2] the service worker stores no network answer: a 200 page for a part leaves no copy, and a retry installs the model` (`e2e/b10-search.spec.ts:1667`) | **Yes** — reverting `vite.config.ts` to `50a80a3` in `/tmp/nen-b10r/dist-e2e-mut` failed at `:1699` (`cachesHolding` returned `["nen-models"]`, exit 1) |
+| Issue 2 (Minor) / Fix 2: `device.set` failure cleanup (`22ec03b`) | **Fixed** | `src/features/recognition/runtime.ts:440` calls `if (files !== null) await deleteModel(files).catch(() => undefined);` before returning `FAILED`. Separate reviewer Vitest probe confirmed that when both `device.set` and `deleteModel` reject, `download()` still resolves to `{ kind: 'error', reason: 'failed' }` with `recognition.model === null` (so the card offers no Remove). | `deletes the downloaded files when the key cannot be written, so nothing is saved` (`src/features/recognition/runtime.test.ts:612`) | **Yes** — reverting `runtime.ts` to `50a80a3` failed that exact test (21 passed, 1 failed, exit 1) |
+| Issue 3 (Nit): Docs model size (`≈ 76 MB` vs `83 MB`) | **Fixed on main** | Fixed by the coordinator on the main branch (`a9ceae6`, "HWR download is 83 MB"), not in B10. | N/A (docs) | N/A |
+| Fix 3: IAM provenance note (`3004e65`) | **Fixed** | `THIRD_PARTY_LICENSES.md` §5 adds the paragraph under the TrOCR table covering Microsoft fine-tuning on IAM (non-commercial research terms, verified at `https://fki.tic.heia-fr.ch/databases/iam-handwriting-database`), MIT weights (`https://huggingface.co/microsoft/trocr-small-handwritten`, `https://huggingface.co/Xenova/trocr-small-handwritten`), legal reach marked **(unverified)**, no IAM data shipped, and owner decision before public release using Q1's PP-OCRv5 comparison (ADR-0005 §6). | N/A (docs; Prettier pass) | N/A |
+| Fix 4: Settings-card E2E (`3c85502`) | **Fixed** | Drives the real UI from Library gear → Settings → Handwriting search (`#/settings/recognition`), clicks by role/name, checks progress text & `progressbar`, asserts focus with `toHaveFocus()` on Cancel / Download / Remove / Dialog Cancel / Escape (dialog closes, Settings stays open), checks `nen-models` & `recognition.model` after Remove, passes axe in both themes, and sits under `test.skip(!HAS_MODELS, FETCH_HINT)`. No `test.fixme` needed. | `[SRCH-2] [SET-2] the Settings card downloads with progress, Cancel stores nothing, and Remove asks first` (`e2e/b10-search.spec.ts:1726`) | **Yes** — mutating `RecognitionCard.tsx` (`client.cancel()` no-op) in `/tmp/nen-b10r/dist-e2e-mut` failed at `:1783` (`data-state` stayed `"downloading"`, exit 1) |
+
+### Assessment of B13-related Find-bar test fixes (`b00841a`, `538e532`)
+
+- **Tips off (`b00841a`):** Right test-only fix. `⌘F` triggers B13's one-time shortcuts tip toast, which hits the already-known U1/Q2 `region` axe issue (toast host outside landmark); disabling `tips.enabled` matches `gestures-keyboard [GEST-4]` on train 9.
+- **Reduce Transparency via `appearance.reduceTransparency` (`538e532`):** Right test-only fix, **not a B13 product finding**. `bindThemeToDocument` re-applies root attributes from `themeStore` on `prefers-color-scheme` changes; in production, Settings → General writes `appearance.reduceTransparency`, which persists into `themeStore` and survives system theme switches (now asserted across dark and light toggles). The old test helper mutated `document.documentElement` directly behind `themeStore`'s back.
+
+### Checks Run on `f99f15f`
+
+| Command | Exit | Result |
+|---|---:|---|
+| `npm run fetch:models -- --check` | 0 | `fetch:models: manifest.ts matches the lock` |
+| `timeout 900 nice -n 10 npm run typecheck` | 0 | `All 4 TypeScript projects passed.` |
+| `timeout 900 nice -n 10 npm run lint` | 0 | `eslint . --max-warnings 0` (0 errors, 0 warnings) |
+| `timeout 900 nice -n 10 /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -b d38dd7e -V` | 0 | `120 changed files since d38dd7e, 107 of them code`: Prettier, ESLint, all 4 `tsc` projects PASS |
+| `timeout 1800 nice -n 10 npx vitest run --maxWorkers=2 src/features/search src/features/recognition src/app/services/device src/app/slots src/app/settings src/ui/strings scripts/fetch-models.test.ts scripts/catalogue-guards.test.ts` | 0 | `Test Files 47 passed (47)`, `Tests 472 passed (472)` (143.68s) |
+| `timeout 900 nice -n 10 npm run build && npm run check:dist && npm run check:bundle` | 0 | Initial JS **`190.4 KB`** gz (`+0.9 KB` vs train 9's `189.5 KB`, cap `<= 200.0 KB` / `+1 KB` B10 cap); Editor **`195.7 KB`** gz (`+12.0 KB` vs train 9's `183.7 KB`, cap `<= 250.0 KB`); Precache **`6.37 MB`** raw (341 files, cap `<= 12.00 MB`) — all PASS |
+| `timeout 900 nice -n 10 npm run build:e2e` | 0 | Clean E2E build succeeded (4.75s) |
+| `SHOTS=1 NEN_TASK=b10-recheck1 timeout 1800 nice -n 10 npx playwright test e2e/b10-search.spec.ts --project chromium-landscape` | 0 | **11 passed, 0 skipped** (2.5m; includes Fix 1 and Fix 4 cases) |
+| `timeout 2400 nice -n 10 npx playwright test e2e/b10-search.spec.ts --project webkit-landscape` | 0 | **5 passed, 6 skipped** (3.8m; all 5 WebKit model cases ran and passed; 6 skipped are 3 `@layout` + 3 Chromium-only cases) |
+| `timeout 900 nice -n 10 npx playwright test e2e/b13/settings.spec.ts --project chromium-landscape` | 0 | **7 passed** (1.2m) |
+| `timeout 900 nice -n 10 npx playwright test e2e/b3s-selection.spec.ts --project chromium-landscape` | 0 | **6 passed** (43.6s) |
+| `timeout 900 nice -n 10 npx playwright test e2e/b3s-selection-fix.spec.ts --project chromium-landscape` | 0 | **21 passed** (1.9m) |
+
+### Screenshots Inspected (`.shots/b10-recheck1/`)
+
+Visually inspected all five Settings-card screenshots rendered inside B13's Settings modal (`chromium-landscape`):
+- `chromium-landscape-settings-card-downloading.png` & `chromium-landscape-settings-card-downloading-dark.png`: Card fits cleanly inside Settings → Handwriting search in both themes; shield-check icon, privacy note ("83 MB download · Runs on this iPad…"), progress text, progressbar, and Cancel pill button (>= 44 pt target) have clean spacing and WCAG AA contrast.
+- `chromium-landscape-settings-card-installed.png`: Circle-check icon, green-tinted `Installed · 83 MB on this iPad` badge, and red-outlined `Remove handwriting model` danger pill align cleanly with no clipping or overflow.
+- `chromium-landscape-settings-card-remove-dialog.png` & `chromium-landscape-settings-card-remove-dialog-dark.png`: Alert dialog centres cleanly over the dimmed Settings modal in both light and dark themes; Cancel and destructive `Remove handwriting model` buttons are crisp and high-contrast.
+
+### New Findings
+
+None.
+
+### Known issues
+
+- **Train 9 CI model fetch (owner: coordinator):** Run `npm run fetch:models` before train 9's `npm run ci`, or the model E2E cases in `e2e/b10-search.spec.ts` will skip under R6.
+- **B5 `plainTextOf` (owner: B5):** Export `plainTextOf` to replace the structural `textFragment` walk in `src/features/search/sources.ts`.
+- **B1b `PagesApi.setInkLabel` (owner: B1b):** Wire handwriting ink labels once the engine setter lands (R11).
+- **B4 result thumbnails (owner: B4):** Replace ruled-paper page-number tiles in Library search results with page previews.
+- **IAM provenance decision (owner: owner / coordinator):** Confirm whether IAM Handwriting Database terms reach MIT-published TrOCR weights before any public release, using Q1's PP-OCRv5 comparison (ADR-0005 §6).
+- **Q1 iPad search & HWR bench (owner: Q1):** Measure 10,000-page query p95 (especially 1-char prefixes) and real-iPad per-line TrOCR time, Safari memory, `nen-models` eviction, VoiceOver, and WebKit true offline reload (H1).
