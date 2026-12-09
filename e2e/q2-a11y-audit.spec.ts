@@ -483,25 +483,36 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     if (testInfo.project.name.startsWith('chromium')) {
       await page.emulateMedia({ forcedColors: 'active' });
       await settleTransitions(page);
-      const penBg = await page
-        .getByRole('button', { name: 'Pen', exact: true })
-        .first()
-        .evaluate(
-          (el) =>
-            (
-              globalThis as unknown as { getComputedStyle(n: unknown): { backgroundColor: string } }
-            ).getComputedStyle(el).backgroundColor,
-        );
-      const hlBg = await page
-        .getByRole('button', { name: 'Highlighter', exact: true })
-        .first()
-        .evaluate(
-          (el) =>
-            (
-              globalThis as unknown as { getComputedStyle(n: unknown): { backgroundColor: string } }
-            ).getComputedStyle(el).backgroundColor,
-        );
-      expect(penBg).not.toBe(hlBg);
+      const readForced = (locator: ReturnType<Page['locator']>) =>
+        locator.evaluate((el) => {
+          const cs = (
+            globalThis as unknown as {
+              getComputedStyle(n: unknown): { backgroundColor: string; color: string };
+            }
+          ).getComputedStyle(el);
+          return { bg: cs.backgroundColor, color: cs.color };
+        });
+      const penStyle = await readForced(
+        page.getByRole('button', { name: 'Pen', exact: true }).first(),
+      );
+      const hlStyle = await readForced(
+        page.getByRole('button', { name: 'Highlighter', exact: true }).first(),
+      );
+      const canvasBg = await page.evaluate(
+        () =>
+          (
+            globalThis as unknown as {
+              document: { body: unknown };
+              getComputedStyle(n: unknown): { backgroundColor: string };
+            }
+          ).getComputedStyle(
+            (globalThis as unknown as { document: { body: unknown } }).document.body,
+          ).backgroundColor,
+      );
+      expect(penStyle.bg).not.toBe(hlStyle.bg);
+      expect(penStyle.bg).not.toBe(canvasBg);
+      expect(penStyle.bg).not.toBe('rgba(0, 0, 0, 0)');
+      expect(penStyle.color).not.toBe(hlStyle.color);
       await page.emulateMedia({ forcedColors: 'none' });
       await settleTransitions(page);
     }
