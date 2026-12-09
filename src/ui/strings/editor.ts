@@ -700,4 +700,10 @@ export const editorStrings = {
   // src: docs/task-specs/B3x.md §16
   'selection.filterStudyTape': 'Study Tape',
   // endregion B3x
+  // region B3e
+  // src: docs/task-specs/B3e.md §10
+  'editor.elements': 'Elements',
+  // src: docs/task-specs/B3e.md §10
+  'selection.addToElements': 'Add to Elements',
+  // endregion B3e
 } as const;

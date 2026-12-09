@@ -1,14 +1,23 @@
-import { formatString, registerStrings, type ExtractPlaceholders } from '@/ui/strings';
+import { showToast } from '@/app/status'; // B3e (E6)
+import type { ToastTone } from '@/ui/overlays'; // B3e (E6)
+import {
+  formatString,
+  registerStrings,
+  type ExtractPlaceholders,
+  type StringKey, // B3e (E6)
+} from '@/ui/strings';
 
 /**
  * B11v's strings that only lazy chunks render (P1 string rules; B11w-fix ruling 1): the version history sheet, the
  * backup card and sheet, and the popover footer's Export backup. They live here, not in `en.ts`, so the library's
- * initial chunk does not carry them; `en.ts`'s B11v region keeps only the toasts (U1's `showToast` takes a typed
- * `StringKey`).
+ * initial chunk does not carry them; `en.ts`'s B11v region keeps the B11v toasts.
+ *
+ * B3e (E6): backup import summaries that include element counts also live here and are shown via `showVersionsToast`
+ * so `en.ts` and the `StringKey` union stay lean.
  *
  * Importing this module registers them with `registerStrings()`, and the only way to read them is `versionsText()`
- * from this same module, so nothing can render one before it is registered. They are not `StringKey`s, so `t()`
- * cannot name them; `strings.test.ts` keeps the keys out of `en.ts` and `editor.ts`.
+ * (or `showVersionsToast()` for lazy toasts) from this same module, so nothing can render one before it is registered.
+ * They are not `StringKey`s, so `t()` cannot name them; `strings.test.ts` keeps the keys out of `en.ts` and `editor.ts`.
  */
 export const versionsStrings = {
   // src: docs/task-specs/B11v.md V10 (docs/design/screens/08-sync-storage.md §3)
@@ -51,6 +60,40 @@ export const versionsStrings = {
   'settings.backupImporting': 'Importing…',
   // src: B11v fix round 1 (review issue 4: the live region hears an export cancel, which shows no toast)
   'settings.backupExportCancelled': 'Export cancelled. Nothing was saved.',
+  // B3e (E6)
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedOneWithOneElement': 'Imported 1 notebook and 1 element.',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedOneWithManyElements': 'Imported 1 notebook and {elements} elements.',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedManyWithOneElement': 'Imported {notebooks} notebooks and 1 element.',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedManyWithManyElements':
+    'Imported {notebooks} notebooks and {elements} elements.',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
+  'settings.backupImportedOneWithOneElementSkipped':
+    'Imported 1 notebook and 1 element ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
+  'settings.backupImportedOneWithManyElementsSkipped':
+    'Imported 1 notebook and {elements} elements ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
+  'settings.backupImportedManyWithOneElementSkipped':
+    'Imported {notebooks} notebooks and 1 element ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2, RC3-5 (E6 item 8)
+  'settings.backupImportedManyWithManyElementsSkipped':
+    'Imported {notebooks} notebooks and {elements} elements ({skipped}\u00A0skipped).',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedOneWithOneElementSkippedOnly': 'Imported 1 notebook. 1 element skipped.',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedOneWithManyElementsSkippedOnly':
+    'Imported 1 notebook. {skipped} elements skipped.',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedManyWithOneElementSkippedOnly':
+    'Imported {notebooks} notebooks. 1 element skipped.',
+  // src: docs/notes/B3e-review.md R3, RC2-2 (E6 item 8)
+  'settings.backupImportedManyWithManyElementsSkippedOnly':
+    'Imported {notebooks} notebooks. {skipped} elements skipped.',
+  // end B3e (E6)
 } as const;
 
 registerStrings(versionsStrings);
@@ -89,3 +132,39 @@ export function versionsText(
 ): string {
   return format(key, params);
 }
+
+// B3e (E6): typed toast helper for lazy versionsStrings keys (keeps en.ts and StringKey lean).
+const rawShowToast = showToast as (options: {
+  readonly key: StringKey;
+  readonly params?: Readonly<Record<string, string | number>>;
+  readonly tone?: ToastTone;
+  readonly action?: { readonly key: StringKey; readonly run: () => void };
+}) => () => void;
+
+export function showVersionsToast(options: {
+  readonly key: KeysWithoutParams;
+  readonly tone?: ToastTone;
+  readonly action?: { readonly key: 'sync.openRestored'; readonly run: () => void };
+}): () => void;
+export function showVersionsToast<K extends KeysWithParams>(options: {
+  readonly key: K;
+  readonly params: Readonly<Record<Placeholders<K>, string | number>>;
+  readonly tone?: ToastTone;
+  readonly action?: { readonly key: 'sync.openRestored'; readonly run: () => void };
+}): () => void;
+export function showVersionsToast(options: {
+  readonly key: VersionsStringKey;
+  readonly params?: Readonly<Record<string, string | number>>;
+  readonly tone?: ToastTone;
+  readonly action?: { readonly key: 'sync.openRestored'; readonly run: () => void };
+}): () => void {
+  return rawShowToast({
+    key: options.key as string as StringKey,
+    ...(options.params !== undefined ? { params: options.params } : {}),
+    ...(options.tone !== undefined ? { tone: options.tone } : {}),
+    ...(options.action !== undefined
+      ? { action: { key: options.action.key, run: options.action.run } }
+      : {}),
+  });
+}
+// end B3e (E6)

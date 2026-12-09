@@ -40,6 +40,9 @@ export const CANVAS_MENU_ROWS: readonly Row[] = [
   { id: 'edit.paste', labelKey: 'selection.paste', icon: 'clipboard-paste' },
   { id: 'text.insertAt', labelKey: 'editor.insertTextBox', icon: 'type' },
   { id: 'image.insert', labelKey: 'editor.insertImage', icon: 'image-plus' },
+  // region B3e
+  { id: 'elements.open', labelKey: 'editor.elements', icon: 'sticker' },
+  // endregion B3e
   { id: 'page.insertAfter', labelKey: 'editor.addPage', icon: 'file-plus' },
   { id: 'page.paperTemplate', labelKey: 'editor.paperTemplate', icon: 'layout-grid' },
 ];

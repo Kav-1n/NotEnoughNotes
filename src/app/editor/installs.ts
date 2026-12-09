@@ -42,6 +42,7 @@ import { LassoOptionsPanel } from './selection/LassoOptionsPanel';
 import { SelectionOverlay } from './selection/SelectionOverlay';
 import { TextFormatBarFill, TextLinkChipFill, TextToolOptionsFill } from './text/fills';
 import { TapeOptionsPanel, ZoomBoxPane } from './inkExtras'; // B3x
+import { createElementsExtension, ElementsOverlayFill } from './elements'; // B3e
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 
@@ -164,6 +165,18 @@ export function installEditor(services: AppServices): () => void {
     }),
   );
   // endregion B3x
+  // region B3e
+  cleanups.push(
+    services.extensions.register('b3e.elements', (ctx) =>
+      createElementsExtension(ctx, { library: services.library.accessor }),
+    ),
+    registerSlotFill('editor.overlay', {
+      id: 'b3e.elementsOverlay',
+      order: 28,
+      Component: ElementsOverlayFill,
+    }),
+  );
+  // endregion B3e
   // region B6
   const requestSyncBlob = createLateRequestBlob(() => services.sync);
   cleanups.push(

@@ -16,7 +16,7 @@ import {
   versionsRuntime,
   type BackupJob,
 } from './state';
-import { versionsText } from './strings';
+import { showVersionsToast, versionsText } from './strings'; // B3e (E6): showVersionsToast
 
 /**
  * The one library backup job at a time (B11v Deliverable 3): export to a `.nenbackup` file, or import a `.nenbackup`
@@ -171,8 +171,112 @@ export interface RunImportOptions {
   readonly folderId?: string | null;
 }
 
-function announceImported(notebookIds: readonly string[]): void {
+function announceImported(
+  notebookIds: readonly string[],
+  elements = 0, // B3e (E6)
+  elementsSkipped = 0, // B3e (E6)
+): void {
   const [only] = notebookIds;
+  const openAction =
+    notebookIds.length === 1 && only !== undefined
+      ? {
+          key: 'sync.openRestored' as const,
+          run: () => {
+            openNotebook(only);
+          },
+        }
+      : undefined;
+
+  // B3e (E6): mention element counts as whole sentences (one/many forms) when either count is above 0.
+  if (elements > 0 || elementsSkipped > 0) {
+    const oneNb = notebookIds.length === 1 && only !== undefined;
+    const notebooks = notebookIds.length;
+    const common = {
+      tone: 'success' as const,
+      ...(openAction !== undefined ? { action: openAction } : {}),
+    };
+    if (elements > 0 && elementsSkipped > 0) {
+      if (oneNb) {
+        if (elements === 1) {
+          showVersionsToast({
+            key: 'settings.backupImportedOneWithOneElementSkipped',
+            params: { skipped: elementsSkipped },
+            ...common,
+          });
+        } else {
+          showVersionsToast({
+            key: 'settings.backupImportedOneWithManyElementsSkipped',
+            params: { elements, skipped: elementsSkipped },
+            ...common,
+          });
+        }
+      } else if (elements === 1) {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithOneElementSkipped',
+          params: { notebooks, skipped: elementsSkipped },
+          ...common,
+        });
+      } else {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithManyElementsSkipped',
+          params: { notebooks, elements, skipped: elementsSkipped },
+          ...common,
+        });
+      }
+    } else if (elements > 0) {
+      if (oneNb) {
+        if (elements === 1) {
+          showVersionsToast({ key: 'settings.backupImportedOneWithOneElement', ...common });
+        } else {
+          showVersionsToast({
+            key: 'settings.backupImportedOneWithManyElements',
+            params: { elements },
+            ...common,
+          });
+        }
+      } else if (elements === 1) {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithOneElement',
+          params: { notebooks },
+          ...common,
+        });
+      } else {
+        showVersionsToast({
+          key: 'settings.backupImportedManyWithManyElements',
+          params: { notebooks, elements },
+          ...common,
+        });
+      }
+    } else if (oneNb) {
+      if (elementsSkipped === 1) {
+        showVersionsToast({
+          key: 'settings.backupImportedOneWithOneElementSkippedOnly',
+          ...common,
+        });
+      } else {
+        showVersionsToast({
+          key: 'settings.backupImportedOneWithManyElementsSkippedOnly',
+          params: { skipped: elementsSkipped },
+          ...common,
+        });
+      }
+    } else if (elementsSkipped === 1) {
+      showVersionsToast({
+        key: 'settings.backupImportedManyWithOneElementSkippedOnly',
+        params: { notebooks },
+        ...common,
+      });
+    } else {
+      showVersionsToast({
+        key: 'settings.backupImportedManyWithManyElementsSkippedOnly',
+        params: { notebooks, skipped: elementsSkipped },
+        ...common,
+      });
+    }
+    return;
+  }
+  // end B3e (E6)
+
   if (notebookIds.length === 1 && only !== undefined) {
     showToast({
       key: 'settings.backupImportedOne',
@@ -241,7 +345,7 @@ export async function runImport(
       },
     );
     if (!result.cancelled) {
-      announceImported(result.notebookIds);
+      announceImported(result.notebookIds, result.elements, result.elementsSkipped); // B3e (E6)
     } else if (result.imported === 0) {
       showToast({ key: 'settings.backupImportCancelled' });
     } else {

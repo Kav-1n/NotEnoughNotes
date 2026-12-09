@@ -64,6 +64,9 @@ const EXTRA_MORE = [
   ['tape.revealAll', 'page', 'eye'],
   ['tape.hideAll', 'page', 'eye-off'],
   // endregion B3x
+  // region B3e
+  ['elements.open', 'tools', 'sticker'],
+  // endregion B3e
   // region B6
   // endregion B6
   // region B7
