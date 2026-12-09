@@ -573,12 +573,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       for (const g of groups) {
         for (const id of g.ids) {
           const k = touches.get(id);
-          if (
-            k !== undefined &&
-            k.state === 'held' &&
-            k.startT >= sinceT &&
-            k.startT - sinceT <= windowMs
-          ) {
+          if (k?.state === 'held' && k.startT >= sinceT && k.startT - sinceT <= windowMs) {
             latest = latest === null ? g.deadline : Math.max(latest, g.deadline);
           }
         }

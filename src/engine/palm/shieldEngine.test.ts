@@ -620,15 +620,15 @@ describe('HF4c: size reject within multiFingerArrivalMs cancels sequence (Rank 3
   it('3-finger tap with one 93.8 pt finger does not invert into undo2 in any landing order', async () => {
     for (const wideIdx of [0, 1, 2]) {
       const r = await rig({ oneFingerMode: 'scroll' });
-      const widths = [62.5, 62.5, 62.5];
+      const widths: [number, number, number] = [62.5, 62.5, 62.5];
       widths[wideIdx] = 93.8;
-      r.touch('down', 1, 0, widths[0]!, { x: 220, y: 400 });
-      r.touch('down', 2, 6, widths[1]!, { x: 300, y: 400 });
-      r.touch('down', 3, 12, widths[2]!, { x: 380, y: 400 });
+      r.touch('down', 1, 0, widths[0], { x: 220, y: 400 });
+      r.touch('down', 2, 6, widths[1], { x: 300, y: 400 });
+      r.touch('down', 3, 12, widths[2], { x: 380, y: 400 });
       r.at(45);
-      r.touch('up', 1, 45, widths[0]!, { x: 220, y: 400 });
-      r.touch('up', 2, 47, widths[1]!, { x: 300, y: 400 });
-      r.touch('up', 3, 49, widths[2]!, { x: 380, y: 400 });
+      r.touch('up', 1, 45, widths[0], { x: 220, y: 400 });
+      r.touch('up', 2, 47, widths[1], { x: 300, y: 400 });
+      r.touch('up', 3, 49, widths[2], { x: 380, y: 400 });
       r.at(250);
       expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
       expect(r.events.some((e) => e.kind === 'redo3')).toBe(false);

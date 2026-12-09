@@ -50,7 +50,8 @@ function canvas(page: Page): Locator {
 
 async function view(page: Page): Promise<ViewportSnapshot> {
   return page.evaluate(
-    () => (globalThis as unknown as SpyWindow).__nen.editor.snapshot('viewport') as ViewportSnapshot,
+    () =>
+      (globalThis as unknown as SpyWindow).__nen.editor.snapshot('viewport') as ViewportSnapshot,
   );
 }
 
@@ -97,7 +98,8 @@ test('[GEST-1] HF4c rank 2: stale pen whose pointerup was lost commits ink and u
 }) => {
   await openEditor(page, 3);
   const vp = canvas(page);
-  const box = (await vp.boundingBox())!;
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no viewport box');
   const cx = Math.round(box.width / 2);
   const cy = Math.round(box.height / 2);
   const z0 = (await view(page)).zoom;
@@ -106,14 +108,86 @@ test('[GEST-1] HF4c rank 2: stale pen whose pointerup was lost commits ink and u
     { type: 'down', pointerType: 'pen', pointerId: 401, x: cx - 60, y: cy, t: 0 },
     { type: 'move', pointerType: 'pen', pointerId: 401, x: cx + 60, y: cy, t: 30 },
     // Lost pointerup: 2500 ms later a 2-finger pinch arrives.
-    { type: 'down', pointerType: 'touch', pointerId: 402, x: cx - 70, y: cy, t: 2500, width: 62.5, height: 62.5 },
-    { type: 'down', pointerType: 'touch', pointerId: 403, x: cx + 70, y: cy, t: 2502, width: 62.5, height: 62.5 },
-    { type: 'move', pointerType: 'touch', pointerId: 402, x: cx - 120, y: cy, t: 2520, width: 72.9, height: 72.9 },
-    { type: 'move', pointerType: 'touch', pointerId: 403, x: cx + 120, y: cy, t: 2521, width: 72.9, height: 72.9 },
-    { type: 'move', pointerType: 'touch', pointerId: 402, x: cx - 170, y: cy, t: 2540, width: 72.9, height: 72.9 },
-    { type: 'move', pointerType: 'touch', pointerId: 403, x: cx + 170, y: cy, t: 2541, width: 72.9, height: 72.9 },
-    { type: 'up', pointerType: 'touch', pointerId: 402, x: cx - 170, y: cy, t: 2660, width: 72.9, height: 72.9 },
-    { type: 'up', pointerType: 'touch', pointerId: 403, x: cx + 170, y: cy, t: 2661, width: 72.9, height: 72.9 },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 402,
+      x: cx - 70,
+      y: cy,
+      t: 2500,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 403,
+      x: cx + 70,
+      y: cy,
+      t: 2502,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 402,
+      x: cx - 120,
+      y: cy,
+      t: 2520,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 403,
+      x: cx + 120,
+      y: cy,
+      t: 2521,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 402,
+      x: cx - 170,
+      y: cy,
+      t: 2540,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 403,
+      x: cx + 170,
+      y: cy,
+      t: 2541,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 402,
+      x: cx - 170,
+      y: cy,
+      t: 2660,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 403,
+      x: cx + 170,
+      y: cy,
+      t: 2661,
+      width: 72.9,
+      height: 72.9,
+    },
   ]);
 
   await expect.poll(() => strokeCount(page)).toBe(1);
@@ -125,7 +199,8 @@ test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do n
 }) => {
   await openEditor(page, 3);
   const vp = canvas(page);
-  const box = (await vp.boundingBox())!;
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no viewport box');
   const cx = Math.round(box.width / 2);
   const cy = Math.round(box.height / 2);
 
@@ -142,24 +217,132 @@ test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do n
   // Rank 3: pinch with a 93.8 pt thumb must NOT become a 1-finger scroll.
   const top0 = (await view(page)).topPt;
   await pointerSequence(vp, [
-    { type: 'down', pointerType: 'touch', pointerId: 520, x: cx - 60, y: cy + 80, t: 0, width: 62.5, height: 62.5 },
-    { type: 'down', pointerType: 'touch', pointerId: 521, x: cx + 60, y: cy + 80, t: 4, width: 93.8, height: 93.8 },
-    { type: 'move', pointerType: 'touch', pointerId: 520, x: cx - 60, y: cy - 80, t: 60, width: 62.5, height: 62.5 },
-    { type: 'move', pointerType: 'touch', pointerId: 521, x: cx + 60, y: cy - 80, t: 62, width: 93.8, height: 93.8 },
-    { type: 'up', pointerType: 'touch', pointerId: 520, x: cx - 60, y: cy - 80, t: 180, width: 62.5, height: 62.5 },
-    { type: 'up', pointerType: 'touch', pointerId: 521, x: cx + 60, y: cy - 80, t: 182, width: 93.8, height: 93.8 },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 520,
+      x: cx - 60,
+      y: cy + 80,
+      t: 0,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 521,
+      x: cx + 60,
+      y: cy + 80,
+      t: 4,
+      width: 93.8,
+      height: 93.8,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 520,
+      x: cx - 60,
+      y: cy - 80,
+      t: 60,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 521,
+      x: cx + 60,
+      y: cy - 80,
+      t: 62,
+      width: 93.8,
+      height: 93.8,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 520,
+      x: cx - 60,
+      y: cy - 80,
+      t: 180,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 521,
+      x: cx + 60,
+      y: cy - 80,
+      t: 182,
+      width: 93.8,
+      height: 93.8,
+    },
   ]);
   await page.waitForTimeout(220);
   expect((await view(page)).topPt).toBeCloseTo(top0, 1);
 
   // Rank 5: held pointercancel on 1 finger of a 3-finger tap must NOT invert into undo2.
   await pointerSequence(vp, [
-    { type: 'down', pointerType: 'touch', pointerId: 540, x: cx - 60, y: cy, t: 0, width: 62.5, height: 62.5 },
-    { type: 'down', pointerType: 'touch', pointerId: 541, x: cx, y: cy, t: 4, width: 62.5, height: 62.5 },
-    { type: 'down', pointerType: 'touch', pointerId: 542, x: cx + 60, y: cy, t: 8, width: 62.5, height: 62.5 },
-    { type: 'cancel', pointerType: 'touch', pointerId: 542, x: cx + 60, y: cy, t: 20, width: 62.5, height: 62.5 },
-    { type: 'up', pointerType: 'touch', pointerId: 540, x: cx - 60, y: cy, t: 40, width: 62.5, height: 62.5 },
-    { type: 'up', pointerType: 'touch', pointerId: 541, x: cx, y: cy, t: 42, width: 62.5, height: 62.5 },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 540,
+      x: cx - 60,
+      y: cy,
+      t: 0,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 541,
+      x: cx,
+      y: cy,
+      t: 4,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 542,
+      x: cx + 60,
+      y: cy,
+      t: 8,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'cancel',
+      pointerType: 'touch',
+      pointerId: 542,
+      x: cx + 60,
+      y: cy,
+      t: 20,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 540,
+      x: cx - 60,
+      y: cy,
+      t: 40,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 541,
+      x: cx,
+      y: cy,
+      t: 42,
+      width: 62.5,
+      height: 62.5,
+    },
   ]);
   await page.waitForTimeout(200);
   expect(await strokeCount(page)).toBe(1);
@@ -168,16 +351,106 @@ test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do n
   // Rank 3 guard: a 104.2 pt palm resting > 75 ms BEFORE a pinch never cancels the pinch.
   const z0 = (await view(page)).zoom;
   await pointerSequence(vp, [
-    { type: 'down', pointerType: 'touch', pointerId: 560, x: cx + 180, y: cy + 100, t: 0, width: 104.2, height: 104.2 },
-    { type: 'down', pointerType: 'touch', pointerId: 561, x: cx - 70, y: cy, t: 100, width: 62.5, height: 62.5 },
-    { type: 'down', pointerType: 'touch', pointerId: 562, x: cx + 70, y: cy, t: 102, width: 62.5, height: 62.5 },
-    { type: 'move', pointerType: 'touch', pointerId: 561, x: cx - 120, y: cy, t: 130, width: 72.9, height: 72.9 },
-    { type: 'move', pointerType: 'touch', pointerId: 562, x: cx + 120, y: cy, t: 131, width: 72.9, height: 72.9 },
-    { type: 'move', pointerType: 'touch', pointerId: 561, x: cx - 170, y: cy, t: 160, width: 72.9, height: 72.9 },
-    { type: 'move', pointerType: 'touch', pointerId: 562, x: cx + 170, y: cy, t: 161, width: 72.9, height: 72.9 },
-    { type: 'up', pointerType: 'touch', pointerId: 561, x: cx - 170, y: cy, t: 280, width: 72.9, height: 72.9 },
-    { type: 'up', pointerType: 'touch', pointerId: 562, x: cx + 170, y: cy, t: 281, width: 72.9, height: 72.9 },
-    { type: 'up', pointerType: 'touch', pointerId: 560, x: cx + 180, y: cy + 100, t: 320, width: 104.2, height: 104.2 },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 560,
+      x: cx + 180,
+      y: cy + 100,
+      t: 0,
+      width: 104.2,
+      height: 104.2,
+    },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 561,
+      x: cx - 70,
+      y: cy,
+      t: 100,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 562,
+      x: cx + 70,
+      y: cy,
+      t: 102,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 561,
+      x: cx - 120,
+      y: cy,
+      t: 130,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 562,
+      x: cx + 120,
+      y: cy,
+      t: 131,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 561,
+      x: cx - 170,
+      y: cy,
+      t: 160,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 562,
+      x: cx + 170,
+      y: cy,
+      t: 161,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 561,
+      x: cx - 170,
+      y: cy,
+      t: 280,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 562,
+      x: cx + 170,
+      y: cy,
+      t: 281,
+      width: 72.9,
+      height: 72.9,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 560,
+      x: cx + 180,
+      y: cy + 100,
+      t: 320,
+      width: 104.2,
+      height: 104.2,
+    },
   ]);
   await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
 });
@@ -187,19 +460,27 @@ test('[GEST-1][TXT-1] HF4c rank 4: 2-finger pinch on a focused text box zooms wi
 }) => {
   await openEditor(page, 2);
   const vp = canvas(page);
-  const box = (await vp.boundingBox())!;
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no viewport box');
   const cx = Math.round(box.width / 2);
   const cy = Math.round(box.height / 2);
 
   await selectTextTool(page);
   const editable = await insertBoxAt(page, cx, cy);
-  await editable.type('Pinch over focused text');
-  const edBox = (await editable.boundingBox())!;
+  await editable.pressSequentially('Pinch over focused text');
+  const edBox = await editable.boundingBox();
+  if (!edBox) throw new Error('no editable box');
 
   // Record DOM selection (caret offset & collapsed state) before the pinch.
   const readSelection = () =>
     page.evaluate(() => {
-      const sel = globalThis.getSelection();
+      interface DomSelection {
+        readonly isCollapsed: boolean;
+        readonly anchorOffset: number;
+        readonly focusOffset: number;
+        toString(): string;
+      }
+      const sel = (globalThis as unknown as { getSelection(): DomSelection | null }).getSelection();
       return {
         isCollapsed: sel?.isCollapsed ?? null,
         anchorOffset: sel?.anchorOffset ?? null,
@@ -213,9 +494,36 @@ test('[GEST-1][TXT-1] HF4c rank 4: 2-finger pinch on a focused text box zooms wi
   const z0 = (await view(page)).zoom;
   const top0 = (await view(page)).topPt;
   await pointerSequence(editable, [
-    { type: 'down', pointerType: 'touch', pointerId: 601, x: edBox.width / 2, y: edBox.height / 2, t: 0, width: 62.5, height: 62.5 },
-    { type: 'move', pointerType: 'touch', pointerId: 601, x: edBox.width / 2 + 24, y: edBox.height / 2, t: 20, width: 62.5, height: 62.5 },
-    { type: 'up', pointerType: 'touch', pointerId: 601, x: edBox.width / 2 + 24, y: edBox.height / 2, t: 50, width: 62.5, height: 62.5 },
+    {
+      type: 'down',
+      pointerType: 'touch',
+      pointerId: 601,
+      x: edBox.width / 2,
+      y: edBox.height / 2,
+      t: 0,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'move',
+      pointerType: 'touch',
+      pointerId: 601,
+      x: edBox.width / 2 + 24,
+      y: edBox.height / 2,
+      t: 20,
+      width: 62.5,
+      height: 62.5,
+    },
+    {
+      type: 'up',
+      pointerType: 'touch',
+      pointerId: 601,
+      x: edBox.width / 2 + 24,
+      y: edBox.height / 2,
+      t: 50,
+      width: 62.5,
+      height: 62.5,
+    },
   ]);
   await page.waitForTimeout(180);
   expect((await view(page)).topPt).toBeCloseTo(top0, 1);
@@ -243,7 +551,8 @@ test('[GEST-1] HF4c rank 6: staggered 2-finger tap (60 ms stagger) fires undo2 i
 }) => {
   await openEditor(page, 2);
   const vp = canvas(page);
-  const box = (await vp.boundingBox())!;
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no viewport box');
   const cx = Math.round(box.width / 2);
   const cy = Math.round(box.height / 2);
 
