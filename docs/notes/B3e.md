@@ -256,3 +256,69 @@ All 8 screenshots were visually inspected:
   - `e2e/b3e-elements.spec.ts` (`chromium-landscape`, `SHOTS=1 NEN_TASK=b3e-fix2`): **PASS** (4/4, 54.6s).
   - `e2e/b3e-elements.spec.ts` (`webkit-landscape`, `nice -n 10`): **PASS** (4/4, 2.0m).
   - `e2e/b11v-versions-backup.spec.ts` (`chromium-landscape`): **PASS** (2 passed, 1 skipped `@layout`, 18.2s).
+
+
+## Fix round 3 (from `docs/notes/B3e-review.md` "Re-check 2", base `76dfe0b`)
+
+### Summary of fixes & quoted failures on `76dfe0b`
+
+1. **RC2-1 (major) — 13 undefined design tokens in `ElementsPopover.module.css` and local reduced-transparency override (`ElementsPopover.module.css`, `cssTokens.test.ts`, `e2e/b3e-elements.spec.ts`):**
+   - Replaced all 13 undefined tokens with defined tokens from `src/design/tokens.css`, matching `src/ui/overlays/Overlays.module.css`:
+     - `--surface-elevated` → `--bg-surface-elevated`, `--surface-subtle` → `--bg-surface-subtle`
+     - `--border-hairline` → `--border-subtle`, `--accent-primary` → `--border-accent`
+     - `--radius-pill` → `--radius-full`
+     - `--motion-fast` → `--motion-micro-duration`, `--ease-standard` → `--motion-micro-ease`
+     - `--type-title-sm-{size,weight,leading}` → `--text-headline-{size,weight,lh}` + `--text-headline-ls`
+     - `--type-caption-{size,weight,leading}` → `--text-caption-{size,weight,lh}` + `--text-caption-ls`
+   - Deleted the local `@media (prefers-reduced-transparency: reduce)` block in `ElementsPopover.module.css` so the global swap in `src/design/tokens.css` controls `--glass-bg` and `--glass-backdrop`. *(Note for D4a, not touched per scope: in `src/design/tokens.css:613-624`, `:root` at specificity `(0,1,0)` loses to `@media (prefers-color-scheme: dark) :root:not([data-theme='light'])` at `(0,2,0)` when no `data-theme` attribute is set; removing our broken local override still eliminates the see-through defect so dark mode stays legible at 90% opaque dark glass with 0 axe violations.)*
+   - Unit guard test (scoped to `src/app/editor/elements/**` only): `src/app/editor/elements/cssTokens.test.ts` — `declares every fallback-free var(--x) in src/app/editor/elements/**/*.css in tokens.css` and `does not override prefers-reduced-transparency locally (global tokens.css handles it)`.
+   - Quoted failures on `76dfe0b`:
+     - `AssertionError: expected [ …(13) ] to deeply equal []` (listing all 13 undefined tokens at `cssTokens.test.ts:52` before `@/test/nodeFs` refactor, now `:55`).
+     - `AssertionError: expected '\n\n.popover {\n  inline-size: min(21…' not to match /prefers-reduced-transparency/` (`cssTokens.test.ts:59`, now `:64`).
+   - E2E checks in `e2e/b3e-elements.spec.ts` (`[INK-10] @layout geometry sweep, readable names, 44 pt targets, screenshots, and axe across states & widths`): drew a dense hatched ink block filling the entire thumbnail including the top-trailing corner; asserted `.menuCorner::before` has opaque `backgroundColor` (`bgAlpha === 1`), `solid` border `>= 1px`, pill radius (`>= 100px`), and WCAG 2.2 SC 1.4.11 glyph contrast `>= 3:1` in both light and dark at 1024 pt; emulated `prefers-reduced-transparency: reduce` in Chromium via CDP and verified opaque/non-see-through background + 0 axe violations in both themes.
+2. **RC2-2 (minor) — `.nenbackup` import summary copy (`src/app/sync/versions/strings.ts`, `src/app/sync/versions/backupJobs.ts`, `src/app/sync/versions/backupJobs.test.ts`, `e2e/b3e-elements.spec.ts`):**
+   - Replaced the 3 spliced keys in `src/app/sync/versions/strings.ts` with 12 whole-sentence lazy keys (`// B3e (E6)`) covering singular/plural notebooks, singular/plural imported elements, and neutral singular/plural skipped counts (no `". ·"`, no sentence inside another sentence, zero additions to `en.ts` or `StringKey`). Updated the module header comment and extended `showVersionsToast` to support parameterless keys.
+   - Updated `announceImported` in `src/app/sync/versions/backupJobs.ts` (`// B3e (E6)`) to pick the exact whole-sentence key; left the 0-element path untouched so `e2e/b11v-versions-backup.spec.ts:338` (`"Imported 2 notebooks."`) stays unchanged.
+   - Unit test: `src/app/sync/versions/backupJobs.test.ts` — `formats singular and plural element counts as whole sentences without spliced punctuation (B3e R3, RC2-2)`.
+   - Quoted failure on `76dfe0b`: `AssertionError: expected 'Imported 2 notebooks. · 1 elements im…' to be 'Imported 2 notebooks and 1 element (1…' // Object.is equality` (at `backupJobs.test.ts:351`).
+   - E2E test: `e2e/b3e-elements.spec.ts` — `[INK-10] .nenbackup import summary toast formats singular/plural element counts cleanly (RC2-2)` (exports `.nenbackup` offline from Settings, deletes 1 of 2 elements, imports in Library, asserts `"Imported 1 notebook and 1 element (1 skipped)."`).
+3. **Nits fixed (RC2-3, RC2-4, RC2-5, Re-check 1 N6):**
+   - **RC2-3:** Updated `onDragOver` in `src/app/editor/elements/extension.ts` to check `ctx.pages.pageAt({ x: ev.clientX, y: ev.clientY }) === null`, leaving `dropEffect` at `'none'` and skipping `preventDefault()` outside page bounds.
+     - Unit test: `src/app/editor/elements/elements.test.tsx` — `stamps on capture-phase viewport drop targeting .world (sibling of .overlay) and rejects dragover off-page (R1, RC2-3, RC2-4)`.
+     - Quoted failure on `76dfe0b`: `AssertionError: expected true to be false // Object.is equality` (at `elements.test.tsx:667`, `offPageOver.defaultPrevented` was `true`).
+   - **RC2-4:** Added a bubbling `stopPropagation()` listener on `env.worldEl` in `elements.test.tsx` to pin capture phase (`true`) on `viewportEl`, and updated `e2e/b3e-elements.spec.ts` Test 3 (`[INK-10] drags a card onto the page to stamp at drop point, and cancelled drag stamps nothing (R1)`) to assert the stamped element's screen center lands within `4 px` of `(dropX, dropY)`.
+   - **RC2-5:** Corrected the 4 test titles, stale line number (`:631` → `:658`), and R2 token description in Fix round 2 of `docs/notes/B3e.md`.
+   - **Re-check 1 N6:** Wrapped `import { fcRuns } from '@/test/sync/arbitraries';` in `src/model/accessors.test.ts:6` inside `// region B3e` … `// endregion B3e`.
+
+### Files changed in Fix round 3 (since `76dfe0b`)
+
+- `src/app/editor/elements/ElementsPopover.module.css`
+- `src/app/editor/elements/cssTokens.test.ts` (new)
+- `src/app/editor/elements/extension.ts`
+- `src/app/editor/elements/elements.test.tsx`
+- `src/app/sync/versions/strings.ts`
+- `src/app/sync/versions/backupJobs.ts`
+- `src/app/sync/versions/backupJobs.test.ts`
+- `src/model/accessors.test.ts`
+- `e2e/b3e-elements.spec.ts`
+- `docs/notes/B3e.md`
+
+### Inspected screenshots (`.shots/b3e-fix3/`, compared against `.shots/b3e-recheck2/`)
+
+- `chromium-landscape-1024-popover-{light,dark}.png`: compared against `.shots/b3e-recheck2/probe-chromium-K-dense-{light,dark}-dialog-tokens-mapped.png`. Confirmed matching elevated circular `…` pill chip sitting directly over dense horizontal ink lines, framed cards (`--bg-surface-subtle` + `--border-subtle`), elevated thumbnail wells, crisp header/controls dividers, headline title, and caption card names in both light and dark.
+- `chromium-landscape-320-sheet-{light,dark}.png`: compact bottom Sheet at 320×667 with proper dividers, grabber, headline title, and 44×44 Close button.
+- `chromium-landscape-1024-reduced-transparency-{light,dark}.png`: compared against `.shots/b3e-recheck2/probe-chromium-K-reduced-transparency-{light,dark}.png`. No see-through page ruling in either theme; light mode is solid `#f2effa` with `backdrop-filter: none`, dark mode is solid/opaque dark glass with crisp white text and 0 axe violations.
+- `chromium-landscape-rc2-import-toast-light.png`: Library toast reads `"Imported 1 notebook and 1 element (1 skipped)."` with success checkmark and `"Open"` button; clean singulars and no `". ·"`.
+
+### Fix round 3 check results
+
+- **`npm run typecheck`:** **PASS** (all 4 TypeScript projects passed; 0 TS2590 regressions).
+- **`npm run lint`:** **PASS** (`eslint . --max-warnings 0` clean after fixing 6 warnings in `e2e/b3e-elements.spec.ts` and `backupJobs.ts`, re-verified with `eslint --max-warnings 0`).
+- **Targeted Vitest (`--maxWorkers=2`, `src/app/editor/elements`, `src/engine/elements`, `src/app/sync/versions`, `src/ui/strings`):** **PASS** (14 files, 90/90 tests, 16.01s).
+- **`npm run build` / `npm run check:bundle` / `npm run check:dist`:**
+  - `check:dist`: **PASS** (324 files checked; CSP verified in `index.html`).
+  - `check:bundle`: **PASS** — Initial JS (library entry, gzip): **`190.5 KB`** (`+0.0 KB` vs `e0543a5` `190.5 KB`, `<= 200.0 KB`); Editor chunk JS (gzip): **`187.0 KB`** (`+0.0 KB` vs `e0543a5` `187.0 KB`, `<= 250.0 KB`); Precache raw total (320 files): **`6.16 MB`** (`<= 12.00 MB`); Lazy `ElementsPopover`: `10.06 KB` raw / `3.94 KB` gz.
+- **Playwright E2E (`npm run build:e2e`, `E2E_PORT=5901 E2E_WORKERS=2`):**
+  - `e2e/b3e-elements.spec.ts` (`chromium-landscape`, `SHOTS=1 NEN_TASK=b3e-fix3`): **PASS** (5/5, 1.3m).
+  - `e2e/b3e-elements.spec.ts` (`webkit-landscape`, `nice -n 10`): **PASS** (5/5, 3.0m).
+  - `e2e/b11v-versions-backup.spec.ts` (`chromium-landscape`): **PASS** (2 passed, 1 skipped `@layout`, 21.9s).
