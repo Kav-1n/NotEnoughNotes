@@ -137,6 +137,12 @@ export function StatusHost(): JSX.Element {
     };
   }, [hasBanner]);
 
+  const variantKind = variant?.kind ?? null;
+  useLayoutEffect(() => {
+    if (variantKind === null || !hostRef.current) return;
+    publishStatusHeight(hostRef.current.getBoundingClientRect().height);
+  }, [variantKind]);
+
   return (
     <>
       <NotificationsRegion active={variant !== null || activeToast !== null}>
