@@ -148,6 +148,8 @@ test.describe('[APP-1] Notifications landmark (T10a)', () => {
     const pdfPills = notifications.getByTestId('pdf-host-pills');
     await expect(pdfPills).toContainText('corrupt.pdf', { timeout: 30_000 });
     await expect(notifications).toHaveCount(1);
+    // Pause the PDF pill's 8 s timer right away so slow editor loads never race it; the pill stays at the same viewport position across routes
+    await hoverToPause(page, pdfPills.getByTestId('nen-toast-pill'));
 
     // Open the seeded notebook while the PDF error pill stays mounted in app.overlay
     await page.goto(`./#/n/${encodeURIComponent(notebookId)}`);
