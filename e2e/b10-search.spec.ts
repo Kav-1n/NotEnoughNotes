@@ -179,7 +179,7 @@ interface B10Services {
     release(id: string): void;
     flush(): Promise<void>;
   };
-  readonly device: { get(key: string): unknown };
+  readonly device: { get(key: string): unknown; set(key: string, value: unknown): Promise<void> };
   readonly keymap: { whenLoaded(): Promise<void>; readonly platform: string };
   readonly library: {
     readonly doc: { transact(fn: () => void, origin: string): void };
@@ -230,6 +230,18 @@ async function waitForB10(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const services = (globalThis as unknown as B10Window).__nen.services?.services;
     return services?.search !== undefined && services.recognition !== undefined;
+  });
+}
+
+/**
+ * Turns B13's one-time tips off. The first hardware shortcut outside a field (⌘F here) queues its shortcuts tip, whose
+ * toast sits outside any landmark (axe `region`, a known issue since train 9; gestures-keyboard [GEST-4] does the same).
+ */
+async function tipsOff(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const hooks = (globalThis as unknown as B10Window).__nen.services;
+    if (!hooks) throw new Error('Missing services hooks');
+    await hooks.services.device.set('tips.enabled', false);
   });
 }
 
@@ -1021,6 +1033,8 @@ test('[SRCH-1] the Find bar highlights matches, steps with ⌘G and ⇧⌘G, fol
 }, testInfo) => {
   onlyOn(testInfo, LAYOUT_PROJECTS);
   const { notebookId } = await openNotebook(page);
+  // This case is about the Find bar: no tip toast over it (see tipsOff).
+  await tipsOff(page);
   await selectTextTool(page);
   // Low enough to read below the two-row compact bar where the page cannot scroll (320 and 507 pt wide).
   await insertBoxAt(page, 120, 320);
