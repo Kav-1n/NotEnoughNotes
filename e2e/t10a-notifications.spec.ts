@@ -4,10 +4,11 @@
  * and unmounts the landmark once all notifications close.
  */
 import { expectNoAxeViolations } from './support/axe.ts';
+import { fingerSequence, type TimedTouchStep } from './support/fingers.ts';
 import { createFolder, seedRealNotebook, trashEntry } from './support/library.ts';
 import { setColorScheme, settleTransitions } from './support/media.ts';
 import { importPdfFromLibrary, openLibrary } from './support/pdf.ts';
-import { waitForAnimations } from './support/settle.ts';
+import { waitForAnimations, waitForEditorReady } from './support/settle.ts';
 import { expect, test, waitForAppReady, type Locator, type Page } from './support/test.ts';
 
 interface PwaHookWindow {
@@ -120,8 +121,26 @@ test.describe('[APP-1] Notifications landmark (T10a)', () => {
     await openLibrary(page);
     await expect(page.getByRole('region', { name: 'Notifications' })).toHaveCount(0);
 
-    // Seed a trashed notebook so we can raise a StatusHost toast while the PDF pill is active
-    await seedTrashedInFolder(page, 'Coexist Note', 'Work');
+    // Seed a 3-page notebook so a 1-finger drag in the editor raises the finger-draw tip action toast (ACTION_TOAST_MIN_MS = 8s).
+    const notebookId = await page.evaluate(async () => {
+      const g = globalThis as unknown as {
+        __nen: {
+          services: {
+            seedNotebook(opts: {
+              pages: number;
+              strokesPerPage: number;
+              title: string;
+            }): Promise<{ notebookId: string }>;
+          };
+        };
+      };
+      const seeded = await g.__nen.services.seedNotebook({
+        pages: 3,
+        strokesPerPage: 0,
+        title: 'Coexist Note',
+      });
+      return seeded.notebookId;
+    });
 
     // Trigger PDF import error pill in Library
     await importPdfFromLibrary(page, 'corrupt.pdf');
@@ -130,27 +149,53 @@ test.describe('[APP-1] Notifications landmark (T10a)', () => {
     await expect(pdfPills).toContainText('corrupt.pdf', { timeout: 30_000 });
     await expect(notifications).toHaveCount(1);
 
-    // Keep the PDF pill open by focusing its action button, navigate to Trash, and raise a StatusHost toast
-    await page.goto('./#/trash');
-    await waitForAppReady(page);
+    // Open the seeded notebook while the PDF error pill stays mounted in app.overlay
+    await page.goto(`./#/n/${encodeURIComponent(notebookId)}`);
+    await waitForEditorReady(page, 30_000);
     await expect(pdfPills).toBeVisible();
-    await page.getByRole('button', { name: 'Restore Coexist Note' }).click();
 
-    const statusToast = notifications.getByTestId('nen-toast-pill').filter({ hasText: 'Restored' });
+    // Perform a 1-finger drag on the canvas to raise the finger-draw tip toast (has a "Draw" action button)
+    const vp = page.locator('.viewport');
+    const vpBox = await vp.boundingBox();
+    if (!vpBox) throw new Error('expected visible editor viewport');
+    const x = vpBox.width / 2;
+    const fromY = vpBox.height * 0.75;
+    const toY = vpBox.height * 0.35;
+    const steps: TimedTouchStep[] = [
+      { type: 'down', finger: 0, x, y: fromY, t: 0 },
+      ...Array.from({ length: 8 }, (_, idx) => ({
+        type: 'move' as const,
+        finger: 0,
+        x,
+        y: fromY + ((toY - fromY) * (idx + 1)) / 8,
+        t: (idx + 1) * 16,
+      })),
+      { type: 'up', finger: 0, x, y: toY, t: 144 },
+    ];
+    await fingerSequence(vp, steps);
+
+    const statusToast = notifications
+      .getByTestId('nen-toast-pill')
+      .filter({ hasText: 'Drawing with your finger? Turn on Draw with finger' });
     await expect(statusToast).toBeVisible();
     await expect(pdfPills).toBeVisible();
     // Both live inside the single Notifications landmark (never duplicate landmarks)
     await expect(notifications).toHaveCount(1);
 
-    // Pause the StatusHost toast while running full axe in light and dark
-    await hoverToPause(page, statusToast);
+    // Pause the StatusHost action toast via focus() (no hit-testing, immune to overlap) and pause the centered PDF pill via hover
+    const drawBtn = statusToast.getByRole('button', { name: 'Draw' });
+    await drawBtn.focus();
+    await hoverToPause(page, pdfPills.getByTestId('nen-toast-pill'));
     await checkAxeLightAndDark(page);
     await expect(statusToast).toBeVisible();
     await expect(pdfPills).toBeVisible();
 
-    // Move pointer away so both toasts time out and the landmark disappears completely
+    // Blur the toast button and move pointer away so both toasts time out and the landmark disappears completely
+    await drawBtn.evaluate((el) => {
+      (el as unknown as { blur(): void }).blur();
+    });
     await page.mouse.move(1, 1);
-    await expect(statusToast).toHaveCount(0, { timeout: 10_000 });
+    await expect(statusToast).toHaveCount(0, { timeout: 15_000 });
     await expect(pdfPills).toHaveCount(0, { timeout: 15_000 });
     await expect(notifications).toHaveCount(0);
   });
