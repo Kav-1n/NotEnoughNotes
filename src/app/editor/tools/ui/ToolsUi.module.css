@@ -138,8 +138,8 @@
 }
 
 .hexInput {
-  flex: 1 1 8ch;
-  min-width: 8ch;
+  flex: 1 1 10ch;
+  min-width: 10ch;
   min-height: 44px;
   padding: 0 var(--space-1-5);
   border-radius: var(--radius-md);
