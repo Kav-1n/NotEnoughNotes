@@ -244,6 +244,57 @@ function depsOf(inst: Instance, scheduler: Scheduler): PurgeDeps {
   return { store: inst.store, docStore: inst.docStore, model: inst.model, scheduler };
 }
 
+/** Read counts of {@link countingStore}. */
+interface DocReads {
+  /** Key scans of the `docs` store (`openKeyCursor`, `getAllKeys`), as the orphan index makes. */
+  keyScans: number;
+  /** Reads of a `pg:` doc's snapshot from the `docs` store, as decoding a page header makes. */
+  pgReads: number;
+}
+
+/** A store that counts, in `reads`, the `docs` key scans and `pg:` doc reads made through it. */
+function countingStore(store: LocalStore, reads: DocReads): LocalStore {
+  const wrapDocs = (os: object): object =>
+    new Proxy(os, {
+      get(target, prop) {
+        if (prop === 'openKeyCursor' || prop === 'getAllKeys') {
+          reads.keyScans += 1;
+        }
+        if (prop !== 'get') {
+          return forward(target, prop);
+        }
+        const get = forward(target, prop) as (key: unknown) => Promise<unknown>;
+        return (key: unknown): Promise<unknown> => {
+          if (typeof key === 'string' && key.startsWith('pg:')) {
+            reads.pgReads += 1;
+          }
+          return get(key);
+        };
+      },
+    });
+  const wrapTx = (tx: object): object =>
+    new Proxy(tx, {
+      get(target, prop) {
+        if (prop !== 'objectStore') {
+          return forward(target, prop);
+        }
+        const objectStore = forward(target, prop) as (name: StoreName) => object;
+        return (name: StoreName): object =>
+          name === 'docs' ? wrapDocs(objectStore(name)) : objectStore(name);
+      },
+    });
+  return new Proxy(store, {
+    get(target, prop) {
+      if (prop !== 'tx') {
+        return forward(target, prop);
+      }
+      const tx: LocalStore['tx'] = (stores, mode, fn, opts) =>
+        target.tx(stores, mode, (t) => fn(wrapTx(t) as LocalTx<typeof mode>), opts);
+      return tx;
+    },
+  });
+}
+
 /** Marks every op of `docIds` uploaded, as a push between a crash and the re-run would. */
 async function markUploaded(store: LocalStore, docIds: readonly DocId[]): Promise<void> {
   await store.tx(['ops', 'sync'], 'readwrite', async (tx) => {
@@ -737,6 +788,108 @@ describe('orphan page repair sweep (Q3 ruling R2)', () => {
     const content = await copyContent(inst, copyId);
     expect(content.strokes).toEqual([[new Uint8Array([42, 43])]]);
     expect(await storedDocIds(inst.store)).not.toContain(pageDocId('pg-local'));
+  });
+});
+
+describe('a normal sweep reads no orphan, and Repair recovers the ones with later work (Q3 fix round 1, ruling 4)', () => {
+  it('makes no docs key scan and reads no pg: doc in a normal sweep when no purged notebook has a stored nb: doc', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-r4-reads');
+    await purgedNotebookWithoutDoc(rig, inst, 'nb-gone');
+    const orphanIds = ['pg-g0', 'pg-g1', 'pg-g2', 'pg-g3', 'pg-g4'];
+    for (const [i, id] of orphanIds.entries()) {
+      await seedOrphanPage(inst, id, 'nb-gone', 60 + i);
+    }
+    await createNotebook(inst, 'nb-live', 'Live', [{ id: 'pg-live', stroke: ['s-live', 1] }]);
+    const storedBefore = await storedDocIds(inst.store);
+    const reads: DocReads = { keyScans: 0, pgReads: 0 };
+    const deps: PurgeDeps = {
+      ...depsOf(inst, rig.scheduler),
+      store: countingStore(inst.store, reads),
+    };
+
+    const normal = await rig.drive(reconcilePurges(deps, { recoveredTitle: RECOVERED }));
+
+    expect(reads).toEqual({ keyScans: 0, pgReads: 0 });
+    expect(normal).toEqual({ purged: [], recovered: [], voidMarkers: [], skippedInUse: [] });
+    expect(await storedDocIds(inst.store)).toEqual(storedBefore);
+
+    const repair = await rig.drive(
+      reconcilePurges(deps, { recoveredTitle: RECOVERED, scanOrphanPages: true }),
+    );
+
+    expect(reads.keyScans).toBeGreaterThan(0);
+    expect(reads.pgReads).toBeGreaterThanOrEqual(orphanIds.length);
+    expect(repair.purged).toEqual(['nb-gone']);
+    expect(repair.recovered).toHaveLength(1);
+    const copyId = repair.recovered[0] ?? 'missing';
+    expect(strokeSets(await copyContent(inst, copyId))).toEqual([
+      [[60]],
+      [[61]],
+      [[62]],
+      [[63]],
+      [[64]],
+    ]);
+    const copyPages = await notebookPages(inst, copyId);
+    expect(await storedDocIds(inst.store)).toEqual(
+      [
+        notebookDocId(copyId),
+        ...copyPages.all.map((id) => pageDocId(id)),
+        notebookDocId('nb-live'),
+        pageDocId('pg-live'),
+      ].sort(),
+    );
+  });
+
+  /** Notebook nb-miss, never stored here, purged; its orphan pg-k [91] edited before or after the purge, all uploaded. */
+  async function uploadedOrphan(rig: Rig, inst: Instance, editAfterDelete: boolean): Promise<void> {
+    const libDoc = await inst.docStore.open('lib');
+    libraryOf(libDoc, inst.model).notebooks.create({ id: 'nb-miss', title: 'Missing' });
+    inst.docStore.release('lib');
+    await inst.docStore.flush();
+    rig.clock.advance(10);
+    if (!editAfterDelete) {
+      await seedOrphanPage(inst, 'pg-k', 'nb-miss', 91);
+      rig.clock.advance(10);
+    }
+    await purgeNotebookInLib(inst, 'nb-miss');
+    rig.clock.advance(10);
+    if (editAfterDelete) {
+      await seedOrphanPage(inst, 'pg-k', 'nb-miss', 91);
+    }
+    await markUploaded(inst.store, [pageDocId('pg-k')]);
+  }
+
+  it('K1: Repair copies an orphan whose edits after the purge are all uploaded, then purges it', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-r4-k1');
+    await uploadedOrphan(rig, inst, true);
+
+    const repair = await sweep(rig, inst, true);
+
+    expect(repair.purged).toEqual(['nb-miss']);
+    expect(repair.recovered).toHaveLength(1);
+    const copyId = repair.recovered[0] ?? 'missing';
+    expect(await notebookTitles(inst)).toEqual(['Recovered Missing']);
+    expect(strokeSets(await copyContent(inst, copyId))).toEqual([[[91]]]);
+    const copyPages = await notebookPages(inst, copyId);
+    expect(copyPages.visible).toEqual(copyPages.all);
+    expect(await storedDocIds(inst.store)).toEqual(
+      [notebookDocId(copyId), ...copyPages.all.map((id) => pageDocId(id))].sort(),
+    );
+  });
+
+  it('K2: Repair purges an orphan whose uploaded edits are older than the purge, with no copy', async () => {
+    const rig = createRig();
+    const inst = await rig.bootInstance('ipad-r4-k2');
+    await uploadedOrphan(rig, inst, false);
+
+    const repair = await sweep(rig, inst, true);
+
+    expect(repair.purged).toEqual(['nb-miss']);
+    expect(repair.recovered).toEqual([]);
+    expect(await recoveredFromKeys(inst)).toEqual([]);
+    expect(await storedDocIds(inst.store)).toEqual([]);
   });
 });
 
