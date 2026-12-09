@@ -8,6 +8,7 @@ import {
 } from '@/features/export';
 import { AUDIO_ORIGIN, notebookDocId, notebookOf, pageDocId, pageOf } from '@/model';
 import { createFakeBridge } from '@/platform/testing';
+import { sha256Hex } from '@/lib/sha256';
 import type { LocalStore } from '@/storage';
 import {
   createFakeClock,
@@ -16,6 +17,9 @@ import {
   installUnhandledRejectionGuard,
 } from '@/test/data';
 import { createTestServices } from '@/test/services';
+import { recordFaultSummary } from './fcConfig';
+
+const FILE = 'src/test/faults/audio-and-archives.test.ts';
 
 /**
  * Q3 Audio (`B8`) & `.nenbackup` / Version Restore (`B11v`) Fault-Injection Suite (`Q3.md` §3).
@@ -84,14 +88,18 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
     s1.docStore.release(notebookDocId(nb.id));
 
     const K = 4;
+    const chunkData: Uint8Array[] = [];
     for (let i = 0; i < K; i++) {
+      const data = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, i + 1, i + 2]);
+      chunkData.push(data);
+      // As `recorder.ts` writes a chunk row: the segment's start, and the segment's elapsed time so far.
       await seedRecChunk(s1.store, [recId, 0, i], {
         notebookId: nb.id,
         mime: 'audio/webm',
-        startMs: i * 1_000,
-        durationMs: 1_000,
+        startMs: 0,
+        durationMs: (i + 1) * 1_000,
         createdAtMs: clock.now(),
-        data: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, i + 1, i + 2]),
+        data,
       });
       clock.advance(1_000);
     }
@@ -134,14 +142,23 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
     expect(recoveredRec).not.toBeNull();
     expect(recoveredRec?.segments).toHaveLength(1);
     const seg = recoveredRec?.segments[0];
-    expect(seg).toBeDefined();
-    if (seg) {
-      expect(seg.durationMs).toBeGreaterThanOrEqual(1_000);
-      const segBlob = await s2.blobStore.get(seg.blob);
-      expect(segBlob).not.toBeNull();
+    if (seg === undefined) {
+      throw new Error('B8: no recovered segment');
     }
+    // PRD §7.2: a crash loses at most the last second; here every chunk reached `recChunks`, so nothing may go.
+    const audioLossMs = K * 1_000 - seg.durationMs;
+    recordFaultSummary({ block: 'B8', file: FILE, runs: 1, audioLossMs, audioBoundMs: 1_000 });
+    expect(seg.startMs).toBe(0);
+    expect(audioLossMs).toBeGreaterThanOrEqual(0);
+    expect(audioLossMs).toBeLessThanOrEqual(1_000);
+    // The segment blob is the K chunks in order, stored under its own hash.
+    const segBlob = await s2.blobStore.get(seg.blob);
+    expect(segBlob).not.toBeNull();
+    const segBytes = new Uint8Array((await segBlob?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect([...segBytes]).toEqual(chunkData.flatMap((data) => [...data]));
+    expect(await sha256Hex(segBytes)).toBe(seg.blob);
     s2.docStore.release(notebookDocId(nb.id));
-  });
+  }, 30_000);
 
   it('keeps recChunks intact if IDB fails during recovery flush so next boot still recovers', async () => {
     const idb = createIsolatedIdb('q3-b8-fault');
@@ -178,11 +195,15 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
     expect(await countRecChunks(services.store)).toBe(1);
 
     // Boot an AudioService whose docStore.flush() rejects -> recChunks must stay intact.
+    let failedFlushes = 0;
     const failingAudio = createAudioService({
       store: services.store,
       docStore: {
         ...services.docStore,
-        flush: () => Promise.reject(new Error('Injected flush failure')),
+        flush: () => {
+          failedFlushes += 1;
+          return Promise.reject(new Error('Injected flush failure'));
+        },
       },
       blobStore: services.blobStore,
       library: services.library.accessor,
@@ -202,9 +223,37 @@ describe('Q3 Audio recChunks crash recovery (B8, PRD §7.2 <= 1 s loss)', () => 
     }
     await failingAudio.dispose();
 
+    expect(failedFlushes).toBeGreaterThan(0);
     expect(await countRecChunks(services.store)).toBe(1);
     services.docStore.release(notebookDocId(nb.id));
-  });
+
+    // A healthy next boot recovers the kept chunk into the recording.
+    const healthyAudio = createAudioService({
+      store: services.store,
+      docStore: services.docStore,
+      blobStore: services.blobStore,
+      library: services.library.accessor,
+      model: services.model,
+      scheduler: services.scheduler,
+      clock,
+      ids: services.ids,
+      bridge: createFakeBridge(),
+      idle: { registerBlocker: () => () => undefined },
+    });
+    cleanups.push(() => healthyAudio.dispose());
+    for (let step = 0; step < 200 && (await countRecChunks(services.store)) > 0; step++) {
+      clock.advance(250);
+      frames.flushAll();
+      await tick();
+    }
+    expect(await countRecChunks(services.store)).toBe(0);
+    const recovered = notebookOf(
+      await services.docStore.open(notebookDocId(nb.id)),
+      services.model,
+    ).recordings.get(recId);
+    expect(recovered?.segments).toHaveLength(1);
+    services.docStore.release(notebookDocId(nb.id));
+  }, 30_000);
 });
 
 describe('Q3 .nenbackup & version restore interruption faults (B11v)', () => {

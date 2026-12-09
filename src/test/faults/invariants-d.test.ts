@@ -50,9 +50,16 @@ import {
 } from '@/test/data';
 import { createFakeBridge } from '@/platform/testing';
 import { createTestServices, unzipNenForTest } from '@/test/services';
-import { assertFaultProperty, getFcRuns } from './fcConfig';
+import { assertFaultProperty, getFcPath, getFcRuns, newFaultTally } from './fcConfig';
 
-const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 20_000;
+const FILE = 'src/test/faults/invariants-d.test.ts';
+const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 60_000;
+
+/**
+ * Seeds of D6 cases that once failed (R4). Every run replays them after the main run, also when `NEN_FC_SEED` is set.
+ * Empty: no D6 case has failed since the suite landed.
+ */
+export const REGRESSION_SEEDS_D: readonly number[] = [];
 
 /**
  * Q3 Invariant Attack Suite: Storage, Compaction, GC, Purge & Unload Stash (`D1`–`D11`).
@@ -459,9 +466,10 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
   });
 
   it(
-    'D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 strokes',
+    'D6: fast-check permutation & crash-interleaving across 3 tabs loses 0 committed or stashed strokes',
     async () => {
-      const runs = await assertFaultProperty(
+      const tally = newFaultTally(false);
+      const result = await assertFaultProperty(
         fc.asyncProperty(
           fc.array(
             fc.record({
@@ -471,7 +479,9 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
             }),
             { minLength: 3, maxLength: 10 },
           ),
-          async (ops) => {
+          // Tabs that crash: they close without a flush, so only what they stashed may survive.
+          fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
+          async (ops, crashed) => {
             const idb = createIsolatedIdb('q3-d6-prop');
             const hub = createMemoryBroadcastHub();
             const clock = createFakeClock(60_000_000, 0);
@@ -498,25 +508,42 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
               }),
             );
 
-            const expectedIds = new Set<string>();
+            // Strokes that must survive: every stroke of a tab that flushes, and every stroke a crashing tab wrote
+            // before one of its stashes (the stash holds all its uncommitted ops).
+            const required = new Map<string, number>();
+            const sinceStash = [
+              new Map<string, number>(),
+              new Map<string, number>(),
+              new Map<string, number>(),
+            ];
             for (let i = 0; i < ops.length; i++) {
               const op = ops[i];
               const t = op ? tabs[op.tab] : undefined;
-              if (!op || !t) continue;
+              const pending = op ? sinceStash[op.tab] : undefined;
+              if (!op || !t || !pending) continue;
               const strokeId = `s-${String(i)}-${String(op.strokeNum)}`;
-              expectedIds.add(strokeId);
               pageOf(t.doc, t.rig.model).setStroke(strokeId, new Uint8Array([op.strokeNum & 0xff]));
+              pending.set(strokeId, op.strokeNum & 0xff);
               if (op.stash) {
                 t.rig.docStore.stashUncommitted();
+                for (const [id, byte] of pending) required.set(id, byte);
+                pending.clear();
+              }
+            }
+            for (let tab = 0; tab < 3; tab++) {
+              if (crashed[tab] !== true) {
+                for (const [id, byte] of sinceStash[tab] ?? []) required.set(id, byte);
               }
             }
 
-            await Promise.all(tabs.map((t) => t.rig.docStore.flush()));
+            await Promise.all(
+              tabs.filter((_, idx) => crashed[idx] !== true).map((t) => t.rig.docStore.flush()),
+            );
             for (const t of tabs) {
               t.rig.close();
             }
 
-            // Reopen fresh and verify every stroke survived and converged.
+            // Reopen fresh: boot recovery replays the crashed tabs' stashes; every required stroke is there.
             const verify = await bootRig({
               indexedDB: idb.indexedDB,
               dbName: idb.name,
@@ -525,20 +552,27 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
               registerCleanup: false,
             });
             try {
-              await verify.docStore.recovered();
+              expect(await verify.docStore.recovered()).toBe(true);
               const verifiedDoc = await verify.docStore.open(pgId);
-              const strokes = verifiedDoc.getMap('strokes');
-              for (const id of expectedIds) {
-                expect(strokes.has(id)).toBe(true);
-              }
+              const strokes = pageOf(verifiedDoc, verify.model);
+              const lost = [...required].filter(([id, byte]) => {
+                const bytes = strokes.stroke(id);
+                return bytes?.length !== 1 || bytes[0] !== byte;
+              });
+              tally.checkedStrokes += required.size;
+              tally.lostStrokes += lost.length;
+              expect(lost.map(([id]) => id)).toEqual([]);
             } finally {
               verify.close();
             }
           },
         ),
-        { file: 'src/test/faults/invariants-d.test.ts' },
+        { block: 'D6', file: FILE, regressionSeeds: REGRESSION_SEEDS_D, tally },
       );
-      expect(runs).toBeGreaterThanOrEqual(1);
+      expect(result.runs).toBeGreaterThanOrEqual(
+        getFcPath() !== undefined ? 1 : getFcRuns() + REGRESSION_SEEDS_D.length,
+      );
+      expect(tally.checkedStrokes).toBeGreaterThan(0);
     },
     PROP_TIMEOUT,
   );

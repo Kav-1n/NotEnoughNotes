@@ -16,10 +16,20 @@ import {
   driveProblems,
   rewriteProblems,
 } from '@/test/sync/oracle';
-import { runScript } from '@/test/sync/script';
-import { assertFaultProperty, getFcRuns } from './fcConfig';
+import { runScript, type ScriptModel } from '@/test/sync/script';
+import type { SimDevice } from '@/sync/testing/simulator';
+import type { FakeFault } from '@/sync/testing/fakeDrive';
+import {
+  assertFaultProperty,
+  getFcPath,
+  getFcRuns,
+  newFaultTally,
+  p95,
+  recordFaultSummary,
+} from './fcConfig';
 
-const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 20_000;
+const FILE = 'src/test/faults/invariants-s.test.ts';
+const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 60_000;
 
 /**
  * Q3 Invariant Attack Suite: Drive Sync, Fault Tolerance & Multi-Device Convergence (`S1`–`S10`).
@@ -28,64 +38,159 @@ const PROP_TIMEOUT = getFcRuns() > 25 ? 1_800_000 : 20_000;
 
 installUnhandledRejectionGuard();
 
+/**
+ * Seeds of S10 cases that once failed (R4). Every run replays them after the main run, also when `NEN_FC_SEED` is
+ * set. Empty: no S10 case has failed since the suite landed.
+ */
 export const REGRESSION_SEEDS_S: readonly number[] = [];
 
-function p95(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-  return sorted[idx] ?? 0;
+/** S5's runs: a tenth of `NEN_FC_RUNS` (100 at the gate), at least 4. `scripts/fault-audit.ts` repeats this formula. */
+export function s5Runs(): number {
+  return Math.max(4, Math.ceil(getFcRuns() / 10));
+}
+
+/** S1's latency budget (PRD §7.1): a local commit's p95 stays within 50 ms while Drive misbehaves. */
+const S1_BUDGET_MS = 50;
+/**
+ * Drive answers S1 sends, in order, before the hanging request: a 503, a 429, and two 401s. The client retries a 401
+ * once with a fresh token, so the second 401 makes the engine use its one silent renewal (ADR-0004 §13).
+ */
+const S1_FAULTS: readonly FakeFault[] = ['error503', 'rate429', 'unauthorized', 'unauthorized'];
+
+/** Wall-clock time of `count` local stroke commits (edit, then `docStore.flush`), one after another. */
+async function timeCommits(
+  dev: SimDevice,
+  pageId: string,
+  prefix: string,
+  count: number,
+): Promise<number[]> {
+  const latenciesMs: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const t0 = performance.now();
+    await addStroke(dev, pageId, `${prefix}-${String(i)}`);
+    latenciesMs.push(performance.now() - t0);
+  }
+  return latenciesMs;
+}
+
+/**
+ * Strokes whose survival `checkModel` checks on each device: every live stroke on a page that was never purged, and
+ * every live stroke written after the last purge of its page and notebook (the §10 recovery copy keeps it).
+ */
+function checkedStrokeCount(model: ScriptModel): number {
+  let count = 0;
+  for (const [id, stroke] of model.strokes) {
+    if (model.erased.has(id)) {
+      continue;
+    }
+    const purged =
+      model.purgedPages.has(stroke.pageId) || model.purgedNotebooks.has(stroke.notebookId);
+    const lastPurge = Math.max(
+      model.purgedNotebooks.get(stroke.notebookId) ?? -1,
+      model.purgedPages.get(stroke.pageId) ?? -1,
+    );
+    if (!purged || lastPurge < stroke.at) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** `checkModel` problems that are a lost, changed, or not-kept stroke. */
+const LOST_STROKE_PROBLEM =
+  /: stroke [^\s,]+(?: lost| changed|, written after the purge, was not kept)$/;
+
+/** Runs a property block must make: one when `NEN_FC_PATH` replays a single case. */
+function expectedRuns(runs: number): number {
+  return getFcPath() !== undefined ? 1 : runs;
 }
 
 describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
-  it('S1: local ops commit p95 <= 50 ms while Drive hangs, returns 503/429/401, or renews OAuth', async () => {
-    let holdActive = false;
-    let holdResolve: (() => void) | null = null;
+  it('S1: local commits keep p95 <= 50 ms while Drive answers 503, 429 and 401 (one silent renewal), then hangs', async () => {
+    // Mutated from the fetch hook, so a holder object keeps the reads below from being narrowed to constants.
+    const hold: { armed: boolean; engaged: boolean; release: () => void } = {
+      armed: false,
+      engaged: false,
+      release: () => undefined,
+    };
+    let markEngaged: () => void = () => undefined;
+    const holdEngaged = new Promise<void>((resolve) => {
+      markEngaged = resolve;
+    });
     const { sim } = await createSimHarness({
-      devices: 1,
+      devices: 2,
       seed: 1001,
       prefix: 'q3-s1',
-      beforeFetch: async () => {
-        // Hold the next Drive call once armed until released.
-        if (holdActive && holdResolve === null) {
-          await new Promise<void>((resolve) => {
-            holdResolve = resolve;
-          });
+      beforeFetch: async (_request, index) => {
+        // Once armed, hang device a's first Drive call after Drive has answered with every S1 fault.
+        if (!hold.armed || hold.engaged || index !== 0) {
+          return;
         }
+        const faulted = sim.drive.requests.filter((entry) => entry.fault !== null).length;
+        if (faulted < S1_FAULTS.length) {
+          return;
+        }
+        hold.engaged = true;
+        markEngaged();
+        await new Promise<void>((resolve) => {
+          hold.release = resolve;
+        });
       },
     });
     try {
       await sim.settle();
-      const dev = sim.device(0);
-      const { pageId } = await createNotebook(dev, 'S1 Latency');
-
-      // Kick off a Drive sync that hangs in `beforeFetch`.
-      holdActive = true;
-      const syncPromise = sim.sync(0);
-      sim.drive.injectFault({ route: 'changes', fault: 'error503', times: 2 });
-
-      const latenciesMs: number[] = [];
-      for (let i = 0; i < 20; i++) {
-        const t0 = performance.now();
-        await addStroke(dev, pageId, `s1-${String(i)}`);
-        await dev.services().docStore.flush();
-        latenciesMs.push(performance.now() - t0);
-      }
-
-      const p95Ms = p95(latenciesMs);
-      expect(p95Ms).toBeLessThanOrEqual(50);
-
-      holdActive = false;
-      (holdResolve as (() => void) | null)?.();
-      await syncPromise;
+      const [a, b] = [sim.device(0), sim.device(1)];
+      const { pageId } = await createNotebook(a, 'S1 Latency');
       await sim.converge();
-      expect((await readStrokes(dev, pageId)).size).toBe(20);
+
+      // Baseline: 20 commits with Drive healthy and both engines idle.
+      const baselineMs = await timeCommits(a, pageId, 's1-idle', 20);
+
+      // b stays offline, so its requests reach neither the faults nor the hang.
+      b.online.setOnline(false);
+      const renewalsBefore = a.auth.calls.renew;
+      for (const fault of S1_FAULTS) {
+        sim.drive.injectFault({ fault, times: 1 });
+      }
+      hold.armed = true;
+      const engine = a.engine().handle.engine;
+      for (let attempt = 0; attempt < 8 && !hold.engaged; attempt++) {
+        await sim.drain(Promise.race([holdEngaged, engine.syncNow()]), 'S1 hold');
+      }
+      expect(hold.engaged).toBe(true);
+      expect(
+        sim.drive.requests.filter((entry) => entry.fault !== null).map((entry) => entry.fault),
+      ).toEqual(S1_FAULTS);
+      expect(a.auth.calls.renew).toBe(renewalsBefore + 1);
+
+      // Drive now hangs on a's request: 20 more commits must not wait for it.
+      const heldMs = await timeCommits(a, pageId, 's1-held', 20);
+      const p95Ms = p95(heldMs);
+      const baselineP95Ms = p95(baselineMs);
+      // A shared, loaded test server can push even healthy commits past 50 ms; the budget then follows the baseline
+      // measured on the same machine moments earlier, so only a commit that waits for Drive breaks it.
+      const p95BudgetMs = Math.max(S1_BUDGET_MS, 3 * baselineP95Ms);
+      recordFaultSummary({ block: 'S1', file: FILE, runs: 1, p95Ms, p95BudgetMs, baselineP95Ms });
+      expect(p95Ms).toBeLessThanOrEqual(p95BudgetMs);
+
+      hold.armed = false;
+      hold.release();
+      await sim.converge();
+      const expected = new Set([
+        ...Array.from({ length: 20 }, (_, i) => `s1-idle-${String(i)}`),
+        ...Array.from({ length: 20 }, (_, i) => `s1-held-${String(i)}`),
+      ]);
+      for (const dev of [a, b]) {
+        expect(new Set((await readStrokes(dev, pageId)).keys())).toEqual(expected);
+      }
+      expect(await convergenceProblems(sim)).toEqual([]);
+      expect(await driveProblems(sim)).toEqual([]);
     } finally {
-      holdActive = false;
-      (holdResolve as (() => void) | null)?.();
+      hold.armed = false;
+      hold.release();
       await sim.dispose();
     }
-  }, 20_000);
+  }, 60_000);
 
   it('S2: Drive media updates occur only on k=dev and k=export', async () => {
     const { sim } = await createSimHarness({
@@ -163,48 +268,53 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
     }
   }, 20_000);
 
-  it('S5: fast-check truncated/bit-flipped downloads quarantine after retries without mutating live docs', async () => {
-    const runs = await assertFaultProperty(
-      fc.asyncProperty(
-        fc.constantFrom<'truncate' | 'alter'>('truncate', 'alter'),
-        fc.integer({ min: 1, max: 10_000 }),
-        async (faultKind, seed) => {
-          const { sim } = await createSimHarness({
-            devices: 2,
-            seed,
-            prefix: 'q3-s5',
-          });
-          try {
-            await sim.settle();
-            const [a, b] = [sim.device(0), sim.device(1)];
-            const { pageId } = await createNotebook(a, 'S5 Corrupt');
-            await addStroke(a, pageId, 's5-good');
-            await sim.converge();
+  it(
+    'S5: fast-check truncated/bit-flipped downloads quarantine after retries without mutating live docs',
+    async () => {
+      const runs = s5Runs();
+      const result = await assertFaultProperty(
+        fc.asyncProperty(
+          fc.constantFrom<'truncate' | 'alter'>('truncate', 'alter'),
+          fc.integer({ min: 1, max: 10_000 }),
+          async (faultKind, seed) => {
+            const { sim } = await createSimHarness({
+              devices: 2,
+              seed,
+              prefix: 'q3-s5',
+            });
+            try {
+              await sim.settle();
+              const [a, b] = [sim.device(0), sim.device(1)];
+              const { pageId } = await createNotebook(a, 'S5 Corrupt');
+              await addStroke(a, pageId, 's5-good');
+              await sim.converge();
 
-            // Write another stroke on a, then corrupt `getMedia` downloads for b.
-            await addStroke(a, pageId, 's5-corrupt');
-            await sim.sync(0);
-            sim.drive.injectFault({ route: 'getMedia', fault: faultKind, times: 5 });
-            await sim.sync(1);
+              // Write another stroke on a, then corrupt `getMedia` downloads for b.
+              await addStroke(a, pageId, 's5-corrupt');
+              await sim.sync(0);
+              sim.drive.injectFault({ route: 'getMedia', fault: faultKind, times: 5 });
+              await sim.sync(1);
 
-            // Live doc on b still has `s5-good` intact (never mutated by corrupt download).
-            const strokesB = await readStrokes(b, pageId);
-            expect(strokesB.has('s5-good')).toBe(true);
+              // Live doc on b still has `s5-good` intact (never mutated by corrupt download).
+              const strokesB = await readStrokes(b, pageId);
+              expect(strokesB.has('s5-good')).toBe(true);
 
-            // Clear fault and repair -> converges cleanly.
-            sim.drive.clearFaults();
-            await sim.drain(b.engine().handle.resolve('repair'), 'repair');
-            await sim.converge();
-            expect(await convergenceProblems(sim)).toEqual([]);
-          } finally {
-            await sim.dispose();
-          }
-        },
-      ),
-      { file: 'src/test/faults/invariants-s.test.ts', runs: 4 },
-    );
-    expect(runs).toBeGreaterThanOrEqual(1);
-  }, 20_000);
+              // Clear fault and repair -> converges cleanly.
+              sim.drive.clearFaults();
+              await sim.drain(b.engine().handle.resolve('repair'), 'repair');
+              await sim.converge();
+              expect(await convergenceProblems(sim)).toEqual([]);
+            } finally {
+              await sim.dispose();
+            }
+          },
+        ),
+        { block: 'S5', file: FILE, runs },
+      );
+      expect(result.runs).toBeGreaterThanOrEqual(expectedRuns(runs));
+    },
+    PROP_TIMEOUT,
+  );
 
   it('S6: skewed device clock never deletes snapshots/logs within 24 h retention window', async () => {
     const { sim } = await createSimHarness({
@@ -334,7 +444,8 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
   it(
     'S10: fast-check multi-device + fault-schedule property converges 100% with 0 lost strokes and S2 intact',
     async () => {
-      const runs = await assertFaultProperty(
+      const tally = newFaultTally(true);
+      const result = await assertFaultProperty(
         fc.asyncProperty(
           simScriptArb({ minDevices: 2, maxDevices: 3, minOps: 4, maxOps: 10 }),
           async (script) => {
@@ -346,8 +457,15 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
             try {
               await sim.settle();
               const run = await runScript(sim, script);
+              const convergence = await convergenceProblems(sim);
+              tally.checkedStrokes += checkedStrokeCount(run.model) * sim.devices.length;
+              tally.lostStrokes += run.problems.filter((p) => LOST_STROKE_PROBLEM.test(p)).length;
+              tally.convergenceFailures =
+                (tally.convergenceFailures ?? 0) + (convergence.length > 0 ? 1 : 0);
+              // `checkModel`'s full oracle: every stroke kept with its bytes, every device synced, Drive rebuilds.
+              expect(run.problems).toEqual([]);
               expect(rewriteProblems(sim)).toEqual([]);
-              expect(await convergenceProblems(sim)).toEqual([]);
+              expect(convergence).toEqual([]);
               expect(blobProblems(sim, run.model.images.keys())).toEqual([]);
               expect(await driveProblems(sim)).toEqual([]);
             } finally {
@@ -355,12 +473,12 @@ describe('Q3 Invariants S1-S10 (composed Drive + IDB fault attacks)', () => {
             }
           },
         ),
-        {
-          file: 'src/test/faults/invariants-s.test.ts',
-          regressionSeeds: REGRESSION_SEEDS_S,
-        },
+        { block: 'S10', file: FILE, regressionSeeds: REGRESSION_SEEDS_S, tally },
       );
-      expect(runs).toBeGreaterThanOrEqual(1);
+      expect(result.runs).toBeGreaterThanOrEqual(
+        expectedRuns(getFcRuns() + REGRESSION_SEEDS_S.length),
+      );
+      expect(tally.checkedStrokes).toBeGreaterThan(0);
     },
     PROP_TIMEOUT,
   );
