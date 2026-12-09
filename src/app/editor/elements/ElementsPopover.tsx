@@ -681,7 +681,10 @@ export function ElementsPopover({
           </Button>
         </div>
       </div>
-      <div className={styles.body} data-testid="elements-body">
+      <div
+        className={elements.length === 0 ? styles.bodyEmpty : styles.body}
+        data-testid="elements-body"
+      >
         {elements.length === 0 ? (
           <EmptyState
             icon="sticker"

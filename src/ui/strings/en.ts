@@ -1102,6 +1102,11 @@ export const en = {
   // src: docs/design/ia.md §8
   'settings.diagnosticsExportTrace': 'Export ink trace',
   // endregion Q1
+
+  // region Q2
+  // src: docs/task-specs/Q2.md §3.4 (WCAG 2.5.3 label-in-name when PageIndicatorPill shows a zoom suffix)
+  'editor.pageIndicatorZoomA11y': '{current} of {total} · {zoom}%, page navigator',
+  // endregion Q2
 } as const;
 
 export type StringKey = keyof typeof en;

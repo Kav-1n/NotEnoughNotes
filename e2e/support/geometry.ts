@@ -1,5 +1,142 @@
 import { expect, type Page } from './test.ts';
 
+// region Q2
+export interface FocusNotObscuredOptions {
+  /** Maximum Tab presses to walk the active screen before stopping (default 30). */
+  readonly maxSteps?: number;
+}
+
+export interface ObscuredFocusRecord {
+  readonly step: number;
+  readonly label: string;
+  readonly tag: string;
+  readonly blocker: string;
+}
+
+/**
+ * WCAG 2.4.11 Focus Not Obscured (Minimum): steps `Tab` across the active screen and asserts that
+ * each focused element's bounding rect is visible inside the viewport and its center point is not
+ * covered by an unrelated sticky toolbar, banner, action bar, or sheet.
+ */
+export async function expectFocusNotObscured(
+  page: Page,
+  options: FocusNotObscuredOptions = {},
+): Promise<void> {
+  const maxSteps = options.maxSteps ?? 30;
+  const seen = new Set<string>();
+  const obscured: ObscuredFocusRecord[] = [];
+
+  for (let step = 1; step <= maxSteps; step++) {
+    await page.keyboard.press('Tab');
+    // Allow WebKit to finish scrolling the newly focused element into view before hit-testing.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          (
+            globalThis as unknown as { requestAnimationFrame(cb: () => void): number }
+          ).requestAnimationFrame(() => {
+            resolve();
+          });
+        }),
+    );
+    const check = await page.evaluate(() => {
+      interface RectLike {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+        width: number;
+        height: number;
+      }
+      interface ElLike {
+        tagName: string;
+        id: string;
+        className: string;
+        textContent: string | null;
+        getAttribute(name: string): string | null;
+        getBoundingClientRect(): RectLike;
+        contains(other: ElLike | null): boolean;
+        closest(selector: string): ElLike | null;
+      }
+      const g = globalThis as unknown as {
+        innerWidth: number;
+        innerHeight: number;
+        document: {
+          activeElement: ElLike | null;
+          body: ElLike;
+          documentElement: ElLike;
+          elementFromPoint(x: number, y: number): ElLike | null;
+        };
+      };
+      const el = g.document.activeElement;
+      if (!el || el === g.document.body || el === g.document.documentElement) {
+        return { kind: 'body' as const };
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) {
+        return { kind: 'hidden' as const };
+      }
+      const label = (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 60);
+      const key = `${el.tagName}|${el.id}|${label}|${String(Math.round(r.left))},${String(Math.round(r.top))}`;
+      const cx = Math.max(0, Math.min(g.innerWidth - 1, r.left + r.width / 2));
+      const cy = Math.max(0, Math.min(g.innerHeight - 1, r.top + r.height / 2));
+      const offscreen =
+        r.bottom <= 0 || r.top >= g.innerHeight || r.right <= 0 || r.left >= g.innerWidth;
+      if (offscreen) {
+        return {
+          kind: 'obscured' as const,
+          key,
+          label,
+          tag: el.tagName,
+          blocker: `offscreen [${String(Math.round(r.left))},${String(Math.round(r.top))},${String(Math.round(r.right))},${String(Math.round(r.bottom))}] vs ${String(g.innerWidth)}x${String(g.innerHeight)}`,
+        };
+      }
+      const hit = g.document.elementFromPoint(cx, cy);
+      if (hit === null) {
+        return { kind: 'ok' as const, key };
+      }
+      const enclosingLabel = el.closest('label');
+      const allowed =
+        hit === el ||
+        el.contains(hit) ||
+        (enclosingLabel !== null && (hit === enclosingLabel || enclosingLabel.contains(hit)));
+      if (!allowed) {
+        const blockerRole = hit.getAttribute('role') ?? '';
+        const blockerLabel = (hit.getAttribute('aria-label') ?? '').slice(0, 40);
+        return {
+          kind: 'obscured' as const,
+          key,
+          label,
+          tag: el.tagName,
+          blocker: `${hit.tagName}${blockerRole ? `[role="${blockerRole}"]` : ''}${blockerLabel ? `("${blockerLabel}")` : ''}`,
+        };
+      }
+      return { kind: 'ok' as const, key };
+    });
+
+    if (check.kind === 'body' || check.kind === 'hidden') continue;
+    if (seen.has(check.key)) break;
+    seen.add(check.key);
+    if (check.kind === 'obscured') {
+      obscured.push({
+        step,
+        label: check.label,
+        tag: check.tag,
+        blocker: check.blocker,
+      });
+    }
+  }
+
+  const formatted = obscured.map(
+    (o) => `step ${String(o.step)} <${o.tag}> "${o.label}" obscured by ${o.blocker}`,
+  );
+  expect(formatted, `Focus obscured violations:\n${formatted.join('\n')}`).toEqual([]);
+}
+// endregion Q2
+
 export const EDGE_BAND_PX = 20;
 export const WIN_CTRL_W_PX = 72;
 export const WIN_CTRL_H_PX = 44;

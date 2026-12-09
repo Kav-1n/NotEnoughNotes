@@ -179,7 +179,7 @@ test('[APP-4] present hides chrome and points with a fading laser', async ({ pag
 
   // More -> Present
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
 
   // Editing chrome disappears; focus puck reads "Exit presentation" and laser is active.
   await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveCount(0);
@@ -257,7 +257,7 @@ test('[APP-4] exiting restores the prior tool, focus, and chrome; mid-drag leave
 
   // Enter presentation via More -> Present.
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
   const puck = page.getByTestId('nen-focus-puck');
   await expect(puck).toBeVisible();
   await expect(puck).toHaveAttribute('aria-label', 'Exit presentation');
@@ -290,7 +290,7 @@ test('[APP-4] exiting restores the prior tool, focus, and chrome; mid-drag leave
 
   // Enter presentation again, leave editor in-app via location.hash mid-laser-drag (ruling 6, probe D).
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
   await expect(puck).toBeVisible();
   const vpBox = await page.locator('.viewport').boundingBox();
   if (!vpBox) throw new Error('Missing viewport bounding box');
@@ -330,7 +330,7 @@ test('[APP-4] exiting restores the prior tool, focus, and chrome; mid-drag leave
   if (process.env.SHOTS === '1' && testInfo.project.name === 'chromium-landscape') {
     await page.setViewportSize({ width: 507, height: 820 });
     await openMoreMenu(page);
-    await page.getByRole('menuitem', { name: 'Present' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
     await expect(puck).toBeVisible();
     const splitBox = await page.locator('.viewport').boundingBox();
     if (splitBox) {
@@ -395,7 +395,7 @@ test('[APP-4] laser as a tool and axe clean in light and dark', async ({ page })
   await expectNoAxeViolations(page);
 
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -419,7 +419,7 @@ test('[APP-4] K toggles laser pointer', async ({ page }) => {
 test('[APP-4] Cmd+. exits presentation mode', async ({ page }) => {
   await openEditor(page);
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
   const mod = await keymapMod(page);
   await page.keyboard.press(`${mod}+.`);
@@ -430,7 +430,7 @@ test('[APP-4] Cmd+. exits presentation mode', async ({ page }) => {
 test('[APP-4] Escape exits presentation mode', async ({ page }) => {
   await openEditor(page);
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('nen-focus-puck')).toHaveCount(0);
@@ -447,7 +447,7 @@ test('[APP-4] 4-finger tap exits presentation mode', async ({ page }) => {
     prefs.accessor.setGesture('touch.tap4', 'view.focusToggle');
   });
   await openMoreMenu(page);
-  await page.getByRole('menuitem', { name: 'Present' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Present' }).click();
   await expect(page.getByTestId('nen-focus-puck')).toBeVisible();
   await fingerTap(page.locator('.viewport'), [
     { x: 200, y: 260 },
