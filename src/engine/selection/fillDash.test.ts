@@ -2,32 +2,63 @@
  * C6 items 4, 5, 11 and 14 in the selection engine, on real page documents and the real `NotebookHistory` (the
  * harness of styleBits.test.ts): the Fill and Line style ops (`fillSelection`, `lineStyleSelection`) with Undo, Redo
  * and a refused write; the snapshot's `fill` and `lineStyle` members; a tap inside a filled shape (`hitAt`), the
- * lasso's unchanged spine rule; and the duplicates (Duplicate, the C8 Option-drag) keeping both bits. Recolour,
- * re-weight, bake, precise erase and paste keeping the bits are covered in styleBits.test.ts.
+ * lasso's unchanged spine rule; the duplicates (Duplicate, the C8 Option-drag) keeping both bits; and the item 14
+ * consumers that needed no code change: recolour (the fill follows the ink colour), re-weight (dashes and dots follow
+ * the width), a vertex drag (`shapeNodes`, `moveNode`), the B3x `tapeShield`, the B10 input (tool and fit) and the
+ * Yjs V2 page state that B11v versions and `.nen` store. Bake, precise erase and paste keeping the bits are covered
+ * in styleBits.test.ts, erasing in src/engine/tools/fillDash.test.ts (the real eraser), the tape layer order in
+ * src/engine/render/fillDash.test.ts and `isWritingStroke` in src/features/recognition/fillDash.test.ts (engine tests
+ * cannot import '@/features').
  */
 import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import {
   decodeStroke,
   encodeStroke,
+  fillComposite,
+  fillPolygon,
   lineStyleOf,
+  loadDashKit,
+  outlineStroke,
   shapeSamples,
   SHAPE_KIND,
+  splitInkHex,
   TOOL,
+  traceOutline,
+  withLineStyle,
+  type Outline,
   type ShapeFit,
   type StrokeData,
   type StrokeStyle,
   type ToolCode,
 } from '@/ink';
 import type { Point } from '@/lib/pure/geometry';
-import { createNotebookHistory, type PageAccessor } from '@/model';
+import {
+  createNotebookHistory,
+  pageDocId,
+  pageOf,
+  type ModelContext,
+  type PageAccessor,
+} from '@/model';
 import { createFakeClock } from '@/test/data';
 import { makeStroke } from '@/test/ink/fixtures';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { createPageDocs } from '../layout/docs';
-import type { HistoryMeta } from '../types';
+import { inkColor } from '../render/path2dCache';
+import { tapeShield } from '../tape/shield';
+import type { HistoryMeta, ToolPointer } from '../types';
 import { duplicateSelection, resetClipboard } from './clipboard';
 import { createSelection, type SelectionEnv } from './index';
-import { commitDuplicateAtDelta, fillSelection, hitAt, lassoHits, lineStyleSelection } from './ops';
+import {
+  commitDuplicateAtDelta,
+  fillSelection,
+  hitAt,
+  lassoHits,
+  lineStyleSelection,
+  recolorSelection,
+  reweightSelection,
+} from './ops';
+import { shapeNodes, startShapeClaim } from './shapeEdit';
 import { controllerFor, DEFAULT_LASSO_FILTERS } from './state';
 import { selectionStrings } from './strings';
 
@@ -106,6 +137,9 @@ interface Rig {
   readonly ctrl: NonNullable<ReturnType<typeof controllerFor>>;
   readonly history: ReturnType<typeof createNotebookHistory<HistoryMeta>>;
   readonly page: PageAccessor;
+  /** The page's Yjs document and the model context it was opened with. */
+  readonly doc: Y.Doc;
+  readonly model: ModelContext;
   select(ids: readonly string[]): void;
   snapshot(): string;
   read(id: string): StrokeData;
@@ -201,6 +235,8 @@ async function rig(): Promise<Rig> {
     ctrl,
     history,
     page,
+    doc: must(docs.docs.get(pageDocId('p'))),
+    model: kit.model,
     select: (strokeIds: readonly string[]) => {
       sel.set({ empty: false, pageId: 'p', strokeIds, itemIds: [] });
     },
@@ -406,5 +442,197 @@ describe('[C6 item 14] duplicates keep fill and line style', () => {
     expect(lineStyleOf(s)).toBe('dotted');
     expect(s.samples.x[0]).toBeCloseTo((t.read('tri').samples.x[0] ?? 0) + 40, 3);
     resetClipboard();
+  });
+});
+
+/** The contours an outline traces: one `moveTo` each. */
+function moves(outline: Outline): number {
+  let n = 0;
+  traceOutline(outline, {
+    moveTo: () => {
+      n += 1;
+    },
+    lineTo: () => undefined,
+    quadraticCurveTo: () => undefined,
+    closePath: () => undefined,
+  });
+  return n;
+}
+
+/** A pen pointer on page `p` (the rig's camera maps page points to client points one to one). */
+function pointer(at: Point): ToolPointer {
+  return {
+    pointerId: 1,
+    pointerType: 'pen',
+    pageId: 'p',
+    at,
+    client: at,
+    samples: [],
+    predicted: [],
+    t: 0,
+    buttons: 1,
+    twistSeen: false,
+    shiftKey: false,
+    altKey: false,
+  };
+}
+
+/** The colour and alpha the base layer paints a fill in (tileRenderer: `inkColor`, `splitInkHex`, `fillComposite`). */
+function fillPaint(s: StrokeData, tone: 'light' | 'dark'): { rgb: string; alpha: number } {
+  const color = inkColor(s.style.color, s.tool, tone);
+  return { rgb: splitInkHex(color).rgb, alpha: fillComposite(tone, color).alpha };
+}
+
+describe('[C6 item 14] consumers with no code change keep fill and line style', () => {
+  it('recolour: the fill follows the new ink colour on both tones; its polygon, alpha and dashes stay', async () => {
+    const t = await rig();
+    const before = t.read('tri');
+    t.select(['tri']);
+    expect(recolorSelection(t.env, t.ctrl, '#E5484D', 'Recolour')).toBe(true);
+    const after = t.read('tri');
+    expect(after.style.color).toBe(`#E5484D${before.style.color.slice(7)}`);
+    expect(after.style.filled).toBe(true);
+    expect(lineStyleOf(after)).toBe('dashed');
+    expect(fillPolygon(after)).toEqual(fillPolygon(before));
+    expect(fillPaint(after, 'light').rgb).toBe('#E5484D');
+    for (const tone of ['light', 'dark'] as const) {
+      expect(fillPaint(after, tone).rgb, tone).not.toBe(fillPaint(before, tone).rgb);
+      expect(fillPaint(after, tone).alpha, tone).toBe(fillPaint(before, tone).alpha);
+    }
+  });
+
+  it('re-weight: dashes and dots follow the new width, about half as many at twice the width; the fill stays', async () => {
+    const kit = must(await loadDashKit());
+    const t = await rig();
+    t.select(['line']);
+    expect(lineStyleSelection(t.env, t.ctrl, 'dotted', 'Line style')).toBe(true);
+    const thin = { tri: t.read('tri'), line: t.read('line') };
+    t.select(['tri', 'line']);
+    expect(reweightSelection(t.env, t.ctrl, 6, 'Weight')).toBe(true);
+    const wide = { tri: t.read('tri'), line: t.read('line') };
+    expect(wide.tri.style.width).toBe(6);
+    expect(wide.line.style.width).toBe(6);
+    expect(wide.tri.style.filled).toBe(true);
+    expect(lineStyleOf(wide.tri)).toBe('dashed');
+    expect(lineStyleOf(wide.line)).toBe('dotted');
+    expect(fillPolygon(wide.tri)).toEqual(fillPolygon(thin.tri));
+    for (const id of ['tri', 'line'] as const) {
+      const before = moves(kit.styledOutline(thin[id]));
+      const after = moves(kit.styledOutline(wide[id]));
+      // Still a pattern, never the solid outline, and the period grows with the width.
+      expect(after, id).toBeGreaterThan(moves(outlineStroke(wide[id])) + 1);
+      expect(after, id).toBeLessThan(before);
+      expect(after / before, id).toBeGreaterThan(0.4);
+      expect(after / before, id).toBeLessThan(0.7);
+    }
+  });
+
+  it('vertex handles: dragging a node of the filled dashed triangle keeps both bits and moves the fill with it', async () => {
+    const kit = must(await loadDashKit());
+    const t = await rig();
+    t.select(['tri']);
+    const fit = must(t.ctrl.api.get().shape);
+    const to = { x: 300, y: 220 };
+    const claim = startShapeClaim(
+      t.env,
+      t.ctrl,
+      2,
+      pointer(must(shapeNodes(fit)[2])),
+      { label: 'Edit shape', failed: 'Shape edit failed', prompt: 'Tap where the point goes' },
+      vi.fn(),
+    );
+    claim.onPointerMove(pointer(to));
+    claim.onPointerUp(pointer(to));
+    const after = t.read('tri');
+    const moved = must(after.shape);
+    expect(moved.params).toEqual([260, 100, 340, 100, 300, 220]);
+    expect(after.style.filled).toBe(true);
+    expect(lineStyleOf(after)).toBe('dashed');
+    expect(must(fillPolygon(after)).slice(0, -1)).toEqual(shapeNodes(moved));
+    expect(moves(kit.styledOutline(after))).toBeGreaterThan(moves(outlineStroke(after)) + 1);
+    for (const id of ['rect', 'ellipse', 'line', 'hl', 'ink'])
+      expect(t.untouched(id), id).toBe(true);
+  });
+
+  it('B3x tapeShield: a covered strip shields a filled, dashed or dotted shape exactly as it shields the plain one', () => {
+    const fit: ShapeFit = { kind: SHAPE_KIND.rectangle, params: [300, 300, 120, 80, 0] };
+    const plain: StrokeData = {
+      ...shape(TOOL.fineliner, {}, fit),
+      createdAt: { ms: 1000, counter: 0 },
+    };
+    const strip = (x0: number, x1: number): StrokeData => ({
+      ...makeStroke({
+        tool: TOOL.tape,
+        style: { color: '#7151B8FF', width: 24 },
+        x: [x0, x1],
+        y: [300, 300],
+      }),
+      createdAt: { ms: 2000, counter: 0 },
+    });
+    // Across the left side (x 240), and within the fill 28 pt clear of every side.
+    const across = strip(200, 280);
+    const within = strip(280, 320);
+    const filled = { ...plain.style, filled: true };
+    const looks: readonly (readonly [string, StrokeData])[] = [
+      ['plain', plain],
+      ['filled', { ...plain, style: filled }],
+      ['filled dashed', { ...plain, style: withLineStyle(filled, 'dashed') }],
+      ['filled dotted', { ...plain, style: withLineStyle(filled, 'dotted') }],
+    ];
+    const shield = (box: StrokeData, tape: StrokeData, at: Point, mode: 'stroke' | 'precise') =>
+      tapeShield(
+        [
+          { id: 'box', stroke: box },
+          { id: 'tape', stroke: tape },
+        ],
+        ['box'],
+        [at],
+        12,
+        mode,
+      );
+    for (const [name, box] of looks) {
+      expect(shield(box, across, { x: 240, y: 300 }, 'stroke'), name).toEqual([]);
+      expect(shield(box, across, { x: 240, y: 300 }, 'precise'), name).toEqual([]);
+      expect(shield(box, across, { x: 360, y: 300 }, 'precise'), name).toEqual(['box']);
+      // The shield reads the stroke's spine, never its fill: a strip inside the fill shields nothing.
+      expect(shield(box, within, { x: 240, y: 300 }, 'stroke'), name).toEqual(['box']);
+    }
+  });
+
+  it('B10 input: the Line style op leaves freehand ink on its pen without a fit; a filled shape keeps its fit', async () => {
+    const t = await rig();
+    t.select(['ink', 'tri']);
+    expect(lineStyleSelection(t.env, t.ctrl, 'dotted', 'Line style')).toBe(true);
+    const ink = t.read('ink');
+    expect(lineStyleOf(ink)).toBe('dotted');
+    expect(ink.tool).toBe(TOOL.ballpoint);
+    expect(ink.shape).toBeUndefined();
+    const tri = t.read('tri');
+    expect(tri.style.filled).toBe(true);
+    expect(tri.tool).toBe(TOOL.fineliner);
+    expect(tri.shape?.kind).toBe(SHAPE_KIND.triangle);
+  });
+
+  it('B11v versions and .nen: the Yjs V2 page state they store carries every stroke and both bits byte for byte', async () => {
+    const t = await rig();
+    t.select(['line', 'ink']);
+    expect(lineStyleSelection(t.env, t.ctrl, 'dotted', 'Line style')).toBe(true);
+    // A version row and a .nen `docs/<id>.ybin` hold `encodeStateAsUpdateV2`; restoring applies it to a fresh doc.
+    const restored = new Y.Doc({ guid: pageDocId('p') });
+    Y.applyUpdateV2(restored, Y.encodeStateAsUpdateV2(t.doc));
+    const copy = pageOf(restored, t.model);
+    const ids = t.page.strokeIds().sort();
+    expect(copy.strokeIds().sort()).toEqual(ids);
+    for (const id of ids) expect(hex(must(copy.stroke(id))), id).toBe(hex(must(t.page.stroke(id))));
+    const read = (id: string): StrokeData => {
+      const r = decodeStroke(must(copy.stroke(id)));
+      if (!r.ok) throw new Error(`${id} did not decode`);
+      return r.stroke;
+    };
+    expect(read('tri').style.filled).toBe(true);
+    expect(lineStyleOf(read('tri'))).toBe('dashed');
+    expect(lineStyleOf(read('line'))).toBe('dotted');
+    expect(lineStyleOf(read('ink'))).toBe('dotted');
+    expect(lineStyleOf(read('rect'))).toBe('solid');
   });
 });

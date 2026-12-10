@@ -1,8 +1,9 @@
 /**
  * C6 render wiring (items 3 and 6): the path cache keeps a filled shape's fill polygon and traces a dashed or dotted
  * stroke's dash outline; the base layer paints each fill after canvas items and before the highlighter composite, in
- * the resolved ink colour under `fillComposite`; the ink layer never paints a fill; and a committed filled shape
- * redraws the base tiles it meets, as a highlighter does.
+ * the resolved ink colour under `fillComposite`; the ink layer never paints a fill; a committed filled shape
+ * redraws the base tiles it meets, as a highlighter does; and a B3x tape strip draws on the ink layer, over the fill
+ * (C6 item 14).
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -441,5 +442,33 @@ describe('tile manager append (C6 item 3)', () => {
     expect(mocks.appendInk).toHaveBeenCalledTimes(2);
     expect(mocks.renderBase).toHaveBeenCalledTimes(1);
     tiles.destroy();
+  });
+});
+
+describe('[C6 item 14, B3x] tape over a filled shape', () => {
+  it('draws a covered strip on the ink layer, above the base layer that holds the fill', () => {
+    const tape = makeStroke({
+      tool: TOOL.tape,
+      style: { color: '#7151B8FF', width: 24 },
+      x: [20, 140],
+      y: [60, 60],
+    });
+    // Ids order the two strokes (same creation time): the strip is newer, so it draws on top.
+    const sc = scene([
+      ['a-rect', shape(RECT, { filled: true, dashed: true })],
+      ['b-tape', tape],
+    ]);
+    const renderer = createTileRenderer(null);
+    const base = createRecordingContext();
+    renderer.renderBase(asCtx(base), TILE, sc.src);
+    const ink = createRecordingContext();
+    renderer.renderInk(asCtx(ink), TILE, sc.src);
+    const rect = sc.entry('a-rect');
+    const strip = sc.entry('b-tape');
+    expect(rect?.fill).toBeDefined();
+    expect(strip?.fill).toBeUndefined();
+    // The base layer paints only the fill; the dashed outline and then the strip are ink, which composites above it.
+    expect(base.calls('fill').map((c) => c.args[0])).toEqual([rect?.fill]);
+    expect(ink.calls('fill').map((c) => c.args[0])).toEqual([rect?.path, strip?.path]);
   });
 });
