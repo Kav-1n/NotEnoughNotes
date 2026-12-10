@@ -12,6 +12,7 @@ export type PalmKey = keyof typeof PALM_KEY_RANGES;
 export interface PalmSlider {
   readonly key: PalmKey;
   readonly label: StringKeyWithoutParams;
+  readonly hint?: StringKeyWithoutParams;
   readonly unit: 'ms' | 'pt';
   /** Every default in `PALM_KEY_RANGES` sits on this grid, so the default is always reachable. */
   readonly step: number;
@@ -19,7 +20,13 @@ export interface PalmSlider {
 
 /** The 8 `palm.*` device keys (B2w `keys.ts`, ranges from `PALM_KEY_RANGES`) in ADR-0006 §2 rule order. */
 export const PALM_SLIDERS: readonly PalmSlider[] = Object.freeze([
-  { key: 'palm.contactSizePt', label: 'settings.palmContactSize', unit: 'pt', step: 1 },
+  {
+    key: 'palm.contactSizePt',
+    label: 'settings.palmContactSize',
+    hint: 'settings.palmContactSizeHint',
+    unit: 'pt',
+    step: 1,
+  },
   { key: 'palm.penLockoutMs', label: 'settings.palmPenLockout', unit: 'ms', step: 10 },
   { key: 'palm.grazingMs', label: 'settings.palmGrazing', unit: 'ms', step: 5 },
   { key: 'palm.penArrivalMs', label: 'settings.palmPenArrival', unit: 'ms', step: 50 },

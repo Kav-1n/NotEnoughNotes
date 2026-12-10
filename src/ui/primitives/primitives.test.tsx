@@ -163,8 +163,27 @@ describe('src/ui/primitives', () => {
     );
     const input = screen.getByRole('slider', { name: 'Stroke width' });
     expect(input.getAttribute('aria-valuetext')).toBe('2 pt');
+    expect(input.hasAttribute('aria-describedby')).toBe(false);
     fireEvent.change(input, { target: { value: '5' } });
     expect(onChange).toHaveBeenCalledWith(5);
+  });
+
+  it('Slider links aria-describedby only when describedBy is provided', () => {
+    render(
+      <>
+        <Slider
+          label="Contact size"
+          min={64}
+          max={112}
+          value={88}
+          describedBy="contact-hint"
+          onChange={vi.fn()}
+        />
+        <span id="contact-hint">Helper text</span>
+      </>,
+    );
+    const input = screen.getByRole('slider', { name: 'Contact size' });
+    expect(input.getAttribute('aria-describedby')).toBe('contact-hint');
   });
 
   it('Stepper clamps min/max bounds and exposes aria-disabled on boundary buttons', () => {

@@ -1033,6 +1033,9 @@ export const en = {
   'settings.palmHeading': 'Palm rejection (advanced)',
   // src: docs/design/ia.md §8
   'settings.palmContactSize': 'Contact size',
+  // src: owner-approved copy (Kavin, 2026-12-10); docs/adr/0006-input-gestures-platform-bridge.md §2 (HF4d pen window)
+  'settings.palmContactSizeHint':
+    'Touches wider than this count as your resting hand while Apple Pencil is on or near the screen, for 1.5 seconds after it lifts, and always when One-finger drag is set to Draw. At other times, flat fingers up to 112 pt can still scroll and zoom, but never tap, select or edit.',
   // src: docs/design/ia.md §8
   'settings.palmPenLockout': 'Pen lockout',
   // src: docs/design/ia.md §8

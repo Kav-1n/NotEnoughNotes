@@ -121,6 +121,7 @@ function SwitchRow({ title, sub, testId, checked, onChange }: SwitchRowProps): J
 
 interface SliderRowProps {
   readonly label: string;
+  readonly hint?: string | undefined;
   readonly testId: string;
   readonly min: number;
   readonly max: number;
@@ -132,6 +133,7 @@ interface SliderRowProps {
 
 function SliderRow({
   label,
+  hint,
   testId,
   min,
   max,
@@ -140,6 +142,7 @@ function SliderRow({
   value,
   onChange,
 }: SliderRowProps): JSX.Element {
+  const hintId = useId();
   const display =
     unit === 'ms' ? t('settings.msValue', { value }) : t('settings.ptValue', { value });
   return (
@@ -152,8 +155,14 @@ function SliderRow({
         step={step}
         value={value}
         displayValue={display}
+        describedBy={hint === undefined ? undefined : hintId}
         onChange={onChange}
       />
+      {hint === undefined ? null : (
+        <span id={hintId} className={styles.sub}>
+          {hint}
+        </span>
+      )}
     </div>
   );
 }
@@ -334,6 +343,7 @@ function PalmSliderRow({ slider }: { readonly slider: PalmSlider }): JSX.Element
   return (
     <SliderRow
       label={t(slider.label)}
+      hint={slider.hint === undefined ? undefined : t(slider.hint)}
       testId={`b12-row-${slider.key}`}
       min={range.min}
       max={range.max}
