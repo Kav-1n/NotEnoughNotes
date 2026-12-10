@@ -294,6 +294,9 @@ export function createRouter(options: RouterOptions): Router {
   let gestureState: unknown = recognizer.initial();
   let penDownCount = 0;
   let penBusyUntil = -Infinity;
+  /** Latest monotonic event-clock sample and its wall time, so timers and `endAll()` stay on the event clock (HF4c). */
+  let lastEventT = Number.NEGATIVE_INFINITY;
+  let lastEventWallT = 0;
   let penSeen = false;
   let penActiveTimer: TimerCancel | null = null;
   let spacePan = false;
@@ -400,6 +403,22 @@ export function createRouter(options: RouterOptions): Router {
     } catch (error) {
       console.error(`[engine] ${label} failed`, error);
     }
+  }
+
+  /** Backward jump larger than this re-anchors the event clock so one early stamp cannot hold it ahead forever. */
+  const EVENT_CLOCK_REANCHOR_MS = 10_000;
+
+  function noteEventClock(eventT: number): void {
+    if (eventT >= lastEventT || eventT < lastEventT - EVENT_CLOCK_REANCHOR_MS) {
+      lastEventT = eventT;
+      lastEventWallT = host.now();
+    }
+  }
+
+  function eventNow(): number {
+    return Number.isFinite(lastEventT)
+      ? lastEventT + Math.max(0, host.now() - lastEventWallT)
+      : host.now();
   }
 
   function setPenActive(active: boolean): void {
@@ -819,6 +838,7 @@ export function createRouter(options: RouterOptions): Router {
   /** Routes one event. `fromHold`: a replay of an event the palm shield held (already seen by it). */
   function handle(e: RawPointerEvent, fromHold: boolean): Contact | null {
     if (destroyed) return null;
+    if (!fromHold) noteEventClock(e.t);
     const existing = contacts.get(e.pointerId);
     if (palm !== null && !fromHold) {
       let verdict: 'pass' | 'hold' | 'reject' = 'pass';
@@ -901,7 +921,7 @@ export function createRouter(options: RouterOptions): Router {
   function reclassifyAsPalm(pointerId: number): void {
     const c = contacts.get(pointerId);
     if (c === undefined) return;
-    const t = host.now();
+    const t = eventNow();
     switch (c.route) {
       case 'tool':
       case 'claim': {
@@ -985,6 +1005,11 @@ export function createRouter(options: RouterOptions): Router {
 
   /** Pointer ids whose down landed in the focused editable (T4): never claimed, captured or prevented. */
   const editableIds = new Set<number>();
+  /**
+   * Active single-touch downs inside a focused editable, updated with each move's latest position so a second
+   * finger can promote them into a 2-finger gesture without a jump (ADR-0006 §3; HF4c rank 4).
+   */
+  const editableTouches = new Map<number, RawPointerEvent>();
 
   function listen<K extends keyof HTMLElementEventMap>(
     type: K,
@@ -1017,15 +1042,56 @@ export function createRouter(options: RouterOptions): Router {
     return false;
   }
 
+  function clearEditable(id: number): boolean {
+    const hadTouch = editableTouches.delete(id);
+    const hadId = editableIds.delete(id);
+    if (hadTouch) syncWindowListeners();
+    return hadId;
+  }
+
   listen('pointerdown', (e) => {
     // A new down ends any earlier use of this id: an editable down whose up landed elsewhere must not mask it.
-    editableIds.delete(e.pointerId);
+    clearEditable(e.pointerId);
     const type = asPointerType(e.pointerType);
     if (type === null || !host.isCanvasTarget(e.target)) return;
-    const editable = (type !== 'touch' || touchCount() === 0) && inFocusedEditable(e.target);
+    const editable =
+      (type !== 'touch' || (touchCount() === 0 && editableTouches.size === 0)) &&
+      inFocusedEditable(e.target);
     if (editable) {
       editableIds.add(e.pointerId);
+      if (type === 'touch') {
+        const down = normalizePointerEvent(e, 'down', host.caps, host.config());
+        if (down !== null) {
+          editableTouches.set(e.pointerId, down);
+          syncWindowListeners();
+        }
+      }
       return;
+    }
+    if (type === 'touch' && editableTouches.size > 0) {
+      for (const [id, latest] of [...editableTouches]) {
+        editableTouches.delete(id);
+        editableIds.delete(id);
+        const promoted: RawPointerEvent = {
+          ...latest,
+          t: e.timeStamp,
+          samples: [
+            {
+              x: latest.x,
+              y: latest.y,
+              t: e.timeStamp,
+              buttons: latest.buttons,
+              pressure: latest.pressure,
+              tiltX: 0,
+              tiltY: 0,
+              twist: 0,
+            },
+          ],
+        };
+        host.tap?.(promoted);
+        handle(promoted, false);
+      }
+      syncWindowListeners();
     }
     const raw = normalizePointerEvent(e, 'down', host.caps, host.config());
     if (raw === null) return;
@@ -1051,7 +1117,21 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   listen('pointermove', (e) => {
-    if (editableIds.has(e.pointerId)) return;
+    if (editableIds.has(e.pointerId)) {
+      const prev = editableTouches.get(e.pointerId);
+      if (prev !== undefined) {
+        editableTouches.set(e.pointerId, {
+          ...prev,
+          x: e.clientX,
+          y: e.clientY,
+          t: e.timeStamp,
+          width: e.width,
+          height: e.height,
+          pressure: e.pressure,
+        });
+      }
+      return;
+    }
     const start = performance.now();
     const c = contacts.get(e.pointerId);
     const kind: RawPointerKind = c === undefined ? 'hover' : 'move';
@@ -1063,7 +1143,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointerup', (e) => {
-    if (editableIds.delete(e.pointerId)) return;
+    if (clearEditable(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'up', host.caps, host.config());
     if (raw === null) return;
     host.tap?.(raw);
@@ -1071,7 +1151,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointercancel', (e) => {
-    if (editableIds.delete(e.pointerId)) return;
+    if (clearEditable(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'cancel', host.caps, host.config());
     if (raw === null) return;
     host.tap?.(raw);
@@ -1080,11 +1160,14 @@ export function createRouter(options: RouterOptions): Router {
 
   // Window fallback (B1b-fix ruling 7.1). A touch has no pointer capture, so its move, up or cancel can land outside
   // the viewport (over EditorChrome) and never reach the listeners above; its contact would then stay down and wedge
-  // every later two-finger gesture. While any contact is down, capture-phase window listeners route those events for
-  // live contacts. An event whose path runs through the viewport is left to the viewport listeners, so each event is
-  // handled once.
+  // every later two-finger gesture. While any contact or editable touch is down, capture-phase window listeners route
+  // those events for live contacts and clear editable touches that lift outside the viewport (HF4c finding 2).
   function onWindowPointer(e: PointerEvent): void {
-    if (!contacts.has(e.pointerId) || e.composedPath().includes(viewport)) return;
+    if (e.composedPath().includes(viewport)) return;
+    if (e.type === 'pointerup' || e.type === 'pointercancel') {
+      if (clearEditable(e.pointerId)) return;
+    }
+    if (!contacts.has(e.pointerId)) return;
     const kind: RawPointerKind =
       e.type === 'pointermove' ? 'move' : e.type === 'pointerup' ? 'up' : 'cancel';
     const start = performance.now();
@@ -1095,7 +1178,7 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   function syncWindowListeners(): void {
-    const want = !destroyed && contacts.size > 0;
+    const want = !destroyed && (contacts.size > 0 || editableTouches.size > 0);
     if (want === windowAttached) return;
     windowAttached = want;
     for (const type of WINDOW_POINTER_TYPES) {
@@ -1218,13 +1301,13 @@ export function createRouter(options: RouterOptions): Router {
     gestureTimer?.();
     gestureTimer = null;
     if (destroyed || !Number.isFinite(at) || recognizer.tick === undefined) return;
-    gestureTimer = scheduleClockTimer(clock, Math.max(0, at - host.now()), onGestureTimer);
+    gestureTimer = scheduleClockTimer(clock, Math.max(0, at - eventNow()), onGestureTimer);
   }
 
   function onGestureTimer(): void {
     gestureTimer = null;
     if (destroyed || recognizer.tick === undefined) return;
-    const t = host.now();
+    const t = eventNow();
     const result = recognizer.tick(gestureState, t, gestureList(), host.config());
     gestureState = result.state;
     for (const effect of result.effects) applyEffect(effect, t);
@@ -1366,9 +1449,11 @@ export function createRouter(options: RouterOptions): Router {
   // endregion B12
 
   function endAll(): void {
-    const t = host.now();
+    const t = eventNow();
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
     editableIds.clear();
+    editableTouches.clear();
+    syncWindowListeners();
     // region B12 (the shield forgets contacts that ended without their events)
     palm?.reset?.();
     // endregion B12

@@ -611,19 +611,16 @@ describe('[GEST-1] palm shield: pointercancel on a held touch (B12-fix ruling 2)
     expect(r.touch('move', 1, { size: 120 })).toBe('pass');
   });
 
-  it('lets the rest of the group through at the end of their own windows', () => {
+  it('discards the rest of the group when one held member is cancelled (HF4c rank 5)', () => {
     const r = rig();
     r.touch('down', 1);
     r.clock.advance(10);
     r.touch('down', 2);
     r.clock.advance(10);
     r.touch('cancel', 1);
-    expect(r.hooks.discard.mock.calls).toEqual([[1]]);
-    r.clock.advance(39);
+    expect(r.hooks.discard.mock.calls).toEqual([[1], [2]]);
+    r.clock.advance(60);
     expect(r.hooks.releaseAll).not.toHaveBeenCalled();
-    r.clock.advance(1);
-    // 60 ms: Touch 2's window is over; the cancelled Touch 1 never comes back.
-    expect(r.hooks.releaseAll.mock.calls).toEqual([[[2]]]);
     expect(r.palms).toEqual([]);
   });
 
@@ -1115,8 +1112,10 @@ describe('[GEST-1] HF4d: pen-window palm policy', () => {
     expect(r.touch('down', 1, { size: 93.8 })).toBe('hold');
     expect(r.touch('down', 2, { size: 104.2 })).toBe('hold');
     expect(r.touch('down', 3, { size: 112 })).toBe('hold');
-    expect(r.touch('down', 4, { size: 114.6 })).toBe('reject');
-    expect(r.palms).toEqual([['size', 4]]);
+    // Independent probe in a fresh rig so HF4c rank 3 does not cancel held touches 1-3 at t=0.
+    const s = rig();
+    expect(s.touch('down', 4, { size: 114.6 })).toBe('reject');
+    expect(s.palms).toEqual([['size', 4]]);
   });
 
   it('keeps a 72.9 -> 104.2 pt growth within 150 ms outside the pen window', () => {
@@ -1138,20 +1137,28 @@ describe('[GEST-1] HF4d: pen-window palm policy', () => {
     expect(r.touch('down', 1, { t: 1420, size: 104.2 })).toBe('reject');
     // Boundary: penWindowMs - 1 (1499 ms after lift) -> strict (reject).
     expect(r.touch('down', 2, { t: 2519, size: 104.2 })).toBe('reject');
-    // Boundary: penWindowMs + 1 (1501 ms after lift) -> outside window (hold).
-    expect(r.touch('down', 3, { t: 2521, size: 104.2 })).toBe('hold');
     expect(r.palms).toEqual([
       ['size', 1],
       ['size', 2],
     ]);
+    // Boundary: penWindowMs + 1 (1501 ms after lift) -> outside window (hold), in a fresh rig so
+    // the rejected -1 touch 2 ms earlier does not trigger HF4c rank 3's 75 ms suppression window.
+    const s = rig();
+    s.pen('down', { t: 1000 });
+    s.pen('up', { t: 1020 });
+    expect(s.touch('down', 3, { t: 2521, size: 104.2 })).toBe('hold');
+    expect(s.palms).toEqual([]);
   });
 
   it('treats pen hover as a pen event for the pen window', () => {
     const r = rig();
     r.pen('hover', { t: 2000 });
     expect(r.touch('down', 1, { t: 3499, size: 104.2 })).toBe('reject');
-    expect(r.touch('down', 2, { t: 3501, size: 104.2 })).toBe('hold');
     expect(r.palms).toEqual([['size', 1]]);
+    const s = rig();
+    s.pen('hover', { t: 2000 });
+    expect(s.touch('down', 2, { t: 3501, size: 104.2 })).toBe('hold');
+    expect(s.palms).toEqual([]);
   });
 
   it('keeps strict limits for a touch that lands inside the window and lives past it', () => {
