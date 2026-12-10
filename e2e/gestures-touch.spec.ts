@@ -796,6 +796,9 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   expect((await lastGesture(page))?.kind).not.toBe('palm');
 
   const settledTopPt = async (): Promise<number> => {
+    // Wait past the 120 ms rollback ease plus engine.ts's 120 ms SETTLE_MS viewport-snapshot debounce
+    // before taking the first sample so two pre-settle cached snapshots cannot match early under load.
+    await page.waitForTimeout(450);
     let prev = (await view(page)).topPt;
     for (let i = 0; i < 16; i += 1) {
       await page.waitForTimeout(250);
@@ -821,7 +824,11 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     .poll(async () => (await lastGesture(page))?.detail)
     .toMatchObject({ reason: 'size', pointerId: 730 });
   const topAfterSlowPalm = await settledTopPt();
-  expect(Math.abs(topAfterSlowPalm - topBeforeSlowPalm)).toBeLessThan(2);
+  const lastAfterSlowPalm = await lastGesture(page);
+  expect(
+    Math.abs(topAfterSlowPalm - topBeforeSlowPalm),
+    `case 8 scroll not rolled back; lastGesture=${JSON.stringify(lastAfterSlowPalm)}`,
+  ).toBeLessThan(2);
 
   // 9. Real-time early palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls,
   // then grows to 104.2 pt at ~105 ms (within 150 ms window) -> rejected & rolled back (R2).

@@ -141,3 +141,81 @@ classified as palm or relaxed) so a resting hand cannot place an armed text box.
 - `docs/notes/HF4b-review.md:23, 43, 47-48` (`PALM_GROWTH_MARGIN_PT`, `PALM_GROWTH_WINDOW_MS`, `PALM_LATE_MARGIN_PT`)
 - `docs/notes/HF4c.md:277` (`EVENT_CLOCK_REANCHOR_MS`)
 - `docs/notes/HF4c-review.md:539` (`PALM_LATE_MARGIN_PT`)
+
+## HF4f — HF4e review follow-ups and case 8 investigation
+
+Date: 2026-12-10 (UTC). Same branch `Kav-1n/ipad-hotfix-4e`, starting from `e142df24` (`docs/notes/HF4e-review.md`).
+
+### Phase 1 (commit `7697372a`)
+
+- **Finding 2 (`src/engine/palm/shield.test.ts:1185-1226`):** added the three chord-cancel tests after the finding 17
+  test.
+- **Finding 7 (`src/engine/palm/shield.test.ts:1228-1248`):** added the two boundary tests (`palmGrowthWindowMs`
+  150/151 ms and relaxed late cap 125/134 pt).
+- **Finding 4 (`src/engine/input/config.ts:41-60`):** restored the rationale comments for `palmGrowthMarginPt`,
+  `palmGrowthWindowMs`, `palmLateMarginPt`, and `eventClockReanchorMs` (all ≤ 120 chars; no value changes).
+- **Finding 3 (`docs/notes/HF4d.md:184-189`):** updated retest steps 4 and 5 with the review's wording so Apple Pencil
+  is put away after drawing/selecting, not before.
+- **Finding 6 (`docs/notes/HF4e.md:68, 72, 104`):** fixed the B2 counts (`shield` 5 + `Engine` 3 = 8) and updated the
+  head line citations (`router.ts:922`, `shield.ts:380`).
+
+**Phase 1 mutant runs (in `/tmp/hf4f-p1-mut`, deleted after; `src/engine/palm/shield.test.ts`, 100 tests):**
+
+| Mutant | Change | Result | Failed tests |
+|---|---|---|---|
+| none (head) | — | PASS | 0 failed (100 passed) |
+| `O1` | delete `if (!k.ended) palms.add(k.id);` | **CAUGHT** | 1: finding 2 test 1 only |
+| `O2` | `if (k.ended) continue;` first in loop | **CAUGHT** | 2: finding 2 tests 2 & 3 only |
+| `O4` | `e.t - k.startT < cfg.palmGrowthWindowMs` | **CAUGHT** | 1: finding 7 test 1 only |
+| `O7` | relaxed late cap uses `palmGrowthMarginPt` | **CAUGHT** | 1: finding 7 test 2 only |
+| `17base` | `palms.add(k.id);` without `!k.ended` | **CAUGHT** | 1: original finding 17 test only |
+
+- `check-changed.sh -b e142df24`: **PASS** (Prettier, ESLint `--cache`, all 4 `tsc` projects, 84 related Vitest files
+  / 1,706 passed, 2 skipped).
+
+### Phase 2 — Case 8 investigation (HF4e review finding 1)
+
+**Result: test-timing artifact in `e2e/gestures-touch.spec.ts` (`settledTopPt`), not a product bug.**
+
+1. **Instrumented 20× WebKit loop (ticket 218, `/tmp/hf4f-case8`, deleted after):**
+   - `ci-slot.sh -p 5958 -r /tmp/hf4f-case8` with `--project=webkit-landscape --workers=2 --repeat-each=20 -g "HF4b"`:
+     **19 passed, 1 failed** (repeat 10, `85.33 pt`, 6.4 m).
+   - Temporary diagnostics in `shield.ts` (`releaseGroup`, `noteCameraClaim`, `liveReject`, `rollback`, `touchEnd`)
+     logged on repeat 10:
+     - `noteCameraClaim`: `ids: [730]`, `before.topPt: 112.53` (`world.y = 136.53`).
+     - `liveReject`: `id: 730`, `eT: 54549`, `startT: 54356` (193 ms < 750 ms), `camNow.topPt: 197.86`.
+     - `rollback`: `eased: true`, `reducedMotion: false`, `ms: 120`, `nonEased: false`, `from: 197.86 → before: 112.53`.
+   - Inspecting repeat 10's `trace.zip` (`1-trace.trace`) proved the visual camera **already rolled back**:
+     `dom.world.style.transform` moved from `translate(590px, -260px)` at `dnfe@1341` back to `translate(590px, -160px)`
+     by `dnfe@1346`, yet `snapshot('viewport')` at `dnfe@1348` still returned `221.86` (the pre-rollback position).
+   - Checking the reviewer's original trace (`hf4e-palm/test-results/.../trace.zip`) showed the exact same sequence:
+     `dom.world.style.transform` moved `translate(590px, -799px)` (`vhfu@1377` before) → `translate(590px, -760.5px)`
+     (`vhfu@1377` after, mid-ease) → `translate(590px, -699px)` (`vhfu@1382` after, fully rolled back), while
+     `snapshot('viewport')` at `vhfu@1384` still held the stale `681.80`.
+2. **Mechanism:**
+   - `src/engine/core/engine.ts:824-829` debounces `emit('viewport')` by `SETTLE_MS = 120 ms` after the last camera
+     frame. During `rollback(c, true)`, `easeFrame` updates the camera for `120 ms`, cancelling and rescheduling
+     `SETTLE_MS` on each frame, so `snapshot('viewport')` does not update until `120 ms (ease) + 120 ms (SETTLE_MS)`
+     `>= 240 ms` (longer under WebKit load).
+   - `settledTopPt()` (`e2e/gestures-touch.spec.ts:794-803`) read `prev` immediately (~10 ms after reject) and waited
+     only `250 ms`. Whenever `ease + SETTLE_MS` exceeded ~260 ms, `cur` read the same pre-settle cached snapshot as
+     `prev`, `|cur - prev| === 0 < 0.01` matched early, and the helper returned the stale pre-rollback `topPt`.
+   - No product race exists; the coordinator can drop the temporary KNOWN_ISSUES entry proposed in finding 1.
+3. **Fix (`e2e/gestures-touch.spec.ts:794-833`):**
+   - Added `await page.waitForTimeout(450)` at the start of `settledTopPt()` so the 120 ms ease + 120 ms `SETTLE_MS`
+     debounce completes before the first sample is taken.
+   - Included `lastGesture(page)` in the case 8 assertion failure message (`:825-830`).
+4. **Verification:**
+   - Queued 20× WebKit loop (ticket 219, `ci-slot.sh -p 5958`, `--project=webkit-landscape --workers=2 --repeat-each=20`
+     `-g "HF4b"`): **20 passed, 0 failed** (8.5 m).
+   - `nice -n 10 npm run typecheck`: **PASS** (all 4 TypeScript projects).
+   - `nice -n 10 npm run lint`: **PASS** (0 errors, 0 warnings).
+   - `nice -n 10 npm run format:check`: **PASS**.
+   - `nice -n 10 npx vitest run src/engine --maxWorkers=2`: **53 passed (53), 1,162 passed | 2 skipped (1,164)**
+     (28.90 s).
+   - `nice -n 10 npm run build:e2e`: **PASS**.
+   - Direct single-spec E2E (`E2E_PORT=5958 nice -n 10`, `--workers=2`):
+     - `e2e/gestures-touch.spec.ts`: `chromium-landscape` **19 passed** (1.4 m), `webkit-landscape` **18 passed,
+       1 skipped** (58.1 s).
+     - `e2e/hf4d-pen-window.spec.ts`: `chromium-landscape` **2 passed** (1.5 m), `webkit-landscape` **2 passed**
+       (1.5 m).
