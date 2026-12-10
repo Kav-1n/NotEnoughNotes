@@ -1,12 +1,14 @@
 /**
  * C3 item 9: the More menu's Arrowheads row and the `c3.arrows` toggles, on fake registries. The selection ops behind
- * the toggles run for real in src/engine/selection/arrows.test.ts, and the whole menu in e2e/c3-arrows.spec.ts.
+ * the toggles run for real in src/engine/selection/arrows.test.ts, and the whole menu in e2e/c3-arrows.spec.ts. The
+ * first describe runs before the lazy arrow kit loads (ruling 3); the others load it first.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Action, ActionContext, ActionRegistry } from '@/engine/actions/types';
 import type { EngineExtensionContext } from '@/engine/types';
-import { SHAPE_KIND, withArrowheads, type ShapeFit } from '@/ink';
+import { SHAPE_KIND, arrowKit, loadArrowKit, type ShapeFit } from '@/ink';
+import { withArrowheads } from '@/ink/shapes/arrow';
 import '@/ui/strings/registerEditor';
 import { t } from '@/ui/strings';
 import { ArrowheadsRow, directionIcon, showArrowheads } from './ArrowheadsRow';
@@ -68,6 +70,77 @@ afterEach(() => {
   cleanup();
 });
 
+function withArrowKit(): void {
+  beforeAll(async () => {
+    expect(await loadArrowKit()).not.toBeNull();
+  });
+}
+
+/** The `c3.arrows` extension on a fake engine context; `registered` holds its live actions. */
+function extension(busy = false) {
+  const registered = new Map<string, Action>();
+  const changed = vi.fn();
+  const ctx = {
+    selection: {},
+    history: { busy },
+    actions: {
+      register: (a: Action) => {
+        registered.set(a.id, a);
+        return () => registered.delete(a.id);
+      },
+      changed,
+    },
+  } as unknown as EngineExtensionContext;
+  const ext = createArrowsExtension(ctx);
+  const get = (id: string): Action => {
+    const a = registered.get(id);
+    if (a === undefined) throw new Error(`${id} not registered`);
+    return a;
+  };
+  return { ext, registered, changed, get };
+}
+
+function resetFake(): void {
+  fake.heads = null;
+  fake.readOnly = false;
+  fake.controller = true;
+  fake.setArrowhead.mockClear();
+  fake.listeners.clear();
+  fake.env = { status: { readOnly: () => fake.readOnly } };
+  fake.ctrl = {
+    env: () => fake.env,
+    api: {
+      subscribe: (fn: () => void) => {
+        fake.listeners.add(fn);
+        return () => fake.listeners.delete(fn);
+      },
+    },
+  };
+}
+
+describe('c3.arrows extension before the arrow kit loads (ruling 3)', () => {
+  beforeEach(resetFake);
+
+  it('registers no toggles until the kit loads, then both; one destroyed before then registers none', async () => {
+    expect(arrowKit()).toBeNull();
+    const early = extension();
+    const gone = extension();
+    gone.ext.destroy();
+    expect(early.registered.size).toBe(0);
+    expect(fake.listeners.size).toBe(0);
+    // Both extensions chained on this same import first, so their callbacks ran before this resumes.
+    expect(await loadArrowKit()).not.toBeNull();
+    expect([...early.registered.keys()].sort()).toEqual(
+      [ARROW_END_ACTION, ARROW_START_ACTION].sort(),
+    );
+    expect(gone.registered.size).toBe(0);
+    expect(fake.listeners.size).toBe(1);
+    early.ext.destroy();
+    expect(early.registered.size).toBe(0);
+    expect(fake.listeners.size).toBe(0);
+  });
+});
+
 describe('showArrowheads: the row shows only for one pen line or polyline with both toggles registered', () => {
   it('shows for a line, a polyline and an arrow', () => {
     const actions = rowActions();
@@ -102,6 +175,8 @@ describe('directionIcon: the nearest of the four move icons', () => {
 });
 
 describe('ArrowheadsRow', () => {
+  withArrowKit();
+
   it('is a group named Arrowheads with two named toggles that expose their pressed state', () => {
     const actions = rowActions({ end: { checked: () => true } });
     render(<ArrowheadsRow actions={actions} snap={PEN} />);
@@ -160,46 +235,8 @@ describe('ArrowheadsRow', () => {
 });
 
 describe('c3.arrows extension: the two toggle actions', () => {
-  function extension(busy = false) {
-    const registered = new Map<string, Action>();
-    const changed = vi.fn();
-    const ctx = {
-      selection: {},
-      history: { busy },
-      actions: {
-        register: (a: Action) => {
-          registered.set(a.id, a);
-          return () => registered.delete(a.id);
-        },
-        changed,
-      },
-    } as unknown as EngineExtensionContext;
-    const ext = createArrowsExtension(ctx);
-    const get = (id: string): Action => {
-      const a = registered.get(id);
-      if (a === undefined) throw new Error(`${id} not registered`);
-      return a;
-    };
-    return { ext, registered, changed, get };
-  }
-
-  beforeEach(() => {
-    fake.heads = null;
-    fake.readOnly = false;
-    fake.controller = true;
-    fake.setArrowhead.mockClear();
-    fake.listeners.clear();
-    fake.env = { status: { readOnly: () => fake.readOnly } };
-    fake.ctrl = {
-      env: () => fake.env,
-      api: {
-        subscribe: (fn: () => void) => {
-          fake.listeners.add(fn);
-          return () => fake.listeners.delete(fn);
-        },
-      },
-    };
-  });
+  withArrowKit();
+  beforeEach(resetFake);
 
   it('registers both toggles: enabled for an arrow-able selection, checked per end', () => {
     const x = extension();

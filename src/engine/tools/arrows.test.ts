@@ -8,22 +8,24 @@
  *   segments, or 3 with one under 64 px) are still rejected, and the HF3 handwriting corpus never snaps.
  * - Heads are sized from the stroke width on both paths: clamp(6 + 4 × width, 10, 48) pt within 0.01.
  * - The wet stroke the hold shows (with and without the morph) is the stroke the pen commits.
+ * - The arrow kit is a lazy chunk (ruling 3): until `loadArrowKit()` resolves, both paths behave exactly as before C3.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   SHAPE_KIND,
+  arrowKit,
   decodeStroke,
+  loadArrowKit,
   outlineStroke,
-  parseArrow,
   recognizeShape,
   shapeSamples,
-  withArrowheads,
   type Outline,
   type PointerReading,
   type ShapeFit,
   type StrokeData,
   type StrokeStyle,
 } from '@/ink';
+import { parseArrow, withArrowheads } from '@/ink/shapes/arrow';
 import { createNotebookHistory, type PageAccessor } from '@/model';
 import { DEFAULT_GESTURES } from '@/model/prefs';
 import { createFakeClock } from '@/test/data/fakeClock';
@@ -53,7 +55,18 @@ const HOLD_MS = 1000;
 /** Page origin of every stroke, pt. */
 const ORIGIN = 120;
 const END = Object.freeze({ start: false, end: true });
+const NONE = Object.freeze({ start: false, end: false });
 const WIDTHS = [0.5, 2, 8, 20] as const;
+
+/**
+ * The arrow kit is a lazy chunk (ruling 3). The first describe runs before it loads; every other
+ * describe loads it first (vitest runs a file's suites in order, each file in a fresh module graph).
+ */
+function withArrowKit(): void {
+  beforeAll(async () => {
+    expect(await loadArrowKit()).not.toBeNull();
+  });
+}
 
 type Vertex = readonly [number, number];
 
@@ -240,7 +253,48 @@ function shaftVertices(fit: ShapeFit): Vertex[] {
   return out;
 }
 
+describe('C3 lazy arrow kit (ruling 3): exactly as before C3 until the kit loads', () => {
+  it('before loadArrowKit the hold and the Shape tool make no arrow; once it resolves, both do', async () => {
+    const LONG: readonly Vertex[] = [
+      [0, 0],
+      [300, 0],
+    ];
+    const held = shapeTrace(arrowPath(SHAFTS[0]?.[1] ?? [], BARB_PX));
+    const headsOf = (fit: ShapeFit | undefined): unknown =>
+      fit === undefined ? NONE : (parseArrow(fit)?.heads ?? NONE);
+
+    expect(arrowKit()).toBeNull();
+    // Before: the hold with a stroke width gates the whole stroke as the pre-C3 hold does ...
+    const preC3 = holdRig(1);
+    preC3.draw(held);
+    const before = holdRig(1, { width: 2 });
+    before.draw(held);
+    expect(before.snaps).toEqual([]);
+    expect(before.snaps.map((s) => s.fit)).toEqual(preC3.snaps.map((s) => s.fit));
+    expect(before.rawCalls).toBe(preC3.rawCalls);
+    // ... and the Shape tool commits what the shape recogniser makes of it, without heads.
+    const shapeBefore = drawWithShapeTool(arrowPath(LONG, 24), 2).strokes;
+    expect(shapeBefore).toHaveLength(1);
+    expect(headsOf(shapeBefore[0]?.shape)).toEqual(NONE);
+
+    const kit = await loadArrowKit();
+    expect(kit).not.toBeNull();
+    expect(arrowKit()).toBe(kit);
+    expect(kit?.parseArrow).toBe(parseArrow);
+    // After: the same strokes make arrows.
+    const after = holdRig(1, { width: 2 });
+    after.draw(held);
+    expect(after.snaps).toHaveLength(1);
+    expect(headsOf(after.snaps[0]?.fit)).toEqual(END);
+    expect(after.rawCalls).toBe(1);
+    const shapeAfter = drawWithShapeTool(arrowPath(LONG, 24), 2).strokes;
+    expect(shapeAfter).toHaveLength(1);
+    expect(headsOf(shapeAfter[0]?.shape)).toEqual(END);
+  });
+});
+
 describe('C3 hold: arrows pass the HF3 gate exactly when their shaft would', () => {
+  withArrowKit();
   for (const [name, shaft] of SHAFTS) {
     it.each(SHAPE_VARIANTS.map((v, i) => [v.label, i] as const))(
       `a held arrow with a ${name} shaft snaps at zoom 1 (%s)`,
@@ -291,6 +345,7 @@ describe('C3 hold: arrows pass the HF3 gate exactly when their shaft would', () 
 });
 
 describe('C3 hold: every non-arrow stroke goes through the HF3 gate unchanged', () => {
+  withArrowKit();
   const REJECTED: readonly (readonly [string, readonly Vertex[]])[] = [
     [
       '4 segments of 100 / 80 px',
@@ -384,6 +439,7 @@ describe('C3 hold: every non-arrow stroke goes through the HF3 gate unchanged', 
 });
 
 describe('C3 hold: heads are sized from the stroke width, and the wet stroke is the committed one', () => {
+  withArrowKit();
   const LONG: readonly Vertex[] = [
     [0, 0],
     [300, 0],
@@ -432,6 +488,7 @@ describe('C3 hold: heads are sized from the stroke width, and the wet stroke is 
 });
 
 describe('C3 hold: angle lock and the adjust after a snap', () => {
+  withArrowKit();
   const tilted = (deg: number): Vertex[] => {
     const a = (deg * Math.PI) / 180;
     return [
@@ -620,6 +677,7 @@ function drawWithShapeTool(
 }
 
 describe('C3 Shape tool: a stroke drawn as an arrow commits as one (item 5)', () => {
+  withArrowKit();
   const LONG: readonly Vertex[] = [
     [0, 0],
     [300, 0],
@@ -752,6 +810,7 @@ async function penRig(width: number) {
 }
 
 describe('C3 pen: a held arrow commits raw ink, then the arrow, under one id (A4 F7)', () => {
+  withArrowKit();
   const LONG: readonly Vertex[] = [
     [0, 0],
     [300, 0],

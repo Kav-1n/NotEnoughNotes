@@ -2,10 +2,11 @@
  * C3 (SHP-3): ink-native arrows. A one-stroke arrow snaps with the Shape tool and with
  * draw-and-hold, the More menu's Arrowheads row toggles each head (pointer and keyboard), and the
  * tip handle re-aims a head. Heads are sized from the stroke's width: clamp(6 + 4 × width, 10, 48) pt.
+ * The arrow kit is a lazy chunk (ruling 3): every test waits for it with `waitForArrowKit` first.
  */
 import { arrowEndDirections, parseArrow, type ArrowHeads } from '../src/ink/shapes/arrow.ts';
 import { SHAPE_KIND, type ShapeFit } from '../src/ink/types.ts';
-import { ARROW_WIDTH, openEditorWithArrow } from './support/arrow.ts';
+import { ARROW_WIDTH, openEditorWithArrow, waitForArrowKit } from './support/arrow.ts';
 import { expectNoAxeViolations } from './support/axe.ts';
 import { editorViewport, openEditor, strokeCount } from './support/editor.ts';
 import { setColorScheme } from './support/media.ts';
@@ -190,6 +191,7 @@ async function openMore(page: Page): Promise<void> {
 
 test('[SHP-3] Shape tool snaps a one-stroke arrow on pointerup', async ({ page }) => {
   await openEditor(page);
+  await waitForArrowKit(page);
   await selectTool(page, 'Shapes');
   await drawPenStroke(page, page.locator('.viewport'), arrowPath(TAIL, TIP), {
     mode: 'synthetic',
@@ -216,6 +218,7 @@ test('[SHP-1][SHP-3] hold-to-snap snaps an arrow and drag-adjust moves its tip',
   page,
 }) => {
   await openEditor(page);
+  await waitForArrowKit(page);
   const viewport = page.locator('.viewport');
   const holdWait = (await readSnapDelayMs(page)) + 90;
   const path = arrowPath(TAIL, TIP);

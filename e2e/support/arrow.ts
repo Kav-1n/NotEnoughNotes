@@ -59,11 +59,27 @@ interface Hooks {
         }>;
         flush(): Promise<void>;
       };
+      readonly actions: { get(id: string): unknown };
     };
   };
 }
 
-/** Opens a notebook whose only page already holds one pen line with the given arrowheads. */
+/**
+ * Waits for the lazy arrow kit (ruling 3) by a deterministic signal, never a fixed wait: the `c3.arrows` extension
+ * registers its two toggles only once the kit's chunk has loaded, so until then the editor has no arrows at all.
+ */
+export async function waitForArrowKit(page: Page): Promise<void> {
+  await page.waitForFunction(
+    (ids) => {
+      const actions = (globalThis as unknown as { __nen?: Hooks }).__nen?.services?.services
+        .actions;
+      return actions !== undefined && ids.every((id) => actions.get(id) !== undefined);
+    },
+    ['selection.arrowStart', 'selection.arrowEnd'],
+  );
+}
+
+/** Opens a notebook whose only page already holds one pen line with the given arrowheads, once the arrow kit is in. */
 export async function openEditorWithArrow(page: Page, heads: ArrowHeads): Promise<void> {
   const bytes = arrowBytes(heads);
   await page.goto('./');
@@ -93,4 +109,5 @@ export async function openEditorWithArrow(page: Page, heads: ArrowHeads): Promis
         globalThis as unknown as { __nen?: { editor?: { strokeIds(): string[] } } }
       ).__nen?.editor?.strokeIds().length ?? 0) === 1,
   );
+  await waitForArrowKit(page);
 }

@@ -10,22 +10,22 @@
  * B10 (`isWritingStroke`, src/features/recognition/segment.ts:36) is outside the engine's import boundary: it rejects
  * a stroke with a `shape`, which every arrow has; the case below pins that.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   SHAPE_KIND,
   TOOL,
   decodeStroke,
   encodeStroke,
+  loadArrowKit,
   outlineBounds,
   outlineStroke,
-  parseArrow,
   preciseErase,
   shapeSamples,
-  withArrowheads,
   type ShapeFit,
   type StrokeData,
   type ToolCode,
 } from '@/ink';
+import { parseArrow, withArrowheads } from '@/ink/shapes/arrow';
 import type { Matrix, Point } from '@/lib/pure/geometry';
 import { createNotebookHistory, type PageAccessor } from '@/model';
 import { createFakeClock } from '@/test/data';
@@ -53,6 +53,11 @@ const START = Object.freeze({ start: true, end: false });
 const BOTH = Object.freeze({ start: true, end: true });
 const NONE = Object.freeze({ start: false, end: false });
 const WIDTHS = [0.5, 2, 8, 20] as const;
+
+// The arrow kit is a lazy chunk (ruling 3); src/engine/tools/arrows.test.ts pins the paths before it loads.
+beforeAll(async () => {
+  expect(await loadArrowKit()).not.toBeNull();
+});
 
 function must<T>(v: T | null | undefined): T {
   if (v === null || v === undefined) throw new Error('expected a value');

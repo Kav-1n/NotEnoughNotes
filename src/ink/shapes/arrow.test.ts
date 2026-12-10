@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ARROW_CONFIG,
   arrowEndDirections,
@@ -12,6 +12,7 @@ import {
   withArrowheads,
   type ArrowHeads,
 } from './arrow';
+import { arrowKit, loadArrowKit } from './arrowKit';
 import { recognizeShape, shapeVertices } from './index';
 import { decodeStroke, encodeStroke } from '../codec';
 import { isValidShape } from '../stroke';
@@ -87,6 +88,27 @@ function expectedBarbs(tip: P, inward: P, width: number): { l: P; r: P; h: numbe
   });
   return { l: rot(30 * DEG), r: rot(-30 * DEG), h };
 }
+
+describe('loadArrowKit and arrowKit: the lazy arrow chunk (ruling 3)', () => {
+  it('calls share one import; a failed one resolves null without throwing, and the next call loads the kit', async () => {
+    vi.doMock('./arrow', () => {
+      throw new Error('offline');
+    });
+    expect(arrowKit()).toBeNull();
+    const failed = loadArrowKit();
+    expect(loadArrowKit()).toBe(failed);
+    expect(await failed).toBeNull();
+    expect(arrowKit()).toBeNull();
+
+    vi.doUnmock('./arrow');
+    const kit = await loadArrowKit();
+    expect(kit).not.toBeNull();
+    expect(kit?.parseArrow).toBe(parseArrow);
+    expect(kit?.ARROW_CONFIG).toBe(ARROW_CONFIG);
+    expect(arrowKit()).toBe(kit);
+    expect(await loadArrowKit()).toBe(kit);
+  });
+});
 
 describe('withArrowheads (golden params)', () => {
   const shafts: [string, ShapeFit][] = [
