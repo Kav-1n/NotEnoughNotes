@@ -38,6 +38,18 @@ import { applyMat, ContentWriter } from './content';
 import { buildPdf, EXPORT_PRODUCER, type BuildResult } from './build';
 import { quarterTurns, sourcePageMatrix, viewBoxOf } from './sources';
 import { writePens } from './strokes';
+// region C6
+import {
+  SHAPE_FILL_ALPHA,
+  SHAPE_KIND,
+  fillPolygon,
+  shapeSamples,
+  withFill,
+  type ShapeFit,
+} from '@/ink';
+import { rgbComponents } from './content';
+import { exportInk, writeFills } from './strokes';
+// endregion C6
 
 /** A 1×1 transparent PNG. */
 const PNG = Uint8Array.from(
@@ -603,3 +615,140 @@ describe('source page placement', () => {
     expect(viewBoxOf(page)).toEqual({ left: 0, bottom: 0, right: 600, top: 800 });
   });
 });
+
+// region C6
+describe('shape fills (C6 item 3, B7)', () => {
+  const RECT: ShapeFit = { kind: SHAPE_KIND.rectangle, params: [150, 120, 120, 80, 0] };
+  const TRI: ShapeFit = { kind: SHAPE_KIND.triangle, params: [170, 100, 300, 110, 220, 220] };
+
+  /** A snapped shape stroke sampled from `fit` as the shape tools write it, with the fill bit when `filled`. */
+  function shapeStroke(
+    tool: ToolCode,
+    color: string,
+    fit: ShapeFit,
+    filled: boolean,
+    ms: number,
+  ): StrokeData {
+    const p = fit.params;
+    const raw = strokeData(
+      tool,
+      color,
+      [
+        [p[0] ?? 0, p[1] ?? 0],
+        [p[2] ?? 0, p[3] ?? 0],
+      ],
+      ms,
+      3,
+    );
+    const s = shapeSamples(fit, raw);
+    if (s === null) throw new Error('no shape samples');
+    return filled ? { ...s, style: withFill(s.style, true) } : s;
+  }
+
+  /** `writeFills` into a fresh writer, recording each ExtGState it asks for. */
+  function fills(
+    strokes: readonly StrokeData[],
+    over: Partial<ExportPagePlan>,
+    style: 'asShown' | 'print',
+  ) {
+    const w = new ContentWriter();
+    const asked: (readonly ['Multiply' | 'Screen', number])[] = [];
+    writeFills(w, strokes, page(over), style, {
+      blend: (mode, alpha) => {
+        asked.push([mode, alpha]);
+        return `/F${String(asked.length)}`;
+      },
+    });
+    return { lines: new TextDecoder().decode(w.bytes()).split('\n'), asked };
+  }
+
+  it('writes each fill as its own path and f in z order, through a blend ExtGState at 0.18 × the ink alpha', () => {
+    const red = shapeStroke(TOOL.ballpoint, '#E5484DFF', RECT, true, 1);
+    const open = shapeStroke(TOOL.ballpoint, '#191820FF', RECT, false, 2);
+    const blue = shapeStroke(TOOL.fineliner, '#3B82F680', TRI, true, 3);
+    // The fill bit on freehand ink or a highlighter shape draws nothing.
+    const freehand = { ...strokeData(TOOL.ballpoint, '#191820FF', LINE, 4) };
+    const freehandFilled = { ...freehand, style: withFill(freehand.style, true) };
+    const marker = shapeStroke(TOOL.highlighter, '#FFE066FF', RECT, true, 5);
+    const { lines, asked } = fills([red, open, blue, freehandFilled, marker], {}, 'asShown');
+
+    expect(lines[0]).toBe('q');
+    expect(lines.at(-1)).toBe('Q');
+    expect(lines.filter((l) => l === 'f')).toHaveLength(2);
+    // Light paper: /Multiply, one ExtGState request per fill, so overlapping fills stack.
+    expect(asked).toHaveLength(2);
+    expect(asked[0]?.[0]).toBe('Multiply');
+    expect(asked[0]?.[1]).toBeCloseTo(SHAPE_FILL_ALPHA, 9);
+    expect(asked[1]?.[0]).toBe('Multiply');
+    expect(asked[1]?.[1]).toBeCloseTo((SHAPE_FILL_ALPHA * 0x80) / 255, 9);
+    // Red first (z order), each polygon as fillPolygon gives it: one m, then l per vertex, then h and f.
+    const at = (from: number, text: string): number => lines.indexOf(text, from);
+    const redStart = at(0, '/F1 gs');
+    const blueStart = at(0, '/F2 gs');
+    expect(redStart).toBeGreaterThan(0);
+    expect(blueStart).toBeGreaterThan(redStart);
+    expect(lines[redStart + 1]).toBe(
+      `${rgbComponents(exportInk(red, 'light', '#222129', 'asShown').rgb)} rg`,
+    );
+    expect(lines[blueStart + 1]).toBe(
+      `${rgbComponents(exportInk(blue, 'light', '#222129', 'asShown').rgb)} rg`,
+    );
+    for (const [start, stroke] of [
+      [redStart, red],
+      [blueStart, blue],
+    ] as const) {
+      const poly = fillPolygon(stroke);
+      if (poly === null) throw new Error('expected a fill polygon');
+      const path = lines.slice(start + 2, start + 2 + poly.length);
+      expect(path.filter((l) => l.endsWith(' m'))).toHaveLength(1);
+      expect(path.filter((l) => l.endsWith(' l'))).toHaveLength(poly.length - 1);
+      expect(lines[start + 2 + poly.length]).toBe('h');
+      expect(lines[start + 3 + poly.length]).toBe('f');
+    }
+  });
+
+  it('writes nothing for a page without a fill', () => {
+    const open = shapeStroke(TOOL.ballpoint, '#191820FF', RECT, false, 1);
+    const w = new ContentWriter();
+    writeFills(w, [open], page(), 'asShown', { blend: () => '/F1' });
+    expect(w.length).toBe(0);
+  });
+
+  it('fills with /Screen on dark paper as shown and with /Multiply in light inks in print', () => {
+    const ink = shapeStroke(TOOL.ballpoint, '#191820FF', RECT, true, 1);
+    const shown = fills([ink], { tone: 'dark', surface: '#222129' }, 'asShown');
+    const print = fills([ink], { tone: 'dark', surface: '#222129' }, 'print');
+    expect(shown.asked.map(([mode]) => mode)).toEqual(['Screen']);
+    expect(print.asked.map(([mode]) => mode)).toEqual(['Multiply']);
+    const rg = (lines: readonly string[]): string | undefined =>
+      lines.find((l) => l.endsWith(' rg'));
+    expect(rg(shown.lines)).toBe(
+      `${rgbComponents(exportInk(ink, 'dark', '#222129', 'asShown').rgb)} rg`,
+    );
+    expect(rg(print.lines)).toBe(
+      `${rgbComponents(exportInk(ink, 'dark', '#222129', 'print').rgb)} rg`,
+    );
+    expect(rg(shown.lines)).not.toBe(rg(print.lines));
+  });
+
+  it('paints the fills after the page background and before the highlighter group and the pens', async () => {
+    const red = shapeStroke(TOOL.ballpoint, '#E5484DFF', RECT, true, 1);
+    const strokes = packStrokes([
+      encodeStroke(red),
+      encodeStroke(strokeData(TOOL.highlighter, '#FFE066FF', LINE, 2, 12)),
+      encodeStroke(strokeData(TOOL.ballpoint, '#191820FF', LINE, 3)),
+    ]);
+    const read = await readPage(done(await buildPdf(plan([page({ strokes })]))).pdf);
+    const fill = /(\/\S+) gs\n[\d. ]+ rg\n[\d.-]+ [\d.-]+ m\n/.exec(read.content);
+    if (fill === null) throw new Error('no fill');
+    const state = extGState(read, fill[1] ?? '');
+    expect(state.blend).toBe('/Multiply');
+    expect(state.ca).toBeCloseTo(SHAPE_FILL_ALPHA, 3);
+    const group = /\/Hl\S* Do/.exec(read.content);
+    expect(group).not.toBeNull();
+    expect(fill.index).toBeLessThan(group?.index ?? -1);
+    expect(fill.index).toBeGreaterThan(read.content.indexOf(' re f'));
+    expect(count(read.content, /\nh\nf\n/g)).toBeGreaterThanOrEqual(1);
+  });
+});
+// endregion C6
