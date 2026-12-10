@@ -35,7 +35,8 @@ export {
   type ConvertController,
   type ConvertPhase,
   type ConvertSnapshot,
-} from './convert';
+} from './convertBinding';
+export { loadConvert as warmConvert } from './convertLoader';
 export type {
   HwrLine,
   InstalledModel,
