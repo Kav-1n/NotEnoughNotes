@@ -69,6 +69,18 @@
   padding-inline: var(--space-3);
 }
 
+.segmentedStacked .segBtn > span {
+  min-width: 0;
+}
+
+.segMeasureClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .segMeasure {
   position: absolute;
   inset-block-start: 0;

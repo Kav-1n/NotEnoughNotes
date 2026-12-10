@@ -111,9 +111,12 @@ export function SegmentedControl<T extends string>({
     setStacked((prev) => (prev === shouldStack ? prev : shouldStack));
   }, []);
 
+  const optionSignature = options.map((o) => `${o.value}\0${o.label}\0${o.icon ?? ''}`).join('\n');
+
   useLayoutEffect(() => {
     remeasure();
     const group = groupRef.current;
+    const probe = measureRef.current;
     const container = group ? findMeasureContainer(group) : null;
 
     let ro: ResizeObserver | null = null;
@@ -122,38 +125,14 @@ export function SegmentedControl<T extends string>({
         remeasure();
       });
       if (container) ro.observe(container);
+      if (probe) ro.observe(probe);
       if (group && group !== container) ro.observe(group);
     }
 
-    let mo: MutationObserver | null = null;
-    if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
-      mo = new MutationObserver(() => {
-        remeasure();
-      });
-      mo.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['style', 'class', 'data-large-text', 'data-width'],
-      });
-    }
-
-    let cancelled = false;
-    const fonts =
-      typeof document !== 'undefined' ? (document.fonts as FontFaceSet | undefined) : undefined;
-    const onFontsDone = (): void => {
-      if (!cancelled) remeasure();
-    };
-    if (fonts) {
-      void fonts.ready.then(onFontsDone);
-      fonts.addEventListener('loadingdone', onFontsDone);
-    }
-
     return () => {
-      cancelled = true;
       ro?.disconnect();
-      mo?.disconnect();
-      fonts?.removeEventListener('loadingdone', onFontsDone);
     };
-  }, [options, remeasure]);
+  }, [optionSignature, remeasure]);
 
   const handleKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>): void => {
     const enabledIndices = options.map((opt, i) => (opt.disabled ? -1 : i)).filter((i) => i >= 0);
@@ -193,13 +172,15 @@ export function SegmentedControl<T extends string>({
         .filter(Boolean)
         .join(' ')}
     >
-      <div ref={measureRef} aria-hidden="true" className={styles.segMeasure}>
-        {options.map((opt) => (
-          <span key={opt.value} className={styles.segMeasureItem}>
-            {opt.icon ? <Icon name={opt.icon} size="sm" /> : null}
-            <span>{opt.label}</span>
-          </span>
-        ))}
+      <div aria-hidden="true" className={styles.segMeasureClip}>
+        <div ref={measureRef} className={styles.segMeasure}>
+          {options.map((opt) => (
+            <span key={opt.value} className={styles.segMeasureItem}>
+              {opt.icon ? <Icon name={opt.icon} size="sm" /> : null}
+              <span>{opt.label}</span>
+            </span>
+          ))}
+        </div>
       </div>
       {options.map((opt, idx) => {
         const selected = opt.value === value;
