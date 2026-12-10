@@ -322,8 +322,9 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
     expect(document.body.textContent).not.toContain('Okabe-Ito');
   });
 
-  it('Shapes popover renders Hold to snap and Snap angle lock, and never renders Auto-Fill', () => {
+  it('Shapes popover renders Hold to snap, Auto-fill closed shapes and Snap angle lock in that order, and toggles Auto-fill', () => {
     const onHoldSnap = vi.fn();
+    const onAutoFill = vi.fn();
     render(
       <OverlayHost>
         <ToolOptionsPopover
@@ -341,6 +342,7 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
           onHighlighterStraightChange={() => undefined}
           onShapeHoldSnapChange={onHoldSnap}
           onShapeAngleLockChange={() => undefined}
+          onShapeAutoFillChange={onAutoFill}
           onSavePreset={() => undefined}
           onReorderPreset={() => undefined}
           onDeletePreset={() => undefined}
@@ -353,8 +355,19 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
       </OverlayHost>,
     );
 
-    expect(document.body.textContent).not.toContain('Auto-Fill');
-    fireEvent.click(screen.getByRole('switch', { name: 'Hold to snap with any pen' }));
+    const holdSnap = screen.getByRole('switch', { name: 'Hold to snap with any pen' });
+    const autoFill = screen.getByRole('switch', { name: 'Auto-fill closed shapes' });
+    const angleLock = screen.getByRole('switch', { name: 'Snap angle lock' });
+    expect(
+      holdSnap.compareDocumentPosition(autoFill) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      autoFill.compareDocumentPosition(angleLock) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(autoFill.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(autoFill);
+    expect(onAutoFill).toHaveBeenCalledWith(true);
+    fireEvent.click(holdSnap);
     expect(onHoldSnap).toHaveBeenCalledWith(false);
   });
 
