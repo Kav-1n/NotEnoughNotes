@@ -35,8 +35,10 @@ so its buttons get this treatment too. A prevented `touchstart` cancels the clic
 - iOS WebKit defers its synthetic tap until `touchstart` is handled and drops it when `touchstart` was prevented
   (`WKContentViewInteraction.mm`, https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/ios/WKContentViewInteraction.mm)
   **(unverified on a device)**.
-- The Pencil fails for a second reason. The router prevents and captures every pen `pointerdown` to the viewport and
-  hands it to the tool, so no button ever sees the lift.
+- The Pencil also meets a second guard. On `e66ba015` the router calls `preventDefault()` on every pen `pointerdown` in
+  the viewport (`src/engine/input/router.ts:1100`). On the card, which has no page under it, the contact stays
+  `'ignored'`: it is never captured or handed to the tool. A canvas control placed over a page would also be captured
+  and handed to the tool. (Corrected after `docs/notes/HF7-review.md` finding 1.)
 
 Phase 1 probes (not committed) on `e66ba015`, with standalone off and forced on:
 
@@ -211,6 +213,10 @@ the HF7 code head) → clean, tree `673caa474dabfae16d3a5d800d11bacf3ab20a29`, n
    keyboard presses for long.
 7. **No visual press flash.** The card already shows the new page; a pressed state would be new UI and is out of
    scope for a hotfix.
+8. **A tap is judged by the engine's tap slop, not by a lift-point hit test.** The press hit-tests the down point, so a
+   lift up to `tapSlopPt` (12 pt) outside the button edge still presses it, and any drag past 12 pt cancels. Every
+   engine tap uses this rule, and being a little forgiving at the edge suits a finger on a 44 pt target. (Added after
+   `docs/notes/HF7-review.md` finding 2.)
 
 ## Other interactive elements inside the viewport (ruling item 4)
 
@@ -260,5 +266,7 @@ a **Safari tab**. Open a note and scroll to the end card. After each step, count
 
 - Confirm on a device why the tab and the app differed on release 2 (a short Web Inspector trace of the card tap in
   each).
-- Any future button placed inside the canvas must carry `data-nen-canvas-control`, or it will fail the same way.
+- Any future button placed inside the canvas must carry `data-nen-canvas-control`, or it will fail the same way. A
+  control placed over a page also needs a `controlAt` guard before the Draw-mode `claimTool` in
+  `src/engine/gestures/recognizer.ts`, because Decision 2 relies on the card sitting outside every page (review nit 3).
 - Consider a pressed-state style for engine presses in a later design pass.
