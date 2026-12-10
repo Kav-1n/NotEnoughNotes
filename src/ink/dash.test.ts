@@ -36,6 +36,7 @@ import {
   HLC,
   INK_SEED,
   makeStroke,
+  reading,
   readingsArb,
   rigidMotionArb,
   strokeArb,
@@ -302,6 +303,69 @@ describe('freehand pattern', () => {
     expect(b?.w).toBeCloseTo(2 * (sp.r[0] ?? 0), 9);
     const dashed = dashOutline({ ...s, style: style({ dashed: true, width: 4 }) });
     expect(dashed.contours.length).toBe(1);
+  });
+});
+
+describe('a dashed stroke within its first dash', () => {
+  it('draws exactly its solid outline, so a dashed tap is the solid dot', () => {
+    // The 1,000-run counterexample: a 0.09 pt ballpoint flick that the core draws as one dot.
+    const tap = makeStroke({
+      tool: TOOL.ballpoint,
+      style: { dashed: true, width: 2.689873456954956, stabiliser: 1 },
+      x: [0, 0, 0],
+      y: [0, -0.09375, -0.09375],
+      t: [0, 0.5, 1],
+      pressure: [0.050980392156862744, 0.9803921568627451, 0.050980392156862744],
+    });
+    expect(dashOutline(tap)).toEqual(outlineStroke(tap));
+    const { dash } = dashLengths(2);
+    for (const tool of DASHABLE) {
+      const fits = line(tool, { width: 2, dashed: true }, dash);
+      expect(dashOutline(fits)).toEqual(outlineStroke(fits));
+      expect(styledOutline(fits)).toEqual(outlineStroke(fits));
+      // One pt longer, the first dash is cut; dots never draw solid.
+      const longer = line(tool, { width: 2, dashed: true }, dash + 1);
+      expect(dashOutline(longer).contours.length).toBe(1);
+      expect(dashOutline(longer)).not.toEqual(outlineStroke(longer));
+      expect(dashOutline(line(tool, { width: 2, dotted: true }, dash)).contours.length).toBe(2);
+    }
+  });
+
+  it('streams the solid outline until the stroke outgrows its first dash, and reports what it replaces', () => {
+    const options = (st: Partial<StrokeStyle>) => ({
+      tool: TOOL.fineliner,
+      style: style({ width: 2, ...st }),
+      pointerType: 'pen' as const,
+      twistSeen: false,
+    });
+    const covers = (r: ReturnType<typeof outlineBounds>, o: Outline): boolean => {
+      const b = outlineBounds(o);
+      return (
+        r !== null &&
+        b !== null &&
+        r.x <= b.x &&
+        r.y <= b.y &&
+        r.x + r.w >= b.x + b.w &&
+        r.y + r.h >= b.y + b.h
+      );
+    };
+    const dashed = createOutlineBuilder(options({ dashed: true }));
+    const solid = createOutlineBuilder(options({}));
+    const first = [0, 2, 4].map((x, i) => reading(x, 50, i * 8));
+    dashed.push(first);
+    solid.push(first);
+    const shown = dashed.current();
+    expect(shown).toEqual(solid.current());
+    expect(covers(dashed.dirtyBounds(), shown)).toBe(true);
+    dashed.push(Array.from({ length: 20 }, (_, i) => reading(6 + 2 * i, 50, 24 + 8 * i)));
+    const cut = dashed.current();
+    expect(cut.contours.length).toBeGreaterThan(1);
+    // The rect covers the dashes and the solid frame they replace.
+    const dirty = dashed.dirtyBounds();
+    expect(covers(dirty, cut)).toBe(true);
+    expect(covers(dirty, shown)).toBe(true);
+    const done = dashed.finish({ createdAt: HLC });
+    expect(done.outline).toEqual(dashOutline(done.stroke));
   });
 });
 

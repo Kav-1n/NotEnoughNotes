@@ -210,13 +210,41 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   let rebuilt = false;
   let finished = false;
   // region C6
-  // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7): no solid outline is rendered.
+  // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7): no solid outline is rendered, except
+  // while a dashed stroke fits in its first dash, which draws solid as `dashOutline` does (a dashed tap is the dot).
   const lineStyle = isDashable(tool) ? lineStyleOf({ tool, style }) : 'solid';
   const stream: DashStream | null =
     lineStyle === 'solid' ? null : createDashStream(style.width, lineStyle === 'dotted');
   let streamCore: InkCore | null = null;
   let streamedSamples = -1;
+  // The bounds of the solid frame on show while the stroke fits in its first dash, and changes not yet reported.
+  let solidShown: Rect | null = null;
+  let solidDirty: Rect | null = null;
   const NO_OUTLINE: Outline = { points: new Float64Array(0), contours: new Uint32Array(0) };
+
+  function grow(a: Rect | null, b: Rect | null): Rect | null {
+    return a === null ? b : b === null ? a : union(a, b);
+  }
+
+  function solidOrDash(
+    dash: DashStream,
+    c: InkCore,
+    realK: number,
+    radius: (k: number) => number,
+  ): Outline {
+    if (dash.allInk(c.K > 0 ? (c.krun[c.K - 1] ?? 0) : 0)) {
+      // Leaving the pattern: `reset` reports every contour it showed.
+      if (solidShown === null) dash.reset();
+      const out = renderOutline(tool, coreRender(c));
+      const b = vertexBounds(out.points, 0, out.points.length / 2);
+      solidDirty = grow(solidDirty, grow(solidShown, b));
+      solidShown = b;
+      return out;
+    }
+    solidDirty = grow(solidDirty, solidShown);
+    solidShown = null;
+    return dash.frame(c, realK, radius);
+  }
 
   function dashFrame(dash: DashStream, predicted: readonly PointerReading[]): Outline {
     if (core === null) {
@@ -231,7 +259,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     const realK = c.K;
     const radius = (k: number): number => pointRadius(c, k);
     if (predicted.length === 0) {
-      return dash.frame(c, realK, radius);
+      return solidOrDash(dash, c, realK, radius);
     }
     const snap = coreSnapshot(c);
     c.commitsEnabled = false;
@@ -242,7 +270,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
         coreAdd(c, x, y, Math.max(t, c.lastT), p, alt, az, tw);
       }
     }
-    const out = dash.frame(c, realK, radius);
+    const out = solidOrDash(dash, c, realK, radius);
     coreRestore(c, snap);
     return out;
   }
@@ -420,7 +448,9 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
         if (core !== null && (core !== streamCore || streamedSamples !== buf.length)) {
           dashFrame(stream, []);
         }
-        return stream.takeDirty();
+        const d = grow(stream.takeDirty(), solidDirty);
+        solidDirty = null;
+        return d;
       }
       // endregion C6
       const now = shown ?? render();

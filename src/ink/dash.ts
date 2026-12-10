@@ -5,8 +5,9 @@
  * half-width. Freehand patterns start at the first sample and are never refitted while the stroke grows (the live
  * builder settles each dash once, E4); a snapped shape fits every edge to whole periods with a dash or dot centred on
  * each corner (`shapeVertices`), an ellipse whole periods round its perimeter. Every contour is wound the same way,
- * so overlaps (a scaled-down pattern on a tiny shape, a dash that crosses itself) fill under the nonzero rule. Hit
- * tests keep the solid outline; pieces of a precise erase restart the pattern.
+ * so overlaps (a scaled-down pattern on a tiny shape, a dash that crosses itself) fill under the nonzero rule. A
+ * dashed stroke no longer than its first dash is all ink and draws its solid outline, so a dashed tap is the solid
+ * dot (`allInk`). Hit tests keep the solid outline; pieces of a precise erase restart the pattern.
  */
 import { invariant } from '@/lib/pure/assert';
 import { union, type Rect } from '@/lib/pure/geometry';
@@ -573,6 +574,14 @@ export function emitMark(
   return seg;
 }
 
+/**
+ * True when a stroke of spine `length` pt fits in its first dash: the whole stroke is ink, so it draws its solid
+ * outline (the core draws a very short stroke as one dot, which a dash cut along the spine would outgrow). Dots never.
+ */
+function allInk(lengths: DashLengths, dotted: boolean, length: number): boolean {
+  return !dotted && length <= lengths.dash;
+}
+
 /** The marks of a stroke: its fit's pattern when it has a valid fit, else the freehand pattern. */
 function strokeMarks(stroke: StrokeData, dotted: boolean, length: number): DashMark[] {
   const lengths = dashLengths(stroke.style.width);
@@ -607,6 +616,9 @@ export function dashOutline(stroke: StrokeData, options?: DashOptions): Outline 
   const sp = dashSpine(stroke);
   if (sp.n === 0) return EMPTY;
   const length = sp.s[sp.n - 1] ?? 0;
+  if (allInk(dashLengths(stroke.style.width), style === 'dotted', length)) {
+    return outlineStroke(stroke);
+  }
   let marks = strokeMarks(stroke, style === 'dotted', length);
   if (options?.solid !== undefined) marks = withSolid(marks, options.solid);
   const out = new OutlineBuffer();
@@ -639,6 +651,8 @@ export interface DashSpineSource {
 export interface DashStream {
   /** Forgets everything (the builder rebuilt its core). */
   reset(): void;
+  /** True while a spine `length` pt long fits in the first dash: the stroke then draws solid, as `dashOutline`. */
+  allInk(length: number): boolean;
   /** The outline of `src`'s kept points, of which the first `realK` are stored (the rest predicted). */
   frame(src: DashSpineSource, realK: number, radius: (k: number) => number): Outline;
   /** The union of outline changes since the previous call, or null. */
@@ -686,6 +700,9 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
   };
 
   return {
+    allInk(length) {
+      return allInk(lengths, dotted, length);
+    },
     reset() {
       dirty = unionOrNull(dirty, unionOrNull(settledBounds, tailBounds));
       even.clear();

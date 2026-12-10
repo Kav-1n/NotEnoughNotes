@@ -55,8 +55,9 @@ describe('canFill and isFilled', () => {
         expect(fit).toBeDefined();
         const expected =
           FILLABLE_TOOLS.includes(tool) && (CLOSED_KINDS as readonly number[]).includes(kind);
-        expect(canFill(shapeStroke(tool, fit, false)), `tool ${tool} kind ${kind}`).toBe(expected);
-        expect(isFilled(shapeStroke(tool, fit, true)), `tool ${tool} kind ${kind}`).toBe(expected);
+        const where = `tool ${String(tool)} kind ${String(kind)}`;
+        expect(canFill(shapeStroke(tool, fit, false)), where).toBe(expected);
+        expect(isFilled(shapeStroke(tool, fit, true)), where).toBe(expected);
         // Without the bit nothing draws a fill.
         expect(isFilled(shapeStroke(tool, fit, false))).toBe(false);
       }
