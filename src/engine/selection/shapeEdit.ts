@@ -21,6 +21,8 @@ function arrowShaft(fit: ShapeFit): ShapeFit | null {
   return parts !== null && (parts.heads.start || parts.heads.end) ? parts.shaft : null;
 }
 // endregion C3
+
+/** Visible node diameter in pt (the hit zone is 44 x 44 pt). */
 export const NODE_SIZE_PT = 12;
 export const NODE_ZONE_PT = 44;
 /** Snap tolerance in degrees. */
