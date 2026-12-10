@@ -1856,6 +1856,71 @@ describe('B3-fix2 rulings 2, 8 & 13 (latch, mutation kills, source-scan, eraser 
       rig.destroy();
     }
   });
+
+  it('[INK-5][SHP-2] C8 tool lock: shape/eraser respect isToolLocked and tool.toggleLock toggles & announces', async () => {
+    const rig = await createRig();
+    try {
+      const rt = getToolsRuntime(rig.actions);
+      if (!rt) throw new Error('missing runtime');
+      const announced: string[] = [];
+      const unbind = rt.bindSelector(
+        (id) => rt.env.tools.select(id),
+        () => rt.env.tools.activeId(),
+        () => () => undefined,
+        (msg) => announced.push(msg),
+      );
+      try {
+        // Default locks: shape=true, eraser=false, text=false, elements=false
+        expect(rt.settings.isToolLocked?.(SHAPE_ID)).toBe(true);
+        expect(rt.settings.isToolLocked?.(ERASER_ID)).toBe(false);
+        expect(rt.settings.isToolLocked?.('text')).toBe(false);
+        expect(rt.settings.isToolLocked?.('elements')).toBe(false);
+
+        // Locked shape stays active after onPointerUp
+        await rig.actions.invoke('tool.select:shape', { screen: 'editor', source: 'toolbar' });
+        expect(rig.activeId).toBe(SHAPE_ID);
+        const shape = rig.makeTool(createShapeTool);
+        shape.onPointerDown(pointer([reading(10, 10, 0), reading(80, 10, 20)]));
+        shape.onPointerUp(pointer([reading(120, 10, 40)]));
+        expect(rig.activeId).toBe(SHAPE_ID);
+
+        // Unlock shape via tool.toggleLock -> returns to previousId after onPointerUp
+        await rig.actions.invoke('tool.toggleLock', { screen: 'editor', source: 'menu' });
+        expect(rt.settings.isToolLocked?.(SHAPE_ID)).toBe(false);
+        expect(announced.at(-1)).toMatch(/unlocked/i);
+        shape.onPointerDown(pointer([reading(10, 40, 0), reading(80, 40, 20)]));
+        shape.onPointerUp(pointer([reading(120, 40, 40)]));
+        expect(rig.activeId).toBe(BALLPOINT_ID);
+
+        // Lock eraser via tool.toggleLock({ toolId: 'eraser' }) while on ballpoint -> selects eraser, locks, syncs autoDeselect=false
+        await rig.actions.invoke(
+          'tool.toggleLock',
+          { screen: 'editor', source: 'menu' },
+          { toolId: ERASER_ID },
+        );
+        expect(rig.activeId).toBe(ERASER_ID);
+        expect(rt.settings.isToolLocked?.(ERASER_ID)).toBe(true);
+        expect(rt.settings.snapshot().toolLocks?.eraser).toBe(true);
+        expect(rt.settings.snapshot().eraser?.autoDeselect).toBe(false);
+        expect(announced.at(-1)).toMatch(/locked/i);
+
+        // Locked eraser stays on eraser after pointer up
+        const eraser = rig.makeTool(createEraser);
+        eraser.onPointerDown(pointer([reading(100, 40, 0)]));
+        eraser.onPointerUp(pointer([reading(100, 40, 10)]));
+        expect(rig.activeId).toBe(ERASER_ID);
+
+        // Flipping eraser.autoDeselect=true unlocks eraser in lockstep
+        rt.settings.setEraser?.({ autoDeselect: true });
+        expect(rt.settings.isToolLocked?.(ERASER_ID)).toBe(false);
+        expect(rt.settings.snapshot().toolLocks?.eraser).toBe(false);
+      } finally {
+        unbind();
+      }
+    } finally {
+      rig.destroy();
+    }
+  });
 });
 
 describe('B3-fix3 rulings 2 & 8 (real-tool overlay lifecycle, MAX_SAMPLES cap)', () => {

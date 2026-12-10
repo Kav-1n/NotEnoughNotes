@@ -301,12 +301,14 @@ export interface ToolSettingsSnapshot {
   readonly presets?: readonly StoredPreset[];
   readonly customColors?: readonly PaletteSwatch[];
   readonly usbcPressureSeen?: boolean;
+  readonly toolLocks?: Readonly<Record<LockableToolId, boolean>>;
   // endregion B3
 }
 
 // region B3 (tool settings & device state types; kept inline so types.ts stays free of ./tools imports)
 export type PenToolId = 'ballpoint' | 'fountain' | 'fineliner' | 'pencil'; // B3x: pencil
 export type EraserMode = 'stroke' | 'precise';
+export type LockableToolId = 'eraser' | 'text' | 'shape' | 'elements';
 
 export interface EraserOptions {
   readonly mode: EraserMode;
@@ -334,6 +336,7 @@ export interface ToolsState {
   readonly eraser: EraserOptions;
   readonly highlighterStraight: boolean;
   readonly shapeAngleLock: boolean;
+  readonly toolLocks: Readonly<Record<LockableToolId, boolean>>;
 }
 // endregion B3
 
@@ -352,6 +355,8 @@ export interface ToolSettingsApi {
   activePenType?(): PenToolId;
   hoverPreview?(): boolean;
   returnToPrevious?(): void;
+  isToolLocked?(toolId: ToolId): boolean;
+  setToolLocked?(toolId: LockableToolId, locked: boolean): void;
   flush?(): void;
   // endregion B3
 }
@@ -595,6 +600,11 @@ export interface EngineStrings {
   readonly eraseLabel: string;
   readonly shapeLabel: string;
   applyPreset(n: number): string;
+  readonly toggleToolLock?: string;
+  readonly text?: string;
+  readonly elements?: string;
+  toolLockedAnnounce?(tool: string): string;
+  toolUnlockedAnnounce?(tool: string): string;
   // endregion B3
   // region B3s
   /** Selection strings; optional so fixtures need not supply them (B3s falls back to English defaults). */

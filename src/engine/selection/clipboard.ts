@@ -252,6 +252,8 @@ function translate(
 export interface Placement {
   readonly anchor: Point | null;
   readonly viewportAt: Point | null;
+  /** Explicit unclamped page-pt delta from `source.bounds` (C8 Option-drag duplicate). */
+  readonly delta?: Point | null;
 }
 
 /**
@@ -260,6 +262,9 @@ export interface Placement {
  * when the viewport is elsewhere); then clamped into the page. Content larger than the page aligns to (0, 0).
  */
 function placeClip(env: SelectionEnv, source: Clip, pageId: string, place: Placement): Point {
+  if (place.delta !== undefined && place.delta !== null) {
+    return { x: source.bounds.x + place.delta.x, y: source.bounds.y + place.delta.y };
+  }
   const { w, h } = source.bounds;
   let x: number;
   let y: number;
@@ -302,6 +307,9 @@ async function pasteClip(
   const notebookId = notebookIdOf(env, pageId);
   const sameNotebook = notebookId === source.sourceNotebookId;
   const nb = env.pages.notebook();
+  const startHistoryTop = env.history.top;
+  const startPageId = typeof env.pages.currentId === 'function' ? env.pages.currentId() : pageId;
+  const isOptionDrag = place.delta !== undefined && place.delta !== null;
   const { x: dx, y: dy } = placeClip(env, source, pageId, place);
   let skipped = 0;
   const inputs: CreateItemInput[] = [];
@@ -325,6 +333,21 @@ async function pasteClip(
       }
     }
   } catch {
+    announce(strings.pasteFailed);
+    return null;
+  }
+  const currentPageId = typeof env.pages.currentId === 'function' ? env.pages.currentId() : pageId;
+  const historyChanged = env.history.top !== startHistoryTop;
+  const pageChanged = currentPageId !== startPageId;
+  const selectionCleared =
+    isOptionDrag && (ctrl.api.get().empty || ctrl.api.get().pageId !== pageId);
+  if (
+    env.status.readOnly() ||
+    env.history.busy ||
+    historyChanged ||
+    pageChanged ||
+    selectionCleared
+  ) {
     announce(strings.pasteFailed);
     return null;
   }
@@ -399,6 +422,33 @@ export async function duplicateSelection(
     announce,
   );
   return res !== null;
+}
+
+/** Duplicates the active selection at unclamped page-pt delta `(dx, dy)` in one history step (C8 Option-drag). */
+export async function duplicateSelectionAtDelta(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  dx: number,
+  dy: number,
+  strings: SelectionStrings,
+  announce: (m: string) => void,
+  label?: string,
+): Promise<PasteResult | null> {
+  const sel = ctrl.api.get();
+  const snapshot = capture(env, ctrl);
+  if (snapshot === null || sel.pageId === null || env.status.readOnly() || env.history.busy) {
+    return null;
+  }
+  return pasteClip(
+    env,
+    ctrl,
+    snapshot,
+    sel.pageId,
+    label ?? strings.duplicateLabel,
+    { anchor: null, viewportAt: null, delta: { x: dx, y: dy } },
+    strings,
+    announce,
+  );
 }
 
 export interface PasteData {

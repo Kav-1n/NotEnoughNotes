@@ -37,6 +37,11 @@ export function engineStrings(translate: typeof t): EngineStrings {
     eraseLabel: translate('toolOptions.eraseLabel'),
     shapeLabel: translate('toolOptions.shapeLabel'),
     applyPreset: (n) => translate('editor.applyPreset', { n }),
+    toggleToolLock: translate('editor.toggleToolLock'),
+    text: translate('editor.toolText'),
+    elements: translate('editor.elements'),
+    toolLockedAnnounce: (tool) => translate('editor.toolLockedAnnounce', { tool }),
+    toolUnlockedAnnounce: (tool) => translate('editor.toolUnlockedAnnounce', { tool }),
     // endregion B3
     // region B3s
     selection: {

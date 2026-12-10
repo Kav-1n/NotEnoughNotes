@@ -8,6 +8,7 @@ import { useState, type JSX } from 'react';
 import {
   DEFAULT_ERASER_OPTIONS,
   DEFAULT_PEN_STYLE,
+  DEFAULT_TOOL_LOCKS,
   DEFAULT_TOOLS_STATE,
   ERASER_QUICK_SIZES,
   ERASER_SIZE_RANGE,
@@ -60,6 +61,7 @@ export interface ToolOptionsPopoverProps {
   readonly onHighlighterStraightChange: (enabled: boolean) => void;
   readonly onShapeHoldSnapChange: (enabled: boolean) => void;
   readonly onShapeAngleLockChange: (enabled: boolean) => void;
+  readonly onShapeLockChange?: (locked: boolean) => void;
   readonly onSavePreset: () => void;
   readonly onReorderPreset: (id: string, newOrder: string) => void;
   readonly onDeletePreset: (id: string) => void;
@@ -95,6 +97,7 @@ export function ToolOptionsPopover({
   onHighlighterStraightChange,
   onShapeHoldSnapChange,
   onShapeAngleLockChange,
+  onShapeLockChange,
   onSavePreset,
   onReorderPreset,
   onDeletePreset,
@@ -116,6 +119,7 @@ export function ToolOptionsPopover({
   const highlighterStraight =
     snapshot.highlighterStraight ?? DEFAULT_TOOLS_STATE.highlighterStraight;
   const shapeAngleLock = snapshot.shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock;
+  const shapeLocked = snapshot.toolLocks?.shape ?? DEFAULT_TOOL_LOCKS.shape;
 
   const isPen = isPenToolId(toolId) || toolId === 'pen';
   const isHighlighter = toolId === 'highlighter';
@@ -426,6 +430,17 @@ export function ToolOptionsPopover({
                 onChange={onShapeAngleLockChange}
               />
             </div>
+
+            {onShapeLockChange && (
+              <div className={styles.rowBetween}>
+                <span className={styles.rowLabel}>{t('editor.toggleToolLock')}</span>
+                <Switch
+                  checked={shapeLocked}
+                  label={t('editor.toggleToolLock')}
+                  onChange={onShapeLockChange}
+                />
+              </div>
+            )}
 
             <ColorPicker
               mode="pen"

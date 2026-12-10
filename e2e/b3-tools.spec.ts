@@ -108,8 +108,8 @@ test('shapes tool commits a stroke on lift and eraser removes it', async ({ page
   await openEditor(page);
   const viewport = page.locator('.viewport');
 
-  // Open Shapes tool (toolbar or More menu)
-  const shapesBtn = page.getByRole('button', { name: 'Shapes', exact: true }).first();
+  // Open Shapes tool (toolbar or More menu; C8: Shapes starts locked as "Shapes, locked")
+  const shapesBtn = page.getByRole('button', { name: /^Shapes(, locked)?$/ }).first();
   if (await shapesBtn.isVisible()) {
     await shapesBtn.click();
   } else {

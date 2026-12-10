@@ -115,6 +115,7 @@ export function ToolbarItemButton({
   };
 
   const handleKeyDown = (ev: KeyboardEvent<HTMLButtonElement>): void => {
+    suppressClickRef.current = false;
     if (!canMenu || !onItemMenu) return;
     if ((ev.shiftKey && ev.key === 'F10') || ev.key === 'ContextMenu') {
       ev.preventDefault();
@@ -230,6 +231,7 @@ export function ToolbarItemButton({
       disabled={item.disabled}
       ariaKeyShortcuts={item.ariaKeyShortcuts}
       badge={item.badge}
+      locked={item.locked}
       inkColor={item.inkColor}
       tabIndex={tabIndex}
       onFocus={onFocus}

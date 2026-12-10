@@ -15,6 +15,7 @@ import type { PaletteSwatch, PrefsAccessor } from '@/model';
 import type {
   DeviceSettings,
   EraserOptions,
+  LockableToolId,
   PenToolId,
   StoredPreset,
   ToolId,
@@ -37,7 +38,7 @@ import {
   parsePresets,
   parseToolsState,
 } from './prefs';
-import { isTransientToolId } from './toolsState';
+import { isLockableToolId, isTransientToolId } from './toolsState';
 
 /** Trailing debounce window for `tools.state` device persistence (B3-fix nit 17). */
 export const TOOLS_STATE_DEBOUNCE_MS = 150;
@@ -83,6 +84,7 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
       presets,
       customColors,
       usbcPressureSeen,
+      toolLocks: Object.freeze({ ...state.toolLocks, eraser: !state.eraser.autoDeselect }),
     });
 
   let currentSnapshot = buildSnapshot();
@@ -233,6 +235,24 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     });
   }
 
+  function isToolLocked(toolId: ToolId): boolean {
+    if (toolId === 'eraser') return !state.eraser.autoDeselect;
+    if (isLockableToolId(toolId)) return state.toolLocks[toolId];
+    return false;
+  }
+
+  function setToolLocked(toolId: LockableToolId, locked: boolean): void {
+    if (toolId === 'eraser') {
+      setEraser({ autoDeselect: !locked });
+      return;
+    }
+    if (state.toolLocks[toolId] === locked) return;
+    updateState({
+      ...state,
+      toolLocks: Object.freeze({ ...state.toolLocks, [toolId]: locked }),
+    });
+  }
+
   function setHighlighterStraight(enabled: boolean): void {
     if (state.highlighterStraight === enabled) return;
     updateState({ ...state, highlighterStraight: enabled });
@@ -291,6 +311,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     returnToPrevious: () => {
       options.onReturnToPrevious?.();
     },
+    isToolLocked,
+    setToolLocked,
     recordActiveTool,
     setActiveAndPrevious,
     flush,

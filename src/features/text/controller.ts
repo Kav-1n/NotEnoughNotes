@@ -1,5 +1,6 @@
 /** Editing controller (item 6): one live box at a time, stop triggers, empty-box discard, burst ownership. */
 import type { XmlFragment } from 'yjs';
+import type { ActionContext } from '@/engine/actions/types';
 import type { EngineExtensionContext } from '@/engine/types';
 import type { Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
 import { pageDocId } from '@/model/docId';
@@ -26,6 +27,8 @@ export const UI_ATTR = 'data-text-ui';
 /** Tap-to-place limits (WCAG 2.5.2): at most this far and this long between down and up. */
 export const PLACE_SLOP_PX = 10;
 export const PLACE_MAX_MS = 500;
+/** Touch-gesture blur window (R9): a blur within this window after touch-up keeps Text active. */
+const TOUCH_BLUR_WINDOW_MS = 150;
 
 export interface TextController {
   startEditing(pageId: string, itemId: string, caretAt?: Point): Promise<boolean>;
@@ -34,9 +37,11 @@ export interface TextController {
   run(command: TextCommand): void;
   /** Runs a registered action as `source: 'toolbar'` (the format bar's route, T14). */
   invoke(id: string, args?: unknown): void;
-  insertAt(point: Point | undefined): Promise<void>;
+  insertAt(point: Point | undefined, source?: ActionContext['source']): Promise<void>;
   /** True once after a pointerdown that ended an edit: the tool then inserts nothing. */
   consumeEndedEdit(): boolean;
+  /** Clears any stale ended-edit flag (called on tool deactivate / switch, F1). */
+  clearEndedEdit(): void;
   setItemStyle(patch: Partial<Omit<TextBoxStyle, 'v'>>): void;
   /** The J12 chain inside B5: link chip, then an armed handle, then the edit itself. */
   escape(): void;
@@ -121,6 +126,13 @@ export function createController(
   let session: Session | null = null;
   let token = 0;
   let endedEdit = false;
+  let pendingReturnPointerId: number | null = null;
+  const touchPointers = new Set<number>();
+  const drawTouchPointers = new Set<number>();
+  let drawMultiTouch = false;
+  let pendingDrawReturn = false;
+  let lastTouchUpMs = -Infinity;
+  let lastDrawMultiTouchUpMs = -Infinity;
   const locked = new Map<string, () => void>();
   const keyOf = (p: string, i: string): string => `${p}/${i}`;
   const doc = (): Document => document;
@@ -146,6 +158,34 @@ export function createController(
     return !!el.closest(`[${UI_ATTR}]`) || (session?.handle.host.contains(el) ?? false);
   };
 
+  /** True when `target` is editor chrome (toolbar, dialog, menu, overlay host) rather than paper (F1). */
+  const insideChrome = (target: EventTarget | null): boolean => {
+    const el = target instanceof Element ? target : null;
+    if (!el) return false;
+    return Boolean(
+      el.closest(
+        '[data-nen-toolbar], [role="toolbar"], [role="dialog"], [role="menu"], [data-overlay-host], #nen-overlay-host, [role="banner"]',
+      ),
+    );
+  };
+
+  const isTextLocked = (): boolean =>
+    ctx.engine.getSnapshot('toolSettings').toolLocks?.text ?? false;
+
+  function returnIfUnlocked(): void {
+    if (ctx.tools.activeId() !== 'text') return;
+    if (isTextLocked()) return;
+    const toolSettings = ctx.engine.getSnapshot('toolSettings');
+    if (
+      toolSettings.previousId != null &&
+      ctx.actions.get('tool.previous')?.enabled({ screen: 'editor', source: 'gesture' }) === true
+    ) {
+      void ctx.actions.invoke('tool.previous', { screen: 'editor', source: 'gesture' });
+    } else {
+      ctx.tools.select(toolSettings.penType ?? 'ballpoint');
+    }
+  }
+
   /** Writes the rendered size back to `frame` as a system write (no undo step), so bounds match what is drawn. */
   function writeBackSize(s: Session): void {
     if (readOnly() || s.page.isDeleted(s.itemId)) return;
@@ -168,7 +208,7 @@ export function createController(
     stopEditing('escape');
   }
 
-  function stopEditing(_reason: StopReason, skipStamp = false): void {
+  function stopEditing(reason: StopReason, skipStamp = false, skipReturn = false): void {
     const s = session;
     if (!s) return;
     session = null;
@@ -197,6 +237,12 @@ export function createController(
             page.deleteItem(s.itemId);
           });
       }
+    }
+    if (
+      !skipReturn &&
+      (reason === 'action' || reason === 'escape' || reason === 'pointer' || reason === 'focus')
+    ) {
+      returnIfUnlocked();
     }
   }
 
@@ -330,12 +376,33 @@ export function createController(
           burst.setComposing(active);
         },
         blur: () => {
+          const touchBlur = touchPointers.size > 0 || _now() - lastTouchUpMs < TOUCH_BLUR_WINDOW_MS;
+          const drawTouchDown = drawTouchPointers.size > 0;
+          const drawRecentMulti =
+            ctx.device.oneFingerMode === 'draw' &&
+            (drawMultiTouch || _now() - lastDrawMultiTouchUpMs < TOUCH_BLUR_WINDOW_MS);
           requestAnimationFrame(() => {
             if (session !== s) return;
             const active = doc().activeElement;
             if (active && (insideUi(active) || live.contains(active))) return;
             if (doc().hidden || !doc().hasFocus()) burst.end();
-            else stopEditing('focus');
+            else {
+              const focusToPaper =
+                active === null ||
+                active === doc().body ||
+                active === doc().documentElement ||
+                active.id === 'nen-main' ||
+                active.closest('.viewport') !== null;
+              if (drawTouchDown || drawRecentMulti) {
+                stopEditing('focus', false, true);
+                if (!drawMultiTouch && !drawRecentMulti && focusToPaper && !insideChrome(active)) {
+                  if (drawTouchPointers.size === 0) returnIfUnlocked();
+                  else pendingDrawReturn = true;
+                }
+              } else {
+                stopEditing('focus', false, touchBlur || !focusToPaper || insideChrome(active));
+              }
+            }
           });
         },
       },
@@ -376,6 +443,21 @@ export function createController(
     readonly t: number;
   } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      if (ctx.device.oneFingerMode === 'draw') {
+        if (drawTouchPointers.size === 0) {
+          drawMultiTouch = false;
+          pendingDrawReturn = false;
+        }
+        drawTouchPointers.add(e.pointerId);
+        if (drawTouchPointers.size >= 2) {
+          drawMultiTouch = true;
+          pendingDrawReturn = false;
+        }
+      } else {
+        touchPointers.add(e.pointerId);
+      }
+    }
     if (!session) return;
     if (session.handles?.armed()) {
       if (insideUi(e.target)) return;
@@ -393,10 +475,40 @@ export function createController(
     }
     if (e.pointerType === 'touch') return;
     if (insideUi(e.target)) return;
+    const chrome = insideChrome(e.target);
+    if (chrome) {
+      // Ending edit via chrome (e.g. active Text button -> Text options, More, right-click):
+      // end the edit but keep Text active and do not arm endedEdit for a later canvas tap (F1).
+      stopEditing('pointer', false, true);
+      return;
+    }
     endedEdit = true;
-    stopEditing('pointer');
+    // Defer the unlocked-Text tool return until this pointer ends so the Text tool swallows the tap
+    // via consumeEndedEdit() and the previous pen never receives this pointerdown (F1).
+    pendingReturnPointerId = e.pointerId;
+    stopEditing('pointer', false, true);
+  };
+  const finishDrawTouch = (pointerId: number): void => {
+    if (drawTouchPointers.delete(pointerId) && drawTouchPointers.size === 0) {
+      if (drawMultiTouch) {
+        lastDrawMultiTouchUpMs = _now();
+        drawMultiTouch = false;
+      }
+      if (pendingDrawReturn) {
+        pendingDrawReturn = false;
+        queueMicrotask(returnIfUnlocked);
+      }
+    }
   };
   const onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      if (touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
+      finishDrawTouch(e.pointerId);
+    }
+    if (pendingReturnPointerId === e.pointerId) {
+      pendingReturnPointerId = null;
+      queueMicrotask(returnIfUnlocked);
+    }
     const p = placing;
     if (p?.id !== e.pointerId) return;
     placing = null;
@@ -407,9 +519,26 @@ export function createController(
     if (clean) session.handles?.consumeTap(e);
   };
   const onPointerCancel = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      if (touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
+      finishDrawTouch(e.pointerId);
+    }
+    if (pendingReturnPointerId === e.pointerId) {
+      pendingReturnPointerId = null;
+      queueMicrotask(returnIfUnlocked);
+    }
     if (placing?.id === e.pointerId) placing = null;
   };
-  const onVisibility = (): void => session?.burst.end();
+  const clearTouches = (): void => {
+    touchPointers.clear();
+    drawTouchPointers.clear();
+    drawMultiTouch = false;
+    pendingDrawReturn = false;
+  };
+  const onVisibility = (): void => {
+    session?.burst.end();
+    if (doc().hidden) clearTouches();
+  };
   doc().addEventListener('pointerdown', onPointerDown, true);
   doc().addEventListener('pointerup', onPointerUp, true);
   doc().addEventListener('pointercancel', onPointerCancel, true);
@@ -417,7 +546,12 @@ export function createController(
   window.addEventListener('blur', onVisibility);
   window.addEventListener('pagehide', onVisibility);
   const offTool = ctx.engine.subscribe('tool', () => {
-    if (ctx.engine.getSnapshot('tool').activeId !== 'text') stopEditing('tool');
+    if (ctx.engine.getSnapshot('tool').activeId !== 'text') {
+      endedEdit = false;
+      pendingReturnPointerId = null;
+      pendingDrawReturn = false;
+      stopEditing('tool');
+    }
   });
   const offStatus = ctx.engine.subscribe('status', () => {
     if (readOnly()) stopEditing('readonly');
@@ -434,11 +568,19 @@ export function createController(
     return { style: parseTextDefaults(raw), autoWidth };
   }
 
-  async function insertAt(point: Point | undefined): Promise<void> {
+  async function insertAt(
+    point: Point | undefined,
+    source?: ActionContext['source'],
+  ): Promise<void> {
     if (readOnly()) return;
     const client = point ?? centre();
     const hit = ctx.pages.pageAt(client);
-    if (!hit) return;
+    if (!hit) {
+      if (session && source === 'gesture' && !isTextLocked()) {
+        stopEditing('pointer');
+      }
+      return;
+    }
     const page = ctx.pages.page(hit.pageId);
     if (!page) return;
     const existing = page
@@ -448,6 +590,10 @@ export function createController(
       .find((i) => textHitTest(i, hit.at, PAN_SLOP_PT));
     if (existing) {
       await startEditing(hit.pageId, existing.id, client);
+      return;
+    }
+    if (session && source === 'gesture' && !isTextLocked()) {
+      stopEditing('pointer');
       return;
     }
     stopEditing('page');
@@ -525,6 +671,10 @@ export function createController(
       endedEdit = false;
       return v;
     },
+    clearEndedEdit(): void {
+      endedEdit = false;
+      pendingReturnPointerId = null;
+    },
     setItemStyle(patch): void {
       const s = session;
       if (!s || readOnly()) return;
@@ -546,6 +696,7 @@ export function createController(
       window.removeEventListener('pagehide', onVisibility);
       offTool();
       offStatus();
+      clearTouches();
     },
   };
 }

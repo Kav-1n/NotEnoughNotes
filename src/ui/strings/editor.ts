@@ -833,6 +833,14 @@ export const editorStrings = {
     'This selection is too large to export at once. Select fewer items and try again.',
   // endregion C2
   // region C8
+  // src: docs/task-specs/C8.md §Seams
+  'editor.toggleToolLock': 'Keep tool selected',
+  // src: docs/task-specs/C8.md §Seams
+  'editor.toolLockedLabel': '{label}, locked',
+  // src: docs/task-specs/C8.md §Seams
+  'editor.toolLockedAnnounce': '{tool} locked',
+  // src: docs/task-specs/C8.md §Seams
+  'editor.toolUnlockedAnnounce': '{tool} unlocked',
   // endregion C8
   // region C3
   // endregion C3

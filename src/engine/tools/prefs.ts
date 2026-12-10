@@ -6,7 +6,14 @@
  */
 import { TOOL, type ToolCode } from '@/ink';
 import type { PresetEntry } from '@/model';
-import type { EraserMode, EraserOptions, PenToolId, StoredPreset, ToolsState } from '../types';
+import type {
+  EraserMode,
+  EraserOptions,
+  LockableToolId,
+  PenToolId,
+  StoredPreset,
+  ToolsState,
+} from '../types';
 import {
   DEFAULT_ERASER_OPTIONS,
   DEFAULT_HIGHLIGHTER_COLOR,
@@ -18,24 +25,27 @@ import {
   DEFAULT_PENCIL_STYLE,
   DEFAULT_TAPE_COLOR,
   DEFAULT_TAPE_STYLE,
+  DEFAULT_TOOL_LOCKS,
   DEFAULT_TOOLS_STATE,
   DEFAULT_TOOL_STYLES,
   ERASER_QUICK_SIZES,
   ERASER_SIZE_RANGE,
   HIGHLIGHTER_QUICK_WIDTHS,
   HIGHLIGHTER_WIDTH_RANGE,
+  LOCKABLE_TOOL_IDS,
   PEN_QUICK_WIDTHS,
   PEN_TOOL_IDS,
   PEN_WIDTH_RANGE,
   TAPE_QUICK_WIDTHS,
   TAPE_WIDTH_RANGE,
+  isLockableToolId,
   isPenToolId,
   normalizeHex8,
   parseNibAngle,
   parseToolsState,
 } from './toolsState';
 
-export type { EraserMode, EraserOptions, PenToolId, StoredPreset, ToolsState };
+export type { EraserMode, EraserOptions, LockableToolId, PenToolId, StoredPreset, ToolsState };
 export {
   DEFAULT_ERASER_OPTIONS,
   DEFAULT_HIGHLIGHTER_COLOR,
@@ -47,17 +57,20 @@ export {
   DEFAULT_PENCIL_STYLE,
   DEFAULT_TAPE_COLOR,
   DEFAULT_TAPE_STYLE,
+  DEFAULT_TOOL_LOCKS,
   DEFAULT_TOOLS_STATE,
   DEFAULT_TOOL_STYLES,
   ERASER_QUICK_SIZES,
   ERASER_SIZE_RANGE,
   HIGHLIGHTER_QUICK_WIDTHS,
   HIGHLIGHTER_WIDTH_RANGE,
+  LOCKABLE_TOOL_IDS,
   PEN_QUICK_WIDTHS,
   PEN_TOOL_IDS,
   PEN_WIDTH_RANGE,
   TAPE_QUICK_WIDTHS,
   TAPE_WIDTH_RANGE,
+  isLockableToolId,
   isPenToolId,
   normalizeHex8,
   parseToolsState,

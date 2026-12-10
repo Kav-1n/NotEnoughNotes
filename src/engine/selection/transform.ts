@@ -2,9 +2,10 @@
 import { bakeTransform, encodeStroke, INK_ALGORITHM_VERSION, TOOL, type StrokeData } from '@/ink';
 import { IDENTITY, multiplyMatrix, type Matrix } from '@/lib/pure/geometry';
 import type { PointerClaim, ToolPointer } from '../types';
-import { ROTATE_SNAP_DEG } from './constants';
-import { applyMatrixToSelection } from './ops';
+import { PAN_SLOP_PT, ROTATE_SNAP_DEG } from './constants';
+import { applyMatrixToSelection, commitDuplicateAtDelta } from './ops';
 import type { SelectionController } from './state';
+import { selectionStrings } from './strings';
 import type { SelectionEnv } from './index';
 
 const SAMPLES = 24;
@@ -211,11 +212,14 @@ export function startTransformClaim(
     };
   }
   const start = { x: p.at.x, y: p.at.y };
+  const startClient = { x: p.client.x, y: p.client.y };
+  const duplicating = handle === 'move' && p.altKey && !env.status.readOnly();
   const size = env.pages.record(pageId)?.size ?? { w: 1, h: 1 };
   let matrix: Matrix = IDENTITY;
   let angleDeg: number | null = null;
   let image: string | null = null;
   let unexclude: (() => void) | null = null;
+  let moved = false;
   let done = false;
   ctrl.setPhase('transform');
   const publish = (): void => {
@@ -230,7 +234,9 @@ export function startTransformClaim(
     (blob) => {
       if (done) return;
       image = URL.createObjectURL(blob);
-      unexclude = env.excludeFromTiles(pageId, ids);
+      if (!duplicating) {
+        unexclude = env.excludeFromTiles(pageId, ids);
+      }
       publish();
     },
     () => {
@@ -250,9 +256,19 @@ export function startTransformClaim(
   ctrl.setActiveCancel(() => {
     if (!done) cleanup();
   });
+  const checkMoved = (q: ToolPointer): void => {
+    if (
+      !moved &&
+      (Math.hypot(q.client.x - startClient.x, q.client.y - startClient.y) >= PAN_SLOP_PT ||
+        Math.hypot(q.at.x - start.x, q.at.y - start.y) >= PAN_SLOP_PT)
+    ) {
+      moved = true;
+    }
+  };
   return {
     onPointerMove(q) {
       if (done) return;
+      checkMoved(q);
       const r = dragMatrix(handle, bounds, start, q.at);
       matrix = r.matrix;
       angleDeg = r.angleDeg;
@@ -260,9 +276,24 @@ export function startTransformClaim(
     },
     onPointerUp(q) {
       if (done) return;
+      checkMoved(q);
       const r = dragMatrix(handle, bounds, start, q.at);
       const final = r.matrix;
       cleanup();
+      if (duplicating) {
+        if (!moved) return;
+        const dx = q.at.x - start.x;
+        const dy = q.at.y - start.y;
+        if (Math.hypot(dx, dy) < 1e-6) return;
+        void commitDuplicateAtDelta(
+          env,
+          ctrl,
+          dx,
+          dy,
+          selectionStrings(env.strings).duplicateLabel,
+        );
+        return;
+      }
       const identity = final.every((v, i) => Math.abs(v - (IDENTITY[i] ?? 0)) < 1e-9);
       if (!identity) {
         applyMatrixToSelection(env, ctrl, multiplyMatrix(IDENTITY, final), label);

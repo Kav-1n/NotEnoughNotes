@@ -296,6 +296,11 @@ function NotebookEditor({
       if (preset) {
         toolsUiStore.openPresetMenu(n - 1, preset.id, rect);
       }
+      return;
+    }
+    if (id === 'tool.select:eraser' || id === 'tool.select:shape' || id === 'tool.select:text') {
+      const toolId = id.slice('tool.select:'.length) as 'eraser' | 'shape' | 'text';
+      toolsUiStore.openToolMenu(toolId, rect);
     }
   }
 

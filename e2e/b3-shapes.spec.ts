@@ -126,13 +126,14 @@ function trianglePoints(cx: number, cy: number, r: number): PenStrokePoint[] {
 }
 
 async function selectTool(page: Page, name: string): Promise<void> {
-  const btn = page.getByRole('button', { name, exact: true }).first();
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const btn = page.getByRole('button', { name: new RegExp(`^${escaped}(, locked)?$`) }).first();
   if (await btn.isVisible()) {
     await btn.click();
     return;
   }
   await page.getByRole('button', { name: 'More options', exact: true }).click();
-  await page.getByRole('menuitem', { name }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${escaped}(, locked)?$`) }).click();
 }
 
 test('[SHP-1] draw-and-hold snaps line, triangle, rectangle, and ellipse; adjust before lift resizes rectangle and ellipse; undo 1 restores raw and undo 2 removes', async ({

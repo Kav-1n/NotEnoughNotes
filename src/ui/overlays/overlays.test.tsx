@@ -1028,4 +1028,29 @@ describe('NotificationsRegion & NotificationsPortal (T10a)', () => {
     const region = screen.getByRole('region', { name: 'Notifications' });
     expect(region.contains(screen.getByTestId('isolated-pill'))).toBe(true);
   });
+
+  it('R4: ContextMenu renders a trailing check icon when menuitemcheckbox is checked and omits it when unchecked', () => {
+    render(
+      <ContextMenu
+        open
+        onClose={vi.fn()}
+        label="Tool menu"
+        groups={[
+          {
+            id: 'lock',
+            items: [
+              { id: 'checked-row', label: 'Keep tool selected', checked: true, onSelect: vi.fn() },
+              { id: 'unchecked-row', label: 'Unchecked option', checked: false, onSelect: vi.fn() },
+            ],
+          },
+        ]}
+      />,
+    );
+    const checkedRow = screen.getByRole('menuitemcheckbox', { name: 'Keep tool selected' });
+    const uncheckedRow = screen.getByRole('menuitemcheckbox', { name: 'Unchecked option' });
+    expect(checkedRow.getAttribute('aria-checked')).toBe('true');
+    expect(uncheckedRow.getAttribute('aria-checked')).toBe('false');
+    expect(checkedRow.querySelector('svg')).not.toBeNull();
+    expect(uncheckedRow.querySelector('svg')).toBeNull();
+  });
 });

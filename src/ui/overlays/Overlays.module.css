@@ -239,6 +239,13 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.menuItemCheck {
+  display: inline-flex;
+  align-items: center;
+  color: var(--icon-accent-active);
+  flex-shrink: 0;
+}
+
 .menuItemDanger {
   color: var(--status-danger);
 }

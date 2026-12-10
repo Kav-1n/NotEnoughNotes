@@ -13,6 +13,7 @@ export interface ToolButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   /** CSS color token (e.g. `var(--ink-lavender)`) rendered as the bottom ink bar on color-bearing tools. */
   readonly inkColor?: string | undefined;
   readonly badge?: 'warning' | 'danger' | undefined;
+  readonly locked?: boolean | undefined;
   readonly accentSubtle?: boolean | undefined;
   readonly ariaKeyShortcuts?: string | undefined;
 }
@@ -26,6 +27,7 @@ export function ToolButton({
   hasPopover = false,
   inkColor,
   badge,
+  locked = false,
   accentSubtle = false,
   ariaKeyShortcuts,
   type = 'button',
@@ -51,12 +53,18 @@ export function ToolButton({
       aria-expanded={expanded}
       aria-haspopup={hasPopover ? 'dialog' : rest['aria-haspopup']}
       aria-keyshortcuts={ariaKeyShortcuts}
+      data-tool-locked={locked ? 'true' : undefined}
       title={rest.title ?? label}
       {...rest}
     >
       <Icon name={icon} size="md" />
       {inkColor ? (
         <span className={styles.inkBar} style={{ backgroundColor: inkColor }} aria-hidden="true" />
+      ) : null}
+      {locked ? (
+        <span className={styles.lockBadge} aria-hidden="true">
+          <Icon name="pin" size={9} />
+        </span>
       ) : null}
       {badge ? (
         <span

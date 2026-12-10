@@ -3,6 +3,7 @@
  * Focus Mode is intentionally NOT persisted (B3 item 15: each editor open starts with chrome).
  */
 import { useSyncExternalStore } from 'react';
+import type { LockableToolId } from '@/engine/types';
 import { createEmitter } from '@/lib/emitter';
 import type { AnchorRect } from '@/ui/toolbar';
 
@@ -28,6 +29,11 @@ export interface PresetMenuState {
   readonly anchorRect: AnchorRect;
 }
 
+export interface ToolMenuState {
+  readonly toolId: LockableToolId;
+  readonly anchorRect: AnchorRect;
+}
+
 export interface ClearConfirmState {
   readonly count: number;
   readonly resolve: (confirmed: boolean) => void;
@@ -43,6 +49,7 @@ export interface ToolsUiSnapshot {
   readonly popover: ToolsPopoverState | null;
   readonly radial: RadialOverlayState | null;
   readonly presetMenu: PresetMenuState | null;
+  readonly toolMenu: ToolMenuState | null;
   readonly presetFeedback: PresetFeedbackState | null;
   readonly pipetteActive: boolean;
   readonly clearConfirm: ClearConfirmState | null;
@@ -53,6 +60,7 @@ const INITIAL: ToolsUiSnapshot = Object.freeze({
   popover: null,
   radial: null,
   presetMenu: null,
+  toolMenu: null,
   presetFeedback: null,
   pipetteActive: false,
   clearConfirm: null,
@@ -88,18 +96,20 @@ export const toolsUiStore = {
       focusMode: !state.focusMode,
       popover: null,
       presetMenu: null,
+      toolMenu: null,
       radial: null,
     });
   },
   setFocus(focusMode: boolean): void {
     if (state.focusMode === focusMode) return;
-    setState({ focusMode, popover: null, presetMenu: null });
+    setState({ focusMode, popover: null, presetMenu: null, toolMenu: null });
   },
   openToolPopover(toolId: string, anchorRect: AnchorRect | null, focusColors = false): void {
     setState({
       popover: { kind: 'tool', toolId, focusColors, anchorRect },
       radial: null,
       presetMenu: null,
+      toolMenu: null,
     });
   },
   openDockPopover(anchorRect: AnchorRect | null): void {
@@ -107,6 +117,7 @@ export const toolsUiStore = {
       popover: { kind: 'dock', anchorRect },
       radial: null,
       presetMenu: null,
+      toolMenu: null,
     });
   },
   closePopover(): void {
@@ -118,6 +129,7 @@ export const toolsUiStore = {
       radial: { point },
       popover: null,
       presetMenu: null,
+      toolMenu: null,
     });
   },
   closeRadial(): void {
@@ -127,6 +139,7 @@ export const toolsUiStore = {
   openPresetMenu(slotIndex: number, presetId: string, anchorRect: AnchorRect): void {
     setState({
       presetMenu: { slotIndex, presetId, anchorRect },
+      toolMenu: null,
       popover: null,
       radial: null,
     });
@@ -134,6 +147,18 @@ export const toolsUiStore = {
   closePresetMenu(): void {
     if (state.presetMenu === null) return;
     setState({ presetMenu: null });
+  },
+  openToolMenu(toolId: LockableToolId, anchorRect: AnchorRect): void {
+    setState({
+      toolMenu: { toolId, anchorRect },
+      presetMenu: null,
+      popover: null,
+      radial: null,
+    });
+  },
+  closeToolMenu(): void {
+    if (state.toolMenu === null) return;
+    setState({ toolMenu: null });
   },
   flashPresetFeedback(presetId: string, kind: 'enter' | 'highlight'): void {
     clearFeedbackTimer();
@@ -167,8 +192,8 @@ export const toolsUiStore = {
     current.resolve(confirmed);
   },
   dismissOnPenDown(): void {
-    if (state.popover === null && state.presetMenu === null) return;
-    setState({ popover: null, presetMenu: null });
+    if (state.popover === null && state.presetMenu === null && state.toolMenu === null) return;
+    setState({ popover: null, presetMenu: null, toolMenu: null });
   },
 };
 
