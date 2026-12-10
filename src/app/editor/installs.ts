@@ -30,7 +30,7 @@ import {
 import { install as installAudio } from '@/features/audio';
 import { install as installImages, warmImageIngest } from '@/features/images';
 import { ensureThumbnailService, installTemplatesEditor } from '@/features/templates'; // B4
-import { installSearchEditor } from '@/features/search'; // B10
+import { installSearchEditor, warmFind } from '@/features/search'; // B10
 import { installRecognitionEditor, warmConvert } from '@/features/recognition'; // B10
 import { openExport } from '@/features/export/boot'; // B7
 import { installPdfEditor } from '@/features/pdf'; // B7
@@ -303,6 +303,7 @@ function installEditorFeatures(services: AppServices): () => void {
           warmColorPicker(),
           warmImageIngest(),
           warmConvert(),
+          warmFind(),
         ]),
       {
         idle: services.idle,
