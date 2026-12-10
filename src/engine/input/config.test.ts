@@ -138,6 +138,18 @@ describe('[GEST-1] resolveInputConfig', () => {
     expect(resolveInputConfig({ penWindowMs: 2200 }).penWindowMs).toBe(2200);
   });
 
+  it('[GEST-1] pins HF4b/HF4c fixed palm and clock constants and keeps them out of PALM_CONFIG_NAMES (HF4e)', () => {
+    expect(INPUT_CONFIG.palmGrowthMarginPt).toEqual({ value: 12, min: 12, max: 12 });
+    expect(INPUT_CONFIG.palmGrowthWindowMs).toEqual({ value: 150, min: 150, max: 150 });
+    expect(INPUT_CONFIG.palmLateMarginPt).toEqual({ value: 21, min: 21, max: 21 });
+    expect(INPUT_CONFIG.eventClockReanchorMs).toEqual({ value: 10_000, min: 10_000, max: 10_000 });
+    const palmNames: readonly string[] = PALM_CONFIG_NAMES;
+    expect(palmNames).not.toContain('palmGrowthMarginPt');
+    expect(palmNames).not.toContain('palmGrowthWindowMs');
+    expect(palmNames).not.toContain('palmLateMarginPt');
+    expect(palmNames).not.toContain('eventClockReanchorMs');
+  });
+
   it('[INK-9] lets the diagnostics HUD override the prediction horizon to 0, 1 or 2 samples (Q1, R4a)', () => {
     expect(INPUT_CONFIG.predictionMaxSamples).toEqual({ value: 2, min: 0, max: 2 });
     expect(resolveInputConfig({ predictionMaxSamples: 0 }).predictionMaxSamples).toBe(0);

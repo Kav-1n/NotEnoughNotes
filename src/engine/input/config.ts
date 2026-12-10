@@ -22,8 +22,9 @@ export const INPUT_CONFIG = Object.freeze({
   /**
    * Compared with the contact diameter, `max(width, height)`. WebKit on iOS reports `PointerEvent.width/height` as
    * 2 × `UITouch.majorRadius` (steps of ~10.42 pt), so fingertips arrive about 41.7–83.4 pt wide and palms from about
-   * 93.8 pt (HF1, HF4b). On move, `shield.ts` adds `PALM_GROWTH_MARGIN_PT` (12 pt) during `PALM_GROWTH_WINDOW_MS`
-   * (150 ms) so a fingertip flattening mid-gesture is not reclassified while a palm that lands small is still rejected.
+   * 93.8 pt (HF1, HF4b). On move, `shield.ts` adds `palmGrowthMarginPt` (12 pt) during `palmGrowthWindowMs`
+   * (150 ms) and `palmLateMarginPt` (21 pt) later so a fingertip flattening mid-gesture is not reclassified while a
+   * palm that lands small is still rejected.
    */
   contactSizePt: entry(88, 64, 112),
   penLockoutMs: entry(300, 100, 600),
@@ -37,6 +38,14 @@ export const INPUT_CONFIG = Object.freeze({
   penArrivalRollbackEaseMs: entry(120),
   /** Source: HF4d (pen window: strict contact-size limits while pen is active and this long after last pen event). */
   penWindowMs: entry(1500, 500, 5000),
+  /** Source: HF4b (extra diameter headroom on move within `palmGrowthWindowMs`; no range documented). */
+  palmGrowthMarginPt: entry(12),
+  /** Source: HF4b (duration after down using `palmGrowthMarginPt` before `palmLateMarginPt`; no range documented). */
+  palmGrowthWindowMs: entry(150),
+  /** Source: HF4b fix round 1 (extra diameter headroom on move after `palmGrowthWindowMs`; no range documented). */
+  palmLateMarginPt: entry(21),
+  /** Source: HF4c (backward jump threshold that re-anchors the event clock; no range documented). */
+  eventClockReanchorMs: entry(10_000),
 
   // --- Recogniser (ADR-0006 §3); no ranges documented, so min = max = value. ---
   /** Source: ADR-0006 §3 (pan starts after 8 pt of travel). */
