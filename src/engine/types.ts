@@ -36,6 +36,7 @@ import type {
 import type { PlatformBridge } from '@/platform';
 import type { ActionContext, ActionRegistry } from './actions/types';
 // region C6
+import type { LineStyle } from '@/ink';
 // endregion C6
 
 export type { Point, Rect, Matrix, Unsubscribe };
@@ -283,6 +284,11 @@ export interface WetPaint {
   readonly color: string;
   readonly tool: ToolCode;
   // region C6
+  /**
+   * The closed shape's fill polygon (page pt) once a hold-snap or Shape stroke with Auto-fill shows its fit; drawn
+   * in `color` under the fill composite (C6 item 3).
+   */
+  readonly fill?: readonly Point[];
   // endregion C6
 }
 
@@ -305,6 +311,8 @@ export interface ToolSettingsSnapshot {
   readonly highlighterStraight?: boolean;
   readonly shapeAngleLock?: boolean;
   // region C6
+  /** Snapped closed shapes (Shape tool and hold-to-snap) are filled at commit (C6 item 4). */
+  readonly shapeAutoFill?: boolean;
   // endregion C6
   readonly presets?: readonly StoredPreset[];
   readonly customColors?: readonly PaletteSwatch[];
@@ -335,6 +343,8 @@ export interface StoredPreset {
   readonly stabiliser: number;
   readonly nibAngle?: number | 'auto';
   // region C6
+  /** A dashed or dotted ballpoint or fineliner preset (C6 item 10); absent for solid. */
+  readonly lineStyle?: 'dashed' | 'dotted';
   // endregion C6
 }
 
@@ -347,6 +357,7 @@ export interface ToolsState {
   readonly highlighterStraight: boolean;
   readonly shapeAngleLock: boolean;
   // region C6
+  readonly shapeAutoFill: boolean;
   // endregion C6
   readonly toolLocks: Readonly<Record<LockableToolId, boolean>>;
 }
@@ -363,6 +374,10 @@ export interface ToolSettingsApi {
   setHighlighterStraight?(enabled: boolean): void;
   setShapeAngleLock?(enabled: boolean): void;
   // region C6
+  /** Turns Auto-fill for snapped closed shapes on or off (C6 item 4). */
+  setShapeAutoFill?(enabled: boolean): void;
+  /** Sets a pen's line style (`'shape'` means the active pen); tools other than 1 and 3 ignore it (C6 item 9). */
+  setLineStyle?(toolId: ToolId, lineStyle: LineStyle): void;
   // endregion C6
   markUsbcPressureSeen?(): void;
   activePenStyle?(): StrokeStyle;
@@ -456,6 +471,16 @@ export interface SelectionSnapshot extends SelectionInput {
    */
   readonly inkColor: string | null;
   // region C6
+  /**
+   * The fill of the selected strokes that can draw one (closed snapped shapes of tools 1, 2, 3, 5): `'all'`,
+   * `'some'` or `'none'` of them filled; absent or `null` when no selected stroke can (C6 item 11).
+   */
+  readonly fill?: 'none' | 'some' | 'all' | null;
+  /**
+   * The line style shared by the selected ballpoint and fineliner strokes, `'mixed'` when they differ; absent or
+   * `null` when none is selected (C6 item 11).
+   */
+  readonly lineStyle?: LineStyle | 'mixed' | null;
   // endregion C6
   /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
   readonly shape: ShapeFit | null;

@@ -56,6 +56,8 @@ import { loadArrowKit } from '@/ink';
 import { ARROWS_EXTENSION_ID, createArrowsExtension } from './selection/arrows';
 // endregion C3
 // region C6
+import { loadDashKit } from '@/ink';
+import { createFillDashExtension, FILL_DASH_EXTENSION_ID } from './selection/fillDash';
 // endregion C6
 
 function installEditorFeatures(services: AppServices): () => void {
@@ -285,6 +287,8 @@ function installEditorFeatures(services: AppServices): () => void {
   cleanups.push(services.extensions.register(ARROWS_EXTENSION_ID, createArrowsExtension));
   // endregion C3
   // region C6
+  void loadDashKit();
+  cleanups.push(services.extensions.register(FILL_DASH_EXTENSION_ID, createFillDashExtension));
   // endregion C6
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();

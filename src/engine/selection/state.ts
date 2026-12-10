@@ -30,6 +30,7 @@ import {
 } from './guides';
 import type { SelectionEnv } from './index';
 // region C6
+import { canFill, isDashable, isFilled, lineStyleOf, type LineStyle } from '@/ink';
 // endregion C6
 
 export interface LassoFilters {
@@ -181,6 +182,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     let inkColor: string | null = null;
     let shape: SelectionSnapshot['shape'] = null;
     // region C6
+    // C6 item 11: how many selected strokes can fill and do, and the line styles of the dashable ones.
+    let fillable = 0;
+    let filledCount = 0;
+    const lineStyles = new Set<LineStyle>();
     // endregion C6
     const kinds = new Set<string>();
     if (page !== null) {
@@ -206,6 +211,11 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
             color: decoded.stroke.style.color.slice(0, 7),
           });
           // region C6
+          if (canFill(decoded.stroke)) {
+            fillable += 1;
+            if (isFilled(decoded.stroke)) filledCount += 1;
+          }
+          if (isDashable(decoded.stroke.tool)) lineStyles.add(lineStyleOf(decoded.stroke));
           // endregion C6
         }
       }
@@ -282,6 +292,15 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       penWidth,
       inkColor,
       // region C6
+      fill:
+        fillable === 0
+          ? null
+          : filledCount === 0
+            ? 'none'
+            : filledCount === fillable
+              ? 'all'
+              : 'some',
+      lineStyle: lineStyles.size > 1 ? 'mixed' : ([...lineStyles][0] ?? null),
       // endregion C6
       shape,
       phase,
@@ -306,6 +325,8 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     a.penWidth === b.penWidth &&
     a.inkColor === b.inkColor &&
     // region C6
+    (a.fill ?? null) === (b.fill ?? null) &&
+    (a.lineStyle ?? null) === (b.lineStyle ?? null) &&
     // endregion C6
     a.filtersActive === b.filtersActive &&
     a.shape === b.shape &&

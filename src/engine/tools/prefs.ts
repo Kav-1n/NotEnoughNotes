@@ -122,6 +122,8 @@ export interface PresetValue {
   readonly stabiliser: number;
   readonly nibAngle?: number | 'auto';
   // region C6
+  /** A dashed or dotted ballpoint or fineliner preset (C6 item 10); absent for solid. */
+  readonly lineStyle?: 'dashed' | 'dotted';
   // endregion C6
 }
 
@@ -193,6 +195,12 @@ export function parsePresets(raw: unknown): readonly StoredPreset[] {
     const stabiliser = Math.round(clampNumber(val.stabiliser, 0, 100, 0));
     const nibAngle = val.nibAngle === undefined ? undefined : parseNibAngle(val.nibAngle, 'auto');
     // region C6
+    // Only the ballpoint and the fineliner keep a line style; anything else reads as solid.
+    const lineStyle =
+      (val.tool === TOOL.ballpoint || val.tool === TOOL.fineliner) &&
+      (val.lineStyle === 'dashed' || val.lineStyle === 'dotted')
+        ? val.lineStyle
+        : undefined;
     // endregion C6
     const name =
       typeof val.name === 'string' && val.name.trim().length > 0
@@ -209,6 +217,7 @@ export function parsePresets(raw: unknown): readonly StoredPreset[] {
         ...(nibAngle !== undefined ? { nibAngle } : {}),
         ...(name !== undefined ? { name } : {}),
         // region C6
+        ...(lineStyle !== undefined ? { lineStyle } : {}),
         // endregion C6
       }),
     );

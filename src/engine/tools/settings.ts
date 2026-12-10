@@ -40,6 +40,7 @@ import {
 } from './prefs';
 import { isLockableToolId, isTransientToolId } from './toolsState';
 // region C6
+import { withLineStyle, type LineStyle } from '@/ink';
 // endregion C6
 
 /** Trailing debounce window for `tools.state` device persistence (B3-fix nit 17). */
@@ -84,6 +85,7 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
       highlighterStraight: state.highlighterStraight,
       shapeAngleLock: state.shapeAngleLock,
       // region C6
+      shapeAutoFill: state.shapeAutoFill,
       // endregion C6
       presets,
       customColors,
@@ -194,7 +196,18 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
           : prev.nibAngle;
     const dashed = typeof patch.dashed === 'boolean' ? patch.dashed : prev.dashed;
     // region C6
-    const next: StrokeStyle = Object.freeze({ color, width, stabiliser, dashed, nibAngle });
+    // `dotted` (C6a bit 8) survives a patch unless it asks for `dotted` or `dashed`; `filled` is kept as stored.
+    const dotted = patch.dotted === true || (prev.dotted === true && patch.dashed !== true);
+    const filled = patch.filled === true || prev.filled === true;
+    const next: StrokeStyle = Object.freeze({
+      color,
+      width,
+      stabiliser,
+      dashed: dotted ? false : dashed,
+      nibAngle,
+      ...(filled ? { filled: true as const } : {}),
+      ...(dotted ? { dotted: true as const } : {}),
+    });
     // endregion C6
     if (
       next.color === prev.color &&
@@ -202,6 +215,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
       next.stabiliser === prev.stabiliser &&
       next.dashed === prev.dashed &&
       // region C6
+      next.dotted === prev.dotted &&
+      next.filled === prev.filled &&
       // endregion C6
       next.nibAngle === prev.nibAngle
     ) {
@@ -271,6 +286,23 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     updateState({ ...state, shapeAngleLock: enabled });
   }
   // region C6
+  function setShapeAutoFill(enabled: boolean): void {
+    if (state.shapeAutoFill === enabled) return;
+    updateState({ ...state, shapeAutoFill: enabled });
+  }
+
+  function setLineStyle(id: ToolId, lineStyle: LineStyle): void {
+    const targetId = id === 'shape' ? state.penType : id;
+    // Only the ballpoint and the fineliner draw dashed and dotted lines (`isDashable`).
+    if (targetId !== 'ballpoint' && targetId !== 'fineliner') return;
+    const prev = style(targetId);
+    const next = withLineStyle(prev, lineStyle);
+    if (next === prev) return;
+    updateState({
+      ...state,
+      styles: Object.freeze({ ...state.styles, [targetId]: Object.freeze(next) }),
+    });
+  }
   // endregion C6
 
   function markUsbcPressureSeen(): void {
@@ -315,6 +347,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     setHighlighterStraight,
     setShapeAngleLock,
     // region C6
+    setShapeAutoFill,
+    setLineStyle,
     // endregion C6
     markUsbcPressureSeen,
     activePenStyle: () => style(state.penType),

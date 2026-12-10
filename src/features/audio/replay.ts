@@ -28,6 +28,10 @@ import {
   type AudioService,
 } from './constants';
 // region C6
+import { dashKit, lineStyleOf } from '@/ink';
+
+/** Replay paths of dashed or dotted strokes traced solid before the dash kit loaded (C6 split): rebuilt once it has. */
+const solidFallbacks = new WeakSet<PathSink>();
 // endregion C6
 
 export type ReplayStrokePhase = 'future' | 'active' | 'completed';
@@ -352,8 +356,23 @@ export function createReplayController(
   }
 
   function getOrBuildPath(entry: CachedReplayStroke): PathSink | null {
+    // region C6
+    if (entry.path !== null && solidFallbacks.has(entry.path) && dashKit() !== null)
+      entry.path = null;
+    // endregion C6
     if (entry.path !== null) return entry.path;
     // region C6
+    if (lineStyleOf(entry.data) !== 'solid') {
+      const kit = dashKit();
+      const dashed = makePath();
+      traceOutline(
+        kit === null ? outlineStroke(entry.data) : kit.styledOutline(entry.data),
+        dashed,
+      );
+      if (kit === null) solidFallbacks.add(dashed);
+      entry.path = dashed;
+      return dashed;
+    }
     // endregion C6
     const outline = outlineStroke(entry.data);
     const p = makePath();

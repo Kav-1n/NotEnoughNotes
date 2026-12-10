@@ -21,6 +21,8 @@ export interface WidthPickerProps {
   readonly onChange: (width: number) => void;
   readonly compact?: boolean;
   // region C6
+  /** The pen's line style, drawn by the preview strip (C6 item 9); absent is solid. */
+  readonly lineStyle?: 'solid' | 'dashed' | 'dotted';
   // endregion C6
 }
 
@@ -36,11 +38,21 @@ export function WidthPicker({
   onChange,
   compact = false,
   // region C6
+  lineStyle = 'solid',
   // endregion C6
 }: WidthPickerProps): JSX.Element {
   const formatted = value.toFixed(1);
   const strokeColor = color.startsWith('#') ? color.slice(0, 7) : color;
   // region C6
+  // The preview strip's pattern: DASH_CONFIG's lengths (src/ink/dash.ts) at the strip's width, as round-capped SVG
+  // dashes (each cap adds half the width at both ends, so the dash shrinks by one width and the gap grows by one).
+  const previewWidth = Math.min(28, Math.max(1, value));
+  const dashArray =
+    mode !== 'pen' || lineStyle === 'solid'
+      ? undefined
+      : lineStyle === 'dashed'
+        ? `${String(Math.max(4 * previewWidth, 4) - previewWidth)} ${String(Math.max(2 * previewWidth, 2.5) + previewWidth)}`
+        : `0 ${String(Math.max(2 * previewWidth, previewWidth + 2))}`;
   // endregion C6
 
   return (
@@ -115,6 +127,8 @@ export function WidthPicker({
                   strokeLinecap={mode === 'highlighter' ? 'butt' : 'round'}
                   strokeOpacity={mode === 'highlighter' ? 0.48 : 1}
                   // region C6
+                  strokeDasharray={dashArray}
+                  data-line-style={mode === 'pen' ? lineStyle : undefined}
                   // endregion C6
                 />
               </svg>

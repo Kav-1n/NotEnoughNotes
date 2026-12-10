@@ -541,6 +541,10 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
     // 1. Async I/O between tasks: load ink module, decode custom template & image items.
     const inkMod = await import('@/ink');
+    // region C6
+    // A dashed or dotted stroke needs the dash kit (C6 split): without it the cover is not cached (`sawPending`).
+    await inkMod.loadDashKit();
+    // endregion C6
     if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) return null;
 
     const spec = parseTemplateSpec(page.template);
@@ -722,7 +726,36 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                 role: 'pen' | 'highlighter',
               ): void => {
                 // region C6
-                const outline = inkMod.outlineStroke(decoded.stroke);
+                // C6 item 8: a filled shape paints its wash just under its own outline (a thumbnail keeps stroke
+                // order rather than a separate fill layer), and a dashed or dotted stroke draws its dash outline.
+                const fillPoly = role === 'pen' ? inkMod.fillPolygon(decoded.stroke) : null;
+                if (fillPoly !== null) {
+                  const fillColor = inkMod.resolveInkColor(
+                    decoded.stroke.style.color,
+                    mode,
+                    role,
+                    darkPaperHex,
+                  );
+                  const spec = inkMod.fillComposite(mode, fillColor);
+                  targetCtx.save();
+                  targetCtx.globalCompositeOperation = spec.blend;
+                  targetCtx.globalAlpha = spec.alpha;
+                  targetCtx.beginPath();
+                  fillPoly.forEach((pt, i) => {
+                    if (i === 0) targetCtx.moveTo(pt.x, pt.y);
+                    else targetCtx.lineTo(pt.x, pt.y);
+                  });
+                  targetCtx.closePath();
+                  targetCtx.fillStyle = inkMod.splitInkHex(fillColor).rgb;
+                  targetCtx.fill(inkMod.OUTLINE_FILL_RULE);
+                  targetCtx.restore();
+                }
+                const kit =
+                  inkMod.lineStyleOf(decoded.stroke) === 'solid' ? undefined : inkMod.dashKit();
+                if (kit === null) renderState.sawPending = true;
+                const outline = kit
+                  ? kit.styledOutline(decoded.stroke)
+                  : inkMod.outlineStroke(decoded.stroke);
                 // endregion C6
                 targetCtx.beginPath();
                 inkMod.traceOutline(outline, {

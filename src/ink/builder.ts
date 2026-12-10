@@ -47,6 +47,10 @@ import {
 import { assertValidStroke, isValidAudio, isValidHlc } from './stroke';
 import type { AudioRef, HlcStamp, SampleColumns, StrokeData, StrokeStyle, ToolCode } from './types';
 // region C6
+import { pointRadius } from './core';
+import type { DashStream } from './dash';
+import { dashKit } from './dashKit';
+import { isDashable, lineStyleOf } from './lineStyle';
 // endregion C6
 
 /** Builder options. `twistSeen` is `PlatformBridge.caps.twistSeen` (ADR-0006 §8). */
@@ -208,6 +212,47 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   let rebuilt = false;
   let finished = false;
   // region C6
+  // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7) from the dash kit's stream, which draws
+  // the solid outline while a dashed stroke fits in its first dash, as `dashOutline` does (a dashed tap is the dot).
+  // Until the dash kit loads (C6 split) such a stroke streams and finishes solid; the engine redraws it dashed then.
+  const lineStyle = isDashable(tool) ? lineStyleOf({ tool, style }) : 'solid';
+  const kitAtStart = lineStyle === 'solid' ? null : dashKit();
+  const stream: DashStream | null =
+    kitAtStart?.createDashStream(style.width, lineStyle === 'dotted') ?? null;
+  let streamCore: InkCore | null = null;
+  let streamedSamples = -1;
+
+  function dashFrame(dash: DashStream, predicted: readonly PointerReading[]): Outline {
+    const c = core;
+    if (c === null) {
+      return { points: new Float64Array(0), contours: new Uint32Array(0) };
+    }
+    if (c !== streamCore) {
+      dash.reset();
+      streamCore = c;
+    }
+    streamedSamples = buf.length;
+    const realK = c.K;
+    const snap = predicted.length === 0 ? null : coreSnapshot(c);
+    if (snap !== null) {
+      c.commitsEnabled = false;
+      for (const r of predicted) {
+        const s = toSample(r);
+        if (s !== null) {
+          const [x, y, t, p, alt, az, tw] = quantise(s, false);
+          coreAdd(c, x, y, Math.max(t, c.lastT), p, alt, az, tw);
+        }
+      }
+    }
+    const out = dash.frame(
+      c,
+      realK,
+      (k) => pointRadius(c, k),
+      () => renderOutline(tool, coreRender(c)),
+    );
+    if (snap !== null) coreRestore(c, snap);
+    return out;
+  }
   // endregion C6
 
   function newCore(): InkCore {
@@ -344,6 +389,9 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     peek(predicted) {
       invariant(!finished, 'peek after finish');
       // region C6
+      if (stream !== null) {
+        return dashFrame(stream, predicted);
+      }
       // endregion C6
       if (core === null || predicted.length === 0 || !canRender({ tool })) {
         shown = render();
@@ -366,12 +414,21 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     },
     current() {
       // region C6
+      if (stream !== null) {
+        return dashFrame(stream, []);
+      }
       // endregion C6
       shown = render();
       return renderOutline(tool, shown);
     },
     dirtyBounds() {
       // region C6
+      if (stream !== null) {
+        if (core !== null && (core !== streamCore || streamedSamples !== buf.length)) {
+          dashFrame(stream, []);
+        }
+        return stream.takeDirty();
+      }
       // endregion C6
       const now = shown ?? render();
       const prev = reported;
@@ -439,6 +496,10 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       finished = true;
       pool.release(buf);
       // region C6
+      const kit = lineStyle === 'solid' ? null : dashKit();
+      if (kit !== null) {
+        return { stroke, outline: kit.styledOutline(stroke) };
+      }
       // endregion C6
       return { stroke, outline };
     },

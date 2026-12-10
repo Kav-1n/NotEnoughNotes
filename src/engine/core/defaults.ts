@@ -47,6 +47,8 @@ const empty: SelectionSnapshot = Object.freeze({
   penWidth: null,
   inkColor: null,
   // region C6
+  fill: null,
+  lineStyle: null,
   // endregion C6
   filtersActive: false,
 });

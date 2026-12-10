@@ -29,6 +29,9 @@ import {
   SCRIBBLE_FILTER_ID,
   type ScribbleFilterDeps,
 } from './scribbleFilter';
+// region C6
+import { dashKit, loadDashKit, withLineStyle } from '@/ink';
+// endregion C6
 
 type P = readonly [number, number];
 
@@ -420,3 +423,40 @@ describe('[INK-6] scribble fade', () => {
     h.filter.destroy?.();
   });
 });
+
+// region C6
+/** The `d` of each path in the fade a scribble over `target` starts (one fade, one path per erased stroke). */
+function c6FadePaths(target: StrokeData): string[] {
+  const h = harness({ w: target });
+  expect(h.filter.onStrokeEnd(end(scribble()))).toBe(true);
+  expect(h.deleted).toEqual(['w']);
+  const [svg] = fades(h);
+  h.filter.destroy?.();
+  return [...(svg?.querySelectorAll('path') ?? [])].map((p) => p.getAttribute('d') ?? '');
+}
+
+const c6Moves = (d: string): number => (d.match(/M/g) ?? []).length;
+
+// Loads the dash kit for the rest of this file: keep it last.
+describe('[C6 item 8] the scribble fade of a dashed or dotted stroke', () => {
+  it('is solid before the dash kit loads (C6 split) and traces the dashes or dots once it has', async () => {
+    const solid = word(TOOL.fineliner);
+    const looks = (['dashed', 'dotted'] as const).map((look): StrokeData => ({
+      ...solid,
+      style: withLineStyle(solid.style, look),
+    }));
+    expect(dashKit()).toBeNull();
+    const plain = c6FadePaths(solid);
+    expect(plain).toHaveLength(1);
+    for (const s of looks) expect(c6FadePaths(s)).toEqual(plain);
+
+    expect(await loadDashKit()).not.toBeNull();
+    expect(c6FadePaths(solid)).toEqual(plain);
+    for (const s of looks) {
+      const [d = ''] = c6FadePaths(s);
+      expect(d).not.toBe(plain[0]);
+      expect(c6Moves(d)).toBeGreaterThan(c6Moves(plain[0] ?? '') + 1);
+    }
+  });
+});
+// endregion C6

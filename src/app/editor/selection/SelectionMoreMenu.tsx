@@ -30,6 +30,7 @@ import styles from './SelectionActionBar.module.css';
 import { ArrowheadsRow, showArrowheads } from './ArrowheadsRow';
 // endregion C3
 // region C6
+import { FillDashRows, fillDashRowsShow } from './FillDashRows';
 // endregion C6
 
 const MENU: ActionContext = { screen: 'editor', source: 'menu' };
@@ -207,6 +208,9 @@ export function SelectionMoreMenu({
   }
   // endregion C3
   // region C6
+  if (fillDashRowsShow(actions, snap)) {
+    bottomRows.push(<FillDashRows key="c6.fillDash" actions={actions} snap={snap} />);
+  }
   // endregion C6
   const bottomSlot: ReactNode =
     bottomRows.length === 0 ? (

@@ -15,6 +15,8 @@ import {
   type PathFactory,
 } from '../render/path2dCache';
 // region C6
+import { fillComposite } from '@/ink';
+import { fillPath } from '../render/path2dCache';
 // endregion C6
 
 /** Where a page sits in the wet canvas: device px per pt and the page origin in device px. */
@@ -146,6 +148,19 @@ export function createWetLayer(deps: WetLayerDeps): WetLayer {
         fillOutline(ctx, outline, color, makePath);
       }
       // region C6
+      // The hold-snap Auto-fill wash, above the wet ink like the wet highlighter, composited as tiles do (C6 item 3).
+      if (paint.fill !== undefined && paint.fill.length >= 3) {
+        const spec = fillComposite(p.tone, color);
+        ctx.globalCompositeOperation = spec.blend;
+        ctx.globalAlpha = spec.alpha;
+        const path = makePath();
+        paint.fill.forEach((pt, i) => {
+          if (i === 0) path.moveTo(pt.x, pt.y);
+          else path.lineTo(pt.x, pt.y);
+        });
+        path.closePath();
+        fillPath(ctx, path, splitInkHex(color).rgb);
+      }
       // endregion C6
     } finally {
       ctx.restore();

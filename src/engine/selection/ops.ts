@@ -21,6 +21,15 @@ import type { SelectionEnv } from './index';
 import { arrowKit, shapeSamples, type ArrowHeads, type ArrowKit, type ArrowParts } from '@/ink';
 // endregion C3
 // region C6
+import {
+  canFill,
+  fillPolygon,
+  isDashable,
+  pointInPolygon,
+  withFill,
+  withLineStyle,
+  type LineStyle,
+} from '@/ink';
 // endregion C6
 
 export const LASSO_AREA_FRACTION = 0.5;
@@ -121,6 +130,14 @@ export function hitAt(
     }
   }
   // region C6
+  // C6 item 5: once no item and no outline is hit, a tap inside a filled shape selects it, topmost first.
+  for (const id of env.hit.strokesInRect(pageId, { x: at.x, y: at.y, w: 0, h: 0 })) {
+    const stroke = env.hit.stroke(pageId, id);
+    const polygon = stroke !== null && canRender(stroke) ? fillPolygon(stroke) : null;
+    if (polygon !== null && pointInPolygon(at, polygon)) {
+      return { itemId: null, strokeId: id };
+    }
+  }
   // endregion C6
   return { itemId: null, strokeId: null };
 }
@@ -442,4 +459,66 @@ export function setArrowhead(
 // endregion C3
 
 // region C6
+/**
+ * Turns the fill on or off on every selected stroke that `canFill` (C6 item 4), in ONE run (one Undo step). False
+ * when nothing changes or the page cannot be edited (read-only, closed or history busy).
+ */
+export function fillSelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  on: boolean,
+  label: string,
+): boolean {
+  return restyleWhereChanged(env, ctrl, label, (s) =>
+    canFill(s) ? withFill(s.style, on) : s.style,
+  );
+}
+
+/** Sets `lineStyle` on every selected dashable stroke (ballpoint, fineliner; C6 item 11) in ONE run. */
+export function lineStyleSelection(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  lineStyle: LineStyle,
+  label: string,
+): boolean {
+  return restyleWhereChanged(env, ctrl, label, (s) =>
+    isDashable(s.tool) ? withLineStyle(s.style, lineStyle) : s.style,
+  );
+}
+
+/** Rewrites only the strokes whose style `next` changes (a new object); no run at all when none does. */
+function restyleWhereChanged(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  label: string,
+  next: (s: StrokeData) => StrokeData['style'],
+): boolean {
+  const sel = ctrl.api.get();
+  if (sel.empty || sel.pageId === null || !sel.hasInk) {
+    return false;
+  }
+  const page = env.pages.page(sel.pageId);
+  const changes = (p: PageAccessor): { id: string; stroke: StrokeData }[] => {
+    const out: { id: string; stroke: StrokeData }[] = [];
+    for (const id of sel.strokeIds) {
+      const stroke = decode(p.stroke(id));
+      if (stroke === null) continue;
+      const style = next(stroke);
+      if (style !== stroke.style) out.push({ id, stroke: { ...stroke, style } });
+    }
+    return out;
+  };
+  if (page === null || changes(page).length === 0) {
+    return false;
+  }
+  const res = env.pages.edit(sel.pageId, label, (p) => {
+    const list = changes(p);
+    for (const { id, stroke } of list) {
+      p.setStroke(id, encodeStroke(stroke));
+    }
+    return list.length;
+  });
+  ctrl.refresh();
+  return res !== null && res.value > 0;
+}
 // endregion C6

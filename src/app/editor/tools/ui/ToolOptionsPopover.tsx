@@ -33,6 +33,8 @@ import { ColorPicker } from './ColorPicker';
 import styles from './ToolsUi.module.css';
 import { WidthPicker } from './WidthPicker';
 // region C6
+import { lineStyleOf, type LineStyle } from '@/ink';
+import { LineStyleRow, presetLineStyle } from './LineStyleRow';
 // endregion C6
 
 export interface ToolOptionsPopoverProps {
@@ -64,6 +66,10 @@ export interface ToolOptionsPopoverProps {
   readonly onShapeHoldSnapChange: (enabled: boolean) => void;
   readonly onShapeAngleLockChange: (enabled: boolean) => void;
   // region C6
+  /** Auto-fill closed shapes (03-tool-options §2.5); the switch shows only when this is passed. */
+  readonly onShapeAutoFillChange?: (enabled: boolean) => void;
+  /** Line style of a dashable pen (C6 item 9); the rows show only when this is passed. */
+  readonly onLineStyleChange?: (toolId: PenToolId, lineStyle: LineStyle) => void;
   // endregion C6
   readonly onShapeLockChange?: (locked: boolean) => void;
   readonly onSavePreset: () => void;
@@ -102,6 +108,8 @@ export function ToolOptionsPopover({
   onShapeHoldSnapChange,
   onShapeAngleLockChange,
   // region C6
+  onShapeAutoFillChange,
+  onLineStyleChange,
   // endregion C6
   onShapeLockChange,
   onSavePreset,
@@ -127,6 +135,17 @@ export function ToolOptionsPopover({
   const shapeAngleLock = snapshot.shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock;
   const shapeLocked = snapshot.toolLocks?.shape ?? DEFAULT_TOOL_LOCKS.shape;
   // region C6
+  const shapeAutoFill = snapshot.shapeAutoFill ?? DEFAULT_TOOLS_STATE.shapeAutoFill;
+  const penLineStyle = lineStyleOf({ tool: TOOL_ID_TO_CODE[activePenId] ?? 1, style: penStyle });
+  const lineStyleRow = onLineStyleChange ? (
+    <LineStyleRow
+      penType={activePenId}
+      style={penStyle}
+      onChange={(lineStyle) => {
+        onLineStyleChange(activePenId, lineStyle);
+      }}
+    />
+  ) : null;
   // endregion C6
 
   const isPen = isPenToolId(toolId) || toolId === 'pen';
@@ -204,12 +223,16 @@ export function ToolOptionsPopover({
               quickWidths={PEN_QUICK_WIDTHS}
               color={penStyle.color}
               mode="pen"
+              // region C6
+              lineStyle={penLineStyle}
+              // endregion C6
               onChange={(width) => {
                 onStyleChange(activePenId, { width });
               }}
             />
 
             {/* region C6 */}
+            {lineStyleRow}
             {/* endregion C6 */}
             <Slider
               label={t('toolOptions.penSmoothing')}
@@ -432,6 +455,16 @@ export function ToolOptionsPopover({
               />
             </div>
             {/* region C6 */}
+            {onShapeAutoFillChange && (
+              <div className={styles.rowBetween}>
+                <span className={styles.rowLabel}>{t('toolOptions.shapeAutoFill')}</span>
+                <Switch
+                  checked={shapeAutoFill}
+                  label={t('toolOptions.shapeAutoFill')}
+                  onChange={onShapeAutoFillChange}
+                />
+              </div>
+            )}
             {/* endregion C6 */}
 
             <div className={styles.rowBetween}>
@@ -481,6 +514,7 @@ export function ToolOptionsPopover({
               }}
             />
             {/* region C6 */}
+            {lineStyleRow}
             {/* endregion C6 */}
           </>
         )}
@@ -506,6 +540,7 @@ export function buildPresetValueFromCurrent(snapshot: ToolSettingsSnapshot, acti
     stabiliser: style.stabiliser,
     ...(targetId === 'fountain' ? { nibAngle: style.nibAngle } : {}),
     // region C6
+    ...presetLineStyle(tool, style),
     // endregion C6
   };
 }

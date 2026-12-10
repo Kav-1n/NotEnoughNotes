@@ -16,6 +16,7 @@ import type { Ctx2D, ItemEnv, ItemKind, PageBackground, PageRecord, TileView } f
 import type { HighlighterScratch } from './highlighterScratch';
 import { fillPath, inkColor, type CachedPath, type InkTone } from './path2dCache';
 // region C6
+import { fillComposite } from '@/ink';
 // endregion C6
 
 /** One canvas-layer item with its kind, in z-order. */
@@ -188,6 +189,20 @@ export function createTileRenderer(scratch: HighlighterScratch | null): TileRend
           }
         }
         // region C6
+        // Shape fills (C6 item 3; ADR-0002 §6 amended): after canvas items, before the highlighter, in z order, in
+        // the resolved ink colour under `fillComposite`. Each fill composites on its own, so overlapping fills stack.
+        for (const s of src.strokes(tile.rect)) {
+          if (!s.filled || src.isExcluded(s.id)) continue;
+          const fill = src.path(s)?.fill;
+          if (fill === undefined) continue;
+          const color = inkColor(s.data.style.color, s.data.tool, src.tone, src.darkPaperHex);
+          const spec = fillComposite(src.tone, color);
+          ctx.save();
+          ctx.globalCompositeOperation = spec.blend;
+          ctx.globalAlpha = spec.alpha;
+          fillPath(ctx, fill, splitInkHex(color).rgb);
+          ctx.restore();
+        }
         // endregion C6
       } finally {
         ctx.restore();

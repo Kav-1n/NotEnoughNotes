@@ -41,6 +41,7 @@ import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
 import { DEFAULT_HOVER_PREVIEW, DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE } from './prefs';
 // region C6
+import { canFill, dashKit, fillPolygon, withFill } from '@/ink';
 // endregion C6
 
 export const BALLPOINT_ID = 'ballpoint';
@@ -141,6 +142,19 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
     });
     const paint = (style: StrokeStyle) => ({ color: style.color, tool: code });
     // region C6
+    /** C6 item 4: with Auto-fill on, a snapped closed shape the tool can fill carries `filled`. */
+    const autoFilled = (stroke: StrokeData): StrokeData =>
+      (ctx.settings.snapshot().shapeAutoFill ?? false) && canFill(stroke)
+        ? { ...stroke, style: withFill(stroke.style, true) }
+        : stroke;
+    /** C6 item 7: hold-snap morph and adjust frames draw the stroke's line style (solid until the dash kit loads). */
+    const wetOutline = (stroke: StrokeData) =>
+      dashKit()?.styledOutline(stroke) ?? outlineStroke(stroke);
+    /** C6 item 3: the wet fill shows once the morph reaches the fit (morph frames carry no `shape`) until lift. */
+    const wetPaint = (style: StrokeStyle, stroke: StrokeData) => {
+      const fill = fillPolygon(autoFilled(stroke));
+      return fill === null ? paint(style) : { ...paint(style), fill };
+    };
     // endregion C6
 
     function finishOptions(audioAtDown: AudioRef | null): FinishOptions {
@@ -157,7 +171,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         const wetStroke = c.wetMorphStroke ?? c.hold.snappedStroke;
         if (wetStroke !== null) {
           // region C6
-          ctx.wet.draw(c.pageId, outlineStroke(wetStroke), paint(c.style), null);
+          ctx.wet.draw(c.pageId, wetOutline(wetStroke), wetPaint(c.style, wetStroke), null);
           // endregion C6
         }
         return;
@@ -198,7 +212,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         const strokeId = ctx.ids.newId();
         const rawBytes = encodeStroke(raw);
         // region C6
-        const shapeBytes = encodeStroke(snapped);
+        const shapeBytes = encodeStroke(autoFilled(snapped));
         // endregion C6
         // History per A4 F7: raw in run 1, shape replaces under same strokeId in run 2.
         const first = ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
@@ -298,7 +312,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           onSnap: (_fit, wetStroke, atTime) => {
             c.wetMorphStroke = wetStroke;
             // region C6
-            ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+            ctx.wet.draw(p.pageId, wetOutline(wetStroke), wetPaint(style, wetStroke), null);
             // endregion C6
             const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
             const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
@@ -308,7 +322,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           onAdjust: (_fit, wetStroke) => {
             c.wetMorphStroke = wetStroke;
             // region C6
-            ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+            ctx.wet.draw(p.pageId, wetOutline(wetStroke), wetPaint(style, wetStroke), null);
             // endregion C6
           },
         });

@@ -268,4 +268,9 @@ export type { ArrowDirection, ArrowEndDirections, ArrowHeads, ArrowParts } from 
 // endregion C3
 
 // region C6
+export { SHAPE_FILL_ALPHA, canFill, fillComposite, fillPolygon, isFilled, withFill } from './fill';
+export { isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
+// The dash geometry is its own chunk (C6 split): read it through `dashKit()` once `loadDashKit()` has resolved.
+export { dashKit, loadDashKit, type DashKit } from './dashKit';
+export type { DashOptions, DashStream } from './dash';
 // endregion C6

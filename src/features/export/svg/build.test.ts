@@ -39,6 +39,16 @@ import {
 import { buildSvg, type SvgBuildResult } from './build';
 import { base64, dataUri, escapeXml } from './escape';
 import { svgPathData } from './paths';
+// region C6
+import {
+  SHAPE_FILL_ALPHA,
+  fillPolygon,
+  withFill,
+  withLineStyle,
+  type LineStyle,
+  type ShapeFit,
+} from '@/ink';
+// endregion C6
 
 /** A 1×1 transparent PNG. */
 const PNG = Uint8Array.from(
@@ -721,3 +731,162 @@ describe('SVG text and URI safety (S1 §4)', () => {
     expect(svgPathData([])).toBe('');
   });
 });
+
+// region C6
+describe('buildSvg shape fills and line styles (C6 items 3 and 8)', () => {
+  const RECT = { kind: SHAPE_KIND.rectangle, params: [150, 80, 60, 20, 0] } as const;
+  const ELLIPSE = { kind: SHAPE_KIND.ellipse, params: [160, 85, 40, 15, 0] } as const;
+  /** A fill group as `buildSvg` writes it: opacity, blend, then one closed polygon path in the ink. */
+  const FILL_GROUP =
+    /<g opacity="([^"]+)" style="mix-blend-mode:([a-z]+)"><path d="([^"]+)" fill="(#[0-9A-F]{6})"\/><\/g>/g;
+
+  function shape(
+    fit: ShapeFit,
+    tool: ToolCode,
+    color: string,
+    ms: number,
+    filled = true,
+  ): StrokeData {
+    const shaped = shapeSamples(fit, strokeData(tool, color, LINE, ms, 2));
+    if (shaped === null) throw new Error('no shape samples');
+    return { ...shaped, style: withFill(shaped.style, filled) };
+  }
+
+  function bodyWith(
+    strokes: readonly StrokeData[],
+    over: Partial<ExportPagePlan> = {},
+  ): Promise<string> {
+    return svgOf(plan([page({ strokes: packStrokes(strokes.map(encodeStroke)), ...over })])).then(
+      bodyOf,
+    );
+  }
+
+  /** The polygon of a fill path `M x y L x y … Z`, compared with `fillPolygon` to the 0.01 pt it is written at. */
+  function expectPolygon(d: string, stroke: StrokeData): void {
+    const want = fillPolygon(stroke);
+    if (want === null) throw new Error('no fill polygon');
+    expect(d.startsWith('M')).toBe(true);
+    expect(d.endsWith('Z')).toBe(true);
+    const got = d
+      .slice(1, -1)
+      .split('L')
+      .map((pair) => pair.trim().split(' ').map(Number));
+    expect(got).toHaveLength(want.length);
+    got.forEach((xy, i) => {
+      expect(xy).toHaveLength(2);
+      expect(Math.abs((xy[0] ?? NaN) - (want[i]?.x ?? NaN))).toBeLessThanOrEqual(0.0051);
+      expect(Math.abs((xy[1] ?? NaN) - (want[i]?.y ?? NaN))).toBeLessThanOrEqual(0.0051);
+    });
+  }
+
+  it('writes each fill as its own group in z order, multiply at 0.18 on light paper, before the highlighter group', async () => {
+    const highlighter = strokeData(TOOL.highlighter, '#FFE066FF', STRAIGHT, 10, 16);
+    const rectangle = shape(RECT, TOOL.fineliner, '#2E86C1FF', 20);
+    const ellipse = shape(ELLIPSE, TOOL.ballpoint, '#C0392BFF', 30);
+    const body = await bodyWith([highlighter, rectangle, ellipse]);
+
+    // The two overlapping fills stay separate groups, so they stack as on screen.
+    const fills = [...body.matchAll(FILL_GROUP)];
+    expect(fills).toHaveLength(2);
+    for (const [match, stroke, rgb] of [
+      [fills[0], rectangle, '#2E86C1'],
+      [fills[1], ellipse, '#C0392B'],
+    ] as const) {
+      expect(match?.[1]).toBe('0.18');
+      expect(match?.[2]).toBe('multiply');
+      expect(match?.[4]).toBe(rgb);
+      expectPolygon(match?.[3] ?? '', stroke);
+    }
+    expect(Number(fills[0]?.[1])).toBeCloseTo(SHAPE_FILL_ALPHA, 6);
+
+    // Fills come after the paper and before the highlighter group, which comes before the shapes' own outlines.
+    const groupAt = body.indexOf(
+      '<g opacity="0.48" style="isolation:isolate;mix-blend-mode:multiply">',
+    );
+    const lastFillEnd = (fills[1]?.index ?? Infinity) + (fills[1]?.[0].length ?? 0);
+    expect(body.indexOf('<rect')).toBeLessThan(fills[0]?.index ?? -1);
+    expect(groupAt).toBeGreaterThanOrEqual(lastFillEnd);
+    for (const [stroke, rgb] of [
+      [rectangle, '#2E86C1'],
+      [ellipse, '#C0392B'],
+    ] as const) {
+      const paint = strokePaint(stroke, true);
+      if (paint === null) throw new Error('no paint');
+      const d = svgPathData(paint.kind === 'line' ? paint.line.parts : paint.parts);
+      const at = body.indexOf(
+        `<path d="${d}" ${paint.kind === 'line' ? 'stroke' : 'fill'}="${rgb}"`,
+      );
+      expect(at).toBeGreaterThan(groupAt);
+    }
+  });
+
+  it('blends fills with screen in the adapted ink on dark paper as shown, and multiply in the stored ink in print', async () => {
+    const rectangle = shape(RECT, TOOL.fineliner, '#191820FF', 20);
+    const dark: Partial<ExportPagePlan> = { tone: 'dark', surface: '#222129' };
+    const shown = [...(await bodyWith([rectangle], dark)).matchAll(FILL_GROUP)];
+    expect(shown).toHaveLength(1);
+    const adapted = exportInk(rectangle, 'dark', '#222129', 'asShown').rgb;
+    expect(adapted).not.toBe('#191820');
+    expect(shown[0]?.[2]).toBe('screen');
+    expect(shown[0]?.[4]).toBe(adapted);
+    expect(shown[0]?.[1]).toBe('0.18');
+
+    const printSvg = await svgOf(
+      plan(
+        [page({ ...dark, surface: '#FFFFFF', strokes: packStrokes([encodeStroke(rectangle)]) })],
+        {
+          options: { style: 'print', includeLines: false },
+        },
+      ),
+    );
+    const print = [...bodyOf(printSvg).matchAll(FILL_GROUP)];
+    expect(print).toHaveLength(1);
+    expect(print[0]?.[2]).toBe('multiply');
+    expect(print[0]?.[4]).toBe('#191820');
+    expect(print[0]?.[3]).toBe(shown[0]?.[3]);
+  });
+
+  it('scales the fill opacity by the ink’s own alpha', async () => {
+    const rectangle = shape(RECT, TOOL.ballpoint, '#2E86C180', 20);
+    const fills = [...(await bodyWith([rectangle])).matchAll(FILL_GROUP)];
+    expect(fills).toHaveLength(1);
+    expect(fills[0]?.[1]).toBe(num(SHAPE_FILL_ALPHA * (0x80 / 255), 3));
+    expect(fills[0]?.[1]).toBe('0.09');
+  });
+
+  it('draws no fill group for an unfilled shape, freehand ink with the fill bit or a highlighter shape', async () => {
+    const unfilled = shape(RECT, TOOL.fineliner, '#2E86C1FF', 20, false);
+    const freehand = strokeData(TOOL.ballpoint, '#C0392BFF', LINE, 30, 2);
+    const freehandFilled: StrokeData = { ...freehand, style: withFill(freehand.style, true) };
+    const marker = shape(ELLIPSE, TOOL.highlighter, '#FFE066FF', 40);
+    expect(marker.style.filled).toBe(true);
+    const body = await bodyWith([unfilled, freehandFilled, marker]);
+    expect(count(body, FILL_GROUP)).toBe(0);
+    expect(body).not.toMatch(/style="mix-blend-mode:/);
+    // The three strokes themselves are still drawn: two pen paths and the highlighter group.
+    expect(count(body, /<path /g)).toBe(3);
+  });
+
+  it('writes dashed and dotted Ballpoint and Fineliner strokes as filled paths of their dashes, never a dasharray', async () => {
+    for (const tool of [TOOL.ballpoint, TOOL.fineliner] as const) {
+      const solid = strokeData(tool, '#2E86C1FF', STRAIGHT, 10, 2);
+      const solidBody = await bodyWith([solid]);
+      for (const look of ['dashed', 'dotted'] as const satisfies readonly LineStyle[]) {
+        const stroke: StrokeData = { ...solid, style: withLineStyle(solid.style, look) };
+        const body = await bodyWith([stroke]);
+        const paint = strokePaint(stroke, true);
+        expect(paint?.kind).toBe('outline');
+        if (paint?.kind !== 'outline') continue;
+        const d = svgPathData(paint.parts);
+        expect(body).toContain(`<path d="${d}" fill="#2E86C1"/>`);
+        expect(count(body, /<path /g)).toBe(1);
+        // One sub-path per dash or dot, and nothing the SVG viewer would dash itself.
+        expect(count(d, /M/g)).toBeGreaterThan(1);
+        expect(body).not.toContain('stroke-dasharray');
+        expect(body).not.toContain(' stroke=');
+        expect(body).not.toBe(solidBody);
+      }
+    }
+  });
+});
+// endregion C6

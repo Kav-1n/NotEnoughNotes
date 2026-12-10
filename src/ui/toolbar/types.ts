@@ -58,6 +58,8 @@ export interface ToolbarItem {
   /** Optional ink color CSS variable (e.g. `var(--ink-lavender)`) for pen/highlighter bars. */
   readonly inkColor?: string;
   // region C6
+  /** A dashed or dotted preset masks its ink bar to the pattern (C6 item 10); absent is solid. */
+  readonly inkLineStyle?: 'dashed' | 'dotted';
   // endregion C6
   /** True when the preset's ink swatch has < 3:1 contrast against the light toolbar surface (WCAG 1.4.11). */
   readonly lowContrastLight?: boolean;

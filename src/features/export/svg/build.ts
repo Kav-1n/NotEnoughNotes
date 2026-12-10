@@ -33,6 +33,7 @@ import { SAFE_LINK, drawRun, textItemMat } from '../pdf/text';
 import { dataUri, escapeXml } from './escape';
 import { svgPathData } from './paths';
 // region C6
+import { fillComposite, fillPolygon } from '@/ink';
 // endregion C6
 
 export type SvgBuildResult =
@@ -204,6 +205,16 @@ export async function buildSvg(
     return out;
   };
   // region C6
+  // Shape fills (C6 item 3) before the highlighter group, each in a group with the fill's opacity and blend, so
+  // overlapping fills stack as on screen. Dashes and dots are already filled paths from `strokePaint` (no dasharray).
+  const fillSpec = fillComposite(style === 'print' ? 'light' : page.tone);
+  for (const stroke of strokes) {
+    const poly = fillPolygon(stroke);
+    if (poly === null) continue;
+    const ink = exportInk(stroke, page.tone, page.darkPaperHex, style);
+    const d = `${poly.map((pt, i) => `${i === 0 ? 'M' : 'L'}${num(pt.x, 2)} ${num(pt.y, 2)}`).join('')}Z`;
+    body += `<g opacity="${num(fillSpec.alpha * ink.alpha, 3)}" style="mix-blend-mode:${fillSpec.blend}"><path d="${d}"${paint('fill', ink.rgb)}/></g>`;
+  }
   // endregion C6
   const highlights = strokeSvg(true);
   if (highlights !== '') {

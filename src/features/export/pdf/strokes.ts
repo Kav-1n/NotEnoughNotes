@@ -25,6 +25,10 @@ import { strokeCentreline, type Centreline } from './centreline';
 import { ContentWriter } from './content';
 import { writeOutlinePath } from './paths';
 // region C6
+// The export worker bundle is not the editor chunk, so it imports the dash geometry statically (C6 split).
+import { dashOutline } from '@/ink/dash';
+import { fillComposite, fillPolygon, lineStyleOf } from '@/ink';
+import { num } from './content';
 // endregion C6
 
 /** Ink of a stroke as exported: adapted to the page tone as shown, the light-paper ink in print style. */
@@ -107,6 +111,16 @@ export type StrokePaint =
  */
 export function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
   // region C6
+  // A dashed or dotted stroke exports its dash sub-paths: one filled contour per dash or dot (C6 item 8).
+  if (lineStyleOf(stroke) !== 'solid') {
+    const dashParts: string[] = [];
+    try {
+      writeOutlinePath(dashOutline(stroke), dashParts, { bodyOnly });
+    } catch {
+      return null;
+    }
+    return dashParts.length === 0 ? null : { kind: 'outline', parts: dashParts };
+  }
   // endregion C6
   let outline: Outline;
   try {
@@ -179,6 +193,45 @@ export function highlighterBlend(
   return { mode: spec.blend === 'screen' ? 'Screen' : 'Multiply', alpha: spec.alpha };
 }
 // region C6
+/** The resource names the fill group needs: an ExtGState with a blend mode and an opacity. */
+export interface FillNames {
+  blend(mode: 'Multiply' | 'Screen', alpha: number): string;
+}
+
+/**
+ * The page's shape fills (C6 item 3), written between the images and the highlighter group inside one `q … Q`: each
+ * `fillPolygon` in z order as its own `f`, in the stroke's ink, through an ExtGState with the highlighter's blend
+ * (`/Multiply` on light pages, `/Screen` on dark) at `SHAPE_FILL_ALPHA` times the ink's alpha, so overlapping fills
+ * stack as they do on screen.
+ */
+export function writeFills(
+  w: ContentWriter,
+  strokes: readonly StrokeData[],
+  page: Pick<ExportPagePlan, 'tone' | 'darkPaperHex'>,
+  style: ExportStyle,
+  names: FillNames,
+): void {
+  const spec = fillComposite(style === 'print' ? 'light' : page.tone);
+  const mode = spec.blend === 'screen' ? 'Screen' : 'Multiply';
+  let open = false;
+  for (const stroke of strokes) {
+    const poly = fillPolygon(stroke);
+    if (poly === null) continue;
+    const ink = exportInk(stroke, page.tone, page.darkPaperHex, style);
+    if (!open) {
+      w.save();
+      open = true;
+    }
+    w.gs(names.blend(mode, spec.alpha * ink.alpha));
+    w.fill(ink.rgb);
+    poly.forEach((pt, i) => {
+      w.op(`${num(pt.x, 2)} ${num(pt.y, 2)} ${i === 0 ? 'm' : 'l'}`);
+    });
+    w.op('h');
+    w.op('f');
+  }
+  if (open) w.restore();
+}
 // endregion C6
 
 /** Writes every non-highlighter stroke into `w` in z order, each as its own paint. */

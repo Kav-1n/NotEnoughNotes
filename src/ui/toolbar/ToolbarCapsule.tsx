@@ -206,6 +206,7 @@ export function ToolbarItemButton({
               className={styles.presetInkBar}
               style={{ backgroundColor: item.inkColor }}
               // region C6
+              data-line-style={item.inkLineStyle}
               // endregion C6
               aria-hidden="true"
             />

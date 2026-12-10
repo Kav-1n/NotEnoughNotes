@@ -491,6 +491,17 @@
   pointer-events: none;
 }
 /* region C6 */
+/* A dashed or dotted preset's ink bar shows the pattern: three dashes or three round dots across the bar. */
+.presetInkBar[data-line-style='dashed'] {
+  mask-image: repeating-linear-gradient(to right, currentcolor 0 3px, transparent 3px 4.5px);
+}
+
+.presetInkBar[data-line-style='dotted'] {
+  mask-image: radial-gradient(circle, currentcolor 1.5px, transparent 1.6px);
+  mask-size: 4.5px 3px;
+  mask-repeat: repeat-x;
+  mask-position: center;
+}
 /* endregion C6 */
 
 .presetWidthBadge {

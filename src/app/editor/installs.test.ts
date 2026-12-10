@@ -215,3 +215,26 @@ describe('[B7 R4] ref-counted editor installs', () => {
     expect(registrations(services)).toEqual(before);
   });
 });
+
+// region C6
+// The dash kit (C6 split): opening the editor starts `loadDashKit()` and never waits for it. The tests above have
+// loaded the kit in this file's module graph, so this one imports a fresh graph; still no module mocks.
+describe('[C6 split] the editor installs start the dash kit load', () => {
+  it('installEditor returns before the kit lands, and the kit lands with no other caller', async () => {
+    vi.resetModules();
+    const ink = await import('@/ink');
+    const { installEditor: install } = await import('./installs');
+    expect(ink.dashKit()).toBeNull();
+
+    const release = install(handle.services);
+    expect(ink.dashKit()).toBeNull();
+    await vi.waitFor(
+      () => {
+        expect(ink.dashKit()).not.toBeNull();
+      },
+      { timeout: 10_000 },
+    );
+    release();
+  });
+});
+// endregion C6

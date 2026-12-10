@@ -231,6 +231,7 @@ export function toolbarItems(
         icon: presetIcon(entry.preset),
         inkColor: inkHex,
         // region C6
+        ...(entry.preset.lineStyle !== undefined && { inkLineStyle: entry.preset.lineStyle }),
         // endregion C6
         ...(lowContrastLight && { lowContrastLight: true }),
         ...(lowContrastDark && { lowContrastDark: true }),

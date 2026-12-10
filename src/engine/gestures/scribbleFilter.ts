@@ -31,6 +31,7 @@ import { paperTone } from '../builtin/plainBackground';
 import { INPUT_CONFIG } from '../input/config';
 import type { StrokeEndCandidate, StrokeFilterFactory, ToolContext } from '../types';
 // region C6
+import { dashKit, lineStyleOf } from '@/ink';
 // endregion C6
 
 /** The id the filter registers under in `services.strokeFilters`. */
@@ -137,6 +138,9 @@ function fadeOut(
     try {
       d = pathData(outlineStroke(stroke));
       // region C6
+      // A dashed or dotted stroke fades as it was shown (C6 item 8): solid until the dash kit loads (C6 split).
+      const kit = lineStyleOf(stroke) === 'solid' ? null : dashKit();
+      if (kit !== null) d = pathData(kit.styledOutline(stroke));
       // endregion C6
     } catch {
       // A stroke ink cannot outline was never shown either: nothing to fade.
