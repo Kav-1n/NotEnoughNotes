@@ -494,6 +494,7 @@ interface PlatformBridge {
 | Palm thresholds (advanced, with Test Pad) | device | §2 |
 | Hover preview | device | on |
 | Edge protection (native) | device | Bottom |
+| Alignment guides (`selection.smartGuides`, C4) | device | on |
 | Handedness (P1) | device | right |
 | `penSeen` (internal) | device | false |
 | Gesture map and parameters (taps, holds, long-press, 4-finger, snap, scribble-to-erase, pinch snap) | synced `prefs.gestures` | §5 |
@@ -635,3 +636,5 @@ threshold now live in `engine/input/config.ts` as fixed `{ value, min, max }` en
 - 2026-12-10 · HF4e · §11 · HF4b's +12/+21 pt move margins and 150 ms growth window and HF4c's 10 s event-clock
   re-anchor are fixed `config.ts` entries (`palmGrowthMarginPt`, `palmGrowthWindowMs`, `palmLateMarginPt`,
   `eventClockReanchorMs`; min = max), not device overrides.
+- 2026-12-10 · C4 (ruling 9) · §10 · added the device setting Alignment guides (`selection.smartGuides`,
+  default on; Settings → Gestures, Canvas & pen card), like `selection.lassoFilters`.
