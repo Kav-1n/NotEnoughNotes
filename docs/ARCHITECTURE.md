@@ -462,6 +462,8 @@ owner replaces the file. `createEngine` calls each once, treats `null` as not in
 > `ItemKind.capture?`, `prepareClone?` and `onTap?`; `ToolContext.engine` and `emitGesture`; a background stack.
 > Amended 2026-12-07 (wave-3b amendments, S2, B1b seam 7): tap handlers (`registerTapHandler`) run before `onTap?`.
 > Amended 2026-12-08 (B5 ruling 2): `ExportEnv.page`, so a kind's `exportPart` can read its page content.
+> Amended 2026-12-10 (C2b): `ItemKind.flatRender?`, so flat renders of a selection draw `dom` items;
+> `excludeFromTiles` hides excluded `dom` hosts.
 
 ```ts
 interface ToolRegistry { register(id: ToolId, factory: (ctx: ToolContext) => Tool): Unsubscribe; ids(): ToolId[] }
@@ -514,6 +516,7 @@ interface ItemKind {                                  // stateless descriptor (c
   mount?(el: HTMLElement, item: ItemRecord, env: ItemEnv): { update(item: ItemRecord): void; unmount(): void };
   transform(item: ItemRecord, m: Matrix): ItemPatch;  // baked on release (ADR-0002 §8)
   exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem>;   // used by features/export
+  flatRender?(item: ItemRecord, env: FlatRenderEnv): Promise<FlatPainter | null>;   // dom layer; flat renders only
   capture?(item: ItemRecord, page: PageAccessor): unknown;            // at copy, cut, duplicate, move; before delete
   prepareClone?(item: ItemRecord, o: { notebookId: string; registerAsset: RegisterAsset; // B2's notebook member
     payload: unknown }): Promise<CreateItemInput>;  // every paste, duplicate or move, same notebook too
@@ -524,6 +527,8 @@ interface ItemEnv {
   tone(): 'light' | 'dark' | 'unknown'; readOnly(): boolean; page: PageAccessor;
   subscribe(cb: () => void): Unsubscribe;          // fires when tone() or readOnly() changes
 }
+interface FlatRenderEnv { readonly page: PageAccessor; readonly pageSize: { w: number; h: number } }
+type FlatPainter = (ctx: Ctx2D) => void;            // page pt (the caller sets pt to px); synchronous
 type ExportItem =
   | { kind: 'image'; sha256: string; mime: 'image/jpeg' | 'image/png'; frame: Frame; crop: NormRect | null }
   | { kind: 'text'; frame: Frame; runs: readonly MeasuredTextRun[] };
@@ -537,6 +542,14 @@ interface ExportEnv {
 `MeasuredTextRun` is a run of text with its font, size, colour and per-line boxes measured with
 `Range.getClientRects()` at zoom 1 (§7.8); B5 defines its fields with B7. Stored images are already JPEG or PNG
 (import re-encodes, ADR-0005 §3 and §7). Kinds without an `exportPart` are not exported.
+
+**Flat renders.** Only `SelectionApi.renderSelection` asks for them (the selection PNG, the Copy PNG and the
+transform preview). A `dom`-layer kind with `flatRender?` lays the item out off-screen exactly as `mount?` shows it
+on light paper, loads its fonts (3 s fallback), and resolves a synchronous painter, or `null` when nothing shows. The
+engine draws ink and canvas items, then the painters in item order at the requested scale, and encodes once. Live
+tiles never ask; thumbnails keep their schematic lines (N9). A kind without `flatRender?` is left out of flat
+renders; a rejected prepare rejects the render. An excluded `dom` host (`excludeFromTiles`) is `visibility: hidden`
+until its last exclusion ends, and repaints no tile (tiles never draw it).
 
 **Engine extensions.** Factories run once per engine, in registration order, after the engine registers its own
 actions and before `mount()` resolves; `destroy()` runs in reverse order before docs are released; a throw is caught
@@ -1047,3 +1060,6 @@ and with the user's OK.
   main thread persists its serialised index with `store.tx(['search'])`, only in the tab holding the Web Lock
   `'nen-index'`; page documents carry the fields `typed`, `pdf` and `hwr`. (B7 R10) The two entries above read
   "§6 step 4"; they are corrected to §5 step 4, where the composition steps live.
+- 2026-12-10 · coordinator (C2b) · §6.5 · `ItemKind.flatRender?` (with `FlatRenderEnv` and `FlatPainter`) draws
+  DOM-layer items in `SelectionApi.renderSelection` (the selection PNG, the Copy PNG and the transform preview);
+  `excludeFromTiles` also hides excluded `dom` hosts (`visibility: hidden`) and repaints no tile for them.
