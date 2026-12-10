@@ -211,7 +211,7 @@ the coordinator moves them to **Resolved**.
   glue +0.39 KB, `app/services/device/keys.ts` +0.26 KB, `features/templates/runtime.ts` +0.23 KB,
   `ui/primitives/Badge.tsx` +0.14 KB (pulled into the entry by the navigator).
 - (B4) Nits: the thumbnail fallback's last task draws every highlighter and DOM item without a yield
-  (`thumbnails.ts:754-768`); at 1180×820 the grid shows one full row plus partial rows at most scroll offsets (more
+  (`thumbnails.ts:756-770`); at 1180×820 the grid shows one full row plus partial rows at most scroll offsets (more
   height or row snapping); stale round-1 grid-manager shots sit next to the retaken ones in `.shots/B4/`
   (re-check 2 N1–N3).
 - (B4, B2) `scheduleBackgroundBlobGc` (`src/storage/purge.ts:412-425`) calls `runBlobGc` without `pinned`, and
@@ -283,12 +283,12 @@ the coordinator moves them to **Resolved**.
 - (U2, Q1) The ruling 4 E2E check on preset labels measures the colour swatch, not the label, so it cannot fail
   (`e2e/u2-presets.spec.ts:290-291`, `:304-305`); measure the real label (U2 re-check 2, minor 1).
 - (U2, D4c) At 200 % text and 375 pt, the default names Preset 2 and Preset 3 truncate to "Prese…" in More: the
-  6ch floor is 4–5 px short (`src/ui/overlays/Overlays.module.css:259-292`). Let the detail give way first and
+  6ch floor is 4–5 px short (`src/ui/overlays/Overlays.module.css:266-299`). Let the detail give way first and
   assert the whole name (U2 re-check 2, minor 2).
 - (U2, Q1) The ruling 8 reachability check compares the row with the unclipped `role="menu"` list, not its scroller
   (`e2e/u2-presets.spec.ts:253-263`); use `toBeInViewport({ ratio: 1 })` or the scroller's box (re-check 2, nit 3).
 - (U2) Test tidy-ups: type with `userEvent` in the component rename test (`presets.test.tsx:647`), and use one
-  "has a detail" test in `ContextMenu.tsx` (`:187`, `:207` and `:213` differ) (re-check 2, nits 4 and 5).
+  "has a detail" test in `ContextMenu.tsx` (`:190`, `:210` and `:216` differ) (re-check 2, nits 4 and 5).
 - (U2, D4c) Badge text is capped at 12 px; the Obsidian bar on dark glass, sticky hover on touch, and colour-only
   presets of the same pen (identical glyphs) are open design follow-ups from the U2 review.
 - (U2, D4a) `components.md` §1.2 says "10×3" for the preset grid; the built grid is 12×3. Correct the doc.
@@ -372,14 +372,14 @@ the coordinator moves them to **Resolved**.
   returns `'unavailable'` and leaves auth `verified` (B11w-fix ruling 2), while the engine sets `authFailed` and
   does not retry (`src/sync/engine/factory.ts:1070-1087`); a provider that renews without a reload (Stage B
   `NativeAuth`, ADR-0004 §13.2) needs a 30-min engine retry of `renewSilently()`.
-- (B9, U1, B11w) Below 1024 pt, B9's overlay drawer (`--z-modal` 80, `src/design/tokens.css:222`) stacks above U1's
-  Sheet (`--z-sheet` 60, `:220`) and Popover (`--z-popover` 50, `:219`), and the `library.sync` slot gets no close
+- (B9, U1, B11w) Below 1024 pt, B9's overlay drawer (`--z-modal` 80, `src/design/tokens.css:223`) stacks above U1's
+  Sheet (`--z-sheet` 60, `:221`) and Popover (`--z-popover` 50, `:220`), and the `library.sync` slot gets no close
   handle, so B11w closes the drawer with `closeTopOverlay()` before it opens DriveConnectSheet or the sync popover.
   Focus then returns to B9's "Open sidebar" button. Fix: a close handle in the `library.sync` slot props (B9), or an
   overlay order where a sheet opened from the drawer stacks above it (U1).
 - (U1, B11w) The sync popover is 320 pt wide, not the spec's 348 pt (`08-sync-storage.md` §2): `Popover` defaults
   to 320 pt (`src/ui/overlays/Overlays.module.css:116`). Since T10b (`73dfe5b`) a caller can widen it with its own
-  class and the `width` prop, as Elements does at 340 pt (`src/app/editor/elements/ElementsPopover.tsx:645`); the sync
+  class and the `width` prop, as Elements does at 340 pt (`src/app/editor/elements/ElementsPopover.tsx:649`); the sync
   popover (`src/app/sync/ui/SyncOverlays.tsx:33`) does not do this yet.
 - (B11w, H1) SP1b is still open: on a real iPad, once H1's HTTPS origin exists and the owner agrees, check sign-in,
   `prompt=none` renewal in the Home Screen app, the redirect return to a worker-controlled page, and the missing
@@ -396,14 +396,14 @@ the coordinator moves them to **Resolved**.
 - (B14, U1) A lazy chunk that fails to load online resolves `undefined`: B14's `vite:preloadError` listener prevents the
   default (`src/main.tsx:24-27`), so Vite's preload helper swallows the error and code that reads the module throws
   (the Library cover crashed this way offline, fixed in `48de910`). The editor and library screens crash the page:
-  `lazy(registration.load)` (`src/app/router/screenRegistry.tsx:53`) wraps `src/app/compose.ts:239` and `:225`, no
+  `lazy(registration.load)` (`src/app/router/screenRegistry.tsx:53`) wraps `src/app/compose.ts:237` and `:223`, no
   error boundary wraps a screen, and `preloadScreen` reads `mod.default` (`:66-71`). Likely case: opening a notebook
   offline before the editor chunk is cached. Fix: a helper that turns `undefined` into a rejection, used by every
   loader, plus a screen error boundary with Retry. Full loader list: `docs/notes/sync-train.md` (round 2).
-- (B14, U1) Slot fills inside a `FillErrorBoundary` (`src/app/slots/index.tsx:210`) vanish until reload when their
+- (B14, U1) Slot fills inside a `FillErrorBoundary` (`src/app/slots/index.tsx:194`) vanish until reload when their
   chunk fails: the ⌘/ overlay (`src/app/keyboard/ShortcutOverlayHost.tsx:8`), the page pill, add-page card and pages
   overlay (`src/app/editor/pages/index.tsx:5-11`), the crop overlay (`src/app/editor/images/fills.tsx:7`) and the
-  text format bar, link chip and tool options (`src/app/editor/text/fills.tsx:7-9`). `loadTextEditor`
+  text format bar, link chip and tool options (`src/app/editor/text/fills.tsx:8-10`). `loadTextEditor`
   (`src/features/text/loader.ts:22-28`) also keeps its rejection, so text editing stays broken until reload; other
   async loaders throw a `TypeError` too (whether each caller handles it is unverified).
 - (B14) Fixed by T9a's P1b (`6b22573`): offline, a missing chunk no longer raises B14's outdated-build banner
@@ -504,7 +504,7 @@ the coordinator moves them to **Resolved**.
   `inkExtras.test.tsx:565` does); poll tab 1's stroke count first, hold a contact that does not draw, and check a
   pixel at the stroke's place (m8). Also: compare alpha in the wet-against-committed check (n10), assert more than
   half of the 303 samples are ink (n11), and replace `if (dBox && pBox)` with not-null expects (n12).
-- (B3x, engine) `ViewportSnapshot` (`src/engine/types.ts:493-497`) has no `xPt`, so the Zoom Box Close check compares 4
+- (B3x, engine) `ViewportSnapshot` (`src/engine/types.ts:565-569`) has no `xPt`, so the Zoom Box Close check compares 4
   of the 5 camera fields; expose `xPt`, then compare it (re-check 2 n9).
 - (B13, P1) The onboarding `install` chunk loads on every boot and statically imports
   `@/ui/strings/registerEditor` (`src/app/onboarding/install.ts:5`), so the editor catalogue (9.3 KB gz) is parsed after
@@ -554,23 +554,23 @@ the coordinator moves them to **Resolved**.
   mutants: (a) bounce focus back to `menuReturnTo` after its one allowed return, which must cancel the hand-off; (c)
   save from the bar while a non-trapping overlay is open. Also wanted: an E2E 1→0 remove and a pointer Remove
   `:focus-visible` check (U2 focus check, nit 1; exact tests in the note). The JSDoc of `presetDomSignature`
-  (`ToolsOverlay.tsx:83`) mentions only filled slots, though the function also covers add slots. The focus candidates at
-  `:100`, `:115` and `:127` skip `disabled` but not `aria-disabled="true"`, unlike `:106` (nit 2).
+  (`ToolsOverlay.tsx:85`) mentions only filled slots, though the function also covers add slots. The focus candidates at
+  `:102`, `:117` and `:129` skip `disabled` but not `aria-disabled="true"`, unlike `:108` (nit 2).
 - (U2, a11y) Removing a preset or choosing Update from current gives no polite live-region announcement, unlike
   Save ("Saved as preset {n}") and a duplicate save. After removing an earlier preset, VoiceOver reads only the
   replacement button. Fix: add `toolOptions.presetRemovedAnnounce` ("Removed preset {n}") and
   `toolOptions.presetUpdatedAnnounce` ("Updated preset {n}"), and call `announce()` from the preset menu's Remove and
-  Update handlers (`src/app/editor/tools/ui/ToolsOverlay.tsx:492-506`, `:616-645`). From Kavin's gemini-4-neon
+  Update handlers (`src/app/editor/tools/ui/ToolsOverlay.tsx:516-530`, `:647-676`). From Kavin's gemini-4-neon
   quality check of the U2 focus fix (`docs/notes/U2-focusfix-check.md`, `9dad891`, minor 1). UI follow-up: Opus or
   Neon.
 - (U2, robustness) The preset focus hand-off polls for at most 10 animation frames (`PRESET_FOCUS_MAX_FRAMES`,
-  `ToolsOverlay.tsx:73-94`, `:175-241`). That is about 167 ms at 60 Hz but only about 83 ms on a 120 Hz ProMotion
+  `ToolsOverlay.tsx:75-96`, `:197-263`). That is about 167 ms at 60 Hz but only about 83 ms on a 120 Hz ProMotion
   iPad, so a prefs commit delayed by heavy load can outlast it and focus a stale slot. A refactor could replace the
   polling: `ContextMenu` would skip its focus return when an action claims focus (`skipReturnFocus`), and the toolbar
   would focus the target slot in a `useLayoutEffect`. Check on a real iPad in H1 (U2 focus check, minor 2).
 - (C6a review spec item, predates C6a) Clear page deletes stroke records the running build cannot read. An older build
-  leaves records with unknown flag bits out of the stroke index (`src/engine/spatial/strokeIndex.ts:128-133`), so its
-  erasers, selection and scribble never reach them, but Clear page (`src/engine/tools/index.ts:249-270`) counts and
+  leaves records with unknown flag bits out of the stroke index (`src/engine/spatial/strokeIndex.ts:134-139`), so its
+  erasers, selection and scribble never reach them, but Clear page (`src/engine/tools/index.ts:253-274`) counts and
   deletes every stroke id on the page, unreadable ones included. The step is undoable and nothing is deployed yet, so
   today it only matters for future flag bits 9-15. Follow-up: Clear page skips (or counts and warns about) records the
   build cannot decode. Owner: a later engine fix (coordinator).
@@ -585,7 +585,7 @@ the coordinator moves them to **Resolved**.
   `selection.lassoFilters` (B3s) and `tape.lassoFilter` (B3x, the Study Tape switch); add the row at the next docs
   pass (C-picks docs report).
 - (Engine, C2b) On dark paper the selection drag preview shows ink and typed text in light-paper colours until the drop:
-  `renderSelection` (`src/engine/core/engine.ts:877`) always renders the light tone, and the preview
+  `renderSelection` (`src/engine/core/engine.ts:878`) always renders the light tone, and the preview
   (`src/engine/selection/transform.ts`) draws from it (`docs/notes/C2b.md:298`, follow-up at `:325`). The PNG that Copy
   and Share as image write is light on purpose (C2 ruling 4, `docs/task-specs/C2.md:296-300`; C2b decision 2,
   `docs/notes/C2b.md:129-131`).
@@ -663,16 +663,16 @@ the coordinator moves them to **Resolved**.
 - (B3e) Untested: Reduced Motion, focus return, editing after a stamp and a real lasso drag; the "Element 1 in full"
   check sees horizontal overflow only (B3e re-check 1, N7).
 - (D4) `src/design/tokens.css` (generated from `docs/design/tokens.json`): the `prefers-reduced-transparency` block
-  (`:619-630`) and the `prefers-contrast: more` block (`:641-655`) use (0,1,0) selectors, so under a dark system
-  appearance the (0,2,0) system-dark rule (`:343-344`) wins for System and for explicit Dark. With
+  (`:622-633`) and the `prefers-contrast: more` block (`:644-658`) use (0,1,0) selectors, so under a dark system
+  appearance the (0,2,0) system-dark rule (`:344-345`) wins for System and for explicit Dark. With
   `prefers-contrast: more` the high-contrast glass, border, text-secondary and focus-ring overrides are lost (measured
   in D4d and its review: glass `rgb(32, 32, 37)` instead of `rgb(16, 16, 17)`, text-secondary `rgb(184, 187, 196)` and
   border-control `rgb(116, 120, 133)` instead of `rgb(244, 244, 246)`; still AA at 5.62:1 text and 3.23:1 UI; the
   `system-dark` and `explicit-dark-dark-scheme` rows of `e2e/d4d-contrast.spec.ts`, `:205` and `:210`). With
   reduced-transparency media the translucent scrim (`rgba(0,0,0,.52)`), the inner highlight and `--border-glass`
-  `#2e2e36` stay (read from the CSS; Playwright cannot emulate that media feature; unverified). The in-app hooks (`:632`
-  `data-reduce-transparency`, `:657` `data-contrast='more'`; (0,2,0) and later) work. Fix: generate the dark selectors
-  as `:root:not([data-theme='light']), [data-theme='dark']` in `scripts/tokens.ts`, keeping the blocks after `:343-344`
+  `#2e2e36` stay (read from the CSS; Playwright cannot emulate that media feature; unverified). The in-app hooks (`:635`
+  `data-reduce-transparency`, `:660` `data-contrast='more'`; (0,2,0) and later) work. Fix: generate the dark selectors
+  as `:root:not([data-theme='light']), [data-theme='dark']` in `scripts/tokens.ts`, keeping the blocks after `:344-345`
   (D4d note §12). Safari lacks the Reduce Transparency media feature (MDN; unverified on iPad) but supports
   `prefers-contrast` (B3e re-check 3).
 - (B8) With Settings open as a sheet over an editor that shows the storage-full banner, `applyClearance` also removes
@@ -695,7 +695,7 @@ the coordinator moves them to **Resolved**.
   fallback stays published until the next window resize (`src/app/editor/audio/fills.tsx:142-159`); invisible while
   the island height is fixed at 52 pt. Fix: measure again on the toolbar's `transitionend` (T10c review, issue 4).
 - (B8, U1) Any `ToolbarCapsule` rendered without a `label` is marked `data-nen-toolbar="writing"`
-  (`src/ui/toolbar/ToolbarCapsule.tsx:447` and `:456`), and the fills helper takes the first marked element; today only
+  (`src/ui/toolbar/ToolbarCapsule.tsx:451` and `:460`), and the fills helper takes the first marked element; today only
   EditorChrome's label-less capsules carry it. Fix: an explicit prop that EditorChrome sets, when EditorChrome is next
   in scope (T10c review, issue 6).
 - (B8) A recording start failure right after Stop waits behind the 8 s Saved toast
@@ -783,7 +783,7 @@ the coordinator moves them to **Resolved**.
   `scheduler.quiet()`.
 - (RC2 CI, release 2 RC, tests) The same navigation-cancelled load failed `e2e/b2w-boot.spec.ts:116` [SYNC-1] once on
   webkit-portrait in the RC2 CI (release-hf2 cbad769, 2026-12-09): `page.reload()` cancelled the thumbnail worker's
-  script (`thumbs-*.js`; `new Worker` in `src/app/compose.ts:291-292`, started by `getWorker()` in
+  script (`thumbs-*.js`; `new Worker` in `src/app/compose.ts:289-290`, started by `getWorker()` in
   `src/features/templates/thumbnails.ts:414-445` from a scheduler wait that runs at once when the page hides,
   `src/lib/scheduler/index.ts:88-98`). WebKit logged "Cannot load … due to access control checks.", which Playwright
   reports as a page error; the test's own snapshot check passed, so no data was lost. First failure in about 60 CI runs
@@ -800,7 +800,7 @@ the coordinator moves them to **Resolved**.
   fails the error guard. Not seen; it was the same before T9a, with a different message (T9a note).
 - (tests) A reload in WebKit can cancel the old document's idle `appKeyboard-*.js` request. B14's `vite:preloadError`
   handler calls `preventDefault()` while online (`src/main.tsx:24-28`), so the import resolves `undefined`, the loader's
-  destructuring throws (`src/app/compose.ts:238`) and `src/app/keyboard/lazyKeymap.ts:174` logs `[keymap] load failed`
+  destructuring throws (`src/app/compose.ts:236`) and `src/app/keyboard/lazyKeymap.ts:174` logs `[keymap] load failed`
   (`TypeError: Cannot destructure property 'installAppKeyboard' from null or undefined value`), which fails the console
   guard (`e2e/support/test.ts:110-116`, `:181`). Seen on `webkit-landscape` in `e2e/library-core.spec.ts:221` (H2 + HF1
   RC CI; it passed 3 of 3 on a re-run) and on `webkit-portrait` in `e2e/d4d-geometry.spec.ts:590` (D4d CI). Fix: treat
@@ -811,26 +811,26 @@ the coordinator moves them to **Resolved**.
   mounts, the pill renders in a fallback section first and then remounts into the region: its message is announced
   again, and focus on its Cancel button is lost (T10a review probes P3, P4). The app cannot reach this today, because
   the pill hosts register lazily, long after `StatusHost` mounts (`src/features/pdf/hostStore.ts:162-178`,
-  `src/features/export/host.ts:25-35`, `src/app/compose.ts:172,195`); a remount of the overlay subtree, for example an
+  `src/features/export/host.ts:25-35`, `src/app/compose.ts:170,193`); a remount of the overlay subtree, for example an
   error-boundary reset, would reach it. Fix: render `null` until a layout effect confirms `hostCount === 0`, or drop the
   fallback and wrap the isolated tests in `NotificationsRegion` (T10a review, nit 5; left as a follow-up, T10a note).
 - (T10a, U1) Every `NotificationsPortal` portals into the one target `<div>`
   (`src/ui/overlays/NotificationsRegion.tsx:113`, `:139-141`), so the DOM order of `pdf-host-pills` and
   `export-host-pills`, and with it which stack paints on top (they share a row and `--z-toast`), follows which one
-  appeared first; before T10a it was the fixed `app.overlay` fill order (`src/app/slots/index.tsx:118-122`). It matters
+  appeared first; before T10a it was the fixed `app.overlay` fill order (`src/app/slots/index.tsx:102-106`). It matters
   only while an import and a backup run at the same time (probe P6). Fix: a fixed target per consumer, for example an
   `order` prop that picks one of two target divs, or record the change (T10a review, nit 6; left as a follow-up, T10a
   note).
 - (B3e, H1) On iPadOS Safari and in the installed PWA, check a touch or Apple Pencil tap that closes an Elements card
   menu: does it send a compatibility `mousedown` after its cancelled `pointerdown` (the paired capture-phase `mousedown`
-  guard, `24ac66b`, `src/app/editor/elements/ElementsPopover.tsx:347-352`, exists only for that case), does its `click`
-  arrive within 1 s of `pointerup` (`CLICK_SUPPRESS_AFTER_UP_MS`, `:50`, `31564d0`), and does a long touch press send a
+  guard, `24ac66b`, `src/app/editor/elements/ElementsPopover.tsx:351-356`, exists only for that case), does its `click`
+  arrive within 1 s of `pointerup` (`CLICK_SUPPRESS_AFTER_UP_MS`, `:52`, `31564d0`), and does a long touch press send a
   click at all? Playwright's WebKit on Linux swallowed every touch tap's click even with a 0 ms timer, so the runs do
   not show how much of the 1 s margin iPadOS needs. Also note where focus lands after the menu closes (if the tap does
   not focus "…", it should return to the control focused before: Close at 320 pt, "Close Elements" at 1024 pt; never
   `<body>`), and whether VoiceOver and Switch Control send pointer events before their click (T11a review, issues 2 and
   4, unverified lists and re-check 1).
-- (B3e, U1) Elements passes `width={340}` (`src/app/editor/elements/ElementsPopover.tsx:645`) for its position maths,
+- (B3e, U1) Elements passes `width={340}` (`src/app/editor/elements/ElementsPopover.tsx:649`) for its position maths,
   but its CSS box is `min(21.25rem, calc(100vw - 2.5rem))` (`ElementsPopover.module.css:4`), 340 px only while 1 rem is
   16 px (`src/design/global.css:13` sets `font-size: 100%`): with a larger default font size the popover is wider than
   `Popover` assumes (unverified on iPad). Older than T11a: `width={340}` came with T10b (T11a review, unverified list).
@@ -865,7 +865,7 @@ the coordinator moves them to **Resolved**.
   Follow-up: count rounds instead of fake time, or loosen the bound (T11c note, follow-up 9).
 - (D4c, tests) The [TOOL-1] reduced-transparency check in `e2e/d4c-editor.spec.ts` reads the capsule's
   `background-color`, which cannot tell RT on from off while `--glass-rt-bg` equals `--glass-bg` (`#fcfcfc` light,
-  `#202025` dark; `src/design/tokens.css:105`, `:109`, `:400`, `:404`, `:478`, `:482`) and `--glass-backdrop` is already
+  `#202025` dark; `src/design/tokens.css:105`, `:109`, `:401`, `:405`, `:480`, `:484`) and `--glass-backdrop` is already
   `none`, so a broken RT switch would still pass. Fix: also assert a property RT changes (for example
   `--glass-rt-border` on the island), or wait for the owner's decision on Q2's RT token proposal (`#F4F5F7` light,
   `#18181D` dark, `docs/notes/Q2.md:236-238`), which V1 left pending; V1's [A11Y-1] RT baselines
@@ -1026,7 +1026,7 @@ the coordinator moves them to **Resolved**.
   and add a `CropOverlay.test.tsx` case at iPad sizes (41.7 pt passes, 104.2 pt is rejected) (HF1 review, finding 1).
   HF4d's relaxed limits must not apply there: a relaxed touch may only move the page (`docs/notes/HF4d.md:5-23`).
 - (T12b) Five progress and result strings are plural on `{total}` and rendered with `t()`, so a total of 1 reads wrong:
-  `settings.backupImportPartial` (`src/ui/strings/en.ts:972-973`, rendered at `src/app/sync/versions/backupJobs.ts:353`
+  `settings.backupImportPartial` (`src/ui/strings/en.ts:960-961`, rendered at `src/app/sync/versions/backupJobs.ts:353`
   and `:368`: "Imported 0 of 1 notebooks…"), `settings.hwrRecognizing` (`en.ts:331`,
   `src/features/recognition/ui/RecognitionCard.tsx:144`), `state.importProgress` (`src/ui/strings/editor.ts:220`,
   `src/features/pdf/ui/PdfHostUi.tsx:101`: "Importing PDF · 1 of 1 pages"), `export.backupProgress` (`editor.ts:274`,
@@ -1048,7 +1048,7 @@ the coordinator moves them to **Resolved**.
   note).
 - (T12b) Search fields show two clear buttons: WebKit always draws the native `::-webkit-search-cancel-button` next to
   SearchField's own ×, and Chromium does so while the field is focused, where it also covers the end of a long query.
-  Only `src/app/settings/Settings.module.css:492` hides it (the licences search). Hiding it in `SearchField` would also
+  Only `src/app/settings/Settings.module.css:497` hides it (the licences search). Hiding it in `SearchField` would also
   give the hint 10 to 16 px more room (T12b note).
 - (H2) At 320 px, when the public pages' header nav wraps below the brand, "About" sits 12 px (0.75rem) right of the
   left edge: `.nav-links a` has `padding: 0.25rem 0.75rem` (`public/legal.css:187-199`), which the footer offsets with
@@ -1074,8 +1074,8 @@ the coordinator moves them to **Resolved**.
   test task.
 - (B3, H1) The caption "Velocity width active for USB-C Pencil" (`toolOptions.usbcPressure`,
   `src/app/editor/tools/ui/ToolOptionsPopover.tsx`) turns on, and stays on, once any coalesced pen sample on
-  pointer-down or pointer-move reads `pressure === 0` (`checkUsbcPressure`, `src/engine/tools/pen.ts:224-232`, called at
-  `:238` and `:317`; `markUsbcPressureSeen`, `src/engine/tools/settings.ts`, an in-memory flag that nothing resets). It
+  pointer-down or pointer-move reads `pressure === 0` (`checkUsbcPressure`, `src/engine/tools/pen.ts:232-240`, called at
+  `:246` and `:332`; `markUsbcPressureSeen`, `src/engine/tools/settings.ts`, an in-memory flag that nothing resets). It
   changes the caption only: widths follow each stroke's `pressureSource`, which simulates pressure only when the first 3
   readings are all 0 with a button down (`src/ink/sample.ts:132-148`). Whether a Pencil 2 or Pro ever reports 0 there is
   unverified; if so, the caption shows wrongly.
@@ -1087,13 +1087,13 @@ the coordinator moves them to **Resolved**.
   Opened from the library, Export ink trace saves an empty trace (`src/app/editor/hud/traceExport.ts:46-49`). An entry
   needs the owner's OK on the copy.
 - (B8, HF2) The audio replay overlay is not snapped like the tiles: it redraws matched strokes at zoom × dpr from the
-  unsnapped page origin (`camera.toClient`, `src/features/audio/replay.ts:551`; `setTransform`, `:618`), so it can sit
+  unsnapped page origin (`camera.toClient`, `src/features/audio/replay.ts:555`; `setTransform`, `:622`), so it can sit
   up to 0.5 device px off the snapped tiles, and strokes can look doubled or soft during replay and shift when it ends.
   Older than HF2. Fix: add the page's snap offset (`pageSnapOffsetPx`, `src/engine/render/tiles.ts:27`) to the origin,
   as `toSnappedViewport` does (`src/engine/core/engine.ts:184-195`), or expose that helper (HF2 review, F6; HF2 note,
   open issues).
 - (Engine, HF2) The highlighter on dark paper changes colour when the Pencil lifts: the wet layer applies `screen` at α
-  0.42 on its own transparent canvas (`src/engine/wet/wetLayer.ts:137-142`; `HIGHLIGHTER_COMPOSITE`,
+  0.42 on its own transparent canvas (`src/engine/wet/wetLayer.ts:139-144`; `HIGHLIGHTER_COMPOSITE`,
   `src/ink/color.ts:83-87`), where `screen` acts as plain alpha, while the tiles apply it against the paper
   (`src/engine/render/highlighterScratch.ts:46-57`). On Slate paper at 820×1180 only 12–14 % of highlighter pixels match
   within 8/255 (max 23/255), and the ruled line hidden under the wet stroke shows after the commit; on light paper
@@ -1118,7 +1118,7 @@ the coordinator moves them to **Resolved**.
   `src/app/library/NewNotebookSheet.test.tsx:201-220` does not pick Grid and then Custom again (the review's probe
   stored the default unchanged), and `e2e/t12b-fields.spec.ts:702-725` checks the long query's caret at End only, not
   Home and then End again (both engines passed that in the review's probe).
-- (Q2b review) A `findTruncatedControls` probe (`e2e/support/geometry.ts:913`) at 200 % text finds truncated labels: the
+- (Q2b review) A `findTruncatedControls` probe (`e2e/support/geometry.ts:926`) at 200 % text finds truncated labels: the
   Settings nav labels "General & appearance" and "Handwriting search" at 744–1024 pt; the One-finger drag segments
   "Scroll (recommended)" and "Nothing" at 507 and 744 pt, and "Scroll (recommended)" at 834 pt; and the toolbar position
   segments at 507–1024 pt. Seen at Q2b's head and at its base `58055a3` alike (Q2b review, outside Q2b). The Q2b
@@ -1130,7 +1130,7 @@ the coordinator moves them to **Resolved**.
   review, nit 9).
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
-  (`src/features/text/ui/TextToolOptions.tsx:38`), shown in the editor and in Settings → Toolbar & presets
+  (`src/features/text/ui/TextToolOptions.tsx:48`), shown in the editor and in Settings → Toolbar & presets
   (`src/app/settings/sections/Toolbar.tsx:28`). Seen at Q2b's head and at its base `58055a3` alike (Q2b review, outside
   Q2b). The Q2b re-check saw it again.
 - (Q2b review) At 1180×820 the install coach mark sits fixed at the top right (`src/app/pwa/installHint.module.css:2`)
@@ -1166,9 +1166,9 @@ the coordinator moves them to **Resolved**.
   (Q2b review, B4; Q2 note, Q2b fix round, follow-ups).
 - (Q2b) In drawer mode (744 pt and wider) the Page Navigator is modal to the pointer but not to the keyboard: a
   transparent full-screen scrim closes it on any press outside the drawer
-  (`src/features/templates/ui/PageNavigator.tsx:1473-1479`; `.drawerScrim`,
+  (`src/features/templates/ui/PageNavigator.tsx:1474-1480`; `.drawerScrim`,
   `src/features/templates/ui/Pages.module.css:112-118`), but the drawer does not trap focus (`trapFocus: false`,
-  `PageNavigator.tsx:717`), so Tab can move focus out of the open drawer. Decide between trapping focus and dropping the
+  `PageNavigator.tsx:721`), so Tab can move focus out of the open drawer. Decide between trapping focus and dropping the
   scrim (Q2 note, Q2b fix round, follow-ups).
 - (Q2b review, tests) Q2b's fix round added focus walks inside the new-notebook sheet, the Pen popover, the editor More
   menu and the Page Navigator (Q2b review, B3), but not the optional ones inside the Elements popover, the Find bar, the
@@ -1202,19 +1202,19 @@ the coordinator moves them to **Resolved**.
   the rows sit about 28 pt further left, so Slot 6 ends at the card's edge (x 40.2–299.2 in a card at 20–300) and the
   "Slot N" labels are cut off at the left ("ot 2"). At 150 % the buttons' right ends are cut off. Each slot row puts the
   label and the button at either end (`.rowBetween`, `src/app/editor/tools/ui/ToolsUi.module.css:240-246`; rows at
-  `src/app/editor/tools/settings/index.tsx:381-393`), and `Button` neither wraps nor shrinks (`white-space: nowrap`,
+  `src/app/editor/tools/settings/index.tsx:385-397`), and `Button` neither wraps nor shrinks (`white-space: nowrap`,
   `flex-shrink: 0`, `src/ui/primitives/Button.module.css:19-20`). Older than Q2b (the re-check found head and base the
   same); a layout follow-up.
 - (Q2b) Opened from the Library, Settings → Toolbar & presets labels every radial slot as unavailable
   ("Highlighter (unavailable)", "Undo (unavailable)" and so on; `settings.radialUnavailable`,
   `src/ui/strings/en.ts:503`), because the editor's actions are not registered there and the label falls back when
-  `services.actions.get()` finds no action (`labelForSlot`, `src/app/editor/tools/settings/index.tsx:226-234`; the slot
-  menu's choices, `:213-215`), which reads as if the actions were broken. UX follow-up: show the plain label outside the
+  `services.actions.get()` finds no action (`labelForSlot`, `src/app/editor/tools/settings/index.tsx:230-238`; the slot
+  menu's choices, `:217-219`), which reads as if the actions were broken. UX follow-up: show the plain label outside the
   editor; any copy change needs the owner's OK.
 - (B14, tests) The keyboard-shortcut chunk (`appKeyboard-*.js`) can fail to load under heavy load (`vite:preloadError`):
-  `e2e/d4d-contrast.spec.ts:527` failed once on `webkit-landscape` in train-12 CI #2 with the `[keymap] load failed`
+  `e2e/d4d-contrast.spec.ts:541` failed once on `webkit-landscape` in train-12 CI #2 with the `[keymap] load failed`
   error of the (tests) WebKit reload entry and passed on re-run (and on `webkit-portrait` and `chromium-landscape` in
-  the same run). The trace is gone; probably the same cancelled load (unverified): the test opens `./#/` (`:551`), and
+  the same run). The trace is gone; probably the same cancelled load (unverified): the test opens `./#/` (`:565`), and
   `openNotebook`'s `page.goto('./')` (`e2e/support/editor.ts:30`) then replaces that document while its idle keymap load
   may still run. On a device the same error can follow an online fetch failure before the service worker has cached the
   chunk: the import resolves `undefined` (the (B14, U1) lazy chunk entry) and the false "updated in another tab" banner
@@ -1225,7 +1225,7 @@ the coordinator moves them to **Resolved**.
   and offer a reload only if that fails and a new build is confirmed (the (T9a, B14) P1c and P1d entries); a
   `vite:preloadError` handler cannot do the retry, since the event carries only the error.
 - (B12, HF5) Slow scribbles do not erase (Kavin's report). Scribble to erase needs three alternating sharp reversals
-  within 700 ms (`scribbleWindowMs`, `src/engine/input/config.ts:92`; checked at `src/ink/scribble.ts:417`), which is
+  within 700 ms (`scribbleWindowMs`, `src/engine/input/config.ts:104`; checked at `src/ink/scribble.ts:417`), which is
   two passes of about 350 ms, so a slower scribble over ink stays ink (shading). HF5 (`1862521`, merged in train 13 as
   `4fd97df3`) swept longer windows and held the change, as no window is safe: each longer one also lets zigzag
   handwriting such as `www`, `vvv` and `MMM` erase the ink it is written over at speeds that are safe today (in its
@@ -1259,7 +1259,7 @@ the coordinator moves them to **Resolved**.
   under 10 px), even a palm brushing the glass, moves the box there or sets its width; on another page it only disarms
   the handle. Armed placement listens to raw capture-phase pointer events and never asks the palm shield
   (`src/features/text/controller.ts:469-482`, `:519-526`, `consumeTap` at `:526`, listeners at `:549-551`;
-  `src/features/text/handles.ts:258-269`); one Undo puts the box back (`:149-154`). Seen in the code, not yet on an iPad
+  `src/features/text/handles.ts:292-303`); one Undo puts the box back (`:150-155`). Seen in the code, not yet on an iPad
   (unverified). Older than HF4d, which changed nothing here (HF4d review, finding 11,
   `docs/notes/HF4d-review.md:120-124`); in release 2 (`4323cc3`) and train 13. Proposed fix (HF4e hand-off 3,
   `docs/notes/HF4e.md:129-134`): route armed placement through the palm verdict and ignore touches the shield marks as
@@ -1269,13 +1269,13 @@ the coordinator moves them to **Resolved**.
   Fountain cases that pinch to 36–48 % (HF4a review, findings 3 and 4, `docs/notes/HF4a-review.md:46-59`). Two earlier
   candidates are unchanged: the Pencil tool's grain (`capsuleRadius`, `src/ink/pencil.ts:377-383`) and broken contacts
   (`cancelShortMs`, 80 ms, `src/engine/input/config.ts:33`; `src/engine/input/router.ts:485-504`). Kavin's release 2
-  retest saw no cuts. If dots come back: tune the grain constants (allowed under v1, `docs/IPAD_CHECKLIST.md:239-242`),
+  retest saw no cuts. If dots come back: tune the grain constants (allowed under v1, `docs/IPAD_CHECKLIST.md:245-248`),
   stitch fragments, and keep the default stabiliser at 0. H1 checks S3-9.
 - (HF4a) Cached thumbnails keep the old outline: library covers
   (`src/features/templates/ui/LibraryCoverThumbnail.tsx:30`, `:39`) and page navigator cards
-  (`src/features/templates/ui/PageNavigator.tsx:136`) of pages not edited since release 2 (`4323cc3`) can still show the
+  (`src/features/templates/ui/PageNavigator.tsx:138`) of pages not edited since release 2 (`4323cc3`) can still show the
   pre-HF4a cuts at 280 px (`src/features/templates/thumbnails.ts:35`). The cache key is `THUMB_RENDERER_VERSION`, still
-  1 (`:34`), plus the page's inputs (`:154-170`), and a match keeps the stored image (`:969-990`), so HF4a's change does
+  1 (`:34`), plus the page's inputs (`:154-170`), and a match keeps the stored image (`:971-992`), so HF4a's change does
   not reach them. `docs/notes/HF4a.md:328` says nothing cached survives a reload, which is wrong for these; ADR-0002
   notes it (`docs/adr/0002-app-architecture-and-ink-engine.md:234-235`). Workaround: edit the page (a new thumbnail
   follows after at least 1 s, `src/features/templates/thumbnails.ts:36`). Fix: bump the version to 2 (HF4a review,
@@ -1306,8 +1306,8 @@ the coordinator moves them to **Resolved**.
   events, which are lost on reload, on leaving the note or when the HUD is turned off (`:209-211`), and it records no
   router or palm decisions (`:220-222`).
 - (V1 review) Reduce transparency does not change the floating glass: `--glass-rt-bg` equals `--glass-bg` (`#fcfcfc`
-  light, `#202025` dark; `src/design/tokens.css:105`, `:109`, `:400`, `:404`, `:478`, `:482`) and `--glass-backdrop` is
-  already `none`, so the RT rules (`:619-630`, `:632-639`) change only `--border-glass`, the inner highlight and the
+  light, `#202025` dark; `src/design/tokens.css:105`, `:109`, `:401`, `:405`, `:480`, `:484`) and `--glass-backdrop` is
+  already `none`, so the RT rules (`:622-633`, `:635-642`) change only `--border-glass`, the inner highlight and the
   scrim, and the resting editor looks the same with RT on or off (0 px differ in the V1 review's probe). Q2's token
   proposal, RT glass of `#F4F5F7` light and `#18181D` dark (`docs/notes/Q2.md:236-238`, repeated with contrast ratios in
   V1's Phase B note), has the V1 review's support and waits for the owner's design approval. If it is adopted, the
@@ -1338,7 +1338,7 @@ the coordinator moves them to **Resolved**.
   shot again after a Playwright, WebKit or font update. Gaps: nothing asserts that the Pen swatches are above the fold
   at 320×800 with 100 % text (`docs/notes/V1-review.md:1335`), and the Highlighter and Shapes popovers are checked only
   at 100 % text and only where the toolbar shows their button (`e2e/v1-layout.spec.ts:332-369`).
-- (C2, C2b) Drag start and Copy render the whole page: `renderSelection` (`src/engine/core/engine.ts:877`) draws the
+- (C2, C2b) Drag start and Copy render the whole page: `renderSelection` (`src/engine/core/engine.ts:878`) draws the
   full page at 2x and encodes it synchronously, about 150 ms per drag start or Copy on WebKit (C2 review, minor 1,
   deferred; `docs/notes/C2b.md:299-300`). A side over 2,048 pt falls back to 1x (`src/features/export/session.ts:189`;
   `docs/notes/C2.md:694-699`); whether Copy's 2x render can fail silently is unverified. Follow-up: render only the
@@ -1378,13 +1378,13 @@ the coordinator moves them to **Resolved**.
   two-finger hold, bound to Undo by default (`src/model/prefs.ts:65`, `hold.delayMs` 600 at `:69`): it undoes one step,
   then one more every 0.12 s until a finger moves more than 12 pt or lifts, and the pinch does not zoom until the
   fingers lift and land again (`src/engine/gestures/recognizer.ts:420-463`, armed at `:676-678`, ended at `:718-723`;
-  `src/engine/input/config.ts:60`, `:66`). While a text box is being edited with One-finger drag on canvas set to Draw,
+  `src/engine/input/config.ts:72`, `:78`). While a text box is being edited with One-finger drag on canvas set to Draw,
   the first finger ends the edit, so a 0.6 s hold undoes the typing and, 0.12 s later, the text box too; with Scroll the
   same touches keep the edit and undo nothing (`docs/notes/C8-review.md:1890-1901`). Redo brings the changes back one
   step at a time (in one WebKit run with 600 ms frames, the one Redo tried brought nothing back; three reruns did not
   repeat it, unverified). Workaround: start the pinch moving, or use Redo. Turning off Hold to repeat undo and redo in
   Settings, Gestures avoids it; a longer Hold delay (up to 1.2 s) makes it rarer
-  (`src/app/keyboard/SettingsRows.tsx:419-440`; `src/engine/gestures/prefs.ts:127-130`; `src/model/prefs.ts:82`). This
+  (`src/app/keyboard/SettingsRows.tsx:421-442`; `src/engine/gestures/prefs.ts:127-130`; `src/model/prefs.ts:82`). This
   is the designed gesture, not C8 code, and it is in release 2 (`4323cc3`) too; it will be weighed with the later
   recognizer task (C8's amended ruling 10, `docs/notes/C8-review.md:888-890`).
 
@@ -1444,13 +1444,13 @@ the coordinator moves them to **Resolved**.
   re-run (`docs/notes/HF4e.md:59-76`) (`ed51d286`; HF4e, train 13).
 - (B4, HF7) In the Home Screen app, tapping the "Add new page" card at the end of a note did nothing (no flash, no
   page), while it worked in Kavin's Safari tab (reported 2026-12-10 on release 2, `4323cc3`). The router prevents every
-  `touchstart` in the viewport outside a focused text box (`src/engine/input/router.ts:1280-1295`), so a finger tap on
+  `touchstart` in the viewport outside a focused text box (`src/engine/input/router.ts:1278-1293`), so a finger tap on
   the card's two buttons, which sit in `.column-footer` inside the viewport, got no click. Both buttons now carry
   `data-nen-canvas-control` (`src/features/templates/ui/AddPageEndCard.tsx:48-65`), and the engine presses such a
   control itself (`src/engine/input/canvasControls.ts`): a finger tap shorter than the long-press time (450 ms) in any
   One-finger drag mode (`src/engine/gestures/recognizer.ts:371-378`) and a Pencil tap
-  (`src/engine/input/router.ts:785-803`) click it once, and a platform click that follows a touch or Pencil contact on
-  it within 700 ms is dropped (`:1343-1351`), so each press adds one page. Drags and pinches from the card and palm
+  (`src/engine/input/router.ts:783-801`) click it once, and a platform click that follows a touch or Pencil contact on
+  it within 700 ms is dropped (`:1341-1349`), so each press adds one page. Drags and pinches from the card and palm
   rejection are unchanged; `e2e/hf7-add-page-card.spec.ts` checks these cases (9 tests; 7 fail on the pre-HF7 base
   `e66ba015`). Why the Safari tab worked is still unexplained (unverified; `docs/notes/HF7.md:51-55`). Kavin's retest on
   his iPad (Home Screen app and Safari tab) is pending (`:247-263`) (`f6046daf`, `c8624e23`; HF7, release 3).
@@ -1461,7 +1461,7 @@ the coordinator moves them to **Resolved**.
   `docs/notes/V1.md:297`) (`8ad568e`; V1, train 13).
 - (B6, V1) The crop Shrink and Expand steppers used `zoom-out`/`zoom-in`. They now use Lucide `minus` and `plus`
   (`src/features/images/ui/CropOverlay.tsx:489`, `:497`); `minus` is in the shared catalogue
-  (`src/ui/icons/editorIcons.ts:102`) with a row in `docs/design/iconography.md:109`, and
+  (`src/ui/icons/editorIcons.ts:107`) with a row in `docs/design/iconography.md:109`, and
   `src/features/images/ui/CropOverlay.test.tsx:142` pins the icons (follow-up 4; `0662eb4`, `f070be6`; V1, train 13).
 - (B3x, G1, V1) The pen-type segments in the Pen options looked alike (B3x review nit 25). After Kavin approved the
   real-size sheet (`5bf7cc2`), Fineliner uses the `pen-tool` glyph (`icon: 'pen-tool'` in
@@ -1488,9 +1488,9 @@ the coordinator moves them to **Resolved**.
   stroke with a box diagonal of 6 pt or more, and HF2's model turned most single letters into shapes. It now snaps only
   shapes bigger than handwriting: a line of at least 64 px, a polyline of up to 3 segments of at least 64 px each, a
   closed shape of at least 60×34 px, and for the highlighter a chord ratio of at least 0.9 with a deviation of at most
-  4 px or 6 % (`src/engine/tools/holdGate.ts:17-57`, checked at `src/engine/tools/drawHold.ts:459-462`). Where there is
+  4 px or 6 % (`src/engine/tools/holdGate.ts:17-57`, checked at `src/engine/tools/drawHold.ts:534-541`). Where there is
   no haptic, a ring pulses at the pen tip (`src/engine/overlay/tipPulse.ts:15-23`: 280 ms, 16 to 52 px, a fixed 36 px
-  under reduced motion; `src/engine/core/engine.ts:586-590`). In HF3's corpus none of 3,792 held handwriting runs snaps
+  under reduced motion; `src/engine/core/engine.ts:587-591`). In HF3's corpus none of 3,792 held handwriting runs snaps
   (3,572 did before; `docs/notes/HF3.md:18-19`), the b3x snap race is closed (`e2e/b3x-ink-extras.spec.ts:344-347`,
   `:397-399`), and `e2e/hf3-hold-snap.spec.ts:480-559` tests the gate. Kavin's release 2 retest on his iPad (2026-12-10)
   found the snap OK (`f0353741`; HF3, release 1).
@@ -1515,16 +1515,16 @@ the coordinator moves them to **Resolved**.
   returns focus to the trigger (`f0e6d6d`, unit `overlays.a11y.test.tsx`, E2E `e2e/q2-a11y-audit.spec.ts`; Q2,
   train 12).
 - (B3, D4c, Q2) Toolbar tool buttons did not set `aria-expanded` while `ToolOptionsPopover` was open. `toolbarItems`
-  (`src/app/editor/toolbarItems.ts:117`) now takes `openToolPopoverId` and sets `expanded` on the tool whose popover is
-  open (`:130-132`, `:178`), as `components.md:68` asks (`79de1ec`, unit `src/app/editor/toolbarItems.a11y.test.ts`; Q2,
+  (`src/app/editor/toolbarItems.ts:125`) now takes `openToolPopoverId` and sets `expanded` on the tool whose popover is
+  open (`:138-140`, `:189`), as `components.md:68` asks (`79de1ec`, unit `src/app/editor/toolbarItems.a11y.test.ts`; Q2,
   train 12).
 - (B14p, U1, Q2) The More menu's toggle rows (Presentation, Focus) were plain `menuitem`s. `ContextMenu` now renders an
-  item with `checked` as `menuitemcheckbox` with `aria-checked` (`src/ui/overlays/ContextMenu.tsx:168-169`), and
+  item with `checked` as `menuitemcheckbox` with `aria-checked` (`src/ui/overlays/ContextMenu.tsx:171-172`), and
   `MoreMenu` marks Present, Focus mode and Record audio (`TOGGLE_MORE_IDS`, `src/ui/toolbar/MoreMenu.tsx:58`, `:96`) and
   wires `aria-keyshortcuts` (`f0e6d6d`, `cc96f14`, unit `MoreMenu.a11y.test.tsx`; Q2, train 12).
 - (B4, Q2) Page Navigator: drag auto-scroll keeps running after a drag that ends outside the list once the source card
   has been virtualised away, so the list keeps pulling to one edge until the navigator closes; `draggedPageId` is never
-  cleared on `dragend` (`PageNavigator.tsx:566-645`, `:1043-1058`, `:1126-1180`; B4 re-check 2 C1, probe F). Resolved in
+  cleared on `dragend` (`PageNavigator.tsx:570-649`, `:1044-1059`, `:1127-1181`; B4 re-check 2 C1, probe F). Resolved in
   Q2 round A/B (`0bdb3dd`, `35c23ab`): keep the dragged card mounted (pinned out of grid flow, `inert` and
   `tabIndex=-1`) while dragging so its own `dragend` always fires; stop the RAF loop on `dragleave` out of the body,
   `dragend`, and `drop` without a 150 ms stall timer (so holding the pointer still at an edge keeps auto-scrolling);
@@ -1534,7 +1534,7 @@ the coordinator moves them to **Resolved**.
   `text/plain`). Covered by `e2e/b4-pages.spec.ts` (R1, R12), `e2e/q2-navigator.spec.ts` ((b), (c)), and
   `src/features/templates/ui/PageNavigator.a11y.test.tsx`.
 - (B4, Q2) Page Navigator: after the drawer/grid swap, focus went to the first visible card or out of the list rather
-  than the card that had focus (`PageNavigator.tsx:421-449`, `:469-501`, `:1070-1086`; re-check 2 C4). Resolved in Q2
+  than the card that had focus (`PageNavigator.tsx:425-453`, `:473-505`, `:1071-1087`; re-check 2 C4). Resolved in Q2
   Stage 1 + round A/B (`3776c1f`, `0bdb3dd`, `35c23ab`): track the focused card in `onFocus` and the layout tracking
   effect, clear both `focusedPageIdRef` and `lastViewRef.current.focusedPageId` when focus leaves the list (including
   when a focused card virtualises away), and restore focus to that card across `modeKey` swaps. Covered by
@@ -1542,7 +1542,7 @@ the coordinator moves them to **Resolved**.
 - (B4, Q2; WCAG 2.5.3) The page indicator pill failed axe's `label-content-name-mismatch` whenever its zoom suffix
   showed: the visible text was "1 of 2 · 250%", the accessible name "1 of 2, page navigator". The name now starts with
   the visible text and includes the zoom (`editor.pageIndicatorZoomA11y`,
-  `'{current} of {total} · {zoom}%, page navigator'`, `src/ui/strings/en.ts:1112`, used at
+  `'{current} of {total} · {zoom}%, page navigator'`, `src/ui/strings/en.ts:1098`, used at
   `src/features/templates/ui/PageIndicatorPill.tsx:89`) (`3776c1f`, unit `PageIndicatorPill.a11y.test.tsx`, E2E
   `e2e/q2-a11y-audit.spec.ts`; Q2, train 12). The B3x axe exclude is still in place (see the (B4, B3x, tests) entry).
 - (B6, Q2) Crop mode did not exit when `edit.selectAll` (⌘A) set a selection or the active page changed, so the
@@ -1552,7 +1552,7 @@ the coordinator moves them to **Resolved**.
   `CropOverlay.test.tsx`; Q2, train 12).
 - (U1, Q2) `SegmentedControl` gave every segment the same width with a 44 px `min-width`, so at tablet widths
   "Touch & Pencil" ran into its 12 px inline padding (B12 fix round). Segments now size by their labels
-  (`.segBtn { flex: 1 1 auto }`, `src/ui/primitives/Forms.module.css:14-15`), and the Q2 audit checks that
+  (`.segBtn { flex: 1 1 auto }`, `src/ui/primitives/Forms.module.css:15-16`), and the Q2 audit checks that
   "Touch & Pencil" fits its padding in the ⌘/ overlay (`79de1ec`, E2E `6cb2a79`; Q2, train 12).
 - (P1, Q2) On a cold sheet open, `TextField autoFocus` focused the input before `Sheet` recorded
   `document.activeElement`, so Escape landed on `<body>` instead of the menu opener (P1 review M2, probe B-P3).
@@ -1560,14 +1560,14 @@ the coordinator moves them to **Resolved**.
   (U1, Q2, H1) `OverlayHost` entry) (`f0e6d6d`, unit `overlays.a11y.test.tsx`, E2E `e2e/q2-a11y-audit.spec.ts`; Q2,
   train 12).
 - (D4a, Q2) Dark `border.control` on `bg.pressed` is 2.70:1 inside pressed secondary buttons and steppers
-  (`src/ui/primitives/Button.module.css:32–34`, `Forms.module.css:199`). Q2 and the coordinator ruled under WCAG 1.4.11:
+  (`src/ui/primitives/Button.module.css:32–34`, `Forms.module.css:245`). Q2 and the coordinator ruled under WCAG 1.4.11:
   the outer boundary against the surfaces around it stays ≥ 3.23:1, and contrast against the control's own transient
   pressed fill is not required, so nothing changes (Q2 note, contrast readings, finding 3; train 12).
 - (D4a, Q2) The dark idle preset ring (`--glass-rt-border`) was `#32323C` on `#202025`, 1.28:1. Idle swatches under 3:1
   against the toolbar surface in the active theme now get a `--border-control` ring (`#848A93` light, 3.39:1; `#747885`
   dark, 3.68:1) and the others keep the quiet ring; the add well uses `--border-control` too
-  (`src/ui/toolbar/Toolbar.module.css:514-561`, `:370`; flags `data-low-contrast-light`/`-dark` from
-  `src/app/editor/toolbarItems.ts:197-200`, set at `src/ui/toolbar/ToolbarCapsule.tsx:198-199`) (`79de1ec`, `6cb2a79`,
+  (`src/ui/toolbar/Toolbar.module.css:516-563`, `:370`; flags `data-low-contrast-light`/`-dark` from
+  `src/app/editor/toolbarItems.ts:209-212`, set at `src/ui/toolbar/ToolbarCapsule.tsx:199-200`) (`79de1ec`, `6cb2a79`,
   `ede438f`, `a918b77`, E2E `e2e/q2-a11y-audit.spec.ts`; Q2, train 12).
 - (D4a, Q2) Light `text.tertiary` on `bg.selected` was 4.43:1 on the active TagChip count.
   `.tagChipBtnActive .tagChipCount` now uses `--text-secondary`, 6.30:1 light and 8.28:1 dark
@@ -1575,7 +1575,7 @@ the coordinator moves them to **Resolved**.
 - (D4c, Q2) In Chromium's forced colours the selected tool could not be told from the others, because `.toolSelected`
   had no `forced-colors` rule (D4c review, issue 9). A `@media (forced-colors: active)` rule now gives it
   `forced-color-adjust: none`, a `Highlight` fill, `HighlightText` and a 2 px `Highlight` border
-  (`src/ui/primitives/Button.module.css:227-232`) (`79de1ec`, unit `Button.a11y.test.tsx`, E2E `6cb2a79` and `5e42c9c`
+  (`src/ui/primitives/Button.module.css:246-251`) (`79de1ec`, unit `Button.a11y.test.tsx`, E2E `6cb2a79` and `5e42c9c`
   in `e2e/q2-a11y-audit.spec.ts`; Q2, train 12).
 - (B7, B7f, Q1, B7g; PRD §5.8 `PDF-2`) The `PDF-2` size budget missed on Q1's reference corpus (`generateStrokeData`,
   seed 0x5101): B7f's export measured 674.4 and 452.08 KB per 1,000 variable- and uniform-width strokes against 520
@@ -1609,11 +1609,11 @@ the coordinator moves them to **Resolved**.
   (`src/app/editor/EditorScreen.module.css:34`; 76 pt, 8 pt above the pill; `040ac90`), guarded at 320×800, 820×1180 and
   1180×820 in light and dark by `e2e/d4d-geometry.spec.ts:1148–1257` (D4d fix round A, train 12).
 - (D4a, D4d) `e2e/d4a-tokens.spec.ts:221–263` checked only the computed `font-family`. D4d asserts the Inter FontFace
-  `status === 'loaded'` after `document.fonts.ready` (`e2e/d4d-contrast.spec.ts:527`, `:544–547`; `7c48412`, train 12).
+  `status === 'loaded'` after `document.fonts.ready` (`e2e/d4d-contrast.spec.ts:541`, `:558–561`; `7c48412`, train 12).
 - (D4a, D4d) `e2e/d4a-tokens.spec.ts:265–329` read only the first wordmark lockup. D4d checks the radii and colours of
-  all three variants in light and dark (`e2e/d4d-contrast.spec.ts:559–660`; `7c48412`, train 12).
+  all three variants in light and dark (`e2e/d4d-contrast.spec.ts:573–674`; `7c48412`, train 12).
 - (D4a, D4c or Q2) Dark `text.tertiary` on `bg.pressed` was 4.13:1 on `.menuShortcut` in a pressed menu item. D4b gives
-  the pressed shortcut `--text-secondary`, as `.menuItemActive` has (`src/ui/overlays/Overlays.module.css:323–326`;
+  the pressed shortcut `--text-secondary`, as `.menuItemActive` has (`src/ui/overlays/Overlays.module.css:330–333`;
   `e1fb89f`, train 12).
 - (D4a, D4d) `e2e/d4-shots.spec.ts:105–107` seeded cards that tied on "Last edited", so the card order changed between
   runs and shot sets. D4d seeds distinct timestamps (`e2e/d4-shots.spec.ts:211`; `7c48412`, train 12).
@@ -1633,7 +1633,7 @@ the coordinator moves them to **Resolved**.
 - (D4c, D4d) The toolbar gallery fixture (`#/__gallery/toolbar`, e2e builds only) gave its tools bare ids, and
   `ToolbarCapsule` gave the solid active tile only to ids that start with `tool.select:`, so the fixture's pressed Pen
   showed the tint. D4d keys the tile on the tool slots (`TOOL_TILE_SLOTS`, `src/ui/toolbar/ToolbarCapsule.tsx:39-46`,
-  `:227`), and a unit case checks that pressed tool slots get the solid tile and pressed non-tool slots do not
+  `:230`), and a unit case checks that pressed tool slots get the solid tile and pressed non-tool slots do not
   (`src/ui/toolbar/toolbar.test.tsx:1088`; `9f461fd`; D4d, train 12).
 - (U1, Q2) `StatusHost` mounted `ToastPill` outside any landmark, so axe reported `region` on the toast and `checkTip`
   in `e2e/gestures-touch.spec.ts` turned `region` off with a TODO(Q2) (B12 open issue 1). `StatusHost` (toasts and the
@@ -1677,7 +1677,7 @@ the coordinator moves them to **Resolved**.
   `47c26f0`; T11c, train 11).
 - (U1, D4c) A hovered selected `SegmentedControl` segment showed primary text, not accent, because
   `.segBtn:hover:not(:disabled)` outranked `.segBtnActive`. D4c scopes the hover rule to
-  `.segBtn:not(.segBtnActive):hover:not(:disabled)` (`src/ui/primitives/Forms.module.css:38`), with an @desktop E2E
+  `.segBtn:not(.segBtnActive):hover:not(:disabled)` (`src/ui/primitives/Forms.module.css:39`), with an @desktop E2E
   guard on `chromium-desktop` (`5ffab00`, E2E `84badf8`; D4c, train 11).
 - (B3, D4c) `.hexInput` used `--border-subtle` as the field boundary, below 3:1 (WCAG 1.4.11). D4c moves it to
   `--border-control` (3.39:1 light, 3.68:1 dark), with an E2E guard (`a523b57`, E2E `84badf8`; D4c, train 11).
@@ -1691,7 +1691,7 @@ the coordinator moves them to **Resolved**.
   (`src/app/editor/elements/ElementsPopover.module.css:194`); on the tree merged with T11a, a probe at 320x800 found the
   field and its 3 px ring inside the scroller for the first and the last card in Chromium and WebKit (`aabac68`; D4c,
   train 11).
-- (B7f, tests) The `[PDF-2]` E2E size check (`e2e/b7-pdf.spec.ts:1133-1139`) leaves kilobytes of headroom over its seven
+- (B7f, tests) The `[PDF-2]` E2E size check (`e2e/b7-pdf.spec.ts:1134-1140`) leaves kilobytes of headroom over its seven
   strokes (budget 10,294 B against 4,977 B counted), so no test caught a writer that wrote every filled outline twice
   (the review's mutant M9a) or the pre-B7f writer (B7f review, issue 1). Fixed by per-pen guards in
   `src/features/export/pdf/budget.test.ts`: 100 seeded strokes per pen go through `buildPdf`, and each pen's bytes and
