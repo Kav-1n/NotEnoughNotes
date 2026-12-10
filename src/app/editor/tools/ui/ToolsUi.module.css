@@ -124,7 +124,7 @@
   }
 }
 
-/* V1 fix round 3 (R1): .section inherits 17px body font; 13.75em (233.75px at 100%) stays single-row at 100% (238px/14.0em at 320, 286px/16.82em at 1180) and stacks from 120% at 320 / 125% at 1180 before row overflow */
+/* V1 fix round 3 (R1): .section inherits 17px body font; 13.75em (233.75px at 100%) stays single-row at 100% (238px/14.0em at 320, 286px/16.82em at 1180). At 320 it stacks from about 102% root text, although the row look first overflows only at about 118% (accepted on purpose); at 1180 it stacks from 125%, where the row look first overflows */
 @container (max-width: 13.75em) {
   .penTypeControl {
     display: grid;
