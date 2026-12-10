@@ -13,6 +13,7 @@
  * - A dashed and a dotted arrow draw both heads whole, from the tip to each barb end, while their shafts stay dashed
  *   and dotted; after a cold reload too, when the arrow kit loads after the first paint. The stored strokes keep their
  *   line style and their fit.
+ * - A dashed arrow redraws with whole heads after an Arrowheads toggle, Undo, Redo, a recolour and a move.
  */
 import { encodeStroke } from '../src/ink/codec/index.ts';
 import { lineStyleOf, withLineStyle, type LineStyle } from '../src/ink/lineStyle.ts';
@@ -376,13 +377,23 @@ async function alphasAlong(
   return inkAlphas(page, samplePoints(start, end, count));
 }
 
-/** The weakest ink along the barbs of the stored arrow `id`, from the tip to 95 % of the way to each barb end. */
-async function weakestBarbInk(page: Page, pageId: string, id: string): Promise<number> {
+/**
+ * The weakest ink along the barbs of the stored arrow `id` (of the heads in `heads`), from the tip to 95 % of the way
+ * to each barb end.
+ */
+async function weakestBarbInk(
+  page: Page,
+  pageId: string,
+  id: string,
+  heads: { readonly start: boolean; readonly end: boolean } = { start: true, end: true },
+): Promise<number> {
   const stored = (await pageStrokes(page, pageId)).find((s) => s.id === id);
   const params = stored?.stroke.shape?.params;
   if (params === undefined) throw new Error(`arrow ${id} has no fit`);
+  const all = barbs(params);
+  const chosen = [...(heads.start ? all.slice(0, 2) : []), ...(heads.end ? all.slice(2) : [])];
   let weakest = 255;
-  for (const [tip, end] of barbs(params)) {
+  for (const [tip, end] of chosen) {
     weakest = Math.min(weakest, ...(await alphasAlong(page, pageId, tip, end, 13, 0, 0.95)));
   }
   return weakest;
@@ -570,5 +581,54 @@ test.describe('C6b: More menu room, narrow selection bar, solid arrow heads', ()
       expect(s && lineStyleOf(s), a.id).toBe(a.look);
       expect(s?.shape?.kind, a.id).toBe(SHAPE_KIND.polyline);
     }
+  });
+
+  test('[T14m] a dashed arrow redraws with whole heads after an Arrowheads toggle, Undo, Redo, a recolour and a move', async ({
+    page,
+  }, testInfo) => {
+    onlyOn(testInfo, DRAWN);
+    const y = 200;
+    const { pageId } = await openSeeded(page, { [ARROW_ID]: arrowBytes(y, 'dashed') });
+    await selectOne(page, pageId, (SHAFT.x0 + SHAFT.x1) / 2, y, ARROW_ID);
+    /** The page's one stroke: still a dashed polyline, with whole barbs on the heads in `heads`. */
+    const whole = async (
+      heads: { readonly start: boolean; readonly end: boolean } = { start: true, end: true },
+    ): Promise<void> => {
+      const stored = await pageStrokes(page, pageId);
+      expect(stored).toHaveLength(1);
+      const one = stored[0];
+      if (one === undefined) return;
+      expect(lineStyleOf(one.stroke)).toBe('dashed');
+      expect(one.stroke.shape?.kind).toBe(SHAPE_KIND.polyline);
+      await expect
+        .poll(() => weakestBarbInk(page, pageId, one.id, heads), JSON.stringify(heads))
+        .toBeGreaterThan(120);
+      await expect.poll(() => shaftRuns(page, pageId, y)).toBeGreaterThanOrEqual(8);
+    };
+    await whole();
+
+    // More's End arrowhead off, then on again; Undo and Redo replay both.
+    expect(await invokeAction(page, 'selection.arrowEnd')).toBe(true);
+    await whole({ start: true, end: false });
+    expect(await invokeAction(page, 'selection.arrowEnd')).toBe(true);
+    await whole();
+    expect(await invokeAction(page, 'history.undo')).toBe(true);
+    await whole({ start: true, end: false });
+    expect(await invokeAction(page, 'history.redo')).toBe(true);
+    await whole();
+
+    // A recolour and a move redraw the whole heads where the arrow now is.
+    await selectOne(page, pageId, (SHAFT.x0 + SHAFT.x1) / 2, y, ARROW_ID);
+    expect(await invokeAction(page, 'selection.recolor', { color: '#C0392BFF' })).toBe(true);
+    await expect
+      .poll(async () => (await pageStrokes(page, pageId))[0]?.stroke.style.color)
+      .not.toBe('#3D4DB7FF');
+    await whole();
+    const before = (await pageStrokes(page, pageId))[0]?.stroke.shape?.params[0] ?? 0;
+    expect(await invokeAction(page, 'selection.nudge:right', undefined, 'keyboard')).toBe(true);
+    await expect
+      .poll(async () => (await pageStrokes(page, pageId))[0]?.stroke.shape?.params[0] ?? 0)
+      .toBeGreaterThan(before);
+    await whole();
   });
 });
