@@ -74,18 +74,18 @@ export function createConvertExtension(deps: ConvertDeps) {
     const startLazy = (): void | Promise<void> => {
       if (destroyed) return;
       if (real !== null) {
-        void real.start();
+        real.start();
         return;
       }
       const warm = peekConvert();
       if (warm !== null) {
-        void attachReal(warm).start();
+        attachReal(warm).start();
         return;
       }
       pendingStart ??= loadConvert().then((mod) => {
         pendingStart = null;
         if (destroyed || mod === null) return;
-        void attachReal(mod).start();
+        attachReal(mod).start();
       });
       return pendingStart;
     };
@@ -99,7 +99,9 @@ export function createConvertExtension(deps: ConvertDeps) {
         };
       },
       canStart: canStartNow,
-      start: startLazy,
+      start: () => {
+        void startLazy();
+      },
       download: () => {
         real?.download();
       },
@@ -132,7 +134,7 @@ export function createConvertExtension(deps: ConvertDeps) {
       icon: 'sparkles',
       group: 'edit',
       enabled: () => controller.canStart(),
-      run: () => controller.start(),
+      run: () => startLazy(),
     };
     const offAction = ctx.actions.register(convert);
     return {

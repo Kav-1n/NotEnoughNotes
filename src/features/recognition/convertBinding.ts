@@ -70,7 +70,7 @@ export interface ConvertController {
   readonly subscribe: (listener: () => void) => Unsubscribe;
   /** `selection.convertToText`'s `enabled`: writing strokes selected, not read-only, no session open. */
   readonly canStart: () => boolean;
-  start(): void | Promise<void>;
+  start(): void;
   /** The offer's Download (or Try again). */
   download(): void;
   /** Converts the previewed text (as edited; blank text does nothing). */
