@@ -608,12 +608,14 @@ the coordinator moves them to **Resolved**.
   above the viewport (y −421), so no control in the mark can be tapped while the banner shows (D4d re-check A, probe
   P2). Since Q2b (train 12) the compact card is capped at the viewport height less the two edge bands and scrolls
   (`src/app/pwa/installHint.module.css:27-28`), so at 320 pt it stays inside the viewport at 100 to 200 % text with its
-  heading and Close at the top (`e2e/q2-a11y-audit.spec.ts:826-879`), and at 200 % Tab and the wheel reach its actions
-  (touch scrolling not tested; Q2b review, B4, and its re-check); the docked-banner figures above predate Q2b and were
-  not measured again. At 150 % nothing shows that the card scrolls ("Don't show again" is out of view under
-  "Remind later"): fix in progress as Q2c (train 13) (Q2b re-check, R2). The coach mark can also show over an open
-  Version history sheet in the editor (V1 review; a product follow-up; whether it takes taps there is unverified); V1's
-  baselines set `pwa.installDismissed` to keep it away (`e2e/v1-visual-baselines.spec.ts:526-531`).
+  heading and Close at the top (`e2e/q2-a11y-audit.spec.ts:865-929`; Q2b review, B4, and its re-check). Since Q2c
+  (train 13) its actions sit in a footer pinned to the card's bottom edge (`position: sticky` on an opaque
+  `--bg-surface`, with a top hairline and an upward shadow; `src/app/pwa/installHint.module.css:32-43`), so "Remind
+  later" and "Don't show again" are in view without scrolling at 100 to 200 % text (`e2e/q2-a11y-audit.spec.ts:930-937`;
+  Q2b re-check, R2; `docs/notes/Q2.md:669-670`). The docked-banner figures above predate Q2b and were not measured
+  again. The coach mark can also show over an open Version history sheet in the editor (V1 review; a product follow-up;
+  whether it takes taps there is unverified); V1's baselines set `pwa.installDismissed` to keep it away
+  (`e2e/v1-visual-baselines.spec.ts:526-531`).
 - (B13, B11w) On a new iPad the first run seeds and opens the Welcome notebook, so the Library is never empty and
   B11w's empty-state "Restore from Google Drive" action (`src/app/library/index.tsx`) never shows. Restore still
   works through the sidebar's Turn on sync. Follow-up (UI, Opus or Neon): offer Restore while the Library holds only
@@ -835,24 +837,14 @@ the coordinator moves them to **Resolved**.
   `@media (hover: hover)`, so after a touch tap a card keeps its lavender hover border (seen in the T11a review's touch
   shots; iPadOS unverified). The T11a review gives the CSS to D4c, whose review does not list it (T11a review, outside
   scope).
-- (B3e, U1) Action toasts cover the lower rows of menus inside sheets at 320 pt. Save toasts ("Saved … to Elements",
-  with Rename) sit over the Elements Sheet's lower cards, one after another and for at least 8 s each (one app-wide FIFO
-  queue, `src/app/status/toasts.ts:60`, `:109`; `ACTION_TOAST_MIN_MS`, `src/ui/overlays/ToastPill.tsx:28`); RC4-1
-  dismisses them only when a rename starts, and `19e4a3f` reloads the page in the issue 1 E2E to avoid them. Older than
-  T11a (T11a review, outside scope). Menus that portal into a modal Sheet paint under the toasts: the Elements card menu
-  below 507 pt (`src/app/editor/elements/ElementsPopover.tsx:740-746`) and, since the T12 menu landmark fix (`a53ea70`,
-  train 12; T12 menu landmark review, M1), Page Navigator → "Actions for page n" below 744 pt
-  (`src/features/templates/ui/PageNavigator.tsx:762-766`, `:1364`). The Sheet's `.scrim` is a stacking context at
-  `--z-sheet` 60 (`src/ui/overlays/Overlays.module.css:1-7`), so a toast (`--z-toast` 70, `:381-395`;
-  `src/design/tokens.css:221-224`) paints over any menu inside it. At 320 pt a toast covers the card menu's last row
-  (Delete) and the page menu's Clear page row, and a tap there lands on the toast. No data is at risk: the toast takes
-  the tap, and its Rename action is not destructive. Train-12 CI #2 hit the card menu after two saves
-  (`e2e/b3e-elements.spec.ts:730`, menu item 4 at 320 pt, on `webkit-landscape`, `webkit-portrait` and
-  `chromium-landscape`); the test now waits for the toasts to clear (`:748-750`, `89acd71`). Workaround: wait for the
-  toasts to go (at least 8 s each; a toast has no close button and no swipe, and a tap on it may pause its timer:
-  `onMouseEnter`, `src/ui/overlays/ToastPill.tsx:107-109`, unverified on iPad). Follow-up, planned for Q2c (train 13):
-  keep toasts from covering an open sheet menu (place the menu clear of the toast, hold toasts while a sheet menu is
-  open, or render the toast host above the sheet's contents).
+- (B3e, U1) Save toasts ("Saved … to Elements", with Rename) sit over the Elements Sheet's lower cards, one after
+  another and for at least 8 s each (one app-wide FIFO queue, `src/app/status/toasts.ts:60`, `:109`;
+  `ACTION_TOAST_MIN_MS`, `src/ui/overlays/ToastPill.tsx:28`), and a tap there lands on the toast; RC4-1 dismisses them
+  only when a rename starts, and `19e4a3f` reloads the page in the issue 1 E2E to avoid them. Older than T11a (T11a
+  review, outside scope). No data is at risk: the toast takes the tap, and its Rename action is not destructive. Since
+  Q2c (train 13) a toast no longer covers a menu that is open inside the Sheet; it still covers the cards. Workaround:
+  wait for the toasts to go (at least 8 s each; a toast has no close button and no swipe, and a tap on it may pause its
+  timer: `onMouseEnter`, `src/ui/overlays/ToastPill.tsx:107-109`, unverified on iPad).
 - (B13, H1) Tips wait for `TIP_QUIET_MS` (1.5 s) of live-region quiet since T11c, but the timing is unverified with
   VoiceOver: on an iPad, at the default and a slow speech rate, check that "Undid stroke" is spoken in full before the
   shortcuts tip. Tuning means changing that one constant (`src/app/onboarding/tips.ts:39`), its two E2E mirrors and the
@@ -1017,7 +1009,7 @@ the coordinator moves them to **Resolved**.
   the tolerance pin in `refit.test.ts` (B7g note, open issues 4, 5 and 7 to 9).
 - (HF1, HF4b, H1) Palm contact size is not yet calibrated on a device. The default is 88 pt (64–112,
   `src/engine/input/config.ts:29`): a touch is a palm if it lands above it, grows past 100 pt (+12) within 150 ms or
-  past 109 pt (+21) later (`src/engine/input/config.ts:42-46`; `src/engine/palm/shield.ts:426-430`, `:458`, `:493-522`).
+  past 109 pt (+21) later (`src/engine/input/config.ts:45-55`; `src/engine/palm/shield.ts:426-430`, `:458`, `:493-522`).
   The numbers come from WebKit's source and a model of about 10.42 pt steps (`docs/notes/HF4b.md:17-19`, `:81-84`), not
   from iPad measurements. Legacy pre-HF1 values (32–56 pt) are dropped on load, so the default applies
   (`src/app/services/device/store.ts:70-109`). Since HF4d these limits are strict only in Draw mode or within 1.5 s of a
@@ -1075,8 +1067,8 @@ the coordinator moves them to **Resolved**.
 - (tests) Synthetic finger contacts default to 22 × 22 CSS px (`resolveContacts`, `e2e/support/fingers.ts:45-46`), well
   under a real iPad fingertip (about 41.7 to 62.5 pt; `IPAD_FINGERTIP_PT` at `:21`, step values unverified). Real sizes
   are used only where a test sets them: HF1's two guards (`e2e/b13/settings.spec.ts:357-358`,
-  `e2e/gestures-touch.spec.ts:510-511`), HF4b's size cases (`e2e/gestures-touch.spec.ts:545-843`), the palm tap after a
-  pen line (96 × 104.2, `:933`) and `e2e/hf4d-pen-window.spec.ts`. `palmContact` defaults to 115 × 125
+  `e2e/gestures-touch.spec.ts:510-511`), HF4b's size cases (`e2e/gestures-touch.spec.ts:545-850`), the palm tap after a
+  pen line (96 × 104.2, `:940`) and `e2e/hf4d-pen-window.spec.ts`. `palmContact` defaults to 115 × 125
   (`e2e/support/fingers.ts:487-488`), above the 112 pt relaxed cap. Proposed: make the real size the default in a later
   test task.
 - (B3, H1) The caption "Velocity width active for USB-C Pencil" (`toolOptions.usbcPressure`,
@@ -1180,17 +1172,6 @@ the coordinator moves them to **Resolved**.
 - (Q2b review, tests) Q2b's fix round added focus walks inside the new-notebook sheet, the Pen popover, the editor More
   menu and the Page Navigator (Q2b review, B3), but not the optional ones inside the Elements popover, the Find bar, the
   canvas context menu and the selection More menu; a later audit pass can add them (Q2 note, Q2b fix round, follow-ups).
-- (Q2b review, Q2c) At 320 pt Q2b's wrap of the segmented controls (`flex-wrap: wrap`,
-  `src/ui/primitives/Forms.module.css:56-58`, on `.segBtn { flex: 1 1 auto; }` at `:15`) leaves one segment alone on a
-  row, stretched to the full 236 px track, in 7 of the 9 groups a 320 pt user can reach, at some text size: One-finger
-  drag ("Nothing" at 100 %, "Scroll (recommended)" at 150 and 200 %), Appearance and the three Gestures groups at 200 %,
-  Default dock at 150 % ("Right" split from "Left") and Focus puck corner at 150 %. A lone full-width segment reads like
-  a separate button. Not a WCAG failure (no label spills, every segment is at least 44 pt tall, each group is one radio
-  group). The fix also corrects the Q2 note (`docs/notes/Q2.md:598`, `:643`, `:648-650`), whose V1 baseline notice
-  misses Settings → Pencil & touch at 100 %. Fix in progress as Q2c (train 13) (Q2b re-check, R1).
-- (Q2b review, tests) `e2e/q2-a11y-audit.spec.ts:627` sets the Settings stop floor with a redundant branch
-  (`widthClass === 'compact' ? 6 : widthClass === 'medium' ? 10 : 10`); the value is right, but the shape suggests a
-  medium value of its own. Fix in progress as Q2c (train 13) (Q2b re-check, R3).
 - (B10, H1) The Cloudflare Pages build of release `b2a3992` failed once (18:47 UTC, 82 s after the push; the log is only
   in Kavin's Cloudflare dashboard). The same build command (`fetch:models`, `build`, `check:dist`, `check:bundle`;
   `docs/DEPLOY.md` §3.2) passes on a clean copy of `b2a3992` with Node 26.14.0, with and without
@@ -1268,8 +1249,8 @@ the coordinator moves them to **Resolved**.
   too, but a hand then moves the page only in a two-finger pan or pinch (`docs/notes/HF4d.md:13-17`, `:103-105`). In
   Draw mode, or within 1.5 s of a Pencil event, the strict limits apply (88 pt by default), so Draw mode avoids it. In
   release 2 (`4323cc3`) and train 13 (`src/engine/palm/shield.ts:332-340`, `:372-394`, `:426-430`, `:458`;
-  `src/engine/input/config.ts:29`, `:32`, `:40`, `:42-46`; `docs/notes/HF4d.md:5-23`; ADR-0006 §2,
-  `docs/adr/0006-input-gestures-platform-bridge.md:157-165`). Wording from HF4e (`docs/notes/HF4e.md:113-118`) after
+  `src/engine/input/config.ts:29`, `:32`, `:40`, `:45-55`; `docs/notes/HF4d.md:5-23`; ADR-0006 §2,
+  `docs/adr/0006-input-gestures-platform-bridge.md:158-166`). Wording from HF4e (`docs/notes/HF4e.md:113-118`) after
   HF4d review finding 4 (`docs/notes/HF4d-review.md:64-74`). Kavin's release 2 retest (2026-12-10) found scrolling and
   pinching smooth and the palm tests clean. No test checks the 133 pt late cap.
 - (B5, HF4d review, HF4e) A resting hand can place an armed text box. While a text box is being edited and a tap on its
@@ -1412,6 +1393,42 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B3e, U1, Q2c) Action toasts covered the lower rows of menus inside sheets at 320 pt. The Elements card menu below
+  507 pt and, since the T12 menu landmark fix (`a53ea70`, train 12; T12 menu landmark review, M1), Page
+  Navigator → "Actions for page n" below 744 pt portal into the modal Sheet, whose `.scrim` is a stacking context at
+  `--z-sheet` 60 (`src/ui/overlays/Overlays.module.css:1-7`), so a toast (`--z-toast` 70, `:388-402`;
+  `src/design/tokens.css:223-224`) covered the card menu's last row (Delete) and the page menu's Clear page row and took
+  the taps meant for them (Train-12 CI #2, `e2e/b3e-elements.spec.ts:730`). Resolved in Q2c (`ccd8dd0c`, tests
+  `f6691d9c` and Q2d's `b70cf907`; merged into train 13 as `90cf2321`): while either menu is open inside a Sheet,
+  `useSheetMenuOpen` sets `data-sheet-menu-open` on the root element (`src/ui/overlays/landmarks.ts:77-97`, ref-counted;
+  called from `src/app/editor/elements/ElementsPopover.tsx:206` and `src/features/templates/ui/PageNavigator.tsx:323`),
+  and the toast drops below the scrim and lets taps through (`src/ui/overlays/Overlays.module.css:421-424`). It stays in
+  the Notifications landmark for VoiceOver and is back on top, its action usable, as soon as the menu closes
+  (`docs/notes/Q2.md:672-673`). `e2e/b3e-elements.spec.ts:1139-1263` opens each menu at 320 pt with a toast up and
+  checks that a hit test at the centre of every row finds the row, that the toast stays in the Notifications landmark,
+  and that its action can be hit again after the menu closes; unit tests check the flag
+  (`src/ui/overlays/overlays.a11y.test.tsx:287-316`, `src/app/editor/elements/elements.test.tsx:1488-1524`,
+  `src/features/templates/ui/PageNavigator.a11y.test.tsx:292-368`). The RC3-1 E2E, whose comment cites this issue, still
+  lets the toasts clear before its hit tests (`e2e/b3e-elements.spec.ts:748-750`, `89acd71`); that wait could now go
+  (unverified). Q2c does not change save toasts over the Sheet's lower cards while no menu is open.
+- (Q2b review, Q2c, Q2d) At 320 pt Q2b's wrap of the segmented controls (`flex-wrap: wrap` under a 400 px media query)
+  left one segment alone on a row, stretched to the full 236 px track, in 7 of the 9 groups a 320 pt user can reach, at
+  some text size; a lone full-width segment read like a separate button (Q2b re-check, R1). Resolved in Q2c (`ccd8dd0c`,
+  tests `f6691d9c`; merged into train 13 as `90cf2321`): the media query is gone, and each group measures its one-row
+  width with a hidden probe against its container (`src/ui/primitives/SegmentedControl.tsx:80-112`, `:116-135`), so it
+  shows one row when it fits and otherwise one full-width column (`data-stacked`, `:170`; `.segmentedStacked`,
+  `src/ui/primitives/Forms.module.css:56-70`; `docs/notes/Q2.md:664-668`). Q2d (`ab248a08`, in the same merge) clips the
+  probe so it never widens a sheet's scroll area sideways (`src/ui/primitives/SegmentedControl.tsx:175-184`;
+  `.segMeasureClip`, `src/ui/primitives/Forms.module.css:76-82`) and lets a long word break inside a stacked segment
+  (`:72-74`; `docs/notes/Q2.md:726-727`; `e2e/q2-a11y-audit.spec.ts:1563-1744`). `e2e/q2-a11y-audit.spec.ts:1019-1160`
+  checks all 9 groups at 100, 150 and 200 % text in light and dark: one row or one column, never a split, one selected
+  pill, and every segment at least 44 pt tall, without label overflow and inside the 20 pt edge bands; the arrow keys
+  move the selection in a stacked group. The Q2 note is corrected too: B6 now says Q2c superseded it
+  (`docs/notes/Q2.md:598`, `:643`), and the V1 baseline notice names Settings → Pencil & touch at 100 % (`:645-647`).
+- (Q2b review, tests, Q2c) The Settings stop floor in `e2e/q2-a11y-audit.spec.ts:627` used a redundant branch
+  (`widthClass === 'compact' ? 6 : widthClass === 'medium' ? 10 : 10`) that suggested a medium value of its own (Q2b
+  re-check, R3). Resolved in Q2c (tests `f6691d9c`; merged into train 13 as `90cf2321`): the line now reads
+  `widthClass === 'compact' ? 6 : 10` (`docs/notes/Q2.md:671`).
 - (tests, HF4d review, HF4e) The three HF4d test gaps (minors 2, 3 and 14, `docs/notes/HF4d-review.md:39-48`, `:50-62`,
   `:253-274`) are closed. A shieldEngine test taps 104.2 pt on an armed Move here outside the pen window and expects a
   size palm, no `selection.moveTo` and unchanged bounds, so the router's relaxed-claim guard
@@ -1419,7 +1436,7 @@ the coordinator moves them to **Resolved**.
   (`src/engine/palm/shieldEngine.test.ts:1769-1798`). HF4b's keep-a-finger tests open the pen window first
   (`src/engine/palm/shield.test.ts:268`, `:311`, `:367`; `src/engine/palm/shieldEngine.test.ts:597`, `:659`), so they
   catch B1 and B2 again. Case 9 of the real-size E2E sends its 104.2 pt move about 105 ms after down
-  (`waitBeforeMs: 30`, `e2e/gestures-touch.spec.ts:826-840`). Nits 7, 12 and 13 are fixed too: the Draw-mode test uses
+  (`waitBeforeMs: 30`, `e2e/gestures-touch.spec.ts:833-847`). Nits 7, 12 and 13 are fixed too: the Draw-mode test uses
   95 pt (`src/engine/palm/shieldEngine.test.ts:1567`), and the Test Pad checks a 100 pt contact inside the pen window
   (`src/app/keyboard/testPad.test.ts:290-303`) and runs its live 112 pt check after the Draw-mode drag (`:389-395`).
   HF4e's fail-first runs on train 13 with HF4c catch T1, M3, M1, B1, B2 and dE; the review's other mutants were not
@@ -1470,7 +1487,7 @@ the coordinator moves them to **Resolved**.
   stroke with a box diagonal of 6 pt or more, and HF2's model turned most single letters into shapes. It now snaps only
   shapes bigger than handwriting: a line of at least 64 px, a polyline of up to 3 segments of at least 64 px each, a
   closed shape of at least 60×34 px, and for the highlighter a chord ratio of at least 0.9 with a deviation of at most
-  4 px or 6 % (`src/engine/tools/holdGate.ts:17-57`, checked at `src/engine/tools/drawHold.ts:451-453`). Where there is
+  4 px or 6 % (`src/engine/tools/holdGate.ts:17-57`, checked at `src/engine/tools/drawHold.ts:459-462`). Where there is
   no haptic, a ring pulses at the pen tip (`src/engine/overlay/tipPulse.ts:15-23`: 280 ms, 16 to 52 px, a fixed 36 px
   under reduced motion; `src/engine/core/engine.ts:586-590`). In HF3's corpus none of 3,792 held handwriting runs snaps
   (3,572 did before; `docs/notes/HF3.md:18-19`), the b3x snap race is closed (`e2e/b3x-ink-extras.spec.ts:344-347`,
