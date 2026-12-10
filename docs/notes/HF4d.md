@@ -181,8 +181,9 @@ Audited every path a touch can take in Scroll and Nothing modes across all tools
 3. Put Apple Pencil down on the table, or hold it well away from the screen. Wait 2 seconds, rest your palm on the
    glass and drag slightly, then bring the Apple Pencil down within half a second — passes if the page does not move,
    or it moves and snaps back.
-4. Put Apple Pencil down on the table, or hold it well away from the screen. Draw two strokes, wait 2 seconds, then
-   rest two broad contacts (or your palm + flat thumb) still on the glass for a full second — it must NOT trigger Undo
-   or wipe your strokes.
-5. Put Apple Pencil down on the table, or hold it well away from the screen. Select a stroke, wait 2 seconds, then try
-   to drag it with a broad palm contact — the selection must stay in place and the page must not scroll.
+4. Draw two strokes with Apple Pencil, then put it down on the table, or hold it well away from the screen. Wait 2
+   seconds, then rest two broad contacts (or your palm + flat thumb) still on the glass for a full second — it must
+   NOT trigger Undo or wipe your strokes.
+5. Select a stroke, then put Apple Pencil down on the table, or hold it well away from the screen. Wait 2 seconds,
+   then try to drag the selection with a broad palm contact — the selection must stay in place and the page must not
+   scroll.

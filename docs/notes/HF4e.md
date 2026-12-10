@@ -65,11 +65,11 @@ Completed all 19 review follow-up items from `docs/notes/HF4d-review.md` and `do
 | `M1` | 10 | `shield.ts` pen window ignored | **CAUGHT** | `testPad.test.ts` test 1 (1 failed) |
 | no `device.set` | 11 | Remove `palm.contactSizePt = 112` | **CAUGHT** | `testPad.test.ts` live settings (1 failed) |
 | `B1` (config) | 12,14 | `palmLateMarginPt: entry(12)` | **CAUGHT** | `shield.test.ts` (3) + `Engine` (1) = 4 failed |
-| `B2` (config) | 12,14 | `palmGrowth`/`LateMarginPt` → 0 | **CAUGHT** | `shield` (3) + `Engine` (5) = 8 failed |
+| `B2` (config) | 12,14 | `palmGrowth`/`LateMarginPt` → 0 | **CAUGHT** | `shield` (5) + `Engine` (3) = 8 failed |
 | `window=100` | 14 | `palmGrowthWindowMs: entry(100)` | **CAUGHT** | `shield.test.ts` 72.9→104.2 (1 failed) |
 | `reanchor=1e9` | 14 | `eventClockReanchorMs: entry(1e9)` | **CAUGHT** | `shieldEngine.test.ts` Finding 11 (2 failed) |
 | `M5b` | 15 | `recognizer.ts:814` → `multiFingerArrivalMs` | **CAUGHT** | `Engine` Finding 15 (2 failed) |
-| `m10e` | 16 | `router.ts:924` `eventNow()` → `host.now()` | **CAUGHT** | `Engine` Finding 16 (1 failed) |
+| `m10e` | 16 | `router.ts:922` `eventNow()` → `host.now()` | **CAUGHT** | `Engine` Finding 16 (1 failed) |
 | item 17 base | 17 | `shield.ts` drops `!k.ended` guard | **CAUGHT** | `shield.test.ts` Finding 17 (1 failed) |
 | item 18 gate | 18 | Gate trailing rule on `!outsideWindow` | **CAUGHT** | `shield.test.ts` Finding 18 (1 failed) |
 | `dE` | 1 | `shield.ts` skips rollback when `early` | **CAUGHT** | `gestures-touch.spec.ts` case 9 (85.33 pt) |
@@ -101,9 +101,9 @@ Completed all 19 review follow-up items from `docs/notes/HF4d-review.md` and `do
 
 ## Decisions and open issues
 
-- **Item 17 (`arrive()` follow-up):** `shield.ts:403` (`arrive()`, pre-HF4c) also adds every touch in `touches` to
-  `palms` without checking `k.ended`. Left untouched per scope; consider applying `if (!k.ended) palms.add(k.id)` in a
-  future cleanup if a pen-arrival trace ever hits lifted held touches.
+- **Item 17 (`arrive()` follow-up):** `shield.ts:380` (`arrive()`, `:372-394`, pre-HF4c) also adds every touch in
+  `touches` to `palms` without checking `k.ended`. Left untouched per scope; consider applying
+  `if (!k.ended) palms.add(k.id)` in a future cleanup if a pen-arrival trace ever hits lifted held touches.
 - **Item 2 (`selectionActions` option):** `shieldEngine.test.ts`'s `rig()` does not install `selectionExtension` by
   default; added an opt-in `selectionActions?: boolean` option so `selection.moveHere` and `selection.moveTo` are
   live for the Finding 3 test without altering existing engine tests.
