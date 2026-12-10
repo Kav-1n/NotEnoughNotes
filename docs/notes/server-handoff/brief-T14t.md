@@ -64,3 +64,14 @@ STATUS, TASKS, CHECKPOINTS, ADRs, any UI source. No new dependency. Commit on Ka
 one-line result per item.
 
 Delete the copies you made under /tmp when you finish; delete nothing else.
+
+## Corrections sent after dispatch
+
+**Correction 1 (11:19 UTC, `msg_00e916c1b1bd`):**
+
+Correction to your brief, verification (lines 55-56). webkit-slim never runs the T14n test:
+- RC3-1 (e2e/b3e-elements.spec.ts:730) has no @layout tag.
+- webkit-slim runs only @layout tests (playwright.config.ts:190-193).
+- RC3-1 sets its own 320, 375, 506, 507 and 1024 pt viewports.
+Prove T14n with RC3-1 repeats on webkit-landscape and chromium-landscape, and skip webkit-slim for it (a webkit-slim run
+finds no tests). The rest of the brief stands.
