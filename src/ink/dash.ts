@@ -54,6 +54,16 @@ for (let k = 0; k <= CAP_SEGMENTS; k++) {
   CAP_SIN[k] = Math.sin((Math.PI * k) / CAP_SEGMENTS);
 }
 
+/** A dot's unit vertices, clockwise from +x: `disc` reads them instead of calling `Math.cos` and `Math.sin` per dot. */
+const DISC_SEGMENTS = CAP_SEGMENTS * 2;
+const DISC_COS = new Float64Array(DISC_SEGMENTS);
+const DISC_SIN = new Float64Array(DISC_SEGMENTS);
+for (let k = 0; k < DISC_SEGMENTS; k++) {
+  const phi = (-2 * Math.PI * k) / DISC_SEGMENTS;
+  DISC_COS[k] = Math.cos(phi);
+  DISC_SIN[k] = Math.sin(phi);
+}
+
 const EMPTY: Outline = Object.freeze({
   points: new Float64Array(0),
   contours: new Uint32Array(0),
@@ -411,10 +421,8 @@ function collect(
 /** A disc of radius `r` at (x, y), wound like the dash contours. */
 function disc(out: OutlineBuffer, x: number, y: number, r: number): void {
   out.begin();
-  const count = CAP_SEGMENTS * 2;
-  for (let k = 0; k < count; k++) {
-    const phi = (-2 * Math.PI * k) / count;
-    out.push(x + r * Math.cos(phi), y + r * Math.sin(phi));
+  for (let k = 0; k < DISC_SEGMENTS; k++) {
+    out.push(x + r * (DISC_COS[k] ?? 0), y + r * (DISC_SIN[k] ?? 0));
   }
 }
 
@@ -677,9 +685,12 @@ function sameValues(a: Float64Array, b: Float64Array, length: number): boolean {
 export function createDashStream(width: number, dotted: boolean): DashStream {
   const lengths = dashLengths(width);
   const unit = dotted ? lengths.pitch : lengths.period;
-  // Settled marks: even ones listed forwards, odd ones listed backwards (one contour each).
+  // Settled marks: even ones listed forwards, odd ones listed backwards (one contour each). The odd list is kept
+  // backwards (newest first), so a frame copies each list in one piece; a settling odd mark is cut into `oddMark`.
   const even = new OutlineBuffer();
-  const odd = new OutlineBuffer();
+  const oddMark = new OutlineBuffer();
+  let oddPoints = new Float64Array(0);
+  let oddContours = new Uint32Array(0);
   const tail = new OutlineBuffer();
   let shownTail = new Float64Array(0);
   let radii = new Float64Array(256);
@@ -699,6 +710,25 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
       : { a, b: Math.min(a + lengths.dash, length), dot: false };
   };
 
+  /** Puts `mark`'s contours, last first, before the settled odd marks. */
+  const prependOdd = (mark: OutlineBuffer): void => {
+    const points = new Float64Array(mark.length + oddPoints.length);
+    const contours = new Uint32Array(mark.contours.length + oddContours.length);
+    let at = 0;
+    let c = 0;
+    for (let i = mark.contours.length - 1; i >= 0; i--) {
+      const from = (mark.contours[i] ?? 0) * 2;
+      const to = i + 1 < mark.contours.length ? (mark.contours[i + 1] ?? 0) * 2 : mark.length;
+      contours[c++] = at / 2;
+      points.set(mark.points.subarray(from, to), at);
+      at += to - from;
+    }
+    points.set(oddPoints, at);
+    for (const start of oddContours) contours[c++] = start + at / 2;
+    oddPoints = points;
+    oddContours = contours;
+  };
+
   return {
     allInk(length) {
       return allInk(lengths, dotted, length);
@@ -706,7 +736,8 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
     reset() {
       dirty = unionOrNull(dirty, unionOrNull(settledBounds, tailBounds));
       even.clear();
-      odd.clear();
+      oddPoints = new Float64Array(0);
+      oddContours = new Uint32Array(0);
       shownTail = new Float64Array(0);
       radiiFinal = 0;
       next = 0;
@@ -732,12 +763,18 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
         // Points before the last real one are final: a mark ending before it never changes.
         const limit = src.krun[realK - 2] ?? 0;
         while ((dotted ? next * unit : next * unit + lengths.dash) < limit) {
-          const into = next % 2 === 0 ? even : odd;
+          const isEven = next % 2 === 0;
+          const into = isEven ? even : oddMark;
+          if (!isEven) oddMark.clear();
           const from = into.length / 2;
           seg = emitMark(sp, n, length, markAt(next, length), seg, into);
           const b = vertexBounds(into.points, from, into.length / 2);
-          if (next % 2 === 0) lastEven = b;
-          else lastOdd = b;
+          if (isEven) {
+            lastEven = b;
+          } else {
+            lastOdd = b;
+            prependOdd(oddMark);
+          }
           settledBounds = unionOrNull(settledBounds, b);
           dirty = unionOrNull(dirty, b);
           settledNow = true;
@@ -765,7 +802,7 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
         tailBounds = bounds;
         shownTail = tail.points.slice(0, tail.length);
       }
-      return assemble(even, tail, odd);
+      return assemble(even, tail, oddPoints, oddContours);
     },
     takeDirty() {
       const d = dirty;
@@ -775,11 +812,19 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
   };
 }
 
-/** One outline: `first`'s contours in order, then `middle`'s, then `last`'s backwards. */
-function assemble(first: OutlineBuffer, middle: OutlineBuffer, last: OutlineBuffer): Outline {
-  const points = new Float64Array(first.length + middle.length + last.length);
+/**
+ * One outline: `first`'s contours in order, then `middle`'s, then the points and contour starts of a list already in
+ * its final order (the odd marks, newest first).
+ */
+function assemble(
+  first: OutlineBuffer,
+  middle: OutlineBuffer,
+  lastPoints: Float64Array,
+  lastContours: Uint32Array,
+): Outline {
+  const points = new Float64Array(first.length + middle.length + lastPoints.length);
   const contours = new Uint32Array(
-    first.contours.length + middle.contours.length + last.contours.length,
+    first.contours.length + middle.contours.length + lastContours.length,
   );
   points.set(first.points.subarray(0, first.length));
   contours.set(first.contours);
@@ -788,12 +833,7 @@ function assemble(first: OutlineBuffer, middle: OutlineBuffer, last: OutlineBuff
   for (const start of middle.contours) contours[c++] = start + at / 2;
   points.set(middle.points.subarray(0, middle.length), at);
   at += middle.length;
-  for (let i = last.contours.length - 1; i >= 0; i--) {
-    const from = (last.contours[i] ?? 0) * 2;
-    const to = i + 1 < last.contours.length ? (last.contours[i + 1] ?? 0) * 2 : last.length;
-    contours[c++] = at / 2;
-    points.set(last.points.subarray(from, to), at);
-    at += to - from;
-  }
+  points.set(lastPoints, at);
+  for (const start of lastContours) contours[c++] = start + at / 2;
   return { points, contours };
 }
