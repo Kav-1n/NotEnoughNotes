@@ -18,7 +18,7 @@ import { selectionStrings } from './strings';
 import type { SelectionSnapshot } from '../types';
 import type { SelectionEnv } from './index';
 // region C3
-import { parseArrow, shapeSamples, withArrowheads, type ArrowHeads, type ArrowParts } from '@/ink';
+import { arrowKit, shapeSamples, type ArrowHeads, type ArrowKit, type ArrowParts } from '@/ink';
 // endregion C3
 // region C6
 // endregion C6
@@ -302,15 +302,16 @@ export function commitDuplicateAtDelta(
 
 // region C3
 /** The parsed arrow form of a stroke with at least one head, else null. */
-function headedArrow(stroke: StrokeData): ArrowParts | null {
-  const parts = stroke.shape === undefined ? null : parseArrow(stroke.shape);
+function headedArrow(kit: ArrowKit, stroke: StrokeData): ArrowParts | null {
+  const parts = stroke.shape === undefined ? null : kit.parseArrow(stroke.shape);
   return parts !== null && (parts.heads.start || parts.heads.end) ? parts : null;
 }
 
 /**
  * C3 item 7: `reweightSelection` when the selection holds an arrow (a pen stroke with a head):
  * every pen stroke takes `width` as `restyle` would, and each arrow is rebuilt with heads sized
- * for it, all in ONE run. `null` when the selection holds no arrow (the caller restyles as before).
+ * for it, all in ONE run. `null` when the selection holds no arrow or the arrow kit has not loaded
+ * (the caller restyles as before C3).
  */
 function reweightWithArrows(
   env: SelectionEnv,
@@ -318,14 +319,15 @@ function reweightWithArrows(
   width: number,
   label: string,
 ): boolean | null {
+  const kit = arrowKit();
   const sel = ctrl.api.get();
   const page = sel.pageId === null ? null : env.pages.page(sel.pageId);
-  if (sel.empty || sel.pageId === null || !sel.hasInk || page === null) {
+  if (kit === null || sel.empty || sel.pageId === null || !sel.hasInk || page === null) {
     return null;
   }
   const isArrow = (id: string): boolean => {
     const stroke = decode(page.stroke(id));
-    return stroke !== null && isPen(stroke.tool) && headedArrow(stroke) !== null;
+    return stroke !== null && isPen(stroke.tool) && headedArrow(kit, stroke) !== null;
   };
   if (!sel.strokeIds.some(isArrow)) {
     return null;
@@ -338,11 +340,11 @@ function reweightWithArrows(
         continue;
       }
       const styled: StrokeData = { ...stroke, style: { ...stroke.style, width } };
-      const parts = headedArrow(stroke);
+      const parts = headedArrow(kit, stroke);
       const rebuilt =
         parts === null
           ? null
-          : shapeSamples(withArrowheads(parts.shaft, parts.heads, width), styled);
+          : shapeSamples(kit.withArrowheads(parts.shaft, parts.heads, width), styled);
       pg.setStroke(id, encodeStroke(rebuilt ?? styled));
       changed += 1;
     }
@@ -360,7 +362,11 @@ interface ArrowTarget {
 }
 
 /** The one selected pen stroke whose fit is a line, polyline or arrow, on a writable page. */
-function arrowTarget(env: SelectionEnv, ctrl: SelectionController): ArrowTarget | null {
+function arrowTarget(
+  kit: ArrowKit,
+  env: SelectionEnv,
+  ctrl: SelectionController,
+): ArrowTarget | null {
   const sel = ctrl.api.get();
   const strokeId = sel.strokeIds[0];
   if (
@@ -373,7 +379,7 @@ function arrowTarget(env: SelectionEnv, ctrl: SelectionController): ArrowTarget 
     return null;
   }
   const stroke = decode(env.pages.page(sel.pageId)?.stroke(strokeId) ?? null);
-  const parts = stroke?.shape === undefined ? null : parseArrow(stroke.shape);
+  const parts = stroke?.shape === undefined ? null : kit.parseArrow(stroke.shape);
   if (stroke === null || parts === null || !isPen(stroke.tool)) {
     return null;
   }
@@ -383,21 +389,23 @@ function arrowTarget(env: SelectionEnv, ctrl: SelectionController): ArrowTarget 
 /**
  * C3 item 9: the heads of the one selected pen line, polyline or arrow (both false for a plain
  * line or polyline), else null: the arrowhead toggles' checked state, and with a writable page
- * their enabled state. A read-only page still reports its heads, so the toggles show them.
+ * their enabled state. A read-only page still reports its heads, so the toggles show them. Null
+ * until the arrow kit loads.
  */
 export function selectedArrowheads(
   env: SelectionEnv,
   ctrl: SelectionController,
 ): ArrowHeads | null {
-  return arrowTarget(env, ctrl)?.parts.heads ?? null;
+  const kit = arrowKit();
+  return kit === null ? null : (arrowTarget(kit, env, ctrl)?.parts.heads ?? null);
 }
 
 /**
  * C3 item 8: turns the `end` head of the one selected pen line, polyline or arrow on or off, heads
  * sized from its width, rewriting the stroke under the same id in ONE run (one Undo step). Removing
  * the last head of a two-vertex shaft writes a line. `false` (and no write) when nothing changes,
- * the head cannot be drawn (a shaft under `minShaftPt`), the page is read-only or the selection
- * is not one such stroke.
+ * the head cannot be drawn (a shaft under `minShaftPt`), the page is read-only, the selection
+ * is not one such stroke or the arrow kit has not loaded.
  */
 export function setArrowhead(
   env: SelectionEnv,
@@ -406,14 +414,18 @@ export function setArrowhead(
   on: boolean,
   label: string,
 ): boolean {
-  const target = env.status.readOnly() ? null : arrowTarget(env, ctrl);
+  const kit = arrowKit();
+  if (kit === null || env.status.readOnly()) {
+    return false;
+  }
+  const target = arrowTarget(kit, env, ctrl);
   if (target === null || target.parts.heads[end] === on) {
     return false;
   }
   const { pageId, strokeId, stroke, parts } = target;
   const heads: ArrowHeads = { ...parts.heads, [end]: on };
-  const fit = withArrowheads(parts.shaft, heads, stroke.style.width);
-  if (parseArrow(fit)?.heads[end] !== on) {
+  const fit = kit.withArrowheads(parts.shaft, heads, stroke.style.width);
+  if (kit.parseArrow(fit)?.heads[end] !== on) {
     return false;
   }
   const next = shapeSamples(fit, stroke);

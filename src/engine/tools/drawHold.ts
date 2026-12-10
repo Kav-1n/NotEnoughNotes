@@ -31,14 +31,9 @@ import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import { INPUT_CONFIG } from '../input/config';
 import { holdSnapAllowed } from './holdGate';
 // region C3
-import {
-  detectArrow,
-  lockArrowShaft,
-  moveArrowVertex,
-  parseArrow,
-  withArrowheads,
-  type ArrowParts,
-} from '@/ink';
+// The arrow kit is a lazy chunk (ruling 3): while `arrowKit()` is null every C3 path below is off
+// and the hold behaves exactly as before C3.
+import { arrowKit, type ArrowKit, type ArrowParts } from '@/ink';
 
 /**
  * C3: the stroke width each hold-detected arrow was sized for, so `adjustFit` rebuilds its heads at
@@ -53,6 +48,7 @@ const arrowWidths = new WeakMap<ShapeFit, number>();
  * rebuilt at the snap's stroke width.
  */
 function adjustArrow(
+  kit: ArrowKit,
   base: ShapeFit,
   parts: ArrowParts,
   snapPoint: Point,
@@ -74,12 +70,12 @@ function adjustArrow(
   }
   const width = arrowWidths.get(base);
   if (width === undefined) {
-    return moveArrowVertex(base, last, { x, y });
+    return kit.moveArrowVertex(base, last, { x, y });
   }
   const moved = [...shaft];
   moved[2 * last] = Math.fround(x);
   moved[2 * last + 1] = Math.fround(y);
-  const next = withArrowheads(
+  const next = kit.withArrowheads(
     { kind: last === 1 ? SHAPE_KIND.line : SHAPE_KIND.polyline, params: Object.freeze(moved) },
     parts.heads,
     width,
@@ -417,10 +413,11 @@ export function adjustFit(
     }
     case SHAPE_KIND.polyline: {
       // region C3
-      const arrow = parseArrow(base);
-      if (arrow !== null && (arrow.heads.start || arrow.heads.end)) {
+      const kit = arrowKit();
+      const arrow = kit === null ? null : kit.parseArrow(base);
+      if (kit !== null && arrow !== null && (arrow.heads.start || arrow.heads.end)) {
         const targets = options.angleLock ? PEN_LOCK_ANGLES : null;
-        return adjustArrow(base, arrow, snapPoint, pointer, targets, angleTolRad);
+        return adjustArrow(kit, base, arrow, snapPoint, pointer, targets, angleTolRad);
       }
       // endregion C3
       if (p.length < 4) return base;
@@ -490,12 +487,13 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       return straightLine(pts, HIGHLIGHTER_LOCK_ANGLES, angleTolRad);
     }
     // region C3
-    if (options.strokeWidth !== undefined) {
+    const kit = arrowKit();
+    if (options.strokeWidth !== undefined && kit !== null) {
       const width = options.strokeWidth;
-      const arrow = detectArrow(pts, width);
+      const arrow = kit.detectArrow(pts, width);
       if (arrow !== null) {
         const fit = options.angleLock
-          ? lockArrowShaft(arrow, PEN_LOCK_ANGLES, angleTolRad, width)
+          ? kit.lockArrowShaft(arrow, PEN_LOCK_ANGLES, angleTolRad, width)
           : arrow;
         arrowWidths.set(fit, width);
         return fit;
@@ -538,7 +536,7 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       // region C3
       // C3: an arrow passes exactly when its shaft would (heads never count); every other fit is
       // gated as before. The builder is finished only once the gate passes (Nit 16).
-      const arrowParts = arrowWidths.has(fit) ? parseArrow(fit) : null;
+      const arrowParts = arrowWidths.has(fit) ? (arrowKit()?.parseArrow(fit) ?? null) : null;
       const gated = arrowParts === null ? fit : arrowParts.shaft;
       if (!holdSnapAllowed(gated, pts, options.screenScale?.() ?? 1, options.mode)) return;
       const raw = options.getRawStroke();

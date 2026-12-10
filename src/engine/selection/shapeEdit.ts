@@ -13,11 +13,11 @@ import { PAN_SLOP_PT } from './constants';
 import type { SelectionController } from './state';
 import type { SelectionEnv } from './index';
 // region C3
-import { moveArrowVertex, parseArrow } from '@/ink';
+import { arrowKit } from '@/ink';
 
-/** C3 item 6: the shaft of an arrow with at least one head, else null. */
+/** C3 item 6: an arrow's shaft (at least one head), else null; null until the kit loads. */
 function arrowShaft(fit: ShapeFit): ShapeFit | null {
-  const parts = parseArrow(fit);
+  const parts = arrowKit()?.parseArrow(fit) ?? null;
   return parts !== null && (parts.heads.start || parts.heads.end) ? parts.shaft : null;
 }
 // endregion C3
@@ -101,8 +101,9 @@ export interface NodeMove {
 /** The fit with node `index` moved to `to`. Vertex shapes snap against the previous vertex (next, for the first). */
 export function moveNode(fit: ShapeFit, index: number, to: Point, snap = true): NodeMove | null {
   // region C3
+  const kit = arrowKit();
   const shaft = arrowShaft(fit);
-  if (shaft !== null) {
+  if (kit !== null && shaft !== null) {
     const verts = vertexList(shaft);
     if (!Number.isInteger(index) || index < 0 || index >= verts.length) {
       return null;
@@ -115,7 +116,7 @@ export function moveNode(fit: ShapeFit, index: number, to: Point, snap = true): 
       point = s.point;
       guide = s.snapped ? [neighbour, s.point] : null;
     }
-    return { fit: moveArrowVertex(fit, index, point), guide };
+    return { fit: kit.moveArrowVertex(fit, index, point), guide };
   }
   // endregion C3
   if (fit.kind === SHAPE_KIND.rectangle) {

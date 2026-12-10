@@ -180,16 +180,9 @@ const RUNTIME_EXPORTS = [
   'findScribbleEraseTargets',
   'isScribbleStroke',
   // region C3
-  // Ink-native arrows (C3).
-  'ARROW_CONFIG',
-  'arrowEndDirections',
-  'arrowHeadRanges',
-  'detectArrow',
-  'lockArrowShaft',
-  'moveArrowVertex',
-  'parseArrow',
-  'recognizeWithArrows',
-  'withArrowheads',
+  // Ink-native arrows (C3): the lazy arrow kit's loader and holder.
+  'arrowKit',
+  'loadArrowKit',
   // endregion C3
 ] as const;
 

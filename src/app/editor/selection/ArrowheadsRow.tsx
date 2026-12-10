@@ -8,7 +8,7 @@
 import type { JSX } from 'react';
 import type { SelectionSnapshot } from '@/engine';
 import type { ActionContext, ActionRegistry } from '@/engine/actions/types';
-import { arrowEndDirections, SHAPE_KIND, type ArrowDirection } from '@/ink';
+import { arrowKit, SHAPE_KIND, type ArrowDirection } from '@/ink';
 import type { IconName } from '@/ui/icons';
 import { IconButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
@@ -54,7 +54,8 @@ export interface ArrowheadsRowProps {
 
 export function ArrowheadsRow({ actions, snap }: ArrowheadsRowProps): JSX.Element {
   const label = t('selection.arrowheads');
-  const directions = snap.shape === null ? null : arrowEndDirections(snap.shape);
+  const directions =
+    snap.shape === null ? null : (arrowKit()?.arrowEndDirections(snap.shape) ?? null);
   const toggle = (id: string, name: string, icon: IconName): JSX.Element => (
     <IconButton
       icon={icon}
