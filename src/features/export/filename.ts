@@ -59,7 +59,7 @@ export function exportFileName(
   title: string,
   dateMs: number,
   fallback: string,
-  ext: 'pdf' | 'nen' = 'pdf',
+  ext: 'pdf' | 'nen' | 'svg' | 'png' = 'pdf',
 ): string {
   return `${sanitizeTitle(title, sanitizeTitle(fallback, 'Notebook'))} – ${isoDay(dateMs)}.${ext}`;
 }

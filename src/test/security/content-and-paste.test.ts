@@ -1423,6 +1423,26 @@ function pngMatrix(): { input: Uint8Array; expected: Uint8Array } {
 const storedBytes = async (blob: Blob): Promise<Uint8Array> =>
   new Uint8Array(await blob.arrayBuffer());
 
+/** A source that names SVG or a wildcard image type: what an accept list, a picker or a paste filter would hold. */
+const NAMES_SVG = /svg\+xml|\.svg['"`]|image\/\*/;
+/** C2's selection export: the one file and the one line in it that may name the SVG type. */
+const SVG_OUTPUT_TYPE_FILE = 'src/features/export/svg/mimeType.ts';
+const SVG_OUTPUT_TYPE_LINE = "export const SVG_MIME_TYPE = 'image/svg+xml';";
+
+/** Whether `source` (the text of `file`) names SVG or a wildcard image type outside the allowed exemptions. */
+function namesSvgOutsideExemptions(file: string, source: string): boolean {
+  // The Drive file-name table (Q3) maps a MIME type to a human-readable suffix; it is never an accept list.
+  if (file === 'src/sync/format/names.ts') return false;
+  // C2's selection export names the type of the SVG file it writes; it is never an accept list, a picker or a
+  // paste filter. Pinned to that one line: any other line of the file that names SVG still fails.
+  if (file === SVG_OUTPUT_TYPE_FILE) {
+    return source
+      .split('\n')
+      .some((line) => line.trim() !== SVG_OUTPUT_TYPE_LINE && NAMES_SVG.test(line));
+  }
+  return NAMES_SVG.test(source);
+}
+
 describe('surface 4: image import refuses SVG on every path', () => {
   it('acceptedImageMime refuses SVG, HTML and XML types, SVG names and inherited-key names (S1-F3)', () => {
     const refused: readonly (readonly [string, string | undefined])[] = [
@@ -1473,9 +1493,7 @@ describe('surface 4: image import refuses SVG on every path', () => {
   it('the pickers, the drop filter and the template sheet offer raster types only; no file names SVG', () => {
     const problems: string[] = [];
     for (const file of productionFiles('src')) {
-      // The Drive file-name table (Q3) maps a MIME type to a human-readable suffix; it is never an accept list.
-      if (file === 'src/sync/format/names.ts') continue;
-      if (/svg\+xml|\.svg['"`]|image\/\*/.test(readSource(file))) problems.push(file);
+      if (namesSvgOutsideExemptions(file, readSource(file))) problems.push(file);
     }
     expect(problems).toEqual([]);
     const extension = readSource('src/features/images/extension.ts');
@@ -1495,6 +1513,51 @@ describe('surface 4: image import refuses SVG on every path', () => {
     ];
     expect(types.length).toBeGreaterThan(6);
     expect(types.filter((type) => !raster.includes(type))).toEqual([]);
+  });
+
+  it('the selection export’s SVG type exemption (C2) is pinned to its one line', () => {
+    // The real file holds exactly that line.
+    expect(readSource(SVG_OUTPUT_TYPE_FILE).trim()).toBe(SVG_OUTPUT_TYPE_LINE);
+    expect(namesSvgOutsideExemptions(SVG_OUTPUT_TYPE_FILE, `${SVG_OUTPUT_TYPE_LINE}\n`)).toBe(
+      false,
+    );
+    expect(
+      namesSvgOutsideExemptions(SVG_OUTPUT_TYPE_FILE, `\r\n  ${SVG_OUTPUT_TYPE_LINE}\r\n`),
+    ).toBe(false);
+    // A second matching line fails, whatever it hides: an accept list, a picker, a wildcard or a file name.
+    for (const extra of [
+      "export const ACCEPT = ['image/png', 'image/svg+xml'];",
+      "export const PICK = { accept: ['image/*'] };",
+      "export const NAME = 'drawing.svg';",
+      `export const OTHER = \`${SVG_OUTPUT_TYPE_LINE}\`; // 'image/svg+xml'`,
+    ]) {
+      expect(
+        namesSvgOutsideExemptions(SVG_OUTPUT_TYPE_FILE, `${SVG_OUTPUT_TYPE_LINE}\n${extra}\n`),
+      ).toBe(true);
+      expect(
+        namesSvgOutsideExemptions(SVG_OUTPUT_TYPE_FILE, `${extra}\n${SVG_OUTPUT_TYPE_LINE}\n`),
+      ).toBe(true);
+    }
+    // The allowed line itself, changed or extended on the same line, fails too.
+    expect(
+      namesSvgOutsideExemptions(
+        SVG_OUTPUT_TYPE_FILE,
+        `${SVG_OUTPUT_TYPE_LINE} const ALSO = 'image/*';\n`,
+      ),
+    ).toBe(true);
+    expect(
+      namesSvgOutsideExemptions(
+        SVG_OUTPUT_TYPE_FILE,
+        "export const SVG_MIME_TYPE = 'image/svg+xml' + '';\n",
+      ),
+    ).toBe(true);
+    // The exemption is for that one path: the same line anywhere else still fails.
+    expect(
+      namesSvgOutsideExemptions('src/features/export/session.ts', `${SVG_OUTPUT_TYPE_LINE}\n`),
+    ).toBe(true);
+    expect(
+      namesSvgOutsideExemptions('src/features/export/svg/build.ts', `${SVG_OUTPUT_TYPE_LINE}\n`),
+    ).toBe(true);
   });
 
   it('decodeAndNormalizeImage refuses SVG, HTML and inherited-key names before any decode', async () => {

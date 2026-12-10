@@ -43,12 +43,17 @@ export function showExportHost(): void {
 /** Opens the export sheet; a second call replaces the open request (the sheet remounts). */
 export function openExportRequest(next: ExportRequest): void {
   if (next.notebookIds.length === 0) return;
+  const selection = next.selection ?? null;
   request = {
     id: nextId++,
     notebookIds: [...next.notebookIds],
     pageIds: next.pageIds === null ? null : [...next.pageIds],
     currentPageId: next.currentPageId,
     source: next.source,
+    // A copy: the editor's selection can change while the sheet is open.
+    ...(selection === null
+      ? {}
+      : { selection: structuredClone(selection), renderSelection: next.renderSelection ?? null }),
   };
   showExportHost();
   notify();

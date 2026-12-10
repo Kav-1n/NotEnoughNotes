@@ -33,6 +33,7 @@ import {
   type ExportPlan,
   type ExportStrokes,
 } from '../protocol';
+import { createFontFiles } from '../fontFiles';
 import { applyMat, ContentWriter } from './content';
 import { buildPdf, EXPORT_PRODUCER, type BuildResult } from './build';
 import { quarterTurns, sourcePageMatrix, viewBoxOf } from './sources';
@@ -47,6 +48,7 @@ const PNG = Uint8Array.from(
 );
 
 const CREATED = Date.UTC(2026, 11, 8, 12, 0, 0);
+const INTER = '@fontsource/inter/files/inter-latin-400-normal.woff2';
 
 function strokeData(
   tool: ToolCode,
@@ -159,6 +161,11 @@ function resource(read: PageRead, kind: string, name: string): PDFDict | PDFStre
   const value = dict.lookup(PDFName.of(name.replace(/^\//, '')));
   if (value instanceof PDFStream || value instanceof PDFDict) return value;
   throw new Error(`no ${kind} ${name}`);
+}
+
+/** The numbers of a PDF array (each entry looked up as a `PDFNumber`, so anything else throws). */
+function numbersOf(array: PDFArray): number[] {
+  return array.asArray().map((_, i) => array.lookup(i, PDFNumber).asNumber());
 }
 
 function extGState(read: PageRead, name: string): { ca: number; blend: string | null } {
@@ -493,6 +500,69 @@ describe('buildPdf', () => {
       '/Form',
     );
     expect(read.content).not.toMatch(/\/Im\S* Do|\/R\S* Do/);
+  });
+
+  it('writes a whole page from its origin, unclipped (C2 leaves whole-notebook pages as they were)', async () => {
+    const read = await readPage(done(await buildPdf(plan([page()]))).pdf);
+    expect(read.doc.getPage(0).getMediaBox()).toEqual({ x: 0, y: 0, width: 400, height: 300 });
+    expect(read.content).toMatch(/^q\n1 0 0 -1 0 300 cm\n1 1 1 rg\n0 0 400 300 re f\n/);
+    expect(read.content).not.toContain(' re W n\n1 1 1 rg');
+  });
+
+  it('writes a selection page as its crop box: page size, shifted transform, clip, surface, group and links (C2)', async () => {
+    const bytes = await createFontFiles().bytes(INTER);
+    if (bytes === null) throw new Error('no Inter');
+    const strokes = packStrokes([
+      encodeStroke(strokeData(TOOL.highlighter, '#FFE066FF', LINE, 10, 12)),
+      encodeStroke(strokeData(TOOL.ballpoint, '#1F1A2EFF', LINE, 20)),
+    ]);
+    const texts = [
+      {
+        frame: { x: 100, y: 60, w: 100, h: 20, rot: 0 },
+        runs: [
+          {
+            text: 'Link',
+            fontKey: INTER,
+            fallbackKey: INTER,
+            sizePt: 12,
+            color: { rgb: '#1F1A2E', alpha: 1 },
+            underline: false,
+            strike: false,
+            highlight: null,
+            link: 'https://example.org/',
+            markerText: null,
+            boxes: [{ x: 0, y: 0, w: 40, h: 14 }],
+          },
+        ],
+      },
+    ];
+    const crop = { x: 88, y: 48, w: 124, h: 64 };
+    const result = done(
+      await buildPdf(plan([page({ strokes, texts, crop })], { fonts: [{ key: INTER, bytes }] })),
+    );
+    expect(result.skipped).toEqual({ strokes: 0, items: 0 });
+    const read = await readPage(result.pdf);
+    const pdfPage = read.doc.getPage(0);
+    expect(read.doc.getPageCount()).toBe(1);
+    expect(pdfPage.getMediaBox()).toEqual({ x: 0, y: 0, width: 124, height: 64 });
+    // The note's (88, 48) is the page's top-left corner; everything is clipped to the box, the surface fills it.
+    expect(read.content).toMatch(
+      /^q\n1 0 0 -1 -88 112 cm\n88 48 124 64 re W n\n1 1 1 rg\n88 48 124 64 re f\n/,
+    );
+    // The highlighter group's bounding box is the crop box in note space.
+    const match = /\/\S+ gs\n(\/Hl\S*) Do/.exec(read.content);
+    const group = resource(read, 'XObject', match?.[1] ?? '');
+    if (!(group instanceof PDFStream)) throw new Error('group is not a stream');
+    const bbox = group.dict.lookup(PDFName.of('BBox'), PDFArray);
+    expect(numbersOf(bbox)).toEqual([88, 48, 212, 112]);
+    // Text stays text (Tj in the embedded face), and the link's rectangle moves with the box:
+    // note (100, 60)–(140, 74) → page x 12–52, y 112 − 74 = 38 to 112 − 60 = 52.
+    expect(read.content).toMatch(/\bTj\b|\bTJ\b/);
+    const annots = pdfPage.node.Annots();
+    expect(annots?.size()).toBe(1);
+    const link = annots?.lookup(0, PDFDict);
+    const rectArray = link?.lookup(PDFName.of('Rect'), PDFArray);
+    expect(rectArray === undefined ? null : numbersOf(rectArray)).toEqual([12, 38, 52, 52]);
   });
 });
 

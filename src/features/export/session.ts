@@ -3,16 +3,32 @@
  * the worker round trips and the named file. A lazy chunk: it reaches pdf.js (tones, rasters) through the pdf
  * feature's index, never pdf-lib or fontkit, which stay in the `export` worker.
  */
+import { renderPdfPagesForExport } from '@/features/pdf';
 import type { Clock } from '@/lib/clock';
 import { t } from '@/ui/strings';
-import { runPdfExport, type ExportWorkerPort } from './client';
+import { canvasBlob, isAbortError, runExport, runPdfExport, type ExportWorkerPort } from './client';
 import { exportFileName } from './filename';
 import { createFontFiles, type FontFiles } from './fontFiles';
-import { buildExportPlan, type ExportPlanServices, type RequestBlob } from './plan';
-import type { ExportOptions } from './protocol';
+import { buildExportPlan, throwIfAborted, type ExportPlanServices, type RequestBlob } from './plan';
+import {
+  EXPORT_BUILD_SVG_REQUEST,
+  SELECTION_EXPORT_TIMEOUT_MS,
+  TEMPLATE_OP,
+  forEachTemplateOp,
+  type ExportOptions,
+  type ExportPagePlan,
+  type ExportPlan,
+  type ExportRect,
+  type ExportSelection,
+  type ExportTemplateOps,
+} from './protocol';
 import type { ReadyFile } from './state';
+import { SVG_MIME_TYPE } from './svg/mimeType';
 
 export const PDF_MIME_TYPE = 'application/pdf';
+export const PNG_MIME_TYPE = 'image/png';
+/** The engine's largest canvas side (`MAX_CANVAS_SIDE_PX`): the PNG drops to 1× when 2× would pass it. */
+const MAX_CANVAS_SIDE_PX = 4096;
 
 let sessionFonts: FontFiles | null = null;
 
@@ -100,4 +116,221 @@ export async function exportNotebookPdf(
     skipped: result.skipped.strokes + result.skipped.items,
     encrypted,
   };
+}
+
+export type SelectionFormat = 'png' | 'svg' | 'pdf';
+/** `SelectionApi.renderSelection`: the ids on a transparent page-sized canvas at `scale` px per pt, as PNG. */
+export type RenderSelection = (ids: readonly string[], scale: number) => Promise<Blob>;
+
+export interface SelectionExportDeps extends NotebookPdfDeps {
+  /** Test seams. */
+  readonly runSvg?: typeof runExport | undefined;
+  readonly rasterSources?: typeof renderPdfPagesForExport | undefined;
+}
+
+export interface SelectionExportRequest {
+  readonly notebookId: string;
+  readonly selection: ExportSelection;
+  readonly format: SelectionFormat;
+  /** PNG always takes the print look (white paper, light-paper ink); only its `includeLines` is used. */
+  readonly options: ExportOptions;
+  readonly renderSelection: RenderSelection;
+  readonly signal?: AbortSignal | undefined;
+  readonly onProgress?: ((done: number, total: number) => void) | undefined;
+  /** Test seam (default `SELECTION_EXPORT_TIMEOUT_MS`). */
+  readonly timeoutMs?: number | undefined;
+}
+
+export interface SelectionExport {
+  readonly title: string;
+  readonly file: ReadyFile;
+  /** Strokes and items left out (missing or unreadable). */
+  readonly skipped: number;
+}
+
+/** Replays recorded template lines on a canvas in note pt (the PNG's paper lines; the SVG and PDF write them). */
+function drawTemplate(ctx: CanvasRenderingContext2D, template: ExportTemplateOps): void {
+  forEachTemplateOp(template, (code, color, alpha, a) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = a(4);
+    ctx.lineCap = 'butt';
+    ctx.setLineDash(code === TEMPLATE_OP.dashLine ? [a(5), a(6)] : []);
+    ctx.beginPath();
+    if (code === TEMPLATE_OP.rect) ctx.fillRect(a(0), a(1), a(2), a(3));
+    else if (code === TEMPLATE_OP.strokeRect) ctx.strokeRect(a(0), a(1), a(2), a(3));
+    else if (code === TEMPLATE_OP.circle) {
+      ctx.arc(a(0), a(1), a(2), 0, 2 * Math.PI);
+      ctx.fill();
+    } else {
+      ctx.moveTo(a(0), a(1));
+      ctx.lineTo(a(2), a(3));
+      ctx.stroke();
+    }
+  });
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+}
+
+/**
+ * The selection's PNG (C2 deliverable 6): the engine's own render of the ids (`renderSelection`) at 2× (1× when 2×
+ * would pass the canvas limit), cropped to the plan's box over white paper and, with `includeLines`, the page's
+ * source PDF page, custom template image or template lines and the divider. The canvas is released when encoded.
+ */
+async function selectionPng(
+  plan: ExportPlan,
+  page: ExportPagePlan,
+  request: SelectionExportRequest,
+  signal: AbortSignal,
+  rasterSources: typeof renderPdfPagesForExport,
+): Promise<Blob> {
+  const box = page.crop ?? { x: 0, y: 0, w: page.width, h: page.height };
+  const scale = Math.max(page.width, page.height) * 2 > MAX_CANVAS_SIDE_PX ? 1 : 2;
+  const { selection } = request;
+  const art = await createImageBitmap(
+    await request.renderSelection([...selection.strokeIds, ...selection.itemIds], scale),
+  );
+  const canvas = document.createElement('canvas');
+  try {
+    canvas.width = Math.max(1, Math.round(box.w * scale));
+    canvas.height = Math.max(1, Math.round(box.h * scale));
+    const ctx = canvas.getContext('2d');
+    if (ctx === null) throw new Error('2d canvas unavailable');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale, 0, 0, scale, -box.x * scale, -box.y * scale);
+    const drawBytes = async (bytes: BlobPart, type: string, r: ExportRect) => {
+      const bitmap = await createImageBitmap(new Blob([bytes], { type }));
+      ctx.drawImage(bitmap, r.x, r.y, r.w, r.h);
+      bitmap.close();
+    };
+    const pdf = page.pdf;
+    const source = pdf === null ? undefined : plan.sources.find((s) => s.hash === pdf.hash);
+    if (pdf !== null && source !== undefined) {
+      // The paper is already white, as the PDF prints source pages.
+      try {
+        const [raster] = await rasterSources(
+          source.bytes,
+          [{ pageIndex: pdf.pageIndex, rotation: pdf.rotation }],
+          { password: source.password, signal, dpi: 72 * scale },
+        );
+        if (raster !== undefined) await drawBytes(raster.png, PNG_MIME_TYPE, pdf);
+      } catch (error) {
+        // A source page that cannot be drawn leaves white paper, as the PDF's raster fallback does.
+        if (isAbortError(error)) throw error;
+      }
+    } else if (page.customImage !== null) {
+      const image = plan.images.find((i) => i.sha256 === page.customImage?.sha256);
+      if (image !== undefined) await drawBytes(image.bytes, image.mime, page.customImage);
+    } else if (page.template !== null) {
+      drawTemplate(ctx, page.template);
+    }
+    if (page.divider !== null) drawTemplate(ctx, page.divider);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const kx = art.width / page.width;
+    const ky = art.height / page.height;
+    ctx.drawImage(
+      art,
+      box.x * kx,
+      box.y * ky,
+      box.w * kx,
+      box.h * ky,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    return await canvasBlob(canvas);
+  } finally {
+    art.close();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+/**
+ * Exports a selection (C2) as one PNG, SVG or PDF file named `<title> – <yyyy-mm-dd>.<format>`, cropped to the
+ * selection bounds plus the margin. Rejects with `ExportCapError` over a cap, with `AbortError` on `signal`, and with
+ * an `Error` past `SELECTION_EXPORT_TIMEOUT_MS` (the plan stops and the worker is terminated).
+ */
+export async function exportSelection(
+  deps: SelectionExportDeps,
+  request: SelectionExportRequest,
+): Promise<SelectionExport> {
+  const createdAtMs = deps.services.clock.now();
+  const { format } = request;
+  const options: ExportOptions =
+    format === 'png' ? { ...request.options, style: 'print' } : request.options;
+  const controller = new AbortController();
+  const stop = (): void => {
+    controller.abort();
+  };
+  request.signal?.addEventListener('abort', stop, { once: true });
+  if (request.signal?.aborted === true) stop();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The selection export ran out of time'));
+      stop();
+    }, request.timeoutMs ?? SELECTION_EXPORT_TIMEOUT_MS);
+  });
+  const signal = controller.signal;
+  const work = async (): Promise<SelectionExport> => {
+    const { plan } = await (deps.build ?? buildExportPlan)(
+      {
+        services: deps.services,
+        fonts: deps.fonts ?? exportFonts(),
+        requestBlob: deps.requestBlob,
+      },
+      {
+        notebookId: request.notebookId,
+        pageIds: null,
+        selection: request.selection,
+        options,
+        createdAtMs,
+        signal,
+      },
+    );
+    const page = plan.pages[0];
+    if (page === undefined) throw new Error('The selection’s page is gone');
+    request.onProgress?.(0, 1);
+    let blob: Blob;
+    let skipped = page.skippedItems;
+    if (format === 'png') {
+      blob = await selectionPng(
+        plan,
+        page,
+        request,
+        signal,
+        deps.rasterSources ?? renderPdfPagesForExport,
+      );
+    } else {
+      const run = { createWorker: deps.createWorker, plan, signal };
+      const result =
+        format === 'svg'
+          ? await (deps.runSvg ?? runExport)(run, EXPORT_BUILD_SVG_REQUEST)
+          : await (deps.run ?? runPdfExport)(run);
+      const bytes = 'svg' in result ? result.svg : result.pdf;
+      blob = new Blob([bytes], { type: format === 'svg' ? SVG_MIME_TYPE : PDF_MIME_TYPE });
+      skipped = result.skipped.strokes + result.skipped.items;
+    }
+    throwIfAborted(signal);
+    request.onProgress?.(1, 1);
+    const title = plan.meta.title;
+    return {
+      title,
+      file: { name: exportFileName(title, createdAtMs, t('library.untitled'), format), blob },
+      skipped,
+    };
+  };
+  const job = work();
+  // After the deadline (or a cancel) the job's own rejection has no reader.
+  job.catch(() => undefined);
+  try {
+    return await Promise.race([job, deadline]);
+  } finally {
+    clearTimeout(timer);
+    request.signal?.removeEventListener('abort', stop);
+  }
 }

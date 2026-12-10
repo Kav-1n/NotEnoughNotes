@@ -36,6 +36,24 @@ export interface OpenExportRequest {
   readonly pageIds: readonly string[] | null;
   readonly currentPageId: string | null;
   readonly source: 'editor' | 'library';
+  /** The editor's selection (`selection.shareImage`, C2): one cropped PNG, SVG or PDF file of it. */
+  readonly selection?:
+    | {
+        readonly pageId: string;
+        readonly strokeIds: readonly string[];
+        readonly itemIds: readonly string[];
+        readonly bounds: {
+          readonly x: number;
+          readonly y: number;
+          readonly w: number;
+          readonly h: number;
+        };
+      }
+    | null
+    | undefined;
+  /** `SelectionApi.renderSelection`, for the selection's PNG. */
+  readonly renderSelection?:
+    ((ids: readonly string[], scale: number) => Promise<Blob>) | null | undefined;
 }
 
 export type OpenExport = (request: OpenExportRequest) => void;
@@ -300,6 +318,11 @@ export function createPdfExtensionInstance(
 
   const isReadOnly = (): boolean => ctx.engine.getSnapshot('status').readOnly;
   let lastReadOnly = isReadOnly();
+  const hasSelection = (): boolean => {
+    const snap = ctx.selection.get();
+    return !snap.empty && snap.pageId !== null;
+  };
+  let lastSelection = hasSelection();
 
   const offs: (() => void)[] = [
     ctx.selection.registerTapHandler(tap),
@@ -327,6 +350,38 @@ export function createPdfExtensionInstance(
           pageIds: null,
           currentPageId: ctx.pages.currentId(),
           source: 'editor',
+        });
+      },
+    }),
+    // C2: B3s's More menu shows *Share as image* once this is registered; read-only notebooks keep it (D4).
+    ctx.selection.subscribe(() => {
+      const next = hasSelection();
+      if (next !== lastSelection) {
+        lastSelection = next;
+        ctx.actions.changed();
+      }
+    }),
+    ctx.actions.register({
+      id: 'selection.shareImage',
+      title: t('selection.shareImage'),
+      icon: 'share',
+      group: 'edit',
+      enabled: hasSelection,
+      run: () => {
+        const snap = ctx.selection.get();
+        if (snap.empty || snap.pageId === null || snap.bounds === null) return;
+        deps.openExport({
+          notebookIds: [ctx.notebookId],
+          pageIds: null,
+          currentPageId: snap.pageId,
+          source: 'editor',
+          selection: {
+            pageId: snap.pageId,
+            strokeIds: [...snap.strokeIds],
+            itemIds: [...snap.itemIds],
+            bounds: { x: snap.bounds.x, y: snap.bounds.y, w: snap.bounds.w, h: snap.bounds.h },
+          },
+          renderSelection: (ids, scale) => ctx.selection.renderSelection(ids, scale),
         });
       },
     }),

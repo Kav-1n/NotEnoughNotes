@@ -36,10 +36,16 @@ import {
 import { fontFileKey, isSafeLinkHref, type NoteFace } from '@/features/text';
 import type { BlobStore, DocStore } from '@/storage';
 import { t } from '@/ui/strings';
+import { canvasBlob } from './client';
 import type { FontFiles } from './fontFiles';
 import {
   EXPORT_PLAN_VERSION,
+  ExportCapError,
+  MAX_SELECTION_EXPORT_BYTES,
+  MAX_SELECTION_EXPORT_ITEMS,
+  MAX_SELECTION_EXPORT_STROKES,
   TEXT_HIGHLIGHT_ALPHA,
+  cropBox,
   type ExportColor,
   type ExportFontBytes,
   type ExportFrame,
@@ -50,6 +56,7 @@ import {
   type ExportPdfPlacement,
   type ExportPlan,
   type ExportRect,
+  type ExportSelection,
   type ExportSource,
   type ExportStrokes,
   type ExportTextItem,
@@ -90,6 +97,11 @@ export interface ExportPlanRequest {
   readonly pageIds: readonly string[] | null;
   readonly options: ExportOptions;
   readonly createdAtMs: number;
+  /**
+   * C2: plan only these strokes and items of their page, cropped to the bounds plus the margin; over a cap it
+   * rejects with `ExportCapError` before packing strokes or reading bytes past the cap. `pageIds` is ignored.
+   */
+  readonly selection?: ExportSelection | null | undefined;
   readonly signal?: AbortSignal | undefined;
   /** Pages planned so far. */
   readonly onProgress?: ((done: number, total: number) => void) | undefined;
@@ -140,7 +152,8 @@ const NOTE_FACES: ReadonlySet<string> = new Set([
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
 const JPEG_MAGIC = [0xff, 0xd8, 0xff];
 
-function throwIfAborted(signal: AbortSignal | undefined): void {
+/** Throws an `AbortError` once `signal` has aborted. */
+export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) throw new DOMException('Export cancelled', 'AbortError');
 }
 
@@ -214,12 +227,7 @@ async function canvasToPng(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
     const ctx = canvas.getContext('2d');
     if (ctx === null) throw new Error('2d canvas unavailable');
     ctx.drawImage(bitmap, 0, 0);
-    const png = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => {
-        if (b === null) reject(new Error('PNG encode failed'));
-        else resolve(b);
-      }, 'image/png');
-    });
+    const png = await canvasBlob(canvas);
     canvas.width = 0;
     canvas.height = 0;
     return new Uint8Array(await png.arrayBuffer());
@@ -347,6 +355,19 @@ export async function buildExportPlan(
   const { services, fonts } = deps;
   const { options, signal } = request;
   const print = options.style === 'print';
+  const selection = request.selection ?? null;
+  if (selection !== null) {
+    if (selection.strokeIds.length > MAX_SELECTION_EXPORT_STROKES)
+      throw new ExportCapError('strokes');
+    if (selection.itemIds.length > MAX_SELECTION_EXPORT_ITEMS) throw new ExportCapError('items');
+  }
+  /** Bytes a selection plan carries so far (C2's byte cap); whole notebooks are not capped. */
+  let planBytes = 0;
+  function countBytes(size: number): void {
+    planBytes += size;
+    if (selection !== null && planBytes > MAX_SELECTION_EXPORT_BYTES)
+      throw new ExportCapError('bytes');
+  }
 
   const blobCache = new Map<string, Promise<Blob | null>>();
   function readBlob(sha256: string): Promise<Blob | null> {
@@ -374,6 +395,7 @@ export async function buildExportPlan(
       let entry: ExportImageBytes | null = null;
       const blob = await readBlob(sha256);
       if (blob !== null) {
+        countBytes(blob.size);
         try {
           let bytes = new Uint8Array(await blob.arrayBuffer());
           let mime = sniffImageMime(bytes);
@@ -397,6 +419,7 @@ export async function buildExportPlan(
       const blob = await readBlob(hash);
       let source: ExportSource | null = null;
       if (blob !== null) {
+        countBytes(blob.size);
         try {
           source = {
             hash,
@@ -424,7 +447,12 @@ export async function buildExportPlan(
 
   // 1. The notebook's pages and title.
   const { title, pages: all } = await readNotebook(services, request.notebookId);
-  const wanted = request.pageIds === null ? null : new Set(request.pageIds);
+  const wanted =
+    selection !== null
+      ? new Set([selection.pageId])
+      : request.pageIds === null
+        ? null
+        : new Set(request.pageIds);
   const entries = all.filter((p) => wanted === null || wanted.has(p.id));
 
   // 2. One draft per page.
@@ -445,7 +473,8 @@ export async function buildExportPlan(
 
     let pdf: ExportPdfPlacement | null = null;
     const target = pdfTargetOf(entry);
-    if (target !== null) {
+    // C2: a selection without paper lines leaves the source page out entirely (no bytes, no raster).
+    if (target !== null && (selection === null || options.includeLines)) {
       if (await addSource(target.hash)) {
         pdf = {
           hash: target.hash,
@@ -480,11 +509,22 @@ export async function buildExportPlan(
     const pgDoc = await services.docStore.open(pgDocId);
     try {
       const page = pageOf(pgDoc, services.model);
-      const strokes = packStrokes(page);
+      let strokes: ExportStrokes;
+      let itemIds: ReadonlySet<string> | null = null;
+      if (selection === null) {
+        strokes = packStrokes(page);
+      } else {
+        const ids = new Set(selection.strokeIds);
+        const selected = page.strokeIds().filter((id) => ids.has(id));
+        for (const id of selected) countBytes(page.stroke(id)?.byteLength ?? 0);
+        strokes = packStrokes({ stroke: (id) => page.stroke(id), strokeIds: () => selected });
+        itemIds = new Set(selection.itemIds);
+      }
       const imageItems: ExportImageItem[] = [];
       const texts: TextDraft[] = [];
       const pageEnv = env(page);
       for (const item of page.items()) {
+        if (itemIds !== null && !itemIds.has(item.id)) continue;
         if (item.deleted !== undefined || page.isDeleted(item.id)) continue;
         throwIfAborted(signal);
         const kind = services.items.get(item.kind);
@@ -523,6 +563,7 @@ export async function buildExportPlan(
           pdf,
           images: imageItems,
           strokes,
+          ...(selection !== null && { crop: cropBox(selection.bounds, entry.size) }),
         },
         tone: print ? 'light' : paperTone(paper),
         texts,
@@ -587,7 +628,10 @@ export async function buildExportPlan(
   for (const key of [...fontKeys].sort()) {
     throwIfAborted(signal);
     const bytes = await fonts.bytes(key);
-    if (bytes !== null) fontBytes.push({ key, bytes });
+    if (bytes !== null) {
+      countBytes(bytes.byteLength);
+      fontBytes.push({ key, bytes });
+    }
   }
 
   const planSources = [...sources.values()].filter((s): s is ExportSource => s !== null);

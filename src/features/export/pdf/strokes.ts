@@ -95,7 +95,7 @@ export interface InkExportOptions {
 }
 
 /** How a stroke is painted: its centreline stroked, or its outline filled. */
-type StrokePaint =
+export type StrokePaint =
   | { readonly kind: 'line'; readonly line: Centreline }
   | { readonly kind: 'outline'; readonly parts: readonly string[] };
 
@@ -103,7 +103,7 @@ type StrokePaint =
  * The stroke's paint, or null when it draws nothing. The outline is built once: the centreline's check measures
  * against it, and it is the fallback; `bodyOnly` leaves out the pencil's grain holes (other tools have none).
  */
-function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
+export function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
   let outline: Outline;
   try {
     outline = outlineStroke(stroke);

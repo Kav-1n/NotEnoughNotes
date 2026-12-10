@@ -12,6 +12,7 @@ import type {
   Point,
   TapEvent,
 } from '@/engine';
+import { t } from '@/ui/strings';
 import type { PdfDocs, PdfDocStatus } from './docs';
 import {
   createPdfExtension,
@@ -44,6 +45,22 @@ function pageOf(id: string, pdf?: { blob: string; pageIndex: number }): PageReco
 
 type AnyAction = Action<unknown>;
 
+interface FakeSelection {
+  empty: boolean;
+  pageId: string | null;
+  strokeIds: string[];
+  itemIds: string[];
+  bounds: { x: number; y: number; w: number; h: number } | null;
+}
+
+const NO_SELECTION: FakeSelection = {
+  empty: true,
+  pageId: null,
+  strokeIds: [],
+  itemIds: [],
+  bounds: null,
+};
+
 interface Editor {
   readonly ctx: EngineExtensionContext;
   readonly actions: Map<string, AnyAction>;
@@ -57,6 +74,10 @@ interface Editor {
   readOnly: boolean;
   hasNotebook: boolean;
   tool: string | null;
+  /** What `ctx.selection.get()` answers (the fields `selection.shareImage` reads). */
+  selection: FakeSelection;
+  readonly renderSelection: Mock<(ids: readonly string[], scale: number) => Promise<Blob>>;
+  emitSelection(): void;
   overlay: typeof OVERLAY;
   emitPages(): void;
   emitStatus(): void;
@@ -67,6 +88,7 @@ function fakeEditor(pages: PageRecord[]): Editor {
   const tapHandlers = new Set<(tap: TapEvent) => boolean>();
   const pageListeners = new Set<() => void>();
   const cameraListeners = new Set<() => void>();
+  const selectionListeners = new Set<() => void>();
   const engineListeners = new Map<string, Set<() => void>>();
   const listen = (set: Set<() => void>, cb: () => void): (() => void) => {
     set.add(cb);
@@ -83,6 +105,7 @@ function fakeEditor(pages: PageRecord[]): Editor {
     listenerCount: () =>
       pageListeners.size +
       cameraListeners.size +
+      selectionListeners.size +
       [...engineListeners.values()].reduce((sum, set) => sum + set.size, 0),
     pages,
     current: pages[0]?.id ?? null,
@@ -90,6 +113,13 @@ function fakeEditor(pages: PageRecord[]): Editor {
     readOnly: false,
     hasNotebook: true,
     tool: null,
+    selection: { ...NO_SELECTION },
+    renderSelection: vi.fn((_ids: readonly string[], _scale: number) =>
+      Promise.resolve(new Blob(['png'], { type: 'image/png' })),
+    ),
+    emitSelection: () => {
+      for (const cb of [...selectionListeners]) cb();
+    },
     overlay: OVERLAY,
     emitPages: () => {
       for (const cb of [...pageListeners]) cb();
@@ -144,6 +174,10 @@ function fakeEditor(pages: PageRecord[]): Editor {
     },
     overlay: { element: { getBoundingClientRect: () => editor.overlay } },
     selection: {
+      get: () => editor.selection,
+      subscribe: (cb: () => void) => listen(selectionListeners, cb),
+      renderSelection: (ids: readonly string[], scale: number) =>
+        editor.renderSelection(ids, scale),
       registerTapHandler: (handler: (tap: TapEvent) => boolean) => {
         tapHandlers.add(handler);
         return () => {
@@ -506,6 +540,83 @@ describe('editor actions (R7)', () => {
   });
 });
 
+describe('Share as image (C2)', () => {
+  const menu: ActionContext = { screen: 'editor', source: 'menu' };
+  const chosen = (): FakeSelection => ({
+    empty: false,
+    pageId: 'p2',
+    strokeIds: ['s1', 's2'],
+    itemIds: ['i1'],
+    bounds: { x: 10, y: 20, w: 30, h: 40 },
+  });
+
+  it('is enabled only while the selection holds something on a page, read-only included, and says when that flips', () => {
+    const h = harness(sixPages());
+    const share = h.editor.actions.get('selection.shareImage');
+    expect(share).toMatchObject({ title: t('selection.shareImage'), icon: 'share', group: 'edit' });
+    expect(share?.enabled(menu)).toBe(false);
+
+    h.editor.selection = chosen();
+    h.editor.emitSelection();
+    expect(h.editor.changed).toHaveBeenCalledTimes(1);
+    expect(share?.enabled(menu)).toBe(true);
+    // Another change that keeps a selection (a move, a recolour) does not refresh the actions again.
+    h.editor.selection = { ...chosen(), bounds: { x: 50, y: 20, w: 30, h: 40 } };
+    h.editor.emitSelection();
+    expect(h.editor.changed).toHaveBeenCalledTimes(1);
+    // D4: exporting reads the notebook only, so a read-only notebook keeps it.
+    h.editor.readOnly = true;
+    expect(share?.enabled(menu)).toBe(true);
+
+    h.editor.selection = { ...chosen(), pageId: null };
+    expect(share?.enabled(menu)).toBe(false);
+    h.editor.selection = { ...NO_SELECTION };
+    h.editor.emitSelection();
+    expect(h.editor.changed).toHaveBeenCalledTimes(2);
+    expect(share?.enabled(menu)).toBe(false);
+  });
+
+  it('opens the export sheet with a copy of the selection and the editor’s renderer', async () => {
+    const h = harness(sixPages());
+    const share = h.editor.actions.get('selection.shareImage');
+    const selection = chosen();
+    h.editor.selection = selection;
+    await share?.run(menu, undefined);
+    expect(h.openExport).toHaveBeenCalledTimes(1);
+    const request = h.openExport.mock.calls[0]?.[0];
+    expect(request).toEqual({
+      notebookIds: ['nb'],
+      pageIds: null,
+      currentPageId: 'p2',
+      source: 'editor',
+      selection: {
+        pageId: 'p2',
+        strokeIds: ['s1', 's2'],
+        itemIds: ['i1'],
+        bounds: { x: 10, y: 20, w: 30, h: 40 },
+      },
+      renderSelection: expect.any(Function) as unknown,
+    });
+    // A copy: the sheet keeps what was selected when it opened, whatever the editor does next.
+    selection.strokeIds.push('s3');
+    if (selection.bounds !== null) selection.bounds.x = 99;
+    expect(request?.selection?.strokeIds).toEqual(['s1', 's2']);
+    expect(request?.selection?.bounds.x).toBe(10);
+
+    const blob = await request?.renderSelection?.(['s1', 'i1'], 2);
+    expect(h.editor.renderSelection).toHaveBeenCalledWith(['s1', 'i1'], 2);
+    expect(blob?.type).toBe('image/png');
+  });
+
+  it('does nothing when it runs without a selection', async () => {
+    const h = harness(sixPages());
+    await h.editor.actions.get('selection.shareImage')?.run(menu, undefined);
+    h.editor.selection = { ...chosen(), bounds: null };
+    await h.editor.actions.get('selection.shareImage')?.run(menu, undefined);
+    expect(h.openExport).not.toHaveBeenCalled();
+  });
+});
+
 describe('destroy', () => {
   it('unregisters everything once and clears the window, badges and link chip', () => {
     const h = harness(sixPages());
@@ -516,7 +627,7 @@ describe('destroy', () => {
     h.ext.tap(tapOn('p1', { x: 149, y: 185 }));
     expect(h.ext.state.getSnapshot().linkPrompt).not.toBeNull();
     expect(pdfStateOf(h.editor.ctx.engine)).toBe(h.ext.state);
-    expect(h.editor.actions.size).toBe(3);
+    expect(h.editor.actions.size).toBe(4);
     h.editor.emitPages();
     expect(h.frames).toHaveLength(1);
 

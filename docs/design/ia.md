@@ -1153,6 +1153,10 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `export.backupProgress` | `Exporting PDF backups · {done} of {total} notebooks` |
 | `export.backupDone` | `PDF backups exported` |
 | `export.backupPartial` | `{done} of {total} PDF backups exported` |
+| `export.formatPng` | `PNG` |
+| `export.formatSvg` | `SVG` |
+| `export.selectionSubtitle` | `Selected items` |
+| `export.selectionTooLarge` | `This selection is too large to export at once. Select fewer items and try again.` |
 | `onboarding.welcomeTitle` | `Welcome to NotEnoughNotes` |
 | `onboarding.skipCta` | `Skip & start writing` |
 | `onboarding.progress` | `{done} of 5 done` |

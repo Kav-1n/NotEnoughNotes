@@ -822,6 +822,15 @@ export const editorStrings = {
   'hud.penTilt': 'tilt X {x}° · Y {y}°',
   // endregion Q1
   // region C2
+  // src: docs/task-specs/C2.md §Seams
+  'export.formatPng': 'PNG',
+  // src: docs/task-specs/C2.md §Seams
+  'export.formatSvg': 'SVG',
+  // src: docs/task-specs/C2.md §Seams
+  'export.selectionSubtitle': 'Selected items',
+  // src: docs/task-specs/C2.md §Seams
+  'export.selectionTooLarge':
+    'This selection is too large to export at once. Select fewer items and try again.',
   // endregion C2
   // region C8
   // endregion C8

@@ -67,6 +67,8 @@ export interface PdfExportResult {
 }
 
 type Answer = Exclude<ExportWorkerResult, { readonly type: 'progress' }>;
+/** The worker's last answer: the PDF, or C2's SVG for `EXPORT_BUILD_SVG_REQUEST`. */
+export type ExportDone = Extract<Answer, { readonly type: 'done' }>;
 
 function abortError(): DOMException {
   return new DOMException('Export cancelled', 'AbortError');
@@ -88,6 +90,7 @@ function isResponse(
 /** One build request: resolves with the worker's `needs` or `done` answer. */
 function buildOnce(
   worker: ExportWorkerPort,
+  type: string,
   id: string,
   plan: ExportPlan,
   signal: AbortSignal | undefined,
@@ -127,7 +130,7 @@ function buildOnce(
       return;
     }
     signal?.addEventListener('abort', onAbort, { once: true });
-    worker.postMessage({ id, type: EXPORT_BUILD_REQUEST, payload: plan }, planTransferables(plan));
+    worker.postMessage({ id, type, payload: plan }, planTransferables(plan));
   });
 }
 
@@ -154,18 +157,18 @@ export const canvasMeasureRun: MeasureRun = (run, text) => {
   return ctx.measureText(text).width;
 };
 
-function canvasPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
+/** The canvas as a PNG file (also the plan's image re-encode and C2's selection PNG). */
+export function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob === null) {
-        reject(new Error('PNG encode failed'));
-        return;
-      }
-      blob.arrayBuffer().then((buffer) => {
-        resolve(new Uint8Array(buffer));
-      }, reject);
+      if (blob === null) reject(new Error('PNG encode failed'));
+      else resolve(blob);
     }, 'image/png');
   });
+}
+
+async function canvasPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await (await canvasBlob(canvas)).arrayBuffer());
 }
 
 /** A 300 dpi canvas render of one box: the run's text in its colour on a transparent ground, baseline as in B5. */
@@ -331,10 +334,10 @@ async function answerNeeds(
 }
 
 /**
- * Builds the PDF of `plan` in a fresh worker. Rejects with an `AbortError` when `signal` aborts and with an `Error`
- * when the worker fails; the worker is terminated either way.
+ * One export of `type` (`EXPORT_BUILD_REQUEST`, or C2's `EXPORT_BUILD_SVG_REQUEST` for a one-page selection plan) in
+ * a fresh worker: builds, answers `needs` and resolves with the worker's `done` answer. Rejects like `runPdfExport`.
  */
-export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExportResult> {
+export async function runExport(options: RunPdfExportOptions, type: string): Promise<ExportDone> {
   const { signal } = options;
   if (signal?.aborted === true) throw abortError();
   const deps: NeedsDeps = {
@@ -349,16 +352,27 @@ export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExp
     for (let round = 0; ; round++) {
       const answer = await buildOnce(
         worker,
+        type,
         `export-${String(round)}`,
         plan,
         signal,
         options.onProgress,
       );
-      if (answer.type === 'done') return { pdf: answer.pdf, skipped: answer.skipped };
+      if (answer.type === 'done') return answer;
       if (round >= MAX_NEEDS_ROUNDS) throw new Error('The export worker kept asking for rasters');
       plan = await answerNeeds(answer.plan, answer.sources, answer.runs, deps);
     }
   } finally {
     worker.terminate();
   }
+}
+
+/**
+ * Builds the PDF of `plan` in a fresh worker. Rejects with an `AbortError` when `signal` aborts and with an `Error`
+ * when the worker fails; the worker is terminated either way.
+ */
+export async function runPdfExport(options: RunPdfExportOptions): Promise<PdfExportResult> {
+  const answer = await runExport(options, EXPORT_BUILD_REQUEST);
+  if (!('pdf' in answer)) throw new Error('The export worker did not answer with a PDF');
+  return { pdf: answer.pdf, skipped: answer.skipped };
 }
