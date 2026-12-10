@@ -28,6 +28,7 @@ import {
   type AudioService,
 } from './constants';
 // region C6
+import { lineStyleOf, styledOutline } from '@/ink';
 // endregion C6
 
 export type ReplayStrokePhase = 'future' | 'active' | 'completed';
@@ -354,6 +355,12 @@ export function createReplayController(
   function getOrBuildPath(entry: CachedReplayStroke): PathSink | null {
     if (entry.path !== null) return entry.path;
     // region C6
+    if (lineStyleOf(entry.data) !== 'solid') {
+      const dashed = makePath();
+      traceOutline(styledOutline(entry.data), dashed);
+      entry.path = dashed;
+      return dashed;
+    }
     // endregion C6
     const outline = outlineStroke(entry.data);
     const p = makePath();

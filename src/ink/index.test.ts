@@ -4,6 +4,20 @@ import { INK_ALGORITHM_VERSION } from './index';
 
 /** Every runtime (non-type) public name of the ink module; types are checked by `tsc`. */
 const RUNTIME_EXPORTS = [
+  // region C6
+  'SHAPE_FILL_ALPHA',
+  'canFill',
+  'fillComposite',
+  'fillPolygon',
+  'isFilled',
+  'withFill',
+  'DASH_CONFIG',
+  'dashOutline',
+  'isDashable',
+  'lineStyleOf',
+  'styledOutline',
+  'withLineStyle',
+  // endregion C6
   // Geometry.
   'IDENTITY',
   'applyMatrix',

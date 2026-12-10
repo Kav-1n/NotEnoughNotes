@@ -47,6 +47,8 @@ import {
 import { assertValidStroke, isValidAudio, isValidHlc } from './stroke';
 import type { AudioRef, HlcStamp, SampleColumns, StrokeData, StrokeStyle, ToolCode } from './types';
 // region C6
+import { pointRadius } from './core';
+import { createDashStream, isDashable, lineStyleOf, styledOutline, type DashStream } from './dash';
 // endregion C6
 
 /** Builder options. `twistSeen` is `PlatformBridge.caps.twistSeen` (ADR-0006 §8). */
@@ -208,6 +210,42 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   let rebuilt = false;
   let finished = false;
   // region C6
+  // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7): no solid outline is rendered.
+  const lineStyle = isDashable(tool) ? lineStyleOf({ tool, style }) : 'solid';
+  const stream: DashStream | null =
+    lineStyle === 'solid' ? null : createDashStream(style.width, lineStyle === 'dotted');
+  let streamCore: InkCore | null = null;
+  let streamedSamples = -1;
+  const NO_OUTLINE: Outline = { points: new Float64Array(0), contours: new Uint32Array(0) };
+
+  function dashFrame(dash: DashStream, predicted: readonly PointerReading[]): Outline {
+    if (core === null) {
+      return NO_OUTLINE;
+    }
+    const c = core;
+    if (c !== streamCore) {
+      dash.reset();
+      streamCore = c;
+    }
+    streamedSamples = buf.length;
+    const realK = c.K;
+    const radius = (k: number): number => pointRadius(c, k);
+    if (predicted.length === 0) {
+      return dash.frame(c, realK, radius);
+    }
+    const snap = coreSnapshot(c);
+    c.commitsEnabled = false;
+    for (const r of predicted) {
+      const s = toSample(r);
+      if (s !== null) {
+        const [x, y, t, p, alt, az, tw] = quantise(s, false);
+        coreAdd(c, x, y, Math.max(t, c.lastT), p, alt, az, tw);
+      }
+    }
+    const out = dash.frame(c, realK, radius);
+    coreRestore(c, snap);
+    return out;
+  }
   // endregion C6
 
   function newCore(): InkCore {
@@ -344,6 +382,9 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     peek(predicted) {
       invariant(!finished, 'peek after finish');
       // region C6
+      if (stream !== null) {
+        return dashFrame(stream, predicted);
+      }
       // endregion C6
       if (core === null || predicted.length === 0 || !canRender({ tool })) {
         shown = render();
@@ -366,12 +407,21 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     },
     current() {
       // region C6
+      if (stream !== null) {
+        return dashFrame(stream, []);
+      }
       // endregion C6
       shown = render();
       return renderOutline(tool, shown);
     },
     dirtyBounds() {
       // region C6
+      if (stream !== null) {
+        if (core !== null && (core !== streamCore || streamedSamples !== buf.length)) {
+          dashFrame(stream, []);
+        }
+        return stream.takeDirty();
+      }
       // endregion C6
       const now = shown ?? render();
       const prev = reported;
@@ -439,6 +489,9 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       finished = true;
       pool.release(buf);
       // region C6
+      if (stream !== null) {
+        return { stroke, outline: styledOutline(stroke) };
+      }
       // endregion C6
       return { stroke, outline };
     },

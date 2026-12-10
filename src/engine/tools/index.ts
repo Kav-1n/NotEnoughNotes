@@ -205,6 +205,10 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
       ...(preset.nibAngle !== undefined ? { nibAngle: preset.nibAngle } : {}),
     });
     // region C6
+    // A ballpoint or fineliner preset carries its line style (absent is solid); presets never carry fill.
+    if (toolId === 'ballpoint' || toolId === 'fineliner') {
+      settings.setLineStyle?.(toolId, preset.lineStyle ?? 'solid');
+    }
     // endregion C6
     selectTool(toolId);
   }
@@ -438,6 +442,10 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
       return style.nibAngle === (preset.nibAngle ?? 'auto');
     }
     // region C6
+    if (toolId === 'ballpoint' || toolId === 'fineliner') {
+      const lineStyle = style.dotted === true ? 'dotted' : style.dashed ? 'dashed' : undefined;
+      if (lineStyle !== preset.lineStyle) return false;
+    }
     // endregion C6
     return true;
   }

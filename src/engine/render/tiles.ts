@@ -498,7 +498,8 @@ export function createTileManager<C extends PoolCanvasElement>(
       if (src === null) return;
       const pens = strokes.filter((s) => !s.highlighter);
       // region C6
-      const marks = strokes.filter((s) => s.highlighter);
+      // A filled shape is a pen for the ink layer and, for its fill, a base-layer mark like a highlighter (C6 item 3).
+      const marks = strokes.filter((s) => s.highlighter || s.filled);
       // endregion C6
       for (const gen of gens()) {
         for (const tile of gen.tiles.values()) {

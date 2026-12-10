@@ -15,6 +15,7 @@ import { paperTokensFor, paperTone } from './paper';
 import { createCanvasPathSink, parseTemplateSpec, renderProceduralTemplate } from './procedural';
 import { getPageMarginGeometry, renderMarginExtension, type PageSizePt } from './sizes';
 // region C6
+import { dashOutline, fillComposite, fillPolygon, lineStyleOf, splitInkHex } from '@/ink';
 // endregion C6
 
 export const THUMB_RENDERER_VERSION = 1;
@@ -109,7 +110,7 @@ function drawDecodedStroke(
   role: 'pen' | 'highlighter',
 ): void {
   // region C6
-  const outline = outlineStroke(stroke);
+  const outline = lineStyleOf(stroke) === 'solid' ? outlineStroke(stroke) : dashOutline(stroke);
   // endregion C6
   const sink = createPathSinkAdapter(ctx);
   ctx.beginPath();
@@ -243,6 +244,25 @@ export async function renderThumbnailOffscreen(
   }
 
   // region C6
+  // Shape fills (C6 item 3): after images and before the highlighter, in stroke order, under `fillComposite`.
+  for (const stroke of pens) {
+    const poly = fillPolygon(stroke);
+    if (poly === null) continue;
+    const fillColor = resolveInkColor(stroke.style.color, mode, 'pen', darkPaperHex);
+    const spec = fillComposite(mode, fillColor);
+    ctx.save();
+    ctx.globalCompositeOperation = spec.blend;
+    ctx.globalAlpha = spec.alpha;
+    ctx.beginPath();
+    poly.forEach((pt, i) => {
+      if (i === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = splitInkHex(fillColor).rgb;
+    ctx.fill(OUTLINE_FILL_RULE);
+    ctx.restore();
+  }
   // endregion C6
   if (highlighters.length > 0) {
     const scratch = new OffscreenCanvas(widthPx, heightPx);

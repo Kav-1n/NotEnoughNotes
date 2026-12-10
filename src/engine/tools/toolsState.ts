@@ -139,6 +139,7 @@ export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({
   highlighterStraight: true,
   shapeAngleLock: true,
   // region C6
+  shapeAutoFill: false,
   // endregion C6
   toolLocks: DEFAULT_TOOL_LOCKS,
 });
@@ -183,7 +184,19 @@ function parseStrokeStyle(
   const dashed = typeof raw.dashed === 'boolean' ? raw.dashed : fallback.dashed;
   const nibAngle = parseNibAngle(raw.nibAngle, fallback.nibAngle);
   // region C6
-  return Object.freeze({ color, width, stabiliser, dashed, nibAngle });
+  // The C6a rule, inlined (no runtime `@/ink` import here): `filled` and `dotted` stay only when `true`, and
+  // `dotted` clears `dashed` (`withFill` and `withLineStyle` agree; `fillDash.test.ts`).
+  const filled = raw.filled === true;
+  const dotted = raw.dotted === true;
+  return Object.freeze({
+    color,
+    width,
+    stabiliser,
+    dashed: dotted ? false : dashed,
+    nibAngle,
+    ...(filled ? { filled: true as const } : {}),
+    ...(dotted ? { dotted: true as const } : {}),
+  });
   // endregion C6
 }
 
@@ -276,6 +289,8 @@ export function parseToolsState(raw: unknown): ToolsState {
       ? raw.shapeAngleLock
       : DEFAULT_TOOLS_STATE.shapeAngleLock;
   // region C6
+  const shapeAutoFill =
+    typeof raw.shapeAutoFill === 'boolean' ? raw.shapeAutoFill : DEFAULT_TOOLS_STATE.shapeAutoFill;
   // endregion C6
 
   return Object.freeze({
@@ -287,6 +302,7 @@ export function parseToolsState(raw: unknown): ToolsState {
     highlighterStraight,
     shapeAngleLock,
     // region C6
+    shapeAutoFill,
     // endregion C6
     toolLocks,
   });

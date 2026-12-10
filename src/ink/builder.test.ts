@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Rect } from '@/lib/pure/geometry';
 import { createOutlineBuilder, type OutlineBuilderOptions } from './builder';
 import { decodeStroke, encodeStroke } from './codec';
+import { styledOutline } from './dash';
 import { coreAdd, coreRender, createCore } from './core';
 import { coreConfigFor, outlineStroke, toOutline, traceOutline } from './outline';
 import { createSamplePool, type PointerReading, type PointerType } from './sample';
@@ -248,7 +249,7 @@ function drive(g: Gesture): { stroke: StrokeData; outline: Float64Array; problem
 }
 
 describe('createOutlineBuilder', () => {
-  it('[E1] streaming equals batch, and finish() equals outlineStroke(decode(encode(stroke))) bit for bit', () => {
+  it('[E1] streaming equals batch, and finish() equals styledOutline(decode(encode(stroke))) bit for bit', () => {
     fc.assert(
       fc.property(gestureArb, (g) => {
         const live = drive(g);
@@ -263,8 +264,8 @@ describe('createOutlineBuilder', () => {
         const back = decodeStroke(bytes);
         expect(back.ok).toBe(true);
         if (!back.ok) return;
-        expect(bitDiff(outlineStroke(back.stroke).points, live.outline)).toBeNull();
-        expect(bitDiff(outlineStroke(live.stroke).points, live.outline)).toBeNull();
+        expect(bitDiff(styledOutline(back.stroke).points, live.outline)).toBeNull();
+        expect(bitDiff(styledOutline(live.stroke).points, live.outline)).toBeNull();
         // The stored samples are already on the codec grid.
         expect(encodeStroke(back.stroke)).toEqual(bytes);
         expect(live.stroke.samples.x).toEqual(back.stroke.samples.x);

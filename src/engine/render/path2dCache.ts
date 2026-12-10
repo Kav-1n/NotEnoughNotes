@@ -20,6 +20,7 @@ import {
 import type { Rect } from '@/lib/pure/geometry';
 import type { Ctx2D } from '../types';
 // region C6
+import { fillPolygon, lineStyleOf, styledOutline } from '@/ink';
 // endregion C6
 
 /** Creates an empty path (`new Path2D()` in browsers; a recording sink in tests). */
@@ -32,6 +33,8 @@ export interface CachedPath {
   readonly bbox: Rect;
   readonly createdAt: HlcStamp;
   // region C6
+  /** The closed shape's fill (`fillPolygon`), present only when the stroke draws one (C6 item 3). */
+  readonly fill?: PathSink;
   // endregion C6
 }
 
@@ -121,8 +124,24 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
       if (o === null) return null;
       const path = makePath();
       // region C6
-      traceOutline(o, path);
-      const entry: CachedPath = Object.freeze({ path, bbox, createdAt: data.createdAt });
+      // A dashed or dotted stroke draws its dash outline; `outline` (solid) stays the caller's hit-test outline.
+      traceOutline(lineStyleOf(data) === 'solid' ? o : styledOutline(data), path);
+      const polygon = fillPolygon(data);
+      let fill: PathSink | null = null;
+      if (polygon !== null) {
+        const sink = makePath();
+        polygon.forEach((pt, i) => {
+          if (i === 0) sink.moveTo(pt.x, pt.y);
+          else sink.lineTo(pt.x, pt.y);
+        });
+        sink.closePath();
+        fill = sink;
+      }
+      const entry: CachedPath = Object.freeze(
+        fill === null
+          ? { path, bbox, createdAt: data.createdAt }
+          : { path, bbox, createdAt: data.createdAt, fill },
+      );
       // endregion C6
       if (page === undefined) {
         page = new Map();

@@ -264,4 +264,22 @@ export * from './scribble';
 // endregion C3
 
 // region C6
+export {
+  SHAPE_FILL_ALPHA,
+  canFill,
+  fillComposite,
+  fillPolygon,
+  isFilled,
+  withFill,
+} from './fill';
+export {
+  DASH_CONFIG,
+  dashOutline,
+  isDashable,
+  lineStyleOf,
+  styledOutline,
+  withLineStyle,
+  type DashOptions,
+  type LineStyle,
+} from './dash';
 // endregion C6

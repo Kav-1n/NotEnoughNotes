@@ -32,6 +32,7 @@ import { decodePageStrokes, highlighterBlend, highlighterGroupContent, writePens
 import { writeTemplate } from './template';
 import { writeTextItem, type TextContext } from './text';
 // region C6
+import { writeFills } from './strokes';
 // endregion C6
 
 /** Creator and Producer of every export. */
@@ -235,6 +236,7 @@ async function writePage(
 
   const { strokes, skipped } = decodePageStrokes(page);
   // region C6
+  writeFills(w, strokes, page, style, res);
   // endregion C6
   const highlighters = highlighterGroupContent(strokes, page, style);
   if (highlighters !== null) {

@@ -16,6 +16,7 @@ import {
 } from '@/ink';
 import type { Point, Rect } from '@/lib/pure/geometry';
 // region C6
+import { isFilled } from '@/ink';
 // endregion C6
 
 /**
@@ -32,6 +33,8 @@ export interface IndexedStroke extends BBox {
   readonly bounds: Rect;
   readonly highlighter: boolean;
   // region C6
+  /** The stroke draws a shape fill (`isFilled`): the base layer paints it, under the highlighter (C6 item 3). */
+  readonly filled: boolean;
   // endregion C6
 }
 
@@ -112,6 +115,7 @@ export function createStrokeIndex(): StrokeIndex {
       bounds,
       highlighter: data.tool === TOOL.highlighter,
       // region C6
+      filled: isFilled(data),
       // endregion C6
     });
     tree.insert(entry);

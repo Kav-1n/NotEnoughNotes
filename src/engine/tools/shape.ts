@@ -123,7 +123,25 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
     }
     const fitted = fit !== null ? shapeSamples(fit, raw) : null;
     // region C6
-    const toStore = fitted ?? raw;
+    // Auto-fill (C6 item 4): a closed fit drawn with a fillable pen is stored filled. This is `canFill` inlined
+    // (shape.ts imports nothing new); `src/engine/tools/fillDash.test.ts` pins the two together.
+    const kind = fitted?.shape?.kind ?? 0;
+    const tool = fitted?.tool;
+    const autoFill =
+      fitted !== null &&
+      (ctx.settings.snapshot().shapeAutoFill ?? false) &&
+      kind >= SHAPE_KIND.triangle &&
+      kind <= SHAPE_KIND.polygon &&
+      (tool === TOOL.ballpoint ||
+        tool === TOOL.fountain ||
+        tool === TOOL.fineliner ||
+        tool === TOOL.pencil);
+    const toStore =
+      fitted === null
+        ? raw
+        : autoFill
+          ? { ...fitted, style: { ...fitted.style, filled: true as const } }
+          : fitted;
     // endregion C6
     const pieces = splitForStorage(toStore);
     const bytes = pieces.map((piece) => encodeStroke(piece));

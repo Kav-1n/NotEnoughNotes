@@ -722,7 +722,31 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                 role: 'pen' | 'highlighter',
               ): void => {
                 // region C6
-                const outline = inkMod.outlineStroke(decoded.stroke);
+                // C6 item 8: a filled shape paints its wash just under its own outline (a thumbnail keeps stroke
+                // order rather than a separate fill layer), and a dashed or dotted stroke draws its dash outline.
+                const fillPoly = role === 'pen' ? inkMod.fillPolygon(decoded.stroke) : null;
+                if (fillPoly !== null) {
+                  const fillColor = inkMod.resolveInkColor(
+                    decoded.stroke.style.color,
+                    mode,
+                    role,
+                    darkPaperHex,
+                  );
+                  const spec = inkMod.fillComposite(mode, fillColor);
+                  targetCtx.save();
+                  targetCtx.globalCompositeOperation = spec.blend;
+                  targetCtx.globalAlpha = spec.alpha;
+                  targetCtx.beginPath();
+                  fillPoly.forEach((pt, i) => {
+                    if (i === 0) targetCtx.moveTo(pt.x, pt.y);
+                    else targetCtx.lineTo(pt.x, pt.y);
+                  });
+                  targetCtx.closePath();
+                  targetCtx.fillStyle = inkMod.splitInkHex(fillColor).rgb;
+                  targetCtx.fill(inkMod.OUTLINE_FILL_RULE);
+                  targetCtx.restore();
+                }
+                const outline = inkMod.styledOutline(decoded.stroke);
                 // endregion C6
                 targetCtx.beginPath();
                 inkMod.traceOutline(outline, {
