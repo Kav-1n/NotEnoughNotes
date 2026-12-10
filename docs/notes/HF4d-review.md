@@ -200,3 +200,104 @@ Every Playwright run used one spec and one project, `E2E_PORT=5955`, `--workers=
 - `git merge-tree --write-tree` of `31088df` with `Kav-1n/release-hf4` (`061e84c`), `Kav-1n/ipad-hotfix-4a`
   (`92dca9b`) and train-12 (`8d02531`): clean, no conflicts.
 - Event time: the pen window, the latch and both rollback ages read event time (`e.t`, `lastPenT`, `c.since`).
+
+## Phase 2: `ecd5e99` (release-2 content)
+
+**VERDICT: PASS. 0 blockers, 0 majors, 5 minors, 9 nits.**
+
+`ecd5e99` is `31088df` plus one test commit, so the phase 1 code review, mutants and E2E results carry over, and
+findings 2–11 still apply unchanged. Finding 1, the only major, is fixed. Phase 2 adds one minor (14) and three nits
+(12, 13, 15), and none of them stops release 2. Findings 13 and 14 are in `31088df` too; I found them while checking
+the Test Pad fix. Release 2 (`4323cc33`) holds exactly this HF4d content: the 17 files HF4d changes are
+byte-identical in `4323cc33` and `ecd5e99`, and `b72bfd0` and `9236e97` are not in it. Phase 2 written 2026-12-10
+00:21 UTC.
+
+### Findings
+
+**1. FIXED in `ecd5e99`: both Test Pad tests check the new policy and keep their intent.**
+- What: `ecd5e99` (parent `31088df`) changes only `src/app/keyboard/testPad.test.ts`, +10/−6. Its patch-id
+  (`f90fd2ec`) equals that of `ed63a432`, the fix the builder made on the HF4c merge.
+- Test 1 ("lights chips from real touch input…", `:256`): a new 100 pt one-finger drag at 3 500 ms (`:277-279`) must
+  light Scroll (`scroll1` 1 → 2) and not Palm. The size palm grows from 100 to 115 pt (`:281-289`), with the same
+  asserts as before: Palm count 1 and `detail.reason` `'size'`.
+- Test 2 ("names each contact's claim…", `:423`): contact 54 grows from 100 to 115 pt (`:494-499`), and the wait for
+  claim `'palm'` is unchanged.
+- Neither test puts the pen down before these contacts (test 2's pen comes at `:514`), so all three are outside the
+  pen window in Scroll mode. There, only contacts over the 112 pt relaxed cap are still size palms, and 115 pt is one.
+  Every old assert is kept, and the old 100 pt case is now asserted to scroll, the opposite outcome, so test 1 checks
+  both sides of the cap. Neither test was weakened.
+- Mutants (the 20 phase 1 mutants against `ecd5e99`'s test file): M2 (`canRelax` always false: the strict limit
+  everywhere, as if the pen window never closed) fails test 1 at `:278` ("expected 1 to be 2"). M4 (relaxed cap
+  `Infinity`) fails test 1 at `:285` and test 2 at `:497`. All other mutants pass both, including M1, W1, W2, H and
+  L, which break the window the other way (finding 12).
+- The file passes at `ecd5e99` (11 of 11), and so do the HF4d unit and E2E gates (commands below).
+
+**12. NIT: the Test Pad tests do not pin the pen window itself.**
+- Where: `src/app/keyboard/testPad.test.ts:276-289` and `:494-499`.
+- Evidence: no pen comes before the large contacts, so mutants that ignore or shorten the window (M1, W1, W2, H, L)
+  pass both tests. The old tests had no pen either, so `ecd5e99` loses nothing. The window stays pinned by 22 unit
+  tests under M1 and by `e2e/hf4d-pen-window.spec.ts:234` (case 5).
+- Fix (optional, unverified): in test 1, add a pen tap, then a 100 pt contact 500 ms later that must light Palm.
+
+**13. NIT: since HF4d, the Test Pad's live contact-size check passes without the setting change.**
+- Where: `src/app/keyboard/testPad.test.ts:369-374`, in "applies gesture prefs and device settings changed while it
+  is mounted" (`:357`; not in `ecd5e99`'s diff).
+- Evidence: the test sets `palm.contactSizePt` to 112, then expects a 100 pt contact to light no Palm. Outside the
+  pen window in Scroll mode, HF4d accepts 100 pt at the default 88 too. Probe in a `/tmp` copy with the `device.set`
+  line removed: the test still passes. Under M2 (the strict limit everywhere, as before HF4d) it fails ("expected 1
+  to be +0"). `src/engine/gestures/index.test.ts:809-820` still pins live palm settings at engine level (in Draw
+  mode), so only the Test Pad's own wiring lost its check.
+- Fix: move the block after the Draw-mode drag (`:376-380`), where the limit stays strict. Probe with the block moved
+  as it is: the test passes, and with the `device.set` line removed it fails ("expected 1 to be +0").
+
+**14. MINOR: HF4b's keep-a-finger tests now run in the relaxed regime and no longer catch their mutants.**
+- Where: `src/engine/palm/shield.test.ts:268`, `:310` and `:365`; `src/engine/palm/shieldEngine.test.ts:553`
+  ("…catches mutants a and b") and `:613` ("…catches mutant c1"). `8da733b` opened the pen window in HF4b's reject
+  tests, but not in these five.
+- Evidence: with no pen, HF4d's relaxed caps (112, 124 and 133 pt) apply, so a 93.8 or 104.2 pt finger passes
+  whatever HF4b's caps are. Margin mutants in `shield.ts` `touchMove`: B1 (late margin 21 → 12 pt, so the late cap is
+  100 pt, not 109) and B2 (no growth margins). Runs of `src/engine` plus `testPad.test.ts`, and of the two shield
+  files with the fix below (line numbers as at `ecd5e99`):
+
+| Mutant | `eee8c87` (908 tests) | `ecd5e99` (927 tests) | `ecd5e99` + fix (shield files, 123 tests) |
+|---|---|---|---|
+| none | 0 failed | 0 failed | 0 failed |
+| B1 | 4 failed: `:310`, `:365`, c1 `:613`, probe a1 | 1 failed: probe a1 (`shield.test.ts:356`) | 4 failed |
+| B2 | 8 failed: the five tests above, and 3 more | 3 failed: the 3 more | 8 failed |
+
+- Fix: start the three shield tests with `openPenWindow(r)` and the two engine tests with `r.pen('down', -410);`
+  and `r.pen('up', -400);`, as the reject tests do. The table's last column is that fix in a `/tmp` copy: no test
+  breaks, and B1 and B2 are caught as at `eee8c87`. HF4d's own tests (`shield.test.ts:1113` and `:1122`,
+  `shieldEngine.test.ts:653`) keep covering the relaxed side.
+- Why minor: each margin mutant is still caught by at least one test and the shipped behaviour is right, but HF4b's
+  109 pt late cap now rests on one unit test. E2E was not run for B1 and B2.
+- Commit: `8da733b` (or a follow-up test commit).
+
+**15. NIT: `src/app/keyboard/testPad.test.ts:494` is 129 characters** (a comment, so Prettier leaves it). Wrap it.
+
+### Commands and results (`ecd5e99`)
+
+Runs used `/tmp/hf4d-rev-solo`, a copy of `ecd5e99`. Every Playwright run used one spec and one project,
+`E2E_PORT=5955`, `--workers=2`, `nice -n 10`, after one `npm run build:e2e` (PASS). Full suites were not run: the
+RC CI on `4323cc33` runs through the queue.
+
+| Run | chromium-landscape | webkit-landscape | webkit-portrait |
+|---|---|---|---|
+| `e2e/hf4d-pen-window.spec.ts` | 2 passed (1.6 m) | 2 passed (1.2 m) | 2 passed (1.2 m) |
+| `e2e/gestures-touch.spec.ts` | 19 passed, 1 skipped (1.5 m) | 18 passed, 2 skipped (1.1 m) | 1 passed, 19 skipped |
+| `e2e/b13/settings.spec.ts` | 9 passed (30 s) | not run | not run |
+| `e2e/harness.spec.ts` | 2 passed (3.1 s) | not run | not run |
+| `e2e/b3x-ink-extras.spec.ts` | 5 passed (33 s) | not run | not run |
+
+- Totals match `31088df` (phase 1). The build differs from `31088df` only in a test file, so these runs show that
+  the release-2 content builds and passes; they test no new product code.
+- `npx vitest run src/app/keyboard/testPad.test.ts --maxWorkers=2`: 11 passed.
+- `npx vitest run src/engine src/app/services/device --maxWorkers=2` (the note's gate): 48 files, 923 passed.
+- The 27 other non-engine test files that mention palms, contact size or large contacts: 525 passed.
+- `npx prettier --check` and `npx eslint` on `testPad.test.ts`: pass.
+- `git show <sha> | git patch-id --stable`: `f90fd2ec3efc…` for both `ecd5e99` and `ed63a432`.
+  `git diff --stat 31088df ecd5e99`: 1 file, +10/−6.
+- `git merge-base --is-ancestor <sha> 4323cc33`: true for `ecd5e99`, `31088df`, `92dca9b`, `1a8ee0e` and `061e84c`;
+  false for `b72bfd0` and `9236e97`. `git diff ecd5e99 4323cc33` on the 17 HF4d files: empty.
+- Test Pad mutants (finding 1): the 20 phase 1 mutants, with `ecd5e99`'s `testPad.test.ts` in the mutant copy.
+- Margin mutants and the fix check (finding 14): `/tmp` copies of `eee8c87` and `ecd5e99` with run-time switches.
