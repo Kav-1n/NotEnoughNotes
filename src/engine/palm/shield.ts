@@ -18,7 +18,8 @@
  *    a group left empty stops its timer (B12-fix ruling 1).
  * 4. **Pen arrival** — a pen-down or hover makes every touch still down a palm; camera pan/zoom of a claim whose
  *    touches started less than `penArrivalMs` ago is rolled back (eased over `penArrivalRollbackEaseMs` after a hover,
- *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion).
+ *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion). A held
+ *    touch that already lifted loses its buffered tap and is reported, but is no palm on the glass (T14g).
  * 5–6. **`pointercancel`** (`cancelShortMs`, `cornerPt`) — the router's `endByCancel` applies them to every tool
  *    contact, 1-finger draw strokes included (`E2`). A touch cancelled while still held never reaches a tool, an
  *    interceptor or the recogniser: it leaves its group and is dropped at once (`PalmHooks.discard`), with no `palm`
@@ -368,7 +369,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (claim.ids.size === 0) claim = null;
   }
 
-  /** The pen touched down or hovers (rule 4): every touch still down becomes a palm. */
+  /**
+   * The pen touched down or hovers (rule 4): every touch still down becomes a palm. A held touch that already lifted
+   * is rejected too (its buffered tap is dropped and reported), but it is not a palm on the glass, so it never feeds
+   * the trailing rule or outlives its up in `palms` (T14g, as HF4e item 17 did for the chord cancel).
+   */
   function arrive(t: number, eased: boolean): void {
     if (touches.size === 0) return;
     const cfg = deps.config();
@@ -377,7 +382,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     const made: number[] = [];
     for (const k of [...touches.values()]) {
       touches.delete(k.id);
-      palms.add(k.id);
+      if (!k.ended) palms.add(k.id);
       made.push(k.id);
       if (k.state === 'held') {
         dropFromGroup(k.id);
