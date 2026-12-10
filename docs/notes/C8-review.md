@@ -11,7 +11,8 @@
 > (`92754630`) was re-checked the same day: see "Re-check 2 (4e53a5f2..92754630)". Fix round 3 (`d1a9ec66`) was
 > re-checked the same day too: see "Re-check 3 (db9faddc..d1a9ec66)". Fix round 4 (`2b3a344a`) was re-checked the
 > same day as well: see "Re-check 4 (e46b8b72..2b3a344a)". Fix round 5 (`64c68829`) was re-checked the same day: see
-> "Re-check 5 (eb188bc7..64c68829)" at the very end. The verdict below is the original review of `9a5f022` and is
+> "Re-check 5 (eb188bc7..64c68829)". Fix round 6 (`ec20ddf0`) was re-checked the same day too: see
+> "Re-check 6 (9b75cb79..ec20ddf0)" at the very end. The verdict below is the original review of `9a5f022` and is
 > left unchanged.
 
 ## Verdict
@@ -1759,3 +1760,287 @@ The queued loop, the bundle measurement and `check-changed.sh` ran in the worktr
 | WebKit trace of the failed repeat9 run, read with Python `zipfile` | timings and snapshot as in R20 |
 
 Cleanup: I removed my /tmp copies and logs (`/tmp/c8r6-*`) and deleted nothing else.
+
+## Re-check 6 (9b75cb79..ec20ddf0)
+
+| | |
+|---|---|
+| Reviewer | Opus, Orca worker (task `task_b1f8990ea429`, dispatch `ctx_d41b081acd47`). Review only: no code changed. |
+| Date | 2026-12-10 (UTC) |
+| Range | `Kav-1n/c8-tool-lock`, `9b75cb79..ec20ddf0` (one commit, "fix(text): C8 fix round 6 (R18-R23, deterministic R11 E2E 20/20)", 4 files, +474/−27: `src/features/text/controller.ts` (+10/−3), `src/features/text/integration.test.ts` (+370), `e2e/c8-tool-lock.spec.ts` (+42/−23), `docs/notes/C8.md` (+52/−1)) |
+| Judged against | Re-check 5 findings R18-R23, amended ruling 10 and the owner decisions in the dispatch, the fix round 6 rows in `docs/notes/C8.md`, `AGENTS.md`. The dispatch makes this the final round: a PASS may carry minors and nits that can follow up. |
+
+**What the dispatch asks**
+
+1. R18: a finger held after the blur, then a mouse edit and a Pencil edit (in the same box and in a new box), then the
+   finger lifts: the later edit stays, the tool stays Text and nothing is drawn. Also a held finger with the app hidden
+   and shown, then an edit, and a held finger with a mode switch. No path may leave a pending return that fires later.
+2. R19: the slow-frame and one-task probes from re-check 5 (second finger before, at and after the blur, inside and
+   across the blur frame): a pinch or pan keeps Text, and a single finger still ends the edit and returns.
+3. R20 and R21: the R11 test still proves R11 (it fails with the R11 guard removed, in a `build:e2e` of a /tmp copy),
+   the re-entry clicks hit DrawTap and no new box appears. One queued repeat loop; all 20 runs must pass.
+4. R22: MR14b, MR14e, MH1 and MRM each fail a new unit test for the right reason, and at least one mutant of my own on
+   the R18 or R19 code is killed.
+5. R23 and the note: the line numbers and owner steps in `docs/notes/C8.md` are true at `ec20ddf0`.
+6. Bundle: confirm +2,411 B with the `scripts/check-bundle.ts` method, and that `npm run check:bundle` passes.
+7. Direct runs under `nice -n 10`, one spec file per run, 2 workers: `c8-tool-lock.spec.ts` on chromium-landscape,
+   webkit-landscape and webkit-portrait, `b5-text.spec.ts` on webkit-landscape, Vitest on `src/features/text src/ui`,
+   and `check-changed.sh -b 9b75cb79`.
+8. Merge: `git merge-tree --write-tree 8d79b73b <review head>` is clean.
+
+How I read check 3: as in re-check 5, R14 has no E2E test of its own. Its steps are inside the R11 test
+(`e2e/c8-tool-lock.spec.ts:370`, R14 steps at `:424-451`), so the queued loop ran that one test with
+`--repeat-each=20`, which is the same 20 runs.
+
+### Re-check 6 verdict
+
+**PASS: 0 blocker, 0 major, 0 minor, 4 nit (R24, R25, R26, R27).** All four can follow up after the merge, and none of
+them loses data.
+
+What works:
+
+- **R18 is fixed on both engines.** With a finger held after the blur, a mouse edit or a Pencil edit, in the same box
+  or in a new box, stays live when the finger lifts. Text stays and nothing is drawn. The same holds after the app is
+  hidden and shown, and after a switch to Scroll mode. A fresh finger tap afterwards returns to Ballpoint, so nothing
+  is left behind. Picking another tool while the finger is held cancels the return too.
+- **R19 is fixed.** With every frame held back by 200 or 600 ms, a pinch, a two-finger pan, two overlapping fingers,
+  three fingers, a pinch with both fingers cancelled, and a second finger before, at or after the blur all keep Text.
+  That includes the two re-check 5 cases that returned (the pan with the second finger 50 ms late, and the overlapping
+  fingers). A single-finger tap, hold or cancel still ends the edit and returns, and a locked tap keeps Text. Whole
+  gestures sent in one task behave as in re-check 5.
+- **R20 and R21 are fixed.** The queued loop (ticket 217) gave 20 of 20 on webkit-landscape. Every re-entry now
+  asserts `toHaveText('DrawTap')`. My instrumented copy shows each re-entry on DrawTap, 1 box throughout and every
+  empty-paper point on the page. With the R11 guard removed, the test fails at `:385` on both engines.
+- **R22 is fixed.** MR14b, MR14e, MH1 and MRM each fail only their own step of the new unit test, with the expected
+  message. My own mutants MR18c, MR19a and MR19b are killed, and the `9b75cb79` controller fails both new tests.
+- **R23 is fixed**, and every other line number and owner step I checked is true, apart from the drift in R27.
+- **The bundle is as stated:** the editor chunk is +2,411 B, 189 B under the +2,600 B limit, and the library entry is
+  +96 B. `npm run check:bundle` passes.
+- Every direct run passes (8, 8, 7 + 1 skipped and 12 E2E tests; Vitest 202 tests; `check-changed.sh` 718 tests), and
+  the delta merges cleanly into train 13.
+
+What is left (all four can follow up):
+
+- **R24 (nit):** R18's two guards are not each pinned by a unit test. MR18a and MR18b survive; my browser probe kills
+  MR18a.
+- **R25 (nit, arguable):** a mouse click on the toolbar does not cancel a held finger's pending return.
+- **R26 (nit):** two synthetic slow-frame edges still return: a mode switch, or a hide, between the blur and its frame.
+- **R27 (nit):** some line numbers and one bundle figure in `docs/notes/C8.md` have drifted.
+
+Outside C8, for the coordinator: in Draw mode, two fingers held still for 600 ms or more trigger the two-finger hold
+undo (HIST-1) after the first finger has already ended the edit, so a slow start to a pinch can undo the last typing.
+Redo brings it back. Details at the end of "Re-check 6 probes".
+
+### Re-check 6 probes
+
+The probes ran in a /tmp copy of `ec20ddf0` against `npm run build:e2e` output (`vite preview`, port 5934), on
+chromium-landscape and webkit-landscape, the same way as in re-check 5: synthetic touch PointerEvents on the viewport,
+with real time between the events unless a table says otherwise. Each case set Draw mode, placed a box with the mouse
+at (180, 220) and typed "Probe". The follow-up re-entered the box with the mouse where needed and tapped once with a
+fresh finger: Ballpoint after it means nothing was left behind. "Text" means Text stayed active; "Ballpoint" means the
+tool returned. Every case kept 0 strokes, and 1 box unless a cell says otherwise. Both engines gave the same results
+unless stated. While a box is in edit, the probe's `textContent` read gives its text twice ("XProbeXProbe"); the tables
+give it once.
+
+R18, one finger held 400 ms (so the blur's frame has run), then:
+
+| Case | After the finger lifts | Follow-up |
+|---|---|---|
+| Mouse re-enters the box and types "X" | Text, editing, "XProbe" | Ballpoint |
+| Mouse places a new box at (640, 260) and types "X" | Text, editing, 2 boxes | Ballpoint |
+| Pencil tap re-enters the box and types "Y" | Text, editing, "YProbe" | Ballpoint |
+| Pencil tap places a new box and types "Y" | Text, editing, 2 boxes | Ballpoint |
+| App hidden and shown, then mouse re-entry and "X" | Text, editing | Ballpoint |
+| Mode switched to Scroll, then mouse re-entry and "X" | Text, editing | Ballpoint |
+| Mode switched to Scroll, then a Pencil new box and "Y" | Text, editing, 2 boxes | Ballpoint |
+| Mouse re-entry and "X", then the edit ended with the Text box button | Text (before the lift: Text, not editing, "XProbe") | — |
+| Control: no other input | Ballpoint | Ballpoint |
+| Control: mode switched to Scroll | Ballpoint (the touch began in Draw mode) | Ballpoint |
+| Eraser picked in the toolbar | Eraser before and after the lift | — |
+| Text box button clicked, no edit live | **Ballpoint** (R25) | — |
+
+Slow frames (every `requestAnimationFrame` callback held back by 200 ms, or 600 ms where stated):
+
+| Case | Result / follow-up | Wanted |
+|---|---|---|
+| Control: one-finger tap | Ballpoint / Ballpoint | Ballpoint ✓ |
+| Control: one finger held across the frame | Ballpoint / Ballpoint | Ballpoint ✓ |
+| Control, 600 ms: one-finger tap, up before the frame | Ballpoint / Ballpoint (but see below) | Ballpoint ✓ |
+| Control, 600 ms: single finger cancelled before the frame | Ballpoint / Ballpoint | Ballpoint ✓ |
+| Pinch, second finger at once | Text / Ballpoint | Text ✓ |
+| Two-finger pan, second finger +50 ms (re-check 5: Ballpoint) | Text / Ballpoint | Text ✓ |
+| Two fingers overlapping, first up first (re-check 5: Ballpoint) | Text / Ballpoint | Text ✓ |
+| 600 ms: second finger after the blur, both up before the frame (the R19 case) | Text / Ballpoint | Text ✓ |
+| 600 ms: second finger after the blur, held across the frame (the MR14b case) | Text / Ballpoint | Text ✓ |
+| Second finger after the frame | Text / Ballpoint | Text ✓ |
+| 600 ms: pinch, both fingers cancelled before the frame | Text / Ballpoint | Text ✓ |
+| Three fingers, staggered | Text / Ballpoint | Text ✓ |
+| 600 ms: second finger before the frame, both fingers held 600 ms | Text, but the typing is undone (the two-finger hold, below) | Text ✓ |
+| 600 ms: two fingers down, mode switched to Scroll, ups before the frame | **Ballpoint** / Ballpoint (R26) | either |
+| 600 ms: two fingers held, app hidden and shown before the frame, no ups | **Ballpoint** / Ballpoint (R26) | either |
+| 600 ms, locked: one-finger tap | Text / Text | Text ✓ |
+
+In one WebKit run of the 600 ms tap control, the follow-up tap left the re-entered box in edit. Three more runs on each
+engine were clean, and the load average was about 35 at the time, so I put it down to load **(unverified)**.
+
+Whole gestures sent in one task (no frame between the events): a pinch and a two-finger pan keep Text, a two-finger tap
+keeps Text and undoes the box (the undo gesture: 0 boxes), and a one-finger tap returns to Ballpoint, all as in re-check
+5. On WebKit the pan moves the page, so I read its result before the follow-up.
+
+The two-finger hold (outside C8). `touch.hold2` is bound to `history.undo` (`src/model/prefs.ts:65`), with
+`hold.delayMs` 600 (`prefs.ts:69`), and the recognizer arms it when two fingers stay down without moving
+(`src/engine/gestures/recognizer.ts:382-441`, armed at `:598-600`). In Draw mode the first finger ends the edit, so
+two fingers held still for 600 ms undo the typing, and a 900 ms hold undoes the box as well. Redo brings both back,
+one step at a time (redo 1 the empty box, redo 2 "Probe"), on both engines. After a 600 ms hold, one redo restored
+"Probe" in all 12 runs of probe 4 (both engines, normal and 600 ms frames, 3 runs each). In one earlier WebKit run
+with 600 ms frames (probe 2), the hold removed the box too, and the single redo that probe ran brought nothing back.
+Three WebKit reruns with 600 ms frames did not repeat it, and I could not tell whether more redos would have restored
+it **(unverified)**. In Scroll mode the same touches keep the edit and undo nothing. This is designed recognizer
+behaviour, not C8 code, and the edit already ended on a Draw-mode finger before C8; but in Draw mode a slow start to a
+pinch can undo the last typing. The coordinator may want to weigh it with the later recognizer task in amended ruling
+10.
+
+### R24 (nit, can follow up): R18's two guards are not pinned one at a time
+
+**What happens.** Removing only the new `pendingDrawReturn = false` in `startEditing` (MR18a, `controller.ts:256`), or
+only the new `if (session) return;` in `returnIfUnlocked` (MR18b, `:176`), leaves every unit test green. Only removing
+both (MR18c) fails the R18 test, at `integration.test.ts:1969`.
+
+**Why.** The R18 test lifts the finger while the later edit is still live, so either guard alone is enough. MR18a
+shows only when the later edit starts and then ends, keeping Text, before the lift. My probe did that (a mouse
+re-entry, then the Text box button), and in the MR18a build the lift returned to Ballpoint on both engines (head:
+Text). MR18b shows only if `returnIfUnlocked` runs while an edit is live. The blur frame calls it right after
+`stopEditing`, and the finger-lift return (`:505-506`) runs in a microtask of the same pointer event, before anything
+else can start an edit. The one way I see is the F1 return (`:515-517`, `:533-535`): a second input starts a new edit
+while the pointer that ended the old one is still down, for example a finger tap in Scroll mode while a mouse button or
+the Pencil is held on the paper. I did not probe it, and the palm shield's pen lockout probably blocks the Pencil
+variant **(unverified)**. So the guard is defence in depth for a rare case.
+
+**Why it matters.** A later change could drop either guard without a failing test. The code is right today.
+
+**Fix.** Add a unit step: touch down, blur, frame, a mouse `startEditing`, a chrome `stopEditing` that keeps Text, then
+touch up and expect Text. That kills MR18a. For MR18b: a mouse down on the paper while editing, a second
+`startEditing` from another pointer, then the mouse up, and expect Text and a live edit.
+
+### R25 (nit, can follow up, arguable): a toolbar click does not cancel a held finger's pending return
+
+**What happens.** Draw mode, Text unlocked, typing. Hold one finger on the paper (the edit ends and the return waits for
+the lift), click the Text box button with the mouse, then lift the finger: the tool returns to Ballpoint.
+
+**Why.** With no edit live, the non-touch path of `onPointerDown` returns at `if (!session) return;` (`:468`), before
+the chrome branch, so nothing clears `pendingDrawReturn`. Picking another tool does clear it (the tool subscription,
+`:555-561`).
+
+**Why it matters.** Little. The finger alone returns the tool when it lifts, and no edit is cut off, which was the
+point of R18. A user who clicks Text while a finger rests on the paper may still expect Text to stay. I did not check
+what the click opened.
+
+**Fix (if wanted).** Clear `pendingDrawReturn` on any non-touch pointerdown, before the `!session` return.
+
+### R26 (nit, can follow up or accept): two slow-frame edges still return
+
+**What happens.** With 600 ms frames, two cases return to Ballpoint where a pinch otherwise keeps Text: (a) two fingers
+down, the mode switched to Scroll, both up before the blur's frame; (b) two fingers held, the app hidden and shown
+before the frame, with no ups.
+
+**Why.** (a) The new late check (`controller.ts:404`) reads the live mode, which is Scroll by the time the frame runs.
+MR19c, the late check without the mode test, survives every test and would keep Text here. (b) `clearTouches`
+(`:539-544`) resets `drawMultiTouch` without stamping `lastDrawMultiTouchUpMs`, so the frame sees no multi-touch.
+
+**Why it matters.** Hardly at all. Both cases need a frame hundreds of ms late. A mode switch needs Settings, which does
+not fit between a blur and its frame with two fingers on the paper. When the app goes to the background, iPadOS is
+expected to cancel the touches, which takes the cancel path that keeps Text **(unverified)**. Both results are
+defensible.
+
+**Fix (optional).** For (a), drop the mode test from the late check, or capture the mode at the blur. For (b), stamp
+`lastDrawMultiTouchUpMs` in `clearTouches` when `drawMultiTouch` is set. Accepting both as they are is also fine.
+
+### R27 (nit, can follow up): drift in `docs/notes/C8.md`
+
+- The round 6 mutant table gives MR14e at `controller.ts:524` and MH1 at `:534`. Those are `9b75cb79` lines; at
+  `ec20ddf0` they are `:531` and `:541`. MR14b (`:402`) and MRM (`:386`) are right.
+- The R19 row gives `integration.test.ts:2016-2110` and the R22 row `:2112-2255`. Both are one `it` (`:2016-2258`):
+  the R19 step runs to `:2106`, and the R22 steps are `:2108-2253`.
+- "Open issues" item 1 (`C8.md:156`) still gives round 1's editor delta (+1.7 KB gz, 21.8 KB under the cap). The
+  round 6 bundle section gives +2,411 B and 21.1 KB.
+
+### Re-check 6 mutants
+
+Each unit mutant ran `src/features/text/integration.test.ts` (47 tests) in a /tmp copy. The script restored the file
+after each run and compared it with the head copy (all restored). Each killed mutant failed one test and passed 46;
+the old controller failed two.
+
+| Mutant | Change | Unit tests | Browser |
+|---|---|---|---|
+| MR14b | the frame ignores the live `drawMultiTouch` (`controller.ts:402`) | killed at `integration.test.ts:2154` (R19 & R22 `it`, step 2: expected text, got ballpoint) | — |
+| MR14e | a pointercancel does not finish the draw touch (`:531`) | killed at `:2182` (step 3: expected ballpoint, got text) | — |
+| MH1 | the hidden clear keeps the draw pointers (`:541`) | killed at `:2205` (step 4: expected ballpoint, got text) | — |
+| MRM | the recent multi-touch window turned off (`:384-386`) | killed at `:2253` (step 5: expected text, got ballpoint) | — |
+| MR18a | no `pendingDrawReturn = false` in `startEditing` (`:256`) | survived (R24) | E2E build: my probe kills it. An edit ended with the Text box button before the lift gives Ballpoint on both engines (head: Text) |
+| MR18b | no `if (session) return;` in `returnIfUnlocked` (`:176`) | survived (R24) | — |
+| MR18c | both R18 guards removed | killed at `:1969` (R18 `it`) | — |
+| MR19a | no late multi-touch check in the frame (`:404`) | killed at `:2106` (R19 & R22 `it`, step 1) | — |
+| MR19b | the late check compares with the frame time instead of `blurAt` | killed at `:2106` | — |
+| MR19c | the late check without the mode test | survived (R26) | — |
+| MH2 | the hidden clear keeps the pending return | survived; equivalent, because a new finger down or `startEditing` clears it before any lift can use it | — |
+| OLD | the `9b75cb79` controller (fail-first) | the R18 `it` fails at `:1969` and the R19 & R22 `it` at `:2106`; 45 passed | — |
+| MR11 | touches never tracked as draw touches (`onPointerDown`'s `=== 'draw'` test made `=== 'never'`) | not run this round | E2E build: the R11 test fails at `e2e/c8-tool-lock.spec.ts:385` ("Expected: ballpoint, Received: text") on chromium-landscape and webkit-landscape |
+
+### Re-check 6 status of R18-R23
+
+| Item | Status |
+|---|---|
+| R18 (minor) | Fixed on both engines. Left: R24 (the guards are not pinned one at a time) and R25 (a toolbar click) |
+| R19 (minor) | Fixed for every ordering in check 2. Left: two synthetic edges (R26) |
+| R20 (minor) | Fixed: ticket 217 gave 20 of 20 on webkit-landscape, and the builder's ticket 215 log also says 20 passed |
+| R21 (minor) | Fixed: each re-entry runs `view.zoomFit`, clicks DrawTap's centre and asserts `toBeVisible`, `toBeFocused` and `toHaveText('DrawTap')`. My instrumented copy (three projects) shows DrawTap at x = 180 at each of the 5 re-entries, 1 box throughout, and every empty-paper point at (420, 420) on `div.page-ink`, inside the page. The test checks the box's vertical position only and does not assert the points itself, but the 1-box, 0-stroke and edit-ended checks after each step would most likely show a miss |
+| R22 (nit) | Fixed: MR14b, MR14e, MH1 and MRM each fail their own step with the stated message |
+| R23 (nit) | Fixed: the R15 row (`C8.md:414`) cites `:362-371`, the Nothing heading through its last row. Also true: the R18 row (`controller.ts:176,256`, unit test `:1890-2014`), the R19 row (`:381-410`), the R20 + R21 row (`e2e/c8-tool-lock.spec.ts:393-470`; the helper is `:393-409`, and the test ends at `:473`), the kill lines `:2154`, `:2182`, `:2205` and `:2253`, the fail-first lines `:1969` and `:2106`, the builder's run list, and owner steps 1-5 (`C8.md:148-152`, unchanged this round; step 4, a Draw-mode pinch keeps Text, matches the R11 test and my probes). Drift: R27 |
+
+### Re-check 6 bundle
+
+| Build | Editor chunk, gzip (B) | Library, gzip (B) |
+|---|---|---|
+| Base before C8 (`d57f646`) | 231,963 | 198,904 |
+| **`ec20ddf0`, built in the worktree** | **234,374 (+2,411)** | **199,000 (+96)** |
+
+- Method: `checkBundleBudgets` from `scripts/check-bundle.ts` on the `vite build` output in the worktree, as in
+  re-check 5. Both figures match the builder's exactly.
+- The limit is +2,600 B, so 189 B are left.
+- `npm run check:bundle` passes: editor 228.9 KB of 250 KB, library 194.3 KB of 200 KB, precache 9.98 MB of 12 MB (389
+  files).
+
+### Re-check 6 merge
+
+- `git merge-tree --write-tree 8d79b73b ec20ddf0`: clean (tree `61f2c463b397013f85096818051e747532f3eac0`, exit 0).
+- Train 13 has moved on since the dispatch (`5a437d7c` at 04:34 UTC) and already contains `ec20ddf0` (merge
+  `05be929d`). `docs/notes/C8-review.md` is the same there as at `ec20ddf0`, so this note adds on top without a
+  conflict. The `git merge-tree` results for the review commit are in my worker_done report.
+
+### Re-check 6 commands and results
+
+The queued loop, the bundle measurement and `check-changed.sh` ran in the worktree. Every other run used a /tmp copy
+(`git archive` plus `cp -al node_modules`) of `ec20ddf0` or of a mutant. The direct runs used `nice -n 10`,
+`E2E_PORT=5934` and at most 2 workers, one spec file per run; the queue adds `nice` itself.
+
+| Run | Result |
+|---|---|
+| `npm run build:e2e` in the worktree, then the queued loop, ticket 217, 04:09:33-04:10:41: `ci-slot.sh -p 5934 -r <worktree> -c 'timeout 1800 dbus-run-session -- npx playwright test e2e/c8-tool-lock.spec.ts --project=webkit-landscape --workers=2 --repeat-each=20 -g "R11: Draw with finger on"'` | **20 passed** (1.1 min, 5.1-6.9 s each); queue exit 0. Log: `~/.local/state/NotEnoughNotes/ci-logs/c8-tool-lock-20261210-040933.log` |
+| `e2e/c8-tool-lock.spec.ts`, chromium-landscape | 8 passed (22.2 s) |
+| `e2e/c8-tool-lock.spec.ts`, webkit-landscape | 8 passed (30.6 s) |
+| `e2e/c8-tool-lock.spec.ts`, webkit-portrait | 7 passed, 1 skipped (31.0 s) |
+| `e2e/b5-text.spec.ts`, webkit-landscape | 12 passed (36.8 s) |
+| `npx vitest run src/features/text src/ui --maxWorkers=2` | 24 files, 202 tests passed (28.4 s) |
+| `scripts/check-changed.sh -b 9b75cb79` (4 changed files, 3 of them code) | PASS: Prettier and ESLint clean, `tsc` on 4 projects, `vitest related` 65 files and 718 tests passed |
+| `check-bundle.ts` measurement and `npm run check:bundle` | see "Re-check 6 bundle" |
+| Probe `c8r7-probe.spec.ts` (30 cases on each engine) | 57 passed, 3 failed, all probe faults: the Text box button locator matched 4 buttons (2 runs; rerun with `exact: true` in probe 2), and on WebKit the one-task pan moved the page, so the follow-up click found no box (rerun in probe 2, read before any follow-up) |
+| Probe `c8r7-probe2.spec.ts` (10 cases on each engine: three R18 toolbar cases, the one-task pan, three two-finger holds with a redo, the 600 ms tap control three times) | 20 passed |
+| Probe `c8r7-probe3.spec.ts` (a 900 ms two-finger hold, then 3 redos, in Draw and Scroll mode) | 4 passed |
+| Probe `c8r7-probe4.spec.ts` (a 600 ms two-finger hold, then 3 redos, normal and 600 ms frames, `--repeat-each=3`) | 12 passed; one redo restored "Probe" in every run |
+| Instrumented copy of the R11 test (box, point and hit target at each re-entry), chromium-landscape, webkit-landscape and webkit-portrait | 3 passed; results in "Re-check 6 status of R18-R23" |
+| Vitest mutants (11, plus the old controller) | see "Re-check 6 mutants" |
+| MR11 E2E build: the R11 test, chromium-landscape and webkit-landscape | fails at `:385` on both |
+| MR18a E2E build: probe 2's three R18 toolbar cases, both engines | 6 passed; the edit ended with the Text box button gives Ballpoint (head: Text) |
+| `git merge-tree` | see "Re-check 6 merge" |
+
+Cleanup: I removed my /tmp copies and logs (`/tmp/c8r7-*`) and deleted nothing else.
