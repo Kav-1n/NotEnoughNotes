@@ -69,7 +69,8 @@ export interface BoxHandles {
   disarm(): boolean;
   /**
    * The up-event of a tap outside the handles while one is armed places the box (WCAG 2.5.2: placement completes on
-   * the up-event; the controller decides whether the gesture was a clean primary tap). `false` when nothing was placed.
+   * the up-event; the controller decides whether the gesture was a clean primary tap, and never passes a touch the
+   * palm shield judged a palm or relaxed, T14h). `false` when nothing was placed.
    */
   consumeTap(e: PointerEvent): boolean;
   destroy(): void;
