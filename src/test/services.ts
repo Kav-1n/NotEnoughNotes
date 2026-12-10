@@ -259,6 +259,8 @@ export interface TestServices {
   // region B14
   idle: TestIdleGate;
   // endregion B14
+  // region B7
+  // endregion B7
   // region B10
   search?: SearchClient;
   recognition?: RecognitionClient;

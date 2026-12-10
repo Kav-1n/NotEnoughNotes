@@ -594,6 +594,10 @@ export const en = {
   // src: docs/design/ia.md §8
   'selection.vertexPrompt': 'Tap where the point should go',
   // endregion B3s
+  // region B3x
+  // endregion B3x
+  // region B3e
+  // endregion B3e
   // region B4
   // Library-side B4 keys only; editor-only B4 keys live in src/ui/strings/editor.ts (Ruling 2).
   // src: docs/design/ia.md §8
@@ -682,6 +686,12 @@ export const en = {
   // src: docs/design/ia.md §8
   'toolOptions.textFixedWidth': 'Fixed-width',
   // endregion B5
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
   // region B9
   // src: docs/design/ia.md §8
   'library.quickNoteTitle': 'Quick note – {date}',
@@ -927,6 +937,8 @@ export const en = {
   // src: docs/design/ia.md §8
   'recognition.removeFailed': 'The handwriting model could not be fully removed. Try again.',
   // endregion B10
+  // region B11
+  // endregion B11
   // region B11w
   // The sync strings only lazy chunks render are in src/app/sync/strings.ts, registered with registerStrings()
   // (B11w-fix ruling 1). This one stays because U1's showToast takes a typed StringKey.
@@ -1078,6 +1090,8 @@ export const en = {
   // src: docs/design/ia.md §8
   'shortcuts.actionSidebar': 'Show or hide sidebar',
   // endregion B12
+  // region B13
+  // endregion B13
   // region B14
   // src: docs/design/ia.md §8
   'onboarding.installBenefitStorageBody':

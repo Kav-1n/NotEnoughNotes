@@ -60,6 +60,8 @@ import { ARROWS_EXTENSION_ID, createArrowsExtension } from './selection/arrows';
 
 function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
+  // region B1b
+  // endregion B1b
   // region B3
   cleanups.push(services.tools.register(BALLPOINT_ID, createBallpoint));
   cleanups.push(services.tools.register(FOUNTAIN_ID, createFountain));

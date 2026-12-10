@@ -75,6 +75,8 @@ export function engineStrings(translate: typeof t): EngineStrings {
       vertexPrompt: translate('selection.vertexPrompt'),
     },
     // endregion B3s
+    // region B5
+    // endregion B5
     // region B12
     undoRepeatHud: (count) => translate('editor.undoRepeatHud', { count }),
     redoRepeatHud: (count) => translate('editor.redoRepeatHud', { count }),
@@ -94,5 +96,9 @@ export function engineStrings(translate: typeof t): EngineStrings {
     zoomBoxBack: translate('editor.zoomBoxBack'),
     zoomBoxAdvance: translate('editor.zoomBoxAdvance'),
     // endregion B3x
+    // region B7
+    // endregion B7
+    // region B10
+    // endregion B10
   };
 }

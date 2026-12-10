@@ -89,6 +89,8 @@ export interface AppServices {
   // region B14
   readonly idle: IdleGate; // the app's one shared idle gate
   // endregion B14
+  // region B7
+  // endregion B7
   // region B10
   search?: SearchClient; // set by B10's search wire, booted in compose region B10 (B11w `canCollect?` precedent)
   recognition?: RecognitionClient; // set by B10's recognition wire, booted in compose region B10

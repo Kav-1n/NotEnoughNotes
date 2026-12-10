@@ -39,6 +39,16 @@ const SLOTS: Partial<Record<ToolbarSlotId, string>> = {
   pageNavigator: 'page.navigatorToggle',
   share: 'notebook.share',
   focus: 'view.focusToggle',
+  // region B3x
+  // endregion B3x
+  // region B6
+  // endregion B6
+  // region B7
+  // endregion B7
+  // region B8
+  // endregion B8
+  // region B10
+  // endregion B10
 };
 
 const EXTRA_MORE = [
@@ -60,6 +70,8 @@ const EXTRA_MORE = [
   // region B3e
   ['elements.open', 'tools', 'sticker'],
   // endregion B3e
+  // region B6
+  // endregion B6
   // region B7
   ['pdf.insertPages', 'page', 'file-text'],
   // endregion B7
