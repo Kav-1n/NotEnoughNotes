@@ -69,17 +69,20 @@ export function FillDashRows({ actions, snap }: FillDashRowsProps): JSX.Element 
     <div className={styles.steppers} data-testid="nen-fill-dash-rows">
       {fill !== null && showsFill(actions, snap) && (
         <div className={styles.stepRow}>
-          <span className={styles.stepLabel} aria-hidden="true">
-            {t('selection.fill')}
-          </span>
-          <Switch
-            checked={fill === 'all'}
-            label={t('selection.fill')}
-            disabled={!fillEnabled}
-            onChange={(on) => {
-              void actions.invoke(FILL_ACTION_ID, MENU, { on });
-            }}
-          />
+          {/* The label and its switch share one 44 pt row (C6 review minor 4). */}
+          <div className={styles.pageRow}>
+            <span className={styles.stepLabel} aria-hidden="true">
+              {t('selection.fill')}
+            </span>
+            <Switch
+              checked={fill === 'all'}
+              label={t('selection.fill')}
+              disabled={!fillEnabled}
+              onChange={(on) => {
+                void actions.invoke(FILL_ACTION_ID, MENU, { on });
+              }}
+            />
+          </div>
         </div>
       )}
       {lineStyle !== null && showsLineStyle(actions, snap) && (

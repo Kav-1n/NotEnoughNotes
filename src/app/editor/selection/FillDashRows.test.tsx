@@ -60,6 +60,21 @@ describe('FillDashRows', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
+  it('puts the Fill label and its switch in one row container (C6 review minor 4)', () => {
+    const { actions } = fakeActions();
+    render(<FillDashRows actions={actions} snap={{ fill: 'none', lineStyle: null }} />);
+    const fill = screen.getByRole('switch', { name: 'Fill shape' });
+    const row = fill.parentElement;
+    expect(row?.children).toHaveLength(2);
+    const label = row?.firstElementChild;
+    expect(label?.textContent).toBe('Fill shape');
+    expect(label?.getAttribute('aria-hidden')).toBe('true');
+    // The row sits inside the padded menu row, like the Line style row.
+    expect(row?.parentElement?.parentElement?.getAttribute('data-testid')).toBe(
+      'nen-fill-dash-rows',
+    );
+  });
+
   it('turns Fill on unless every shape is filled, and applies the chosen line style', () => {
     const { actions, invoke } = fakeActions();
     const { rerender } = render(
