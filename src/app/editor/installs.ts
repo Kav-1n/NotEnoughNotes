@@ -61,6 +61,7 @@ import { createFillDashExtension, FILL_DASH_EXTENSION_ID } from './selection/fil
 // endregion C6
 // region T14l
 import { scheduleIdleWarm } from './lazyWarm';
+import { warmColorPicker } from './tools';
 // endregion T14l
 
 function installEditorFeatures(services: AppServices): () => void {
@@ -295,7 +296,7 @@ function installEditorFeatures(services: AppServices): () => void {
   // endregion C6
   // region T14l
   cleanups.push(
-    scheduleIdleWarm(() => Promise.all([ensureThumbnailService()]), {
+    scheduleIdleWarm(() => Promise.all([ensureThumbnailService(), warmColorPicker()]), {
       idle: services.idle,
       scheduler: services.scheduler,
     }),

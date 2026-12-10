@@ -30,8 +30,8 @@ import { createTestServices } from '@/test/services';
 import { OverlayHost } from '@/ui/overlays';
 import { Icon } from '@/ui/icons';
 import type { ToolbarItem } from '@/ui/toolbar';
+import { ColorPicker } from './ui/ColorPicker';
 import {
-  ColorPicker,
   DockPopover,
   HoverPreviewRows,
   RADIAL_DIAMETER_PT,
@@ -274,7 +274,7 @@ describe('B3 Settings exports (ToolbarPresetsSection, HoverPreviewRows, WritingH
 });
 
 describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
-  it('Pen popover renders Color-blind safe without Okabe-Ito text, USB-C caption, and Fountain nib angle', () => {
+  it('Pen popover renders Color-blind safe without Okabe-Ito text, USB-C caption, and Fountain nib angle', async () => {
     const snap: ToolSettingsSnapshot = {
       ...DEFAULT_TOOLS_STATE,
       penType: 'fountain',
@@ -318,7 +318,7 @@ describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
 
     expect(screen.getByText('Velocity width active for USB-C Pencil')).toBeTruthy();
     expect(screen.getByLabelText('Nib angle')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Color-blind safe' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Color-blind safe' }));
     expect(document.body.textContent).not.toContain('Okabe-Ito');
   });
 
