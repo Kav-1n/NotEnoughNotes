@@ -84,3 +84,53 @@ Three major gaps need fixing before merge (missing unit tests for B4/B7/C2/B8 fe
 | `E2E_PORT=5934 nice -n 10 npx playwright test e2e/c8-tool-lock.spec.ts --project=chromium-landscape --project=webkit-landscape --workers=2` | PASS — 16 passed |
 | Mutation checks in `/tmp/c6-mutants` (deleted after run) | 4/4 killed: (1) `SHAPE_FILL_ALPHA = 0.25` killed by `fill.test.ts:129`; (2) `path2dCache` always tracing solid `o` killed by `src/engine/render/fillDash.test.ts`; (3) `parseStrokeStyle` not clearing `dashed` when `dotted` killed by `src/engine/tools/fillDash.test.ts:615`; (4) `hitAt` skipping `pointInPolygon` killed by `src/engine/selection/fillDash.test.ts:339,360` |
 | `node $M/make_sheet.mjs .../c6-fill-dash/.shots/C6/sheet/sheet.json /tmp/C6-sheet.jpg` | PASS — exit 0 (720 KB, 3 pairs, inspected and deleted `/tmp/C6-sheet.jpg`) |
+
+## Fix round 1 re-check (`57bff8df..c79a557f`)
+
+- **Reviewed range:** `57bff8df..c79a557f` (branch `Kav-1n/c6-fill-dash`, worktree `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/c6-fill-dash`)
+- **Reviewer:** Neon
+- **Date:** 2026-12-10
+- **Verdict:** **PASS** (`0 blocker, 0 major, 0 minor, 0 nit` new findings; all 5 prior findings resolved)
+- **Merge-tree check (`git merge-tree --write-tree 0ab1b1665d247a5785b22c5c1b3daf86fd950cfc c79a557f`):** tree id `311b1c4916935d1bbd93c223670d3e08212cceba`; only the two expected coordinator-resolved conflicts (`docs/KNOWN_ISSUES.md` and `e2e/v1-visual-baselines.spec.ts-snapshots/onboarding-welcome-light-webkit-landscape.png`), zero other conflicts.
+
+### Status of prior findings (1–5)
+
+| # | Prior finding | Status | Verification |
+| --- | --- | --- | --- |
+| 1 | [major] Missing unit tests (7 groups) | **FIXED** | All 7 groups added (`src/features/templates/thumbnails.test.ts`, `src/features/export/pdf/build.test.ts`, `src/features/export/svg/build.test.ts`, `src/features/audio/replay.test.ts`, `src/app/editor/selection/fillDash.test.ts`, `src/app/editor/tools/presets.test.tsx`, `src/app/editor/tools/ui/LineStyleRow.test.tsx`, `src/engine/tools/fillDash.test.ts`, `src/engine/selection/fillDash.test.ts`, `src/engine/render/fillDash.test.ts`, `src/features/recognition/fillDash.test.ts`), and every `dashKit()` call site is tested both before and after the kit loads. |
+| 2 | [major] Streaming `peek(predicted)` never asserted | **FIXED** | `src/ink/dash.test.ts` (`predicted frames (peek)`) directly asserts `peek(predicted)` for tools 1 and 3, dashed and dotted, including the `allInk` transition, uncorrupted subsequent `current()`, and `dirtyBounds()`. Verified by Mutant A (6 failures). |
+| 3 | [major] `dotted` P-MOVE p95 `1.397×` (> `1.25×` cap) | **FIXED** | Persistent arena in `src/ink/dash.ts:631-819` eliminates per-move settled-contour copies. Independent bench run: `dashed` p50 `0.859×` / p95 `0.869×`, `dotted` p50 `0.729×` / p95 `0.741×` (cap `<= 1.25×`, load `10.35/16`), in line with `C6.md` §7.6 medians (`0.942×` / `1.045×` dashed, `0.908×` / `0.903×` dotted). |
+| 4 | [minor] More menu height (`after-03.png`) | **FIXED** | `src/app/editor/selection/FillDashRows.tsx:41-53` places the Fill shape label and `Switch` on one 44 pt `.pageRow`; `Overlays.module.css` untouched as ruled; `.shots/C6/sheet/after-03.png` re-taken and visually verified. |
+| 5 | [minor] `docs/notes/C6.md` missing | **FIXED** | `docs/notes/C6.md` is complete and accurate across all sections, name map, rulings, bench ×3, bundle deltas, shots, H1 rows, and owner retest steps. |
+
+### New findings
+
+None (`0 blocker, 0 major, 0 minor, 0 nit`).
+
+### Dash kit split, data safety, scope & shots verification
+
+- **Bundle deltas (`node scripts/bundle-report.ts --base d75cc221`):**
+  - Initial JS (library entry, gzip): `200,237 B -> 200,235 B` (**`-2 B`**, `195.5 KB -> 195.5 KB`, `+0.00 KB real`; cap `<= +1.0 KB` **PASS**).
+  - Editor chunk JS (gzip): `244,479 B -> 248,590 B` (**`+4,111 B`**, `238.7 KB -> 242.8 KB`, `+4.01 KB`; within the coordinator's accepted `+4,160 B` ceiling **PASS**).
+  - `npm run check:bundle`: initial `195.5 <= 200.0 KB`, editor `242.8 <= 250.0 KB`, precache `10.07 <= 12.00 MB` (392 files) **PASS**.
+  - Precache (`dist/sw.js`): both dash chunks (`assets/dash-BVTbbPwQ.js`, `assets/dash-C3FZzvbo.js`) are precached.
+- **Static isolation (`git grep`):** Zero editor modules import `src/ink/dash` statically (only `src/ink/dashKit.ts` dynamic import, `src/features/export/pdf/strokes.ts` for the export worker, and tests). Nothing outside `src/ink/dash.ts` (and `LineStyleRow.test.tsx`) imports `DASH_CONFIG`. Light helpers in `src/ink/lineStyle.ts` are strictly `LineStyle`, `isDashable`, `lineStyleOf`, and `withLineStyle`.
+- **Late-load & failure:** Before the kit loads, dashed/dotted strokes draw solid; once `loadDashKit()` resolves, `path2dCache.ts:103-112` evicts `solidFallbacks` and `tiles.ts:157-170` redraws affected tiles once (`dashLate.test.ts`, verified by Mutant C). Failed imports resolve `null` with no crash or user-visible error and clear `pending` so the next editor open retries (`dashKit.test.ts`, `dashLate.test.ts`).
+- **Data safety:** Drawing, whole/pixel erasing, moving, recolouring, undo/redo, and saving before the kit loads operate on `StrokeData`/codec bits without calling `dashKit()`, preserving `dashed`/`dotted` bits in stored bytes. PDF and SVG export import `@/ink/dash` statically; thumbnails (`thumbnails.ts:545`, `worker.ts:255`) await `loadDashKit()` and never cache a solid cover if unavailable; audio replay (`replay.ts:359-369`) rebuilds solid fallbacks once the kit lands.
+- **Scope:** C3 and C4 region blocks remain untouched; all shared-file edits stay inside `// region C6` blocks or ruled test exceptions.
+
+### Commands run and results (re-check at `c79a557f`)
+
+| Command | Result |
+| --- | --- |
+| `git merge-tree --write-tree 0ab1b1665d247a5785b22c5c1b3daf86fd950cfc c79a557f` | Tree `311b1c4916935d1bbd93c223670d3e08212cceba`; only expected conflicts in `docs/KNOWN_ISSUES.md` and `onboarding-welcome-light-webkit-landscape.png` |
+| `nice -n 10 npm run build && npm run check:bundle && node scripts/bundle-report.ts --base d75cc221` | PASS — initial `195.5 KB` (`-2 B`), editor `242.8 KB` (`+4,111 B`), precache `10.07 MB`; both `assets/dash-*.js` chunks in `dist/sw.js` |
+| `nice -n 10 npx vitest run src/ui/strings/noLiterals.test.ts src/design scripts/tokens.test.ts --maxWorkers=2` | 3/4 files passed (18/19 tests); only failure is known `noLiterals.test.ts` on `installHint.module.css:42` |
+| `nice -n 10 npm run tokens:check && npm run typecheck && npm run lint` | PASS — 320/320 token checks, 4 TS projects clean, ESLint 0 warnings |
+| `nice -n 10 /home/kav1nraavii/orca/projects/NotEnoughNotes/scripts/check-changed.sh -b d75cc221` | Prettier PASS, ESLint PASS, 4× `tsc` PASS; `vitest related` 423/425 files passed (5,581 passed, 2 expected fail, 3 skipped; only failure is known `noLiterals.test.ts` on `installHint.module.css:42`) |
+| `nice -n 10 npx vitest bench --run src/test/ink/ink.bench.ts --project "node*"` | PASS (11/11) — `dashed` p50 `0.859×` / p95 `0.869×` (`0.0290 / 0.0334 ms`), `dotted` p50 `0.729×` / p95 `0.741×` (`0.0247 / 0.0334 ms`), both `<= 1.25×` (load `10.35/16`) |
+| `nice -n 10 npm run build:e2e` | PASS (3.02s) |
+| `E2E_PORT=5934 nice -n 10 npx playwright test e2e/c6-fill-dash.spec.ts --project=chromium-landscape --project=webkit-landscape --project=webkit-portrait --workers=2` | PASS — 7 passed, 8 skipped (expected `onlyOn` guards) |
+| `E2E_PORT=5934 nice -n 10 npx playwright test e2e/{b3-tools,b3-shapes,u2-presets,b3s-anatomy,b7-pdf,q2-a11y-audit,c8-tool-lock}.spec.ts` (one spec per run, `chromium-landscape` + `webkit-landscape`, `--workers=2`) | PASS — `b3-tools` 10/10, `b3-shapes` 4/4, `u2-presets` 8/8, `b3s-anatomy` 6/6, `b7-pdf` 28 passed / 14 skipped, `q2-a11y-audit` 14/14, `c8-tool-lock` 16/16 |
+| `E2E_PORT=5934 nice -n 10 npx playwright test e2e/v1-visual-baselines.spec.ts --project=webkit-landscape --workers=2` | 6 passed (`onboarding-welcome-light-webkit-landscape` PASS), 2 skipped, 7 failed — opened all 7 diff PNGs: every red pixel is solely C8's Shapes lock pin or HF4a's wavy-ink edges (zero C6 diffs) |
+| Mutation checks in `/tmp/c6-recheck-mutants` (deleted after run) | 3/3 killed: (A) `builder.ts` `dashFrame` ignoring `predicted` killed by 6 tests in `src/ink/dash.test.ts`; (B) `dash.ts` arena tail write offset `hi - 2` killed by 5 tests in `src/ink/dash.test.ts`; (C) `tiles.ts` late-load repaint skipped killed by `src/engine/render/dashLate.test.ts:299` |
