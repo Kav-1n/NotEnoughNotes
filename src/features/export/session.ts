@@ -188,9 +188,13 @@ async function selectionPng(
   const box = page.crop ?? { x: 0, y: 0, w: page.width, h: page.height };
   const scale = Math.max(page.width, page.height) * 2 > MAX_CANVAS_SIDE_PX ? 1 : 2;
   const { selection } = request;
-  const art = await createImageBitmap(
-    await request.renderSelection([...selection.strokeIds, ...selection.itemIds], scale),
+  const rendered = await request.renderSelection(
+    [...selection.strokeIds, ...selection.itemIds],
+    scale,
   );
+  // C2 review minor 2: a cancel during the engine's render stops here, before any decode or encode.
+  throwIfAborted(signal);
+  const art = await createImageBitmap(rendered);
   const canvas = document.createElement('canvas');
   try {
     canvas.width = Math.max(1, Math.round(box.w * scale));
@@ -241,6 +245,7 @@ async function selectionPng(
       canvas.width,
       canvas.height,
     );
+    throwIfAborted(signal);
     return await canvasBlob(canvas);
   } finally {
     art.close();
