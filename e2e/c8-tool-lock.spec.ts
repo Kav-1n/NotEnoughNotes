@@ -305,6 +305,39 @@ test('[TXT-1] F1: unlocked Text tap outside makes 0 strokes, next tap places imm
   await page.keyboard.press('Escape');
 });
 
+test('[TXT-1] Ruling 10: finger tap on empty paper while editing unlocked Text returns to previous pen with 1 box', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await selectTextTool(page);
+  await insertBoxAt(page, 180, 220);
+  await page.keyboard.type('FingerAlpha');
+  const vp = await page.locator('.viewport').boundingBox();
+  expect(vp).not.toBeNull();
+  if (!vp) return;
+  await page.touchscreen.tap(vp.x + 420, vp.y + 420);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+});
+
+test('[TXT-1] R2: finger tap on active Text button while editing opens Tool options and keeps Text', async ({
+  page,
+}) => {
+  const vp = page.viewportSize();
+  test.skip((vp?.width ?? 0) < 1000, 'Text button overflows into More below landscape width');
+  await openEditor(page);
+  const textBtn = page.locator('[data-nen-toolbar="writing"] [data-item-id="text"]');
+  await expect(textBtn).toBeVisible();
+  await selectTextTool(page);
+  await insertBoxAt(page, 180, 240);
+  await page.keyboard.type('TouchChrome');
+  await textBtn.tap();
+  await expect(page.getByRole('dialog', { name: 'Tool options' })).toBeVisible();
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await page.keyboard.press('Escape');
+});
+
 test('[INK-5] @layout toolbar lock badge and Keep tool selected menu fit inside viewport (including right dock)', async ({
   page,
 }) => {

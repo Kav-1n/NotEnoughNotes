@@ -289,9 +289,11 @@ describe('[SEL-2] C8 Option-drag duplicate', () => {
       deleteItem: (id: string) => void deleted.add(id),
       isDeleted: (id: string) => deleted.has(id),
     } as unknown as PageAccessor;
+    let currentPage = 'p';
     const env = {
       actions: { changed: vi.fn() },
       pages: {
+        currentId: () => currentPage,
         page: () => page,
         record: () => ({ id: 'p', size: { w: 612, h: 792 } }),
         notebook: () => ({ registerAsset: vi.fn() }),
@@ -336,7 +338,17 @@ describe('[SEL-2] C8 Option-drag duplicate', () => {
       excludeFromTiles,
       renderSelection: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })),
     } as unknown as SelectionEnv;
-    return { env, strokes, items, runs: () => runs, excludeFromTiles, prepareClone };
+    return {
+      env,
+      strokes,
+      items,
+      runs: () => runs,
+      excludeFromTiles,
+      prepareClone,
+      setCurrentPage: (id: string) => {
+        currentPage = id;
+      },
+    };
   }
 
   for (const pointerType of ['pen', 'touch', 'mouse'] as const) {
@@ -537,5 +549,67 @@ describe('[SEL-2] C8 Option-drag duplicate', () => {
     expect(base2.runs()).toBe(0);
     expect(base2.items.size).toBe(1);
     expect(announced2).toHaveLength(1);
+
+    // 3) R3 / MP: page switches during deferred prepareClone -> aborts and announces
+    let resolveClone3!: (val: { kind: string; frame: ItemRecord['frame']; z: string }) => void;
+    const base3 = makeOptionEnv();
+    base3.prepareClone.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveClone3 = resolve;
+        }),
+    );
+    base3.items.set('orig-i', {
+      id: 'orig-i',
+      kind: 'text',
+      frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel3 = createSelection(base3.env).selection;
+    const ctrl3 = must(controllerFor(sel3));
+    const announced3: string[] = [];
+    ctrl3.setAnnouncer((m) => announced3.push(m));
+    sel3.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['orig-i'] });
+
+    const c3 = startTransformClaim(base3.env, ctrl3, 'move', ptr(50, 50), 'Move');
+    c3.onPointerMove(ptr(110, 90));
+    c3.onPointerUp(ptr(110, 90));
+    base3.setCurrentPage('p2');
+    resolveClone3({ kind: 'text', frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 }, z: 'a0' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(base3.runs()).toBe(0);
+    expect(base3.items.size).toBe(1);
+    expect(announced3).toHaveLength(1);
+
+    // 4) R3 / MS: selection is cleared during deferred prepareClone -> aborts and announces
+    let resolveClone4!: (val: { kind: string; frame: ItemRecord['frame']; z: string }) => void;
+    const base4 = makeOptionEnv();
+    base4.prepareClone.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveClone4 = resolve;
+        }),
+    );
+    base4.items.set('orig-i', {
+      id: 'orig-i',
+      kind: 'text',
+      frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel4 = createSelection(base4.env).selection;
+    const ctrl4 = must(controllerFor(sel4));
+    const announced4: string[] = [];
+    ctrl4.setAnnouncer((m) => announced4.push(m));
+    sel4.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['orig-i'] });
+
+    const c4 = startTransformClaim(base4.env, ctrl4, 'move', ptr(50, 50), 'Move');
+    c4.onPointerMove(ptr(110, 90));
+    c4.onPointerUp(ptr(110, 90));
+    sel4.clear();
+    resolveClone4({ kind: 'text', frame: { x: 20, y: 30, w: 100, h: 40, rot: 0 }, z: 'a0' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(base4.runs()).toBe(0);
+    expect(base4.items.size).toBe(1);
+    expect(announced4).toHaveLength(1);
   });
 });

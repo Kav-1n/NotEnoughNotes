@@ -58,7 +58,7 @@ export function createTextExtension(deps: TextDeps) {
         title: t('text.insertBox'),
         group: 'text',
         enabled: () => !readOnly(),
-        run: (actx) => controller.insertAt(actx.point),
+        run: (actx) => controller.insertAt(actx.point, actx.source),
       },
       {
         id: 'text.stopEditing',

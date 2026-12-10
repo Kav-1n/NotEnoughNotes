@@ -1219,4 +1219,185 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       h.off();
     }
   });
+
+  it('Ruling 10: finger tap (source: gesture) on empty paper while editing unlocked Text returns with 0 new boxes; locked, menu, and existing box still work', async () => {
+    const h = await boot();
+    try {
+      let pageEnv: ItemEnv | null = null;
+      const kind = h.s.deps.items.get('text');
+      if (!kind?.mount) throw new Error('no text kind');
+      const realMount = kind.mount.bind(kind);
+      vi.spyOn(kind, 'mount').mockImplementation((el, item, env) => {
+        pageEnv = env;
+        return realMount(el, item, env);
+      });
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      const countTextItems = (): number => {
+        if (!pageEnv) return 0;
+        const p = pageEnv.page;
+        return p.items().filter((i) => i.kind === 'text' && !p.isDeleted(i.id)).length;
+      };
+      const typeInLive = (text: string): void => {
+        const itemId = h.controller.editing()?.itemId;
+        expect(itemId).toBeTruthy();
+        if (itemId && pageEnv) {
+          const frag = pageEnv.page.textFragment(itemId);
+          if (frag) {
+            const p = new Y.XmlElement('paragraph');
+            p.insert(0, [new Y.XmlText(text)]);
+            frag.insert(0, [p]);
+          }
+        }
+      };
+
+      // 1) Unlocked Text: finger tap (source: 'gesture') on empty paper while editing -> returns to ballpoint, 0 new boxes
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: 120, y: 120 },
+      });
+      expect(h.controller.editing()).not.toBeNull();
+      typeInLive('Box1');
+      expect(countTextItems()).toBe(1);
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: 400, y: 400 },
+      });
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+      expect(countTextItems()).toBe(1);
+
+      // 2) Canvas menu (source: 'menu') while editing -> inserts a new box
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: 120, y: 240 },
+      });
+      const box2Id = h.controller.editing()?.itemId;
+      expect(box2Id).toBeTruthy();
+      typeInLive('Box2');
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'menu',
+        point: { x: 400, y: 460 },
+      });
+      const box3Id = h.controller.editing()?.itemId;
+      expect(box3Id).toBeTruthy();
+      expect(box3Id).not.toBe(box2Id);
+      typeInLive('Box3');
+      expect(countTextItems()).toBe(3);
+
+      // 3) Finger tap on an existing box while editing -> edits that existing box
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: 130, y: 130 },
+      });
+      expect(h.controller.editing()).not.toBeNull();
+      expect(h.controller.editing()?.itemId).not.toBe(box3Id);
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      expect(countTextItems()).toBe(3);
+
+      // 4) Locked Text: finger tap (source: 'gesture') on empty paper while editing -> places new box, Text stays
+      const origSnap = h.engine.getSnapshot.bind(h.engine);
+      vi.spyOn(h.engine, 'getSnapshot').mockImplementation(
+        (topic: Parameters<typeof origSnap>[0]) => {
+          if (topic === 'toolSettings') {
+            return {
+              ...origSnap('toolSettings'),
+              toolLocks: { eraser: false, text: true, shape: true, elements: false },
+            };
+          }
+          return origSnap(topic);
+        },
+      );
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: 400, y: 560 },
+      });
+      expect(h.controller.editing()).not.toBeNull();
+      typeInLive('Box4');
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      expect(countTextItems()).toBe(4);
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
+
+  it('R2: editor blur keeps Text when focus moves to toolbar chrome and returns when focus moves to document.body', async () => {
+    const h = await boot();
+    try {
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const realCreate = liveEditorModule.createLiveEditor;
+      let blurCb: (() => void) | null = null;
+      vi.spyOn(liveEditorModule, 'createLiveEditor').mockImplementation((o) => {
+        blurCb = () => {
+          o.callbacks.blur();
+        };
+        return realCreate(o);
+      });
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+        queueMicrotask(() => {
+          cb(0);
+        });
+        return 1;
+      });
+      const flushRaf = async (): Promise<void> => {
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+
+      // Case 1: blur with focus moving to a toolbar button -> ends edit, keeps Text
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 120, y: 120 });
+      expect(h.controller.editing()).not.toBeNull();
+      const toolbar = document.createElement('div');
+      toolbar.setAttribute('data-nen-toolbar', 'writing');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      toolbar.append(btn);
+      document.body.append(toolbar);
+      btn.focus();
+      expect(document.activeElement).toBe(btn);
+      expect(blurCb).not.toBeNull();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+
+      // Case 2: blur with focus moving to document.body -> ends edit, returns to ballpoint
+      await h.controller.insertAt({ x: 160, y: 160 });
+      expect(h.controller.editing()).not.toBeNull();
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
 });

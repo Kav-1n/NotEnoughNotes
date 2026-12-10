@@ -1,5 +1,6 @@
 /** Editing controller (item 6): one live box at a time, stop triggers, empty-box discard, burst ownership. */
 import type { XmlFragment } from 'yjs';
+import type { ActionContext } from '@/engine/actions/types';
 import type { EngineExtensionContext } from '@/engine/types';
 import type { Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
 import { pageDocId } from '@/model/docId';
@@ -34,7 +35,7 @@ export interface TextController {
   run(command: TextCommand): void;
   /** Runs a registered action as `source: 'toolbar'` (the format bar's route, T14). */
   invoke(id: string, args?: unknown): void;
-  insertAt(point: Point | undefined): Promise<void>;
+  insertAt(point: Point | undefined, source?: ActionContext['source']): Promise<void>;
   /** True once after a pointerdown that ended an edit: the tool then inserts nothing. */
   consumeEndedEdit(): boolean;
   /** Clears any stale ended-edit flag (called on tool deactivate / switch, F1). */
@@ -160,11 +161,13 @@ export function createController(
     );
   };
 
+  const isTextLocked = (): boolean =>
+    ctx.engine.getSnapshot('toolSettings').toolLocks?.text ?? false;
+
   function returnIfUnlocked(): void {
     if (ctx.tools.activeId() !== 'text') return;
+    if (isTextLocked()) return;
     const toolSettings = ctx.engine.getSnapshot('toolSettings');
-    const isTextLocked = toolSettings.toolLocks?.text ?? false;
-    if (isTextLocked) return;
     if (
       toolSettings.previousId != null &&
       ctx.actions.get('tool.previous')?.enabled({ screen: 'editor', source: 'gesture' }) === true
@@ -499,7 +502,10 @@ export function createController(
     return { style: parseTextDefaults(raw), autoWidth };
   }
 
-  async function insertAt(point: Point | undefined): Promise<void> {
+  async function insertAt(
+    point: Point | undefined,
+    source?: ActionContext['source'],
+  ): Promise<void> {
     if (readOnly()) return;
     const client = point ?? centre();
     const hit = ctx.pages.pageAt(client);
@@ -513,6 +519,10 @@ export function createController(
       .find((i) => textHitTest(i, hit.at, PAN_SLOP_PT));
     if (existing) {
       await startEditing(hit.pageId, existing.id, client);
+      return;
+    }
+    if (session && source === 'gesture' && !isTextLocked()) {
+      stopEditing('pointer');
       return;
     }
     stopEditing('page');
