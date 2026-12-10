@@ -3,13 +3,19 @@ import { engineRuntime } from '@/engine/core/engine';
 import { useDeviceSetting } from '../../keyboard/useLiveSettings';
 import { useServices } from '../../services';
 import type { SlotMap } from '../../slots';
-import { DiagnosticsHud } from './DiagnosticsHud';
+import { createLazyComponent } from '../lazyComponent';
+import type { DiagnosticsHudProps } from './DiagnosticsHud';
 import { watchFingerDrawTip } from './fingerDrawTip';
 import { registerHudEngine } from './hudEngine';
 import { isHudForced, subscribeHudForced } from './hudParam';
 import { hudPredictLaunch } from './launchFlag';
 import { openPageDocs } from './limits';
 import { hudPredictionOverride } from './prediction';
+
+const lazyDiagnosticsHud = createLazyComponent<DiagnosticsHudProps>(() =>
+  import('./DiagnosticsHud').then((m) => m.DiagnosticsHud),
+);
+const LazyDiagnosticsHud = lazyDiagnosticsHud.Component;
 
 /**
  * B12's `editor.overlay` fill (B12 items 2 and 8), mounted with every editor engine: it watches the engine for the
@@ -53,5 +59,5 @@ export function HudOverlay({ engine, hand }: SlotMap['editor.overlay']): JSX.Ele
   }, [engine, shown, predictParam, predictionOn]);
 
   if (!shown) return null;
-  return <DiagnosticsHud engine={engine} hand={hand} oneFingerMode={oneFingerMode} />;
+  return <LazyDiagnosticsHud engine={engine} hand={hand} oneFingerMode={oneFingerMode} />;
 }
