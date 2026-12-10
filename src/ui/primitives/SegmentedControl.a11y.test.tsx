@@ -63,13 +63,17 @@ describe('SegmentedControl one-row-or-one-column layout (Q2c R1)', () => {
     expect(clip).not.toBeNull();
     if (!clip) throw new Error('Expected hidden measurement clip wrapper');
     const probe = clip.firstElementChild as HTMLElement | null;
+    const sentinel = probe?.nextElementSibling as HTMLElement | null;
     expect(probe).not.toBeNull();
-    if (!probe) throw new Error('Expected hidden measurement probe');
+    expect(sentinel).not.toBeNull();
+    if (!probe || !sentinel) throw new Error('Expected hidden measurement probe and sentinel');
 
-    // Hidden clip wrapper & probe carry no roles and no focusable elements, and probe is observed (C1 & C5)
+    // Hidden clip wrapper, probe & sentinel carry no roles and no focusable elements;
+    // the unpinned sentinel is observed instead of the probe so remeasure() never mutates an observed target (C1, C5 & D1)
     expect(clip.getAttribute('aria-hidden')).toBe('true');
     expect(clip.querySelectorAll('[role], button, [tabindex]')).toHaveLength(0);
-    expect(observed).toContain(probe);
+    expect(observed).toContain(sentinel);
+    expect(observed).not.toContain(probe);
 
     Object.defineProperty(host, 'clientWidth', {
       configurable: true,
@@ -133,7 +137,7 @@ describe('SegmentedControl one-row-or-one-column layout (Q2c R1)', () => {
     act(() => {
       document.documentElement.style.fontSize = '200%';
     });
-    // MutationObserver fires asynchronously; also verify ResizeObserver path
+    // The sentinel ResizeObserver fires when unpinned root-relative typography resizes
     triggerResize();
     expect(group.getAttribute('data-stacked')).toBe('true');
     expect(container.querySelectorAll('[role="radiogroup"]')).toHaveLength(1);

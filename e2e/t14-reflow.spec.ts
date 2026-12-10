@@ -1,0 +1,426 @@
+import { openNotebook } from './support/editor.ts';
+import { settleTransitions } from './support/media.ts';
+import { expect, test, waitForAppReady, type Page } from './support/test.ts';
+
+async function setTextScale(page: Page, pct: number): Promise<void> {
+  await page.evaluate((p) => {
+    (
+      globalThis as unknown as {
+        document: { documentElement: { style: { fontSize: string } } };
+      }
+    ).document.documentElement.style.fontSize = `${String(p)}%`;
+  }, pct);
+  await settleTransitions(page);
+}
+
+async function resetTextScale(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (
+      globalThis as unknown as {
+        document: { documentElement: { style: { fontSize: string } } };
+      }
+    ).document.documentElement.style.fontSize = '';
+  });
+}
+
+async function measureSheetBody(
+  page: Page,
+  dialog: ReturnType<Page['getByRole']>,
+): Promise<{ overflow: number; scrollLeftAfterPan: number }> {
+  const body = dialog.locator('[class*="sheetBody"]').first();
+  await expect(body).toBeVisible();
+  const box = await body.boundingBox();
+  expect(box).not.toBeNull();
+  const overflow = await body.evaluate((rawEl) => {
+    const el = rawEl as unknown as { scrollWidth: number; clientWidth: number };
+    return el.scrollWidth - el.clientWidth;
+  });
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(80, box.height / 2));
+    await page.mouse.wheel(400, 0);
+    await settleTransitions(page);
+  }
+  const scrollLeftAfterPan = await body.evaluate(
+    (rawEl) => (rawEl as unknown as { scrollLeft: number }).scrollLeft,
+  );
+  return { overflow, scrollLeftAfterPan };
+}
+
+test.describe('T14j reflow at 320 pt and 200 % text & SegmentedControl D1', () => {
+  test('[APP-1][TOOL-1] @layout @slim-only 1a-1d: Paper stepper, Pen swatches & Custom tab, and Export Format reflow cleanly at 320 pt and 200 % text', async ({
+    page,
+  }) => {
+    await openNotebook(page, 2);
+    try {
+      await setTextScale(page, 200);
+
+      // 1a. Paper & template: "Line spacing" stepper fits without sideways scroll and keeps >= 44 pt buttons
+      await page
+        .getByRole('button', { name: /More options/i })
+        .first()
+        .click();
+      await page.getByRole('menuitem', { name: /Paper & template/i }).click();
+      const paperDlg = page.getByRole('dialog', { name: 'Paper & template' });
+      await expect(paperDlg).toBeVisible();
+      const paperRes = await measureSheetBody(page, paperDlg);
+      expect
+        .soft(paperRes.overflow, '1a Paper & template (200%) overflow <= 1 px')
+        .toBeLessThanOrEqual(1);
+      expect
+        .soft(paperRes.scrollLeftAfterPan, '1a Paper & template (200%) scrollLeft stays 0')
+        .toBe(0);
+
+      const stepperBtns = paperDlg.locator('[class*="stepperBtn"]');
+      expect(await stepperBtns.count()).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < (await stepperBtns.count()); i += 1) {
+        const b = await stepperBtns.nth(i).boundingBox();
+        expect(b, `1a stepper button ${String(i)} visible`).not.toBeNull();
+        if (b) {
+          expect(b.width, `1a stepper button ${String(i)} width >= 44`).toBeGreaterThanOrEqual(
+            43.5,
+          );
+          expect(b.height, `1a stepper button ${String(i)} height >= 44`).toBeGreaterThanOrEqual(
+            43.5,
+          );
+        }
+      }
+      await page.keyboard.press('Escape');
+      await expect(paperDlg).toHaveCount(0);
+
+      // 1b & 1c. Pen options: Curated 6x44 swatch grid and Custom color tab both have 0 overflow
+      await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
+      const penDlg = page.getByRole('dialog', { name: /Pen/i });
+      await expect(penDlg).toBeVisible();
+      const penCuratedRes = await measureSheetBody(page, penDlg);
+      expect
+        .soft(penCuratedRes.overflow, '1b Pen curated (200%) overflow <= 1 px')
+        .toBeLessThanOrEqual(1);
+      expect
+        .soft(penCuratedRes.scrollLeftAfterPan, '1b Pen curated (200%) scrollLeft stays 0')
+        .toBe(0);
+
+      const swatches = penDlg.locator('[class*="swatchGrid"] [role="radio"]');
+      const swatchCount = await swatches.count();
+      expect(swatchCount).toBe(12);
+      for (let i = 0; i < swatchCount; i += 1) {
+        const b = await swatches.nth(i).boundingBox();
+        expect(b).not.toBeNull();
+        if (b) {
+          expect(b.width, `1b swatch ${String(i)} width >= 44`).toBeGreaterThanOrEqual(43.5);
+          expect(b.height, `1b swatch ${String(i)} height >= 44`).toBeGreaterThanOrEqual(43.5);
+        }
+      }
+
+      // 1c. Custom color tab at 200%
+      await penDlg.getByRole('tab', { name: /Custom/i }).click();
+      await settleTransitions(page);
+      const penCustomRes = await measureSheetBody(page, penDlg);
+      expect
+        .soft(penCustomRes.overflow, '1c Pen custom (200%) overflow <= 1 px')
+        .toBeLessThanOrEqual(1);
+      expect
+        .soft(penCustomRes.scrollLeftAfterPan, '1c Pen custom (200%) scrollLeft stays 0')
+        .toBe(0);
+      const saveColorBtn = penDlg.getByRole('button', { name: /Save custom color/i });
+      const saveBox = await saveColorBtn.boundingBox();
+      expect(saveBox).not.toBeNull();
+      if (saveBox) {
+        expect(saveBox.height, '1c Save custom color height >= 44').toBeGreaterThanOrEqual(43.5);
+      }
+      await page.keyboard.press('Escape');
+      await expect(penDlg).toHaveCount(0);
+
+      // 1d. Export sheet, Format: "NotEnoughNotes notebook (.nen)" wraps between words, never mid-word
+      await page
+        .getByRole('button', { name: /More options/i })
+        .first()
+        .click();
+      await page.getByRole('menuitem', { name: /Share & export/i }).click();
+      const exportDlg = page.getByRole('dialog', { name: 'Export & share' });
+      await expect(exportDlg).toBeVisible();
+      const exportRes = await measureSheetBody(page, exportDlg);
+      expect(exportRes.overflow, '1d Export (200%) overflow <= 1 px').toBeLessThanOrEqual(1);
+      expect(exportRes.scrollLeftAfterPan, '1d Export (200%) scrollLeft stays 0').toBe(0);
+
+      const nenRadio = exportDlg.getByRole('radio', { name: /NotEnoughNotes notebook/i });
+      await nenRadio.scrollIntoViewIfNeeded();
+      await expect(nenRadio).toBeVisible();
+      const wordLineCounts = await nenRadio.evaluate((rawRadio) => {
+        const doc = (
+          globalThis as unknown as {
+            document: {
+              createTreeWalker(root: unknown, whatToShow: number): { nextNode(): unknown };
+              createRange(): {
+                setStart(node: unknown, offset: number): void;
+                setEnd(node: unknown, offset: number): void;
+                getClientRects(): ArrayLike<{ top: number; height: number }>;
+              };
+            };
+          }
+        ).document;
+        const span = (rawRadio as unknown as { querySelector(s: string): unknown }).querySelector(
+          'span',
+        );
+        if (!span) return null;
+        // Collect all text nodes inside the label span so we can locate each word across <wbr> boundaries.
+        const textNodes: { node: unknown; text: string; start: number }[] = [];
+        const walker = doc.createTreeWalker(span, 4 /* NodeFilter.SHOW_TEXT */);
+        let full = '';
+        let n = walker.nextNode();
+        while (n) {
+          const t = (n as { nodeValue: string | null }).nodeValue ?? '';
+          textNodes.push({ node: n, text: t, start: full.length });
+          full += t;
+          n = walker.nextNode();
+        }
+        const locate = (idx: number, isEnd: boolean): { node: unknown; offset: number } => {
+          for (const entry of textNodes) {
+            const limit = entry.start + entry.text.length;
+            if (isEnd ? idx <= limit : idx < limit) {
+              return { node: entry.node, offset: idx - entry.start };
+            }
+          }
+          const last = textNodes[textNodes.length - 1];
+          return { node: last?.node, offset: last?.text.length ?? 0 };
+        };
+        const words = ['NotEnough', 'Notes', 'notebook', '(.nen)'];
+        const counts: Record<string, number> = {};
+        for (const w of words) {
+          const pos = full.indexOf(w);
+          if (pos < 0) {
+            counts[w] = -1;
+            continue;
+          }
+          const startPos = locate(pos, false);
+          const endPos = locate(pos + w.length, true);
+          const range = doc.createRange();
+          range.setStart(startPos.node, startPos.offset);
+          range.setEnd(endPos.node, endPos.offset);
+          const rects = Array.from(range.getClientRects()).filter((r) => r.height > 0);
+          const distinctLines = new Set(rects.map((r) => Math.round(r.top / 4)));
+          counts[w] = distinctLines.size;
+        }
+        return { full, counts };
+      });
+      expect(wordLineCounts).not.toBeNull();
+      expect(wordLineCounts?.full.trim()).toBe('NotEnoughNotes notebook (.nen)');
+      for (const word of ['NotEnough', 'Notes', 'notebook', '(.nen)']) {
+        expect
+          .soft(
+            wordLineCounts?.counts[word],
+            `1d "${word}" must stay on 1 line (no mid-word break)`,
+          )
+          .toBe(1);
+      }
+      await page.keyboard.press('Escape');
+      await expect(exportDlg).toHaveCount(0);
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+
+  test('[APP-1] @layout @slim-only 1e: Settings compact header shows section titles in full at 320 pt and 200 % text', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/general');
+    await waitForAppReady(page);
+    try {
+      await setTextScale(page, 200);
+
+      for (const section of [
+        { id: 'general', title: 'General & appearance' },
+        { id: 'sync', title: 'Sync & storage' },
+        { id: 'pencil', title: 'Pencil & touch' },
+      ] as const) {
+        const navBtn = page.getByTestId(`settings-nav-${section.id}`);
+        await expect(navBtn).toBeVisible();
+        await navBtn.click();
+        await settleTransitions(page);
+
+        const header = page.locator('[class*="stackHeader"]').first();
+        await expect(header).toBeVisible();
+        const heading = header.locator('h2').first();
+        await expect(heading).toHaveText(section.title);
+
+        const metrics = await header.evaluate((rawHdr) => {
+          interface Rect {
+            left: number;
+            right: number;
+            top: number;
+            bottom: number;
+            width: number;
+            height: number;
+          }
+          interface El {
+            scrollWidth: number;
+            clientWidth: number;
+            getBoundingClientRect(): Rect;
+            querySelector(s: string): El | null;
+          }
+          const hdr = rawHdr as unknown as El;
+          const back = hdr.querySelector('[data-testid="settings-stack-back"]');
+          const h2 = hdr.querySelector('h2');
+          const done = hdr.querySelector('[data-testid="settings-done"]');
+          const hr = hdr.getBoundingClientRect();
+          const br = back?.getBoundingClientRect() ?? null;
+          const tr = h2?.getBoundingClientRect() ?? null;
+          const dr = done?.getBoundingClientRect() ?? null;
+          const overlaps = (a: Rect | null, b: Rect | null): boolean => {
+            if (!a || !b) return false;
+            return (
+              a.left < b.right - 0.5 &&
+              a.right > b.left + 0.5 &&
+              a.top < b.bottom - 0.5 &&
+              a.bottom > b.top + 0.5
+            );
+          };
+          return {
+            titleOverflowX: h2 ? h2.scrollWidth - h2.clientWidth : -1,
+            titleRightOverHeader: tr ? tr.right - hr.right : -1,
+            backOverlapsTitle: overlaps(br, tr),
+            doneOverlapsTitle: overlaps(dr, tr),
+            backSize: br ? { w: br.width, h: br.height } : null,
+            doneSize: dr ? { w: dr.width, h: dr.height } : null,
+          };
+        });
+
+        expect
+          .soft(
+            metrics.titleOverflowX,
+            `1e Settings/${section.title} title must not clip horizontally`,
+          )
+          .toBeLessThanOrEqual(1);
+        expect(
+          metrics.titleRightOverHeader,
+          `1e Settings/${section.title} title stays inside header`,
+        ).toBeLessThanOrEqual(1);
+        expect(metrics.backOverlapsTitle, `1e Settings/${section.title} back != title`).toBe(false);
+        expect(metrics.doneOverlapsTitle, `1e Settings/${section.title} done != title`).toBe(false);
+        expect(metrics.backSize?.w ?? 0).toBeGreaterThanOrEqual(43.5);
+        expect(metrics.backSize?.h ?? 0).toBeGreaterThanOrEqual(43.5);
+        expect(metrics.doneSize?.w ?? 0).toBeGreaterThanOrEqual(43.5);
+        expect(metrics.doneSize?.h ?? 0).toBeGreaterThanOrEqual(43.5);
+
+        // Dismiss the PWA install coach if it appeared on Sync & storage before clicking Back.
+        const coach = page.getByTestId('nen-install-coach');
+        if (await coach.isVisible().catch(() => false)) {
+          await coach
+            .getByRole('button', { name: /Close|Not now/i })
+            .first()
+            .click();
+          await settleTransitions(page);
+        }
+        await page.getByTestId('settings-stack-back').click();
+        await settleTransitions(page);
+      }
+
+      // 1f: Toolbar radial slot button stays inside its pane at 320 pt and 200%
+      const toolbarNav = page.getByTestId('settings-nav-toolbar');
+      await expect(toolbarNav).toBeVisible();
+      await toolbarNav.click();
+      await settleTransitions(page);
+      const toolbarPane = page.getByTestId('settings-pane-toolbar');
+      await expect(toolbarPane).toBeVisible();
+      const slotOverflow = await toolbarPane.evaluate((rawPane) => {
+        const pane = rawPane as unknown as {
+          getBoundingClientRect(): { right: number };
+          querySelectorAll(s: string): ArrayLike<{
+            textContent: string | null;
+            getBoundingClientRect(): { right: number };
+          }>;
+        };
+        const pr = pane.getBoundingClientRect();
+        let maxOver = 0;
+        for (const btn of Array.from(pane.querySelectorAll('button'))) {
+          const over = btn.getBoundingClientRect().right - pr.right;
+          if (over > maxOver) maxOver = over;
+        }
+        return maxOver;
+      });
+      expect(
+        slotOverflow,
+        '1f Toolbar slot buttons stay inside pane at 320 pt 200%',
+      ).toBeLessThanOrEqual(1);
+
+      // 1f: Document behind Settings has no sideways overflow from Library shell
+      const docOverflow = await page.evaluate(() => {
+        const de = (
+          globalThis as unknown as {
+            document: { documentElement: { scrollWidth: number; clientWidth: number } };
+          }
+        ).document.documentElement;
+        return de.scrollWidth - de.clientWidth;
+      });
+      expect(docOverflow, '1f Document overflow behind Settings <= 1 px').toBeLessThanOrEqual(1);
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+
+  test('[APP-1] @layout D1: SegmentedControl re-measures on text-size change with frozen container and raises no ResizeObserver loop error', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/pencil');
+    await waitForAppReady(page);
+    const navBtn = page.getByTestId('settings-nav-pencil');
+    if (await navBtn.isVisible().catch(() => false)) {
+      await navBtn.click();
+      await settleTransitions(page);
+    }
+
+    const group = page.getByRole('radiogroup', { name: 'Writing hand' });
+    await expect(group).toBeVisible();
+
+    try {
+      // Freeze both width (260 px) and height of the measuring container & group so neither
+      // resizes on a text-size change. Zero out body letter-spacing so the unpinned sentinel
+      // (not inherited letter-spacing) must drive the re-measure, and verify zero pageerror.
+      await group.evaluate((rawGroup) => {
+        interface StyleEl {
+          style: {
+            width: string;
+            maxWidth: string;
+            minWidth: string;
+            height: string;
+            maxHeight: string;
+            minHeight: string;
+            overflow: string;
+            letterSpacing: string;
+          };
+          parentElement: StyleEl | null;
+        }
+        const doc = (globalThis as unknown as { document: { body: StyleEl } }).document;
+        doc.body.style.letterSpacing = '0px';
+        const g = rawGroup as unknown as StyleEl;
+        g.style.height = '120px';
+        g.style.maxHeight = '120px';
+        g.style.minHeight = '120px';
+        let cur = g.parentElement;
+        while (cur && cur !== doc.body) {
+          cur.style.width = '260px';
+          cur.style.maxWidth = '260px';
+          cur.style.minWidth = '260px';
+          cur.style.height = '160px';
+          cur.style.maxHeight = '160px';
+          cur.style.minHeight = '160px';
+          cur.style.overflow = 'hidden';
+          cur = cur.parentElement;
+        }
+      });
+      await settleTransitions(page);
+
+      // Step text size up until stacked, then down until unstacked: both must re-measure cleanly
+      // with zero pageerror (the E2E fixture fails on any ResizeObserver loop error).
+      await setTextScale(page, 200);
+      await expect(group).toHaveAttribute('data-stacked', 'true');
+
+      await setTextScale(page, 90);
+      await expect(group).not.toHaveAttribute('data-stacked', 'true');
+
+      await setTextScale(page, 200);
+      await expect(group).toHaveAttribute('data-stacked', 'true');
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+});
