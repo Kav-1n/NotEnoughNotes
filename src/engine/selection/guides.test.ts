@@ -123,7 +123,7 @@ describe('snapBoxMove property tests (ADR-0007 §4)', () => {
   }
 
   it('property 2 (idempotence): snapping an already-snapped box yields zero delta and the same guides', () => {
-    const runs = Number(process.env['GUIDES_P2_RUNS'] ?? '200');
+    const runs = Number((import.meta.env.VITE_GUIDES_P2_RUNS as string | undefined) ?? '200');
     fc.assert(fc.property(arbRect, arbCandidates, arbAppThreshold, expectIdempotent), {
       numRuns: runs,
     });
