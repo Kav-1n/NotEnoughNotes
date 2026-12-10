@@ -761,6 +761,135 @@ describe('HF4c: size reject within multiFingerArrivalMs cancels sequence (Rank 3
     expect(r.camera().topPt).toBeGreaterThan(top0 + 60);
     await r.destroy();
   });
+
+  it('P2 (Scroll): palm at 0 ms with fingers at 40 and 100 ms chains suppression so finger 2 does not scroll, and reports palms', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const top0 = r.camera().topPt;
+    r.touch('down', 10, 0, 104.2, { x: 520, y: 550 });
+    r.at(40);
+    r.touch('down', 1, 40, 62.5, { x: 240, y: 500 });
+    r.at(100);
+    r.touch('down', 2, 100, 62.5, { x: 360, y: 500 });
+    for (let i = 1; i <= 5; i += 1) {
+      const t = 120 + i * 20;
+      r.at(t);
+      r.touch('move', 1, t, 62.5, { x: 240, y: 500 - i * 30 });
+      r.touch('move', 2, t + 1, 62.5, { x: 360, y: 500 - i * 30 });
+    }
+    r.at(260);
+    r.touch('up', 1, 260, 62.5, { x: 240, y: 350 });
+    r.touch('up', 2, 261, 62.5, { x: 360, y: 350 });
+    r.touch('up', 10, 280, 104.2, { x: 520, y: 550 });
+    r.at(400);
+    expect(r.camera().topPt).toBeCloseTo(top0, 1);
+    expect(r.events.some((e) => e.kind === 'scroll1')).toBe(false);
+    expect(r.palms()).toEqual([
+      { reason: 'size', pointerId: 10 },
+      { reason: 'size', pointerId: 1 },
+      { reason: 'size', pointerId: 2 },
+    ]);
+    await r.destroy();
+  });
+
+  it('P2 (Draw): palm at 0 ms with fingers at 40 and 100 ms draws no stray stroke', async () => {
+    const r = await rig({ oneFingerMode: 'draw', pageCount: 3 });
+    r.touch('down', 10, 0, 104.2, { x: 520, y: 550 });
+    r.at(40);
+    r.touch('down', 1, 40, 62.5, { x: 240, y: 500 });
+    r.at(100);
+    r.touch('down', 2, 100, 62.5, { x: 360, y: 500 });
+    for (let i = 1; i <= 5; i += 1) {
+      const t = 120 + i * 20;
+      r.at(t);
+      r.touch('move', 1, t, 62.5, { x: 240, y: 500 - i * 30 });
+      r.touch('move', 2, t + 1, 62.5, { x: 360, y: 500 - i * 30 });
+    }
+    r.at(260);
+    r.touch('up', 1, 260, 62.5, { x: 240, y: 350 });
+    r.touch('up', 2, 261, 62.5, { x: 360, y: 350 });
+    r.touch('up', 10, 280, 104.2, { x: 520, y: 550 });
+    r.at(400);
+    expect(r.strokes()).toBe(0);
+    expect(r.palms()).toEqual([
+      { reason: 'size', pointerId: 10 },
+      { reason: 'size', pointerId: 1 },
+      { reason: 'size', pointerId: 2 },
+    ]);
+    await r.destroy();
+  });
+
+  it('P2b: palm at 0 ms with fingers at 30 and 35 ms suppresses both and reports palms', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const zoom0 = r.camera().zoom;
+    r.touch('down', 10, 0, 104.2, { x: 520, y: 550 });
+    r.at(30);
+    r.touch('down', 1, 30, 62.5, { x: 240, y: 400 });
+    r.at(35);
+    r.touch('down', 2, 35, 62.5, { x: 360, y: 400 });
+    for (let i = 1; i <= 5; i += 1) {
+      const t = 60 + i * 20;
+      r.at(t);
+      r.touch('move', 1, t, 62.5, { x: 240 - i * 20, y: 400 });
+      r.touch('move', 2, t + 1, 62.5, { x: 360 + i * 20, y: 400 });
+    }
+    r.at(220);
+    r.touch('up', 1, 220, 62.5, { x: 140, y: 400 });
+    r.touch('up', 2, 221, 62.5, { x: 460, y: 400 });
+    r.touch('up', 10, 240, 104.2, { x: 520, y: 550 });
+    r.at(400);
+    expect(r.camera().zoom).toBeCloseTo(zoom0, 3);
+    expect(r.palms()).toEqual([
+      { reason: 'size', pointerId: 10 },
+      { reason: 'size', pointerId: 1 },
+      { reason: 'size', pointerId: 2 },
+    ]);
+    await r.destroy();
+  });
+
+  it('P2c: live pinch released at 55 ms survives a palm landing at 65 ms (within 75 ms of finger 1 down)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const zoom0 = r.camera().zoom;
+    r.touch('down', 1, 0, 62.5, { x: 240, y: 400 });
+    r.at(5);
+    r.touch('down', 2, 5, 62.5, { x: 360, y: 400 });
+    // Grazing buffer (50 ms) releases both fingers to live at 55 ms.
+    r.at(60);
+    r.touch('move', 1, 60, 62.5, { x: 220, y: 400 });
+    r.touch('move', 2, 61, 62.5, { x: 380, y: 400 });
+    // Palm lands at 65 ms (within multiFingerArrivalMs 75 ms of finger 1's down at 0 ms).
+    r.at(65);
+    r.touch('down', 10, 65, 104.2, { x: 520, y: 550 });
+    for (let i = 2; i <= 5; i += 1) {
+      const t = 65 + i * 20;
+      r.at(t);
+      r.touch('move', 1, t, 62.5, { x: 240 - i * 20, y: 400 });
+      r.touch('move', 2, t + 1, 62.5, { x: 360 + i * 20, y: 400 });
+    }
+    r.at(240);
+    r.touch('up', 1, 240, 62.5, { x: 140, y: 400 });
+    r.touch('up', 2, 241, 62.5, { x: 460, y: 400 });
+    r.touch('up', 10, 260, 104.2, { x: 520, y: 550 });
+    r.at(400);
+    expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 10 }]);
+    await r.destroy();
+  });
+
+  it('reports held touches cancelled by a simultaneous size reject via onPalm (Finding 9)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(8);
+    r.touch('down', 2, 8, 93.8, { x: 340, y: 400 });
+    r.at(40);
+    r.touch('up', 1, 40, 62.5, { x: 260, y: 400 });
+    r.touch('up', 2, 42, 93.8, { x: 340, y: 400 });
+    r.at(200);
+    expect(r.palms()).toEqual([
+      { reason: 'size', pointerId: 1 },
+      { reason: 'size', pointerId: 2 },
+    ]);
+    await r.destroy();
+  });
 });
 
 describe('HF4c: grazing-buffer stagger corner case (Rank 6 / Finding 6)', () => {

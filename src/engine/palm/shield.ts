@@ -415,38 +415,32 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (inEdgeBand(e.client.x, cfg)) return reject(id, 'edge');
     if (penDownAt(e.t) || e.t - lastPenT < cfg.penLockoutMs) return reject(id, 'lockout');
     if (Math.max(e.width, e.height) > cfg.contactSizePt) {
-      // HF4c rank 3 (HF4b review finding 5): a down-time size reject within `multiFingerArrivalMs` of a
-      // live/held sequence (with no pen busy) cancels that sequence so fewer-finger taps/scrolls never fire.
+      // HF4c rank 3 (HF4b review finding 5, HF4c fix round 1 findings 3 & 9): a down-time size reject within
+      // `multiFingerArrivalMs` of still-held touches cancels only those held touches (never live gestures) and
+      // reports them via `onPalm`, so fewer-finger taps/scrolls never fire while an already-live pinch survives.
       lastSizeRejectT = e.t;
-      if (touches.size > 0) {
+      const held = [...touches.values()].filter((k) => k.state === 'held');
+      if (held.length > 0) {
         let oldest = Number.POSITIVE_INFINITY;
-        for (const k of touches.values()) oldest = Math.min(oldest, k.startT);
+        for (const k of held) oldest = Math.min(oldest, k.startT);
         if (e.t - oldest <= cfg.multiFingerArrivalMs) {
-          const c = claim;
-          let undo = false;
-          for (const k of [...touches.values()]) {
+          for (const k of held) {
             touches.delete(k.id);
             palms.add(k.id);
-            if (k.state === 'held') {
-              dropFromGroup(k.id);
-              if (hooks?.discard !== undefined) hooks.discard(k.id);
-              else hooks?.reject(k.id);
-            } else {
-              if (c?.ids.has(k.id) === true) undo = true;
-              hooks?.reclassifyAsPalm(k.id);
-            }
-          }
-          if (undo && c !== null) {
-            claim = null;
-            rollback(c, true);
+            dropFromGroup(k.id);
+            if (hooks?.discard !== undefined) hooks.discard(k.id);
+            else hooks?.reject(k.id);
+            deps.onPalm('size', k.id);
           }
         }
       }
       return reject(id, 'size');
     }
     if (palms.size > 0 && e.t - lastSizeRejectT <= cfg.multiFingerArrivalMs) {
-      palms.add(id);
-      return 'reject';
+      // Chain the trailing suppression window so a second finger landing after a suppressed first finger
+      // does not turn a heel-first pinch into a 1-finger scroll or stray stroke (HF4c finding 3).
+      lastSizeRejectT = e.t;
+      return reject(id, 'size');
     }
     // A new finger: a size rollback still easing is finished so it never fights a new pan.
     finishEase();
