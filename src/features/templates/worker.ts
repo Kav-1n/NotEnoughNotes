@@ -15,10 +15,9 @@ import { paperTokensFor, paperTone } from './paper';
 import { createCanvasPathSink, parseTemplateSpec, renderProceduralTemplate } from './procedural';
 import { getPageMarginGeometry, renderMarginExtension, type PageSizePt } from './sizes';
 // region C6
-// The thumbnail worker and the lazy thumbnails chunk are not the editor chunk, so they import the dash geometry
-// statically (C6 split).
-import { dashOutline } from '@/ink/dash';
-import { fillComposite, fillPolygon, lineStyleOf, splitInkHex } from '@/ink';
+// The dash geometry is a lazy chunk reached only through the dash kit (C6 split). The editor's thumbnails chunk
+// imports this module statically, so a static import of `@/ink/dash` here would put the geometry back in the editor.
+import { dashKit, fillComposite, fillPolygon, lineStyleOf, loadDashKit, splitInkHex } from '@/ink';
 // endregion C6
 
 export const THUMB_RENDERER_VERSION = 1;
@@ -113,7 +112,9 @@ function drawDecodedStroke(
   role: 'pen' | 'highlighter',
 ): void {
   // region C6
-  const outline = lineStyleOf(stroke) === 'solid' ? outlineStroke(stroke) : dashOutline(stroke);
+  // `renderThumbnailOffscreen` loads the kit before it draws a dashed or dotted stroke.
+  const kit = lineStyleOf(stroke) === 'solid' ? null : dashKit();
+  const outline = kit === null ? outlineStroke(stroke) : kit.dashOutline(stroke);
   // endregion C6
   const sink = createPathSinkAdapter(ctx);
   ctx.beginPath();
@@ -247,6 +248,12 @@ export async function renderThumbnailOffscreen(
   }
 
   // region C6
+  // The dash kit loads only for a page with a dashed or dotted stroke. If it cannot load, the job fails rather than
+  // caching a solid cover: thumbnails.ts retries it, then renders on the main thread, which caches nothing without
+  // the kit.
+  if (pens.some((s) => lineStyleOf(s) !== 'solid') && (await loadDashKit()) === null) {
+    throw new Error('Dash kit unavailable');
+  }
   // Shape fills (C6 item 3): after images and before the highlighter, in stroke order, under `fillComposite`.
   for (const stroke of pens) {
     const poly = fillPolygon(stroke);

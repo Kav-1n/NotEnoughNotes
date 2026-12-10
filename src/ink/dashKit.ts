@@ -1,12 +1,12 @@
 /**
  * The dash kit loader (C6 split; ruling 7: the editor chunk's +4.0 KB gz cap). `./dash` (the dashed and dotted
- * outline geometry and its live stream) is its own chunk: `src/app/compose.ts` starts `loadDashKit()` when the editor
- * route loads, in parallel with the editor chunk and never in its way, and every C6 drawing site reads `dashKit()`.
- * Until the import resolves that is `null` and a dashed or dotted stroke draws its solid outline; its stored line
- * style is untouched. The engine redraws the tiles holding such strokes once when the kit lands, and template
- * thumbnails and exports wait for it, so neither stores nor ships a solid copy. A failed import leaves dashed and
- * dotted strokes solid without an error; the next call (the next editor open) tries again. The chunk is in the service
- * worker precache, so dashes load offline too.
+ * outline geometry and its live stream) is its own chunk: the editor's installs (`src/app/editor/installs.ts`) start
+ * `loadDashKit()` when the editor opens, never awaited, and every C6 drawing site reads `dashKit()`. Until the import
+ * resolves that is `null` and a dashed or dotted stroke draws its solid outline; its stored line style is untouched.
+ * The engine redraws the tiles holding such strokes once when the kit lands. Library thumbnails (main thread and
+ * worker) await `loadDashKit()` themselves and the exports import `./dash` directly, so neither stores nor ships a
+ * solid copy. A failed import leaves dashed and dotted strokes solid without an error; the next call (the next editor
+ * open) tries again. The chunk is in the service worker precache, so dashes load offline too.
  *
  * Pure: imports `src/ink/**` only.
  */

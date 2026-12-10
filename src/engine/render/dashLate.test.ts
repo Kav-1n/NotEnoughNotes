@@ -239,6 +239,27 @@ describe('before the dash kit loads (C6 split)', () => {
     const early = draw();
     expect(e.ink.lineStyleOf(early.stroke)).toBe('dashed');
     expect(early.outline.points).toEqual(outlineStroke(early.stroke).points);
+    // The solid fallback is render-only: the model and the saved bytes keep the line style bits (dashed and dotted).
+    for (const ls of ['dashed', 'dotted'] as const) {
+      const b = e.ink.createOutlineBuilder({
+        tool: TOOL.fineliner,
+        style: e.ink.withLineStyle(style({ width: 2 }), ls),
+        pointerType: 'pen',
+        twistSeen: false,
+      });
+      b.push(READINGS);
+      const { stroke } = b.finish({ createdAt: HLC });
+      expect(e.ink.dashKit()).toBeNull();
+      expect(stroke.style.dashed === true).toBe(ls === 'dashed');
+      expect(stroke.style.dotted === true).toBe(ls === 'dotted');
+      const back = e.ink.decodeStroke(e.ink.encodeStroke(stroke));
+      expect(back.ok).toBe(true);
+      if (back.ok) {
+        expect(back.stroke.style.dashed).toBe(stroke.style.dashed);
+        expect(back.stroke.style.dotted).toBe(stroke.style.dotted);
+        expect(e.ink.lineStyleOf(back.stroke)).toBe(ls);
+      }
+    }
 
     e.open();
     const kit = await e.ink.loadDashKit();
@@ -334,7 +355,9 @@ describe('when the dash chunk fails to load (C6 split)', () => {
     const kit = await e.ink.loadDashKit();
     expect(kit).not.toBeNull();
     if (kit === null) return;
-    const data = STROKES[0][1];
+    const data = STROKES[0]?.[1];
+    expect(data).toBeDefined();
+    if (data === undefined) return;
     expect(opsOf(next.get('p1', 'dashed', data, BBOX, () => outlineStroke(data)))).toEqual(
       traced(kit.styledOutline(data)),
     );

@@ -54,6 +54,7 @@ import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 // region C3
 // endregion C3
 // region C6
+import { loadDashKit } from '@/ink';
 import { createFillDashExtension, FILL_DASH_EXTENSION_ID } from './selection/fillDash';
 // endregion C6
 
@@ -280,6 +281,7 @@ function installEditorFeatures(services: AppServices): () => void {
   // region C3
   // endregion C3
   // region C6
+  void loadDashKit();
   cleanups.push(services.extensions.register(FILL_DASH_EXTENSION_ID, createFillDashExtension));
   // endregion C6
   return () => {
