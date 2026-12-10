@@ -10,7 +10,8 @@ the coordinator moves them to **Resolved**.
   `workbox-build@7.4.1`, pinned by ADR-0005 §1). The production gate (`--omit=dev`, high) reports 0. Re-checked at S1
   (2026-12-09, `d781bd2`): unchanged.
 - (B3) Auto-Fill Closed Shapes is not built yet. Codec v1 bit 7 `filled` (and bit 8 `dotted`) exist since C6a
-  (ADR-0003 §3 amendment); C6 builds the rendering and the UI and closes this entry.
+  (ADR-0003 §3 amendment); C6 builds the rendering and the UI and closes this entry. C6 missed the train 13 cut-off
+  (review fix round still open on 2026-12-10) and is planned for train 14.
 - (B1p) A crafted stroke record below the decode caps can take about 0.75 s to outline (bounded; re-check
   `c80d767`). Short-circuiting the `windowEnd` and spent loops could halve it with identical output. Grain
   appearance on a Retina iPad and the hardware time budgets are unverified until B3x and Q1.
