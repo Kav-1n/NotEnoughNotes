@@ -1276,6 +1276,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.diagnosticsHud` | `Diagnostics HUD` |
 | `settings.palmHeading` | `Palm rejection (advanced)` |
 | `settings.palmContactSize` | `Contact size` |
+| `settings.palmContactSizeHint` | `Touches wider than this count as your resting hand while Apple Pencil is on or near the screen, for 1.5 seconds after it lifts, and always when One-finger drag is set to Draw. At other times, flat fingers up to 112 pt can still scroll and zoom, but never tap, select or edit.` |
 | `settings.palmPenLockout` | `Pen lockout` |
 | `settings.palmGrazing` | `Grazing buffer` |
 | `settings.palmPenArrival` | `Pen arrival` |
