@@ -237,3 +237,102 @@ All in `/home/kav1nraavii/orca/workspaces/NotEnoughNotes/c4-align-guides` at `d4
 2. Collect on the 3,000-stroke bench fixture with cached bounds: p99 well under 8 ms.
 3. Bundle report against the cap the coordinator rules.
 4. B5 with the switch off: no guides, no snap, no candidate search.
+
+## Fix round 1 re-check (aa17ba64..604379df)
+
+- **Task:** C4 re-check after fix round 1 (Orca `task_0882e04840ef`). Reviewer: Opus. Date: 2026-12-10.
+- **Range:** `aa17ba64..604379df`, 3 commits (`d0d76343` fix, `41a3953f` tests, `604379df` note), 16 files, all
+  inside round 0's 33-file scope. Read: the handoff `/tmp/coordmsg/train12/handoff-C4-fix1.md`, the "Fix round 1"
+  section of `docs/notes/C4.md` and the coordinator's rulings (editor cap +3.3 KB gz, hard; finding 2 through an
+  optional `HitTestApi.strokeBounds`; finding 7 through the rotated box's axis-aligned bounds).
+- **Merge-tree:** `git merge-tree --write-tree Kav-1n/train-13 604379df` (train 13 still at `e0c3ef22`): exit 0,
+  clean, tree `d0b28bb562231e4c7512dec2cbdb98cb6a56ba65`. Trial merges with the C3 head (`Kav-1n/c3-arrows`
+  `11c235e7`) and the C6 head (`Kav-1n/c6-fill-dash` `31084222`) are clean too.
+- **Line numbers** are at `604379df`.
+
+### Re-check verdict: PASS (0 blocker, 0 major, 1 minor, 2 nit)
+
+All ten findings are fixed. Every new test that targets a round-0 bug fails on `d4a4988a`, and the mutants for
+findings 1, 2, 4, 6 and 7 and the E2E landing check are caught. The editor chunk grows by +3,236 B gz, 143 B under
+the 3.3 KB cap, and the candidate search's p99 is 2.46 ms on 60-sample strokes. What remains is one test gap (11)
+and two small notes (12, 13), none of which blocks the merge.
+
+### Findings 1-10: status
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 (major) tap commits a snap | **Fixed** | `computeStep` returns the raw step with no guides while `!moved` (`transform.ts:308`), and the candidate search runs lazily at the first move past the slop (`getCandidates`, `:278`, called at `:318`), so a tap pays no search either. The new test "does not snap, commit, publish guides, or fire haptic on taps or sub-slop jitter (finding 1)" covers my three probes (item tap, `se` tap on the 197-wide box, 0.5 pt jitter) and checks the frame, the commit count, guides, haptic and `strokesInRect`; it fails on `d4a4988a` (frame `{x 250, y 380}`); mutant M6 is caught. Real drags still snap (the C4 tests; the cancel and Escape cases now move past the slop first). A sub-slop jitter then lift still commits the tiny raw move, exactly as on `d75cc221`. |
+| 2 (major) pointerdown search cost | **Fixed as ruled** | `HitTestApi.strokeBounds?(pageId, strokeId)` (`types.ts:270`) backed by the stroke index's cached bounds (`engine.ts:359`); `collectSnapCandidates` falls back to `strokeBounds()` only without it (`guides.ts:206`); `src/engine/spatial/` is untouched. Bench with cached bounds and 60-sample strokes: collect p99 2.46 ms (aim under 4, fail over 8). The cached-bounds test fails on `d4a4988a`; mutant M7 is caught. |
+| 3 (major) editor chunk | **Fixed** | (a) `src/features/text/handles.ts:2` is a type-only import from `@/engine`; B5 snaps through the optional `ctx.selection.beginExternalSnap` (`state.ts:390-443`), and `src/engine/index.ts` is back to the base. (b) All four trims are in. (c) Not needed. Editor 244,474 -> 247,710 B gz (+3,236 B = +3.16 KB; cap 3,379 B); library +72 B (cap 0.2 KB). |
+| 4 (minor) B5 off switch untested | **Fixed** | "commits raw unsnapped frame and skips candidate search when smartGuides is false (finding 4)" in `handles.test.ts`; mutant M8 (the `handles.ts:204` gate ignored) is caught. |
+| 5 (minor) two computes and emits per move | **Fixed** | `setPreview(preview, guidesUpdate?)` (`state.ts:518`) computes and emits once, and `updateGuidesState` (`:343`) skips an equal set. "publishes once per snapped pointermove and passes the snapped pointer point to haptic (findings 5 & 6)" fails on `d4a4988a` (2 emits, expected 1). |
+| 6 (minor) haptic point | **Fixed for selections** | Move: start point plus the snapped delta; edges and corners: the snapped edge or corner point. The same test asserts `{x 300, y 120}`, not the page midpoint; mutant M13 (back to `q.at`) is caught by 2 tests. B5's move haptic still gets the box centre: nit 12. |
+| 7 (minor) rotated B5 box | **Fixed as ruled** | `rotatedFrameBounds` (it rotates about the centre, matching the text box's `transformOrigin: center`) feeds `snapBoxMove`, and the delta goes to `x` and `y` (`state.ts:413-414`). The guides test and the `integration.test.ts` case (`rot = Math.PI / 6`, the visible left lands on the 24 pt margin) fail on `d4a4988a` (22.04, expected 24); mutant M12 is caught. |
+| 8 (nit) E2E landing | **Fixed** | `e2e/c4-align-guides.spec.ts:197-200` compares the polygon's centre with the guides' `x1`/`y1` (within 1.5 px). E2E mutant M14 (commit the raw drag matrix) fails at `:199` (2.006 px). |
+| 9 (nit) dead export | **Fixed** | `EMPTY_SNAP_CANDIDATES` is gone. |
+| 10 (nit) C4.md evidence | **Fixed** | The bench attribution is corrected, the cap is called a cap, and the fix round's fail-first and mutants are listed, with round 0's cited from this file. One figure is rounded down: nit 13. |
+
+### 11. Minor: B5's Shift and Option suspension has no test
+
+- **Where:** `src/engine/selection/state.ts:407` (`kind === 'move' ? opts.shiftKey : opts.altKey` in
+  `beginExternalSnap(...).snap`). `src/features/text/handles.test.ts:160-254` mocks `snap` and only checks that the
+  modifiers are passed through. No unit, integration or E2E test drags a B5 grip or width pill with Shift or Option:
+  the E2E's Shift drags (`e2e/c4-align-guides.spec.ts:202-234`) move a lasso selection. Mutant M11 (the modifier check
+  removed) passes all six C4 unit test files. The gap predates the fix round (round 0's `handles.test.ts` had no
+  modifier case either); I missed it then.
+- **Fix:** a state-level test: `beginExternalSnap('p', box, [])` on a page with a candidate line within the
+  threshold; `snap(frame, 'move', { shiftKey: true, altKey: false })` and `snap(frame, 'end', { shiftKey: false,
+  altKey: true })` return the frame unchanged and leave the snapshot's `guides` empty, while the same calls without
+  the modifier snap. An `integration.test.ts` drag of the move grip with `shiftKey: true` works as well.
+
+### 12. Nit: B5's move haptic point and a rotated box's search box
+
+- **Where:** `src/features/text/handles.ts:216-220` never passes `opts.point`, so a B5 move's haptic gets the snapped
+  box centre (the fallback at `state.ts:415-418`), not "the snapped grip/edge point" `docs/notes/C4.md:144` describes;
+  `opts.point` is unused. `handles.ts:208` passes the unrotated frame as the search box, while `state.ts:413` snaps the
+  rotated box's axis-aligned bounds, so a rotated box searches strokes around the wrong rectangle (a 400 x 40 box at
+  90 degrees reaches 180 pt past its frame, leaving 60 pt of the 240 pt radius there).
+- **Fix:** pass `point` from `handles.ts` (the grip's page point at pointerdown plus the raw delta), or drop
+  `opts.point` and correct C4.md:144; build the search box with `rotatedFrameBounds` (pass the full frame, or the
+  bounds, to `beginExternalSnap`).
+
+### 13. Nit: C4.md rounds the bundle delta down
+
+- **Where:** `docs/notes/C4.md:100`, `:141` and `:172` give "+3.1 KB gz" (`:141` and `:172`: `238.8 -> 241.9 KB`). The
+  same report here gives 244,474 -> 247,710 B gz: +3,236 B = +3.16 KB, 143 B under the 3,379 B cap (the base build
+  moves by a few bytes from run to run).
+- **Fix:** quote the bytes and the margin from `--json`, so the next change to the chunk is judged against the real
+  headroom. Train headroom with round 0's caps for C3 (3.0) and C6 (4.0): 238.7 + 3.2 + 3.0 + 4.0 = 248.9 KB of 250.0.
+
+### Other checks
+
+- **Scope:** the 16 files are a subset of round 0's 33. `src/engine/index.ts` equals the base again;
+  `src/engine/spatial/`, `src/engine/core/defaults.ts` and `boundaries.test.ts` are untouched. The C3 and C6 region
+  blocks equal the base in every changed file, and the new `state.ts` import keeps one base line between it and
+  `// region C6` (`:31-32`). Only C4's own tests changed.
+- **Off switch:** still fully off. `transform.ts:308` returns the raw step before any search; B5 gates at
+  `handles.ts:204` and again at `state.ts:396`.
+- **Visuals:** no PNG baseline or shot changed in the fix round. `TransformOverlay.tsx` renders the same `<line>`
+  elements from one list, and its tests and `boundaries.test.ts` pass.
+
+### Re-check commands (results)
+
+All in the worktree at `604379df` unless noted, after `. scripts/env.sh`, Vitest at most 2 workers, Playwright 2
+workers, long runs under `nice -n 10`; no queued gate, as ruled.
+
+| Command | Result |
+|---|---|
+| `check-changed.sh -b d75cc221` | Prettier, ESLint (cache) and `tsc` on 4 projects pass; `vitest related` reached all 416 test files: 414 passed, 1 skipped, 1 failed (5,464 tests passed, 2 expected fails, 3 skipped). The failure is the known `noLiterals` one (`src/app/pwa/installHint.module.css`, fixed on train 13, not C4 code), so the script exits 1 |
+| `npx vitest run --maxWorkers=2 src/engine/selection src/engine/input src/engine/core src/features/text src/app/editor/selection` | 33/33 files, 617/617 tests pass |
+| `npx vitest run src/ui/strings/noLiterals.test.ts src/design scripts/tokens.test.ts --maxWorkers=2` | 18/19; the same known failure only |
+| `npm run tokens:check` | 320/320 pass |
+| `npm run typecheck` | all 4 projects pass |
+| `npm run lint` | exit 0 (`eslint . --max-warnings 0`) |
+| `npx vitest bench --run src/engine/selection/guides.bench.ts --project "node*"` | collect (3,000 strokes of 60 samples, cached bounds) mean 1.842 ms, p99 2.459 ms; `snapBoxMove` mean 0.0015 ms, p99 0.0042 ms; `snapBoxCornerResize` mean 0.0009 ms, p99 0.0015 ms. C4.md's 1.973 / 2.476, 0.0013 / 0.0041 and 0.0008 / 0.0015 agree |
+| `npm run build`, `npm run check:bundle` | both exit 0; library 195.6 <= 200.0 KB, editor 241.9 <= 250.0 KB, precache 10.03 <= 12.00 MB: all PASS |
+| `node scripts/bundle-report.ts --base d75cc221` (and `--json` for bytes) | exit 0; editor 244,474 -> 247,710 B gz (+3,236 B, +3.16 KB, cap 3.3); library 200,241 -> 200,313 B (+72 B, cap 0.2) |
+| `npm run build:e2e`, then Playwright one spec per run (`E2E_PORT=5935`, `--workers=2`) | `c4-align-guides` 1/1 on chromium-landscape, webkit-landscape and webkit-portrait; `b3s-selection` 6/6, `b5-text` 12/12 and `c8-tool-lock` 8/8 on chromium-landscape and webkit-landscape; `c2b-text-canvas` 4/4 on webkit-landscape, 3 passed and 1 skipped on chromium-landscape; all on the first run |
+| Fail-first: the head's `selection`, `guides`, `integration` and `handles` tests on a `/tmp` copy of `d4a4988a` | 7 failed, 82 passed: finding 1 (frame `{x 250, y 380}`), findings 5 and 6 (2 emits), finding 2 (cached bounds), finding 7 (`rotatedFrameBounds`; integration 22.04 against 24), and the two `handles.test.ts` cases, which fail on the missing `beginExternalSnap` API (finding 4's proof is mutant M8) |
+| Mutants on a `/tmp` copy (guides, selection, handles, integration, TransformOverlay and guidesMargin tests; baseline 100/100) | M6 slop guard removed: caught; M7 cached bounds bypassed: caught; M8 B5 off gate ignored in `handles.ts`: caught; M9 off gate removed in `beginExternalSnap`: survives, harmless (`handles.ts:204` gates first); M10 `beginExternalSnap` edge snap dropped: caught; M11 its Shift/Option check removed: **survives** (finding 11); M12 rotated move snaps the unrotated frame: caught; M13 haptic point back to `q.at`: caught (2 tests) |
+| E2E mutant M14 on a `/tmp` copy (`onPointerUp` commits the raw drag matrix, not `step.matrix`), `c4-align-guides` on chromium-landscape | caught at `e2e/c4-align-guides.spec.ts:199` (2.006 px against 1.5) |
+| `git merge-tree --write-tree Kav-1n/train-13 604379df` | exit 0, tree `d0b28bb562231e4c7512dec2cbdb98cb6a56ba65`; with `Kav-1n/c3-arrows` and `Kav-1n/c6-fill-dash` also exit 0 |
