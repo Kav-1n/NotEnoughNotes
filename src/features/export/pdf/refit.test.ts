@@ -620,10 +620,12 @@ describe('writeOutlinePath with the refit (B7g)', () => {
   );
 
   it.each([
-    // Pen, tool, width, and the largest share of the B7f writer's bytes (measured: 0.646, 0.593, 0.652, 0.582, 0.619).
-    ['ballpoint', TOOL.ballpoint, 2, 0.67],
-    ['fountain', TOOL.fountain, 2.5, 0.62],
-    ['pencil body', TOOL.pencil, 2, 0.68],
+    // Pen, tool, width, and the largest share of the B7f writer's bytes. Measured with HF4a's outlines (2026-12-10):
+    // 0.727, 0.697, 0.716, 0.568, 0.600; before them (B7g): 0.646, 0.593, 0.652, 0.582, 0.619. HF4a's round caps at
+    // sharp reversals and closer points on thin pens cost the refit more than the B7f writer.
+    ['ballpoint', TOOL.ballpoint, 2, 0.75],
+    ['fountain', TOOL.fountain, 2.5, 0.72],
+    ['pencil body', TOOL.pencil, 2, 0.74],
     ['fineliner', TOOL.fineliner, 16, 0.61],
     ['highlighter', TOOL.highlighter, 16, 0.65],
   ] as const)(
