@@ -342,6 +342,57 @@ export class OutlineBuffer {
   }
 }
 
+/**
+ * Contours listed newest first: `prepend` puts a mark's contours, last first, before the listed ones in amortised
+ * constant time (the buffer grows towards index 0), so a frame copies the whole list in one piece.
+ */
+class FrontList {
+  /** The listed points fill `points[start..]`. */
+  points = new Float64Array(256);
+  start = 256;
+  /** Each contour's start as its distance in vertices from the end of `points`, newest first in `ends[first..]`. */
+  ends = new Uint32Array(16);
+  first = 16;
+
+  clear(): void {
+    this.start = this.points.length;
+    this.first = this.ends.length;
+  }
+
+  /** Vertex count of the list. */
+  get vertices(): number {
+    return (this.points.length - this.start) / 2;
+  }
+
+  prepend(mark: OutlineBuffer): void {
+    if (mark.length > this.start) {
+      const used = this.points.length - this.start;
+      const size = Math.max(this.points.length * 2, used + mark.length);
+      const grown = new Float64Array(size);
+      grown.set(this.points.subarray(this.start), size - used);
+      this.points = grown;
+      this.start = size - used;
+    }
+    if (mark.contours.length > this.first) {
+      const used = this.ends.length - this.first;
+      const size = Math.max(this.ends.length * 2, used + mark.contours.length);
+      const grown = new Uint32Array(size);
+      grown.set(this.ends.subarray(this.first), size - used);
+      this.ends = grown;
+      this.first = size - used;
+    }
+    // Each contour goes before the one put in front just before it, so the mark's last contour ends up first.
+    for (let i = 0; i < mark.contours.length; i++) {
+      const from = (mark.contours[i] ?? 0) * 2;
+      const to = i + 1 < mark.contours.length ? (mark.contours[i + 1] ?? 0) * 2 : mark.length;
+      this.start -= to - from;
+      this.points.set(mark.points.subarray(from, to), this.start);
+      this.first--;
+      this.ends[this.first] = (this.points.length - this.start) / 2;
+    }
+  }
+}
+
 /** Centreline scratch: x, y, r triples. */
 class Centreline {
   v = new Float64Array(96);
@@ -689,8 +740,7 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
   // backwards (newest first), so a frame copies each list in one piece; a settling odd mark is cut into `oddMark`.
   const even = new OutlineBuffer();
   const oddMark = new OutlineBuffer();
-  let oddPoints = new Float64Array(0);
-  let oddContours = new Uint32Array(0);
+  const odd = new FrontList();
   const tail = new OutlineBuffer();
   let shownTail = new Float64Array(0);
   let radii = new Float64Array(256);
@@ -710,25 +760,6 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
       : { a, b: Math.min(a + lengths.dash, length), dot: false };
   };
 
-  /** Puts `mark`'s contours, last first, before the settled odd marks. */
-  const prependOdd = (mark: OutlineBuffer): void => {
-    const points = new Float64Array(mark.length + oddPoints.length);
-    const contours = new Uint32Array(mark.contours.length + oddContours.length);
-    let at = 0;
-    let c = 0;
-    for (let i = mark.contours.length - 1; i >= 0; i--) {
-      const from = (mark.contours[i] ?? 0) * 2;
-      const to = i + 1 < mark.contours.length ? (mark.contours[i + 1] ?? 0) * 2 : mark.length;
-      contours[c++] = at / 2;
-      points.set(mark.points.subarray(from, to), at);
-      at += to - from;
-    }
-    points.set(oddPoints, at);
-    for (const start of oddContours) contours[c++] = start + at / 2;
-    oddPoints = points;
-    oddContours = contours;
-  };
-
   return {
     allInk(length) {
       return allInk(lengths, dotted, length);
@@ -736,8 +767,7 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
     reset() {
       dirty = unionOrNull(dirty, unionOrNull(settledBounds, tailBounds));
       even.clear();
-      oddPoints = new Float64Array(0);
-      oddContours = new Uint32Array(0);
+      odd.clear();
       shownTail = new Float64Array(0);
       radiiFinal = 0;
       next = 0;
@@ -773,7 +803,7 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
             lastEven = b;
           } else {
             lastOdd = b;
-            prependOdd(oddMark);
+            odd.prepend(oddMark);
           }
           settledBounds = unionOrNull(settledBounds, b);
           dirty = unionOrNull(dirty, b);
@@ -802,7 +832,7 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
         tailBounds = bounds;
         shownTail = tail.points.slice(0, tail.length);
       }
-      return assemble(even, tail, oddPoints, oddContours);
+      return assemble(even, tail, odd);
     },
     takeDirty() {
       const d = dirty;
@@ -813,18 +843,14 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
 }
 
 /**
- * One outline: `first`'s contours in order, then `middle`'s, then the points and contour starts of a list already in
- * its final order (the odd marks, newest first).
+ * One outline: `first`'s contours in order, then `middle`'s, then `last`'s list as it stands (the odd marks, newest
+ * first).
  */
-function assemble(
-  first: OutlineBuffer,
-  middle: OutlineBuffer,
-  lastPoints: Float64Array,
-  lastContours: Uint32Array,
-): Outline {
+function assemble(first: OutlineBuffer, middle: OutlineBuffer, last: FrontList): Outline {
+  const lastPoints = last.points.subarray(last.start);
   const points = new Float64Array(first.length + middle.length + lastPoints.length);
   const contours = new Uint32Array(
-    first.contours.length + middle.contours.length + lastContours.length,
+    first.contours.length + middle.contours.length + last.ends.length - last.first,
   );
   points.set(first.points.subarray(0, first.length));
   contours.set(first.contours);
@@ -834,6 +860,8 @@ function assemble(
   points.set(middle.points.subarray(0, middle.length), at);
   at += middle.length;
   points.set(lastPoints, at);
-  for (const start of lastContours) contours[c++] = start + at / 2;
+  // A contour `d` vertices from the end of the list starts `vertices - d` into it.
+  const base = at / 2 + last.vertices;
+  for (let k = last.first; k < last.ends.length; k++) contours[c++] = base - (last.ends[k] ?? 0);
   return { points, contours };
 }
