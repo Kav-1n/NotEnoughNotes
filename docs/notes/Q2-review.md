@@ -2450,3 +2450,163 @@ The builder's 7 shots in `.shots/Q2d/`, all opened, all at 320 pt:
   sheets and popovers.
 - The probes ran on WebKit only; the audit also ran on Chromium. There was no iPad.
 - The CSS fixes under "Outside this round (Q2d)" are not tried.
+
+---
+
+# Q2e re-check (aa46761f..4482f148)
+
+**VERDICT for Q2e (head `4482f148`): PASS.**
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5), Orca task `task_158e35738f09`. The builder was the Neon builder.
+  Date: 2026-12-10 (UTC).
+- **Change:** `git diff aa46761f..4482f148`, one commit, 5 files, +45/−12.
+  - The shadow token `edgeTop` in `docs/design/tokens.json`, the regenerated `src/design/tokens.css` and
+    `docs/design/tokens.md`.
+  - `src/app/pwa/installHint.module.css:42` now reads `box-shadow: var(--shadow-edge-top);`.
+  - The "Q2e" section of `docs/notes/Q2.md`.
+- **Why:** train 13's check-changed failed `src/ui/strings/noLiterals.test.ts` on the raw `rgba(0, 0, 0, 0.16)` that
+  Q2c `ccd8dd0c` added at `installHint.module.css:42`.
+- **Scope:** the coordinator's four checks. I did not redo earlier rounds.
+- **`npm run ci`:** not run. Every run was direct: one spec on one project, Playwright `--workers=2`, Vitest
+  `--maxWorkers=2`, under `nice -n 10` and `timeout`, on port 5896, after one `npm run build:e2e` from head.
+- **Evidence kept:** no new shots. I opened the builder's 8 shots in `.shots/Q2e/` and left them as they are.
+
+## Summary (Q2e)
+
+**PASS: 0 blockers, 0 majors, 0 minors and 1 nit.**
+
+- **The token follows the house rules.** `tokens.json` is the source, and `npm run tokens:check` passes: the
+  generated files match, and the contrast audit passes 320/320.
+  - `--shadow-edge-top` is in all three blocks that define the other shadows. No high-contrast or
+    reduced-transparency block overrides a shadow, so none needs it.
+  - `tokens.md:238` gives both values correctly.
+- **The dark 0.48 is sound.** In the shots the dark cue is now visible but still weaker than the light one; the old
+  0.16 was invisible in dark.
+- **No raw color literal is left** in any product file Q2 changed, and the raw-color test passes.
+- **The audit passes** on `webkit-slim` (6/6), and head merges with train 13 (`d75cc221`) with no conflicts.
+- **One nit (E1):** the hand-written specimen `docs/design/specimen/tokens.css` lacks the new token.
+- **How my Q2c and Q2d re-checks missed the literal:** both ran `check-changed.sh`, whose `vitest related` picks
+  tests by import. `noLiterals.test.ts` reads the files from disk and imports none of them, so it never ran, and I
+  did not run it by hand. See "Outside this round (Q2e)".
+
+## Findings (Q2e)
+
+### E1. nit: the hand-written token specimen lacks `--shadow-edge-top`
+
+- **File:line:** `docs/design/specimen/tokens.css:124`, `:418` and `:496`, the `--shadow-page` lines of the light
+  block, the dark media query and `[data-theme='dark']`.
+- **What is wrong:** the specimen has every other custom property the generator writes; `--shadow-edge-top` is now
+  the only one it lacks. `node scripts/tokens.ts --compare-specimen` reports 0 missing, 0 value differences and
+  3 additional declarations in generated: the new token in its three blocks.
+- **Suggested fix:** add `--shadow-edge-top: 0 -8px 16px -8px rgba(0, 0, 0, 0.16);` after `:124`, and the same with
+  `0.48` after `:418` and `:496`, so that the comparison is clean again.
+
+## The four checks (Q2e)
+
+1. **The house rules are met.**
+   - `src/design/tokens.css:1–5` says it is generated from `docs/design/tokens.json`. `npm run tokens:check` prints
+     "Token files match docs/design/tokens.json" and passes the WCAG audit (320/320). `src/design/tokens.ts` carries
+     no shadows, so it needs no change.
+   - `--shadow-edge-top` follows `--shadow-page` in the light block `:root, [data-theme='light']`
+     (`tokens.css:122`), in the dark media query's `:root:not([data-theme='light'])` (`:417`) and in
+     `[data-theme='dark']` (`:496`).
+   - The high-contrast blocks (`@media (prefers-contrast: more)` at `:644`, `:root[data-contrast='more']` at `:660`)
+     and the reduced-transparency blocks (`:622`, `:635`) override no shadow. No other CSS in `src/` defines a
+     `--shadow-*` property.
+   - The JSON name `edgeTop` becomes `--shadow-edge-top`, as `touchMin` becomes `--size-touch-min`.
+   - `tokens.md:238` lists `edgeTop` with the right light and dark values and says what it is for. It is the only
+     place in `tokens.md` that lists shadow values; the table at `:176` covers only `--shadow-glass`.
+   - The built CSS in `dist-e2e` has the token in all three blocks (`#00000029` and `#0000007a`).
+2. **The dark 0.48 is sound, and I would keep it.**
+   - `0 -8px 16px -8px` shrinks the shadow by 8 px and lifts it by 8 px. It starts at the actions' top border and
+     fades out about 16 pt above it, and next to the border it is a little under half the alpha.
+   - Pixels at x = 560 device px (card background, right of the text), from 1 device px above the border upwards:
+     - light, before and after: `#FCFCFC` (252) falls to 234, about 6.3 ΔL*, a 1.17:1 step;
+     - dark before (0.16): `#202025` (32, 32, 37) falls to (30, 30, 34), about 1.0 ΔL*, which nobody sees;
+     - dark after (0.48): it falls to (25, 25, 29), about 3.5 ΔL*, a 1.08:1 step.
+   - So the dark cue is now visible but about half as strong as the light one. That suits a dark surface, where the
+     1 px `--border-subtle` line carries most of the separation. 0.48 is the top of the dark range, the same as
+     `--shadow-lg`. Matching the light cue would take about 0.8, which would read as a dark band. I see no better
+     value.
+3. **The raw-color test passes, and Q2 leaves no other literal.**
+   - `npx vitest run src/ui/strings/noLiterals.test.ts src/design --maxWorkers=2`: 3 files and 6 tests passed
+     (`noLiterals.test.ts`, `cssVars.test.ts` and `frozenPalette.test.ts`).
+   - That test scans every non-test `.css` and `.tsx` file under `src/ui`, `src/app` and `src/features/*/ui`, so its
+     pass covers those. I also ran its regex and comment stripping over every text file Q2 changed.
+   - Q2's base is `8cb83a9` on `Kav-1n/train-12`, and Q2 started on `e2bfce9` (`docs/notes/Q2.md:4`).
+   - Q2's own commits (`git log --no-merges e2bfce9..4482f148 ^Kav-1n/train-12 ^Kav-1n/v1-visual`) touch 27 files, 20
+     of them text.
+     - Literals appear only in `src/design/tokens.css` (the generated tokens, where they belong), in three E2E files
+       (`d4d-contrast.spec.ts`, `q2-a11y-audit.spec.ts` and `support/geometry.ts`) and in one unit test
+       (`elements.test.tsx`). In the tests they are colours the test compares against.
+     - None is in a product `.css`, `.tsx` or `.ts` file. That includes the `.ts` files the test does not scan
+       (`src/ui/overlays/index.ts` and `landmarks.ts`).
+   - `git diff --name-only 8cb83a9..4482f148` lists 263 files, 155 of them scanned; it also holds the train-12 and V1
+     merges. The only other hits are tests, the brand sheets in `docs/design/brand/sheets/`, the static pages in
+     `public/` and the ink default in `src/engine/core/defaults.ts`. None is Q2's, and none is in the test's scope.
+4. **The audit passes:** `e2e/q2-a11y-audit.spec.ts` on `webkit-slim`, 6 passed (1.5 min), after one
+   `npm run build:e2e` (7 s).
+
+## Screenshots (Q2e)
+
+The builder's 8 shots in `.shots/Q2e/`, all opened. Each is 640 × 1600 device px (320 pt at 2×), cropped to the
+install coach mark over the library.
+
+- **Light at 150 %** (`before-` and `after-coach-320-150-light.png`, byte-identical): the `#FCFCFC` card with "Add
+  to your Home Screen" on two lines and the close button. The body, both bullets and step 1 ("Tap the Share icon in
+  Safari's top bar") fill the scroll area. Below the border sit the pinned actions, "Remind later" (a grey button)
+  and "Don't show again" (lavender text). A soft shadow rises about 16 pt from the border over the step text.
+- **Light at 200 %** (byte-identical pair): the heading is on three lines. The scroll area ends inside the first
+  bullet, so the line "clear a website's" is cut by the border and shaded by the same shadow. "Don't show again" is
+  on two lines.
+- **Dark at 150 %:** the same layout on `#202025`.
+  - Before, no shadow shows; the band darkens by 2 levels at most.
+  - After, a faint dark band lies over the bottom of "Safari's top bar", deepest at the border (7 levels).
+  - Only the band differs: 15,613 px in x 42–597, y 1271–1306, by at most 6 levels per channel.
+- **Dark at 200 %:** the light 200 % layout in dark. After, the cut line of the first bullet is darker under the band.
+  Only the band differs: 15,244 px in x 42–597, y 1165–1192, by at most 30 levels (on the text strokes).
+
+## Runs (Q2e)
+
+| Run | Where | Result |
+|---|---|---|
+| `npm run build:e2e` | worktree at head | built in 7 s; the `dist-e2e` CSS has the token in all three blocks |
+| `npm run tokens:check` | worktree | "Token files match docs/design/tokens.json"; contrast audit 320/320 passed |
+| `node scripts/tokens.ts --compare-specimen` (writes nothing) | worktree | 0 missing, 0 value differences, 3 additional declarations (E1) |
+| `npx prettier --check` on `installHint.module.css` and `tokens.css` | worktree | clean |
+| `npx vitest run src/ui/strings/noLiterals.test.ts src/design --maxWorkers=2` | worktree | 3 files, 6 tests passed (5.35 s) |
+| `e2e/q2-a11y-audit.spec.ts` on `webkit-slim`, `--workers=2`, `nice -n 10`, output in `/tmp` | worktree, port 5896 | 6 passed (1.5 min) |
+| Raw-color scan with the test's regex over Q2's files | `/tmp` script | no literal in a product file (check 3) |
+| Pixel samples and before/after diffs of the 8 shots (pngjs from `playwright-core`) | `/tmp` scripts | light identical; dark differs only in the band (check 2) |
+| `git merge-tree --write-tree 4482f148 Kav-1n/train-13` (`d75cc221`) | worktree | exit 0, no conflicts |
+
+## Outside this round (Q2e)
+
+- **check-changed skips the file-scanning tests.**
+  - `vitest related` selects tests by import. `src/ui/strings/noLiterals.test.ts` and `src/design/cssVars.test.ts`
+    read files from disk, so no CSS or TSX change selects them.
+  - That is how the literal passed check-changed in Q2c, and in my Q2c and Q2d re-checks.
+  - A fix for the script's owner: when any `src/**/*.css` or `*.tsx` changes, also run
+    `npx vitest run src/ui/strings/noLiterals.test.ts src/design --maxWorkers=2` (about 6 s). Until then, reviewers
+    should run it by hand.
+- **Still open from earlier rounds:** D1–D5 under "Q2d re-check" and the items under "Outside this round (Q2d)".
+
+## Checked and fine (Q2e)
+
+- **Only the token is used.** `--shadow-edge-top` appears once outside `tokens.css`, at `installHint.module.css:42`.
+  Its light value is the old literal, so light is unchanged, and the light shots are byte-identical.
+- **High contrast and forced colours:** high contrast keeps the shadow under its stronger border, and forced-colours
+  mode drops box shadows anyway.
+- **The builder's note** (`Q2.md`, "Q2e") matches what I found: the cause, the values, the files and the light shots.
+  Its audit list, `git diff 3cba0837 aa46761f` (train 13 against Q2), is wider than Q2's own files, so it covers
+  them.
+- **The worktree** was clean before and after, the `dist-e2e` I tested was built from head, and Playwright wrote its
+  output to `/tmp`.
+
+## Unverified (Q2e)
+
+- The shots are WebKit at 320 pt only, and there was no iPad. I did not render the coach in high contrast.
+- That the 3 additional declarations of `--compare-specimen` are the new token: the script prints only the count.
+  The specimen has the token in none of its blocks, the generator writes it in three, and the count is 3.
+- I did not rerun `typecheck`, `lint` or `chromium-landscape`. The change touches no TypeScript, and the builder ran
+  them.
