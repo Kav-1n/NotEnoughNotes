@@ -1386,3 +1386,112 @@ describe('U2 ruling 3 — focus hand-off waits for the DOM to show the preset ch
     }
   });
 });
+
+// region C6
+describe('C6 line style in presets (item 10)', () => {
+  it('names the line style in the accessible label and the More detail, and leaves solid presets as before', () => {
+    expect(
+      buildPresetAriaLabel(
+        makePreset(1, { tool: TOOL.fineliner, color: '#191820FF', width: 2, lineStyle: 'dashed' }),
+        1,
+      ),
+    ).toBe('Preset 1: Fineliner, Dashed, Obsidian, 2.0 points');
+    expect(
+      buildPresetAriaLabel(
+        makePreset(2, {
+          name: 'Margins',
+          tool: TOOL.ballpoint,
+          color: '#1D5EC4FF',
+          width: 1.5,
+          lineStyle: 'dotted',
+        }),
+        2,
+      ),
+    ).toBe('Margins: Ballpoint, Dotted, Cobalt Blue, 1.5 points');
+    expect(
+      buildPresetAriaLabel(
+        makePreset(3, { tool: TOOL.ballpoint, color: '#191820FF', width: 1.5 }),
+        3,
+      ),
+    ).toBe('Preset 3: Ballpoint, Obsidian, 1.5 points');
+
+    expect(
+      buildPresetMoreDetail(makePreset(1, { tool: TOOL.fineliner, width: 2, lineStyle: 'dashed' })),
+    ).toBe('Fineliner · Dashed · 2.0');
+    expect(
+      buildPresetMoreDetail(
+        makePreset(2, { tool: TOOL.ballpoint, width: 1.5, lineStyle: 'dotted' }),
+      ),
+    ).toBe('Ballpoint · Dotted · 1.5');
+    expect(buildPresetMoreDetail(makePreset(3, { tool: TOOL.ballpoint, width: 1.5 }))).toBe(
+      'Ballpoint · 1.5',
+    );
+  });
+
+  it('tells presets apart by line style, with an absent style equal to solid', () => {
+    const solid = makePreset(1, { tool: TOOL.fineliner, width: 2 });
+    const dashed = makePreset(2, { tool: TOOL.fineliner, width: 2, lineStyle: 'dashed' });
+    const dotted = makePreset(3, { tool: TOOL.fineliner, width: 2, lineStyle: 'dotted' });
+
+    expect(presetsEqual(solid, dashed)).toBe(false);
+    expect(presetsEqual(dashed, solid)).toBe(false);
+    expect(presetsEqual(dashed, dotted)).toBe(false);
+    expect(presetsEqual(dotted, { ...dotted })).toBe(true);
+    expect(presetsEqual(solid, { ...solid, lineStyle: undefined })).toBe(true);
+
+    expect(findDuplicatePresetIndex([solid, dashed], { ...dotted })).toBe(-1);
+    expect(findDuplicatePresetIndex([solid, dashed], { ...dashed })).toBe(1);
+    expect(findDuplicatePresetIndex([dashed, solid], { ...solid })).toBe(1);
+  });
+
+  it('marks the ink bar of a dashed or dotted preset with its pattern and leaves a solid one plain', () => {
+    const actions = createActionRegistry();
+    for (let n = 1; n <= 3; n++) {
+      actions.register({
+        id: `preset.apply:${String(n)}`,
+        group: 'presets',
+        title: `Apply preset ${String(n)}`,
+        enabled: () => true,
+        run: () => undefined,
+      });
+    }
+    const presets = [
+      makePreset(1, { tool: TOOL.fineliner, lineStyle: 'dashed' }),
+      makePreset(2, { tool: TOOL.ballpoint, lineStyle: 'dotted' }),
+      makePreset(3, { tool: TOOL.ballpoint }),
+    ];
+    const { items } = toolbarItems(actions, {
+      mounted: true,
+      toolSettings: {
+        activeId: 'ballpoint',
+        previousId: null,
+        penType: 'ballpoint',
+        styles: {},
+        presets,
+        customColors: [],
+      },
+    });
+    const filled = items.filter((item) => item.presetKind === 'filled');
+
+    expect(filled.map((item) => item.inkLineStyle)).toEqual(['dashed', 'dotted', undefined]);
+    expect(filled.map((item) => 'inkLineStyle' in item)).toEqual([true, true, false]);
+
+    render(
+      <ToolbarCapsule
+        entries={filled.map((item) => ({ kind: 'item' as const, item }))}
+        onActivate={() => undefined}
+        label="Writing tools"
+      />,
+    );
+    const bars = filled.map((item) =>
+      screen.getByRole('button', { name: item.label }).querySelector('[class*="presetInkBar"]'),
+    );
+    expect(bars.every((bar) => bar !== null)).toBe(true);
+    expect(bars.map((bar) => bar?.getAttribute('data-line-style') ?? null)).toEqual([
+      'dashed',
+      'dotted',
+      null,
+    ]);
+  });
+});
+// endregion C6
