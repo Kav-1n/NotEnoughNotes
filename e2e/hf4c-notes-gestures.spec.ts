@@ -624,7 +624,7 @@ test('[GEST-1] HF4c rank 6: staggered 2-finger tap (60 ms stagger) fires undo2 i
     }
   };
 
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
   await dispatchAt('pointerdown', 701, box.x + cx - 45, box.y + cy, true);
   await page.clock.runFor(60);
   await recordGesture();
