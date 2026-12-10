@@ -52,6 +52,7 @@ import { createElementsExtension, ElementsOverlayFill } from './elements'; // B3
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 import { LASER_ID, PresentOverlay, createLaserTool } from './present';
 // region C3
+import { ARROWS_EXTENSION_ID, createArrowsExtension } from './selection/arrows';
 // endregion C3
 // region C6
 // endregion C6
@@ -277,6 +278,7 @@ function installEditorFeatures(services: AppServices): () => void {
   );
   // endregion B14p
   // region C3
+  cleanups.push(services.extensions.register(ARROWS_EXTENSION_ID, createArrowsExtension));
   // endregion C3
   // region C6
   // endregion C6

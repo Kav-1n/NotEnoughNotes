@@ -18,6 +18,7 @@ import { selectionStrings } from './strings';
 import type { SelectionSnapshot } from '../types';
 import type { SelectionEnv } from './index';
 // region C3
+import { parseArrow, shapeSamples, withArrowheads, type ArrowHeads, type ArrowParts } from '@/ink';
 // endregion C3
 // region C6
 // endregion C6
@@ -221,6 +222,11 @@ export function reweightSelection(
   label: string,
 ): boolean {
   // region C3
+  // C3 item 7: a selection holding an arrow re-weights in one run that also rebuilds its heads.
+  const arrowResult = reweightWithArrows(env, ctrl, width, label);
+  if (arrowResult !== null) {
+    return arrowResult;
+  }
   // endregion C3
   return restyle(
     env,
@@ -295,6 +301,132 @@ export function commitDuplicateAtDelta(
 }
 
 // region C3
+/** The parsed arrow form of a stroke with at least one head, else null. */
+function headedArrow(stroke: StrokeData): ArrowParts | null {
+  const parts = stroke.shape === undefined ? null : parseArrow(stroke.shape);
+  return parts !== null && (parts.heads.start || parts.heads.end) ? parts : null;
+}
+
+/**
+ * C3 item 7: `reweightSelection` when the selection holds an arrow (a pen stroke with a head):
+ * every pen stroke takes `width` as `restyle` would, and each arrow is rebuilt with heads sized
+ * for it, all in ONE run. `null` when the selection holds no arrow (the caller restyles as before).
+ */
+function reweightWithArrows(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  width: number,
+  label: string,
+): boolean | null {
+  const sel = ctrl.api.get();
+  const page = sel.pageId === null ? null : env.pages.page(sel.pageId);
+  if (sel.empty || sel.pageId === null || !sel.hasInk || page === null) {
+    return null;
+  }
+  const isArrow = (id: string): boolean => {
+    const stroke = decode(page.stroke(id));
+    return stroke !== null && isPen(stroke.tool) && headedArrow(stroke) !== null;
+  };
+  if (!sel.strokeIds.some(isArrow)) {
+    return null;
+  }
+  const res = env.pages.edit(sel.pageId, label, (pg) => {
+    let changed = 0;
+    for (const id of sel.strokeIds) {
+      const stroke = decode(pg.stroke(id));
+      if (stroke === null || !isPen(stroke.tool)) {
+        continue;
+      }
+      const styled: StrokeData = { ...stroke, style: { ...stroke.style, width } };
+      const parts = headedArrow(stroke);
+      const rebuilt =
+        parts === null
+          ? null
+          : shapeSamples(withArrowheads(parts.shaft, parts.heads, width), styled);
+      pg.setStroke(id, encodeStroke(rebuilt ?? styled));
+      changed += 1;
+    }
+    return changed;
+  });
+  ctrl.refresh();
+  return res !== null && res.value > 0;
+}
+
+interface ArrowTarget {
+  readonly pageId: string;
+  readonly strokeId: string;
+  readonly stroke: StrokeData;
+  readonly parts: ArrowParts;
+}
+
+/** The one selected pen stroke whose fit is a line, polyline or arrow, on a writable page. */
+function arrowTarget(env: SelectionEnv, ctrl: SelectionController): ArrowTarget | null {
+  const sel = ctrl.api.get();
+  const strokeId = sel.strokeIds[0];
+  if (
+    sel.empty ||
+    sel.pageId === null ||
+    sel.strokeIds.length !== 1 ||
+    sel.itemIds.length !== 0 ||
+    strokeId === undefined ||
+    env.status.readOnly()
+  ) {
+    return null;
+  }
+  const stroke = decode(env.pages.page(sel.pageId)?.stroke(strokeId) ?? null);
+  const parts = stroke?.shape === undefined ? null : parseArrow(stroke.shape);
+  if (stroke === null || parts === null || !isPen(stroke.tool)) {
+    return null;
+  }
+  return { pageId: sel.pageId, strokeId, stroke, parts };
+}
+
+/**
+ * C3 item 9: the heads of the one selected pen line, polyline or arrow on a writable page (both
+ * false for a plain line or polyline), else null: the arrowhead toggles' enabled and checked state.
+ */
+export function selectedArrowheads(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+): ArrowHeads | null {
+  return arrowTarget(env, ctrl)?.parts.heads ?? null;
+}
+
+/**
+ * C3 item 8: turns the `end` head of the one selected pen line, polyline or arrow on or off, heads
+ * sized from its width, rewriting the stroke under the same id in ONE run (one Undo step). Removing
+ * the last head of a two-vertex shaft writes a line. `false` (and no write) when nothing changes,
+ * the head cannot be drawn (a shaft under `minShaftPt`), the page is read-only or the selection
+ * is not one such stroke.
+ */
+export function setArrowhead(
+  env: SelectionEnv,
+  ctrl: SelectionController,
+  end: 'start' | 'end',
+  on: boolean,
+  label: string,
+): boolean {
+  const target = arrowTarget(env, ctrl);
+  if (target === null || target.parts.heads[end] === on) {
+    return false;
+  }
+  const { pageId, strokeId, stroke, parts } = target;
+  const heads: ArrowHeads = { ...parts.heads, [end]: on };
+  const fit = withArrowheads(parts.shaft, heads, stroke.style.width);
+  if (parseArrow(fit)?.heads[end] !== on) {
+    return false;
+  }
+  const next = shapeSamples(fit, stroke);
+  if (next === null) {
+    return false;
+  }
+  const res = env.pages.edit(pageId, label, (page) => {
+    page.setStroke(strokeId, encodeStroke(next));
+    return true;
+  });
+  ctrl.refresh();
+  return res !== null;
+}
 // endregion C3
 
 // region C6

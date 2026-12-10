@@ -31,6 +31,62 @@ import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import { INPUT_CONFIG } from '../input/config';
 import { holdSnapAllowed } from './holdGate';
 // region C3
+import {
+  detectArrow,
+  lockArrowShaft,
+  moveArrowVertex,
+  parseArrow,
+  withArrowheads,
+  type ArrowParts,
+} from '@/ink';
+
+/**
+ * C3: the stroke width each hold-detected arrow was sized for, so `adjustFit` rebuilds its heads at
+ * the same size (an arrow fit from anywhere else keeps its barbs through `moveArrowVertex`). Its
+ * presence also marks the fit as an arrow for the HF3 gate.
+ */
+const arrowWidths = new WeakMap<ShapeFit, number>();
+
+/**
+ * C3 item 4: the hold adjust of an arrow. The shaft's last vertex (with every tip copy) follows
+ * `pointer − snapPoint`; a one-segment shaft locks to `targets` under the angle lock; the heads are
+ * rebuilt at the snap's stroke width.
+ */
+function adjustArrow(
+  base: ShapeFit,
+  parts: ArrowParts,
+  snapPoint: Point,
+  pointer: Point,
+  targets: readonly number[] | null,
+  tolRad: number,
+): ShapeFit {
+  const shaft = parts.shaft.params;
+  const last = shaft.length / 2 - 1;
+  const x0 = shaft[0] ?? 0;
+  const y0 = shaft[1] ?? 0;
+  let x = (shaft[2 * last] ?? 0) + pointer.x - snapPoint.x;
+  let y = (shaft[2 * last + 1] ?? 0) + pointer.y - snapPoint.y;
+  const len = Math.hypot(x - x0, y - y0);
+  if (last === 1 && targets !== null && len > 0) {
+    const angle = snapAngle(Math.atan2(y - y0, x - x0), targets, tolRad);
+    x = x0 + Math.cos(angle) * len;
+    y = y0 + Math.sin(angle) * len;
+  }
+  const width = arrowWidths.get(base);
+  if (width === undefined) {
+    return moveArrowVertex(base, last, { x, y });
+  }
+  const moved = [...shaft];
+  moved[2 * last] = Math.fround(x);
+  moved[2 * last + 1] = Math.fround(y);
+  const next = withArrowheads(
+    { kind: last === 1 ? SHAPE_KIND.line : SHAPE_KIND.polyline, params: Object.freeze(moved) },
+    parts.heads,
+    width,
+  );
+  arrowWidths.set(next, width);
+  return next;
+}
 // endregion C3
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -61,6 +117,11 @@ export interface DrawHoldOptions {
   readonly getPoints: () => PointColumns;
   readonly getRawStroke: () => StrokeData;
   // region C3
+  /**
+   * C3: the stroke's width (pt). When set, a held pen stroke drawn as an arrow snaps to one, heads
+   * sized from this width; when absent, no arrow is detected.
+   */
+  readonly strokeWidth?: number;
   // endregion C3
   readonly onSnap: (fit: ShapeFit, wetStroke: StrokeData, at: number) => void;
   readonly onAdjust: (fit: ShapeFit, wetStroke: StrokeData, morphProgress: number) => void;
@@ -356,6 +417,11 @@ export function adjustFit(
     }
     case SHAPE_KIND.polyline: {
       // region C3
+      const arrow = parseArrow(base);
+      if (arrow !== null && (arrow.heads.start || arrow.heads.end)) {
+        const targets = options.angleLock ? PEN_LOCK_ANGLES : null;
+        return adjustArrow(base, arrow, snapPoint, pointer, targets, angleTolRad);
+      }
       // endregion C3
       if (p.length < 4) return base;
       const next = [...p];
@@ -424,6 +490,17 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       return straightLine(pts, HIGHLIGHTER_LOCK_ANGLES, angleTolRad);
     }
     // region C3
+    if (options.strokeWidth !== undefined) {
+      const width = options.strokeWidth;
+      const arrow = detectArrow(pts, width);
+      if (arrow !== null) {
+        const fit = options.angleLock
+          ? lockArrowShaft(arrow, PEN_LOCK_ANGLES, angleTolRad, width)
+          : arrow;
+        arrowWidths.set(fit, width);
+        return fit;
+      }
+    }
     // endregion C3
     const fit = recognizeShape(pts);
     if (fit === null) return null;
@@ -459,7 +536,11 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       if (fit === null || !isValidShape(fit)) return;
       // HF3: only clear shapes bigger than handwriting snap on hold; letters and words stay as written.
       // region C3
-      if (!holdSnapAllowed(fit, pts, options.screenScale?.() ?? 1, options.mode)) return;
+      // C3: an arrow passes exactly when its shaft would (heads never count); every other fit is
+      // gated as before. The builder is finished only once the gate passes (Nit 16).
+      const arrowParts = arrowWidths.has(fit) ? parseArrow(fit) : null;
+      const gated = arrowParts === null ? fit : arrowParts.shaft;
+      if (!holdSnapAllowed(gated, pts, options.screenScale?.() ?? 1, options.mode)) return;
       const raw = options.getRawStroke();
       const regenerated = shapeSamples(fit, raw);
       // endregion C3

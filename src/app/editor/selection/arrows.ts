@@ -1,0 +1,54 @@
+/**
+ * Arrowhead toggles (C3 item 9): the `c3.arrows` engine extension registers `selection.arrowStart`
+ * and `selection.arrowEnd`. Each is enabled while the selection is one pen line, polyline or arrow
+ * on a writable page, checked while that end has a head, and turns the head on or off in one Undo
+ * step through `setArrowhead`. No shortcuts.
+ */
+import type { Action } from '@/engine/actions/types';
+import { selectedArrowheads, setArrowhead } from '@/engine/selection/ops';
+import { controllerFor } from '@/engine/selection/state';
+import type { EngineExtension, EngineExtensionFactory } from '@/engine/types';
+import { t } from '@/ui/strings';
+
+export const ARROWS_EXTENSION_ID = 'c3.arrows';
+export const ARROW_START_ACTION = 'selection.arrowStart';
+export const ARROW_END_ACTION = 'selection.arrowEnd';
+
+export const createArrowsExtension: EngineExtensionFactory = (ctx): EngineExtension => {
+  const ctrl = controllerFor(ctx.selection);
+  const env = ctrl?.env() ?? null;
+  if (ctrl === undefined || env === null) {
+    return { destroy: () => undefined };
+  }
+  const heads = (): ReturnType<typeof selectedArrowheads> =>
+    ctx.history.busy ? null : selectedArrowheads(env, ctrl);
+  const toggle = (id: string, end: 'start' | 'end', label: string): Action =>
+    Object.freeze({
+      id,
+      group: 'edit',
+      title: label,
+      enabled: () => heads() !== null,
+      checked: () => heads()?.[end] === true,
+      run: () => {
+        const now = heads();
+        if (now !== null) {
+          setArrowhead(env, ctrl, end, !now[end], label);
+        }
+      },
+    });
+  const offs = [
+    ctx.actions.register(toggle(ARROW_START_ACTION, 'start', t('selection.arrowStart'))),
+    ctx.actions.register(toggle(ARROW_END_ACTION, 'end', t('selection.arrowEnd'))),
+  ];
+  const offSel = ctrl.api.subscribe(() => {
+    ctx.actions.changed();
+  });
+  return {
+    destroy() {
+      offSel();
+      for (const off of offs) {
+        off();
+      }
+    },
+  };
+};

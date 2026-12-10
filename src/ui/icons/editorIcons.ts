@@ -64,6 +64,7 @@ import {
   ZoomWindowGlyph,
 } from './customGlyphs';
 // region C3
+import { MoveDown, MoveLeft, MoveRight, MoveUp } from 'lucide-react';
 // endregion C3
 // region C6
 // endregion C6
@@ -138,6 +139,10 @@ export const EDITOR_ICON_MAP = {
   'focus-mode': Maximize,
   minimize: Minimize,
   // region C3
+  'move-left': MoveLeft,
+  'move-right': MoveRight,
+  'move-up': MoveUp,
+  'move-down': MoveDown,
   // endregion C3
   // region C6
   // endregion C6
