@@ -299,7 +299,7 @@ merged `refs/heads/Kav-1n/ipad-hotfix-4d-solo` (`ecd5e991`), and added the held-
 - `scripts/check-changed.sh -b 9236e97 -V`: **PASS** (Prettier, ESLint `--cache`, `tsc` on `ink`, `worker`, `app`, `node`).
 - `npx vitest run src/engine src/app/keyboard --maxWorkers=2`: **58 files, 1217 passed, 0 failed** (26.85 s).
 - `npx vitest run src/engine/palm/routerInvariants.test.ts --maxWorkers=2`: **5/5 runs passed** (18/18 each) +
-  `NEN_PROP_SEED=1791488126` **passed** (18/18).
+  a sixth run with `NEN_PROP_SEED=1791488126` set, 18/18 (T14t correction: no code reads `NEN_PROP_SEED`, so that run used a random seed like the other five; HF4c review, finding 21).
 - **Queued E2E gate (`ci-slot.sh`, ticket 199, slot 2, log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/hf4c-notes-20261210-010402.log`):**
   - `npm run build:e2e`: **PASS**
   - `e2e/hf4c-notes-gestures.spec.ts` + `e2e/hf4d-pen-window.spec.ts` + `e2e/gestures-touch.spec.ts` across
@@ -310,7 +310,9 @@ merged `refs/heads/Kav-1n/ipad-hotfix-4d-solo` (`ecd5e991`), and added the held-
 ### Proposed ADR-0006 amendment (HF4c, updated for Fix round 1)
 
 Apply to `docs/adr/0006-input-gestures-platform-bridge.md` (bottom-up; rank 2 omitted since `b72bfd0` was reverted;
-reflects findings 3, 5, and 14):
+reflects findings 3, 5, and 14). T14t: the line numbers below are those of the integration head `7de5092e` (HF4c review,
+finding 21); the first draft cited the release 1 blob (`bdf55093`). The amendment has since been applied, so the ADR
+itself now holds this text:
 
 1. **§1, insert after line 39:**
    > Amended 2026-12-09 (HF4c): input times are event timestamps (`PointerEvent.timeStamp`). Gesture timers, late palm
@@ -318,13 +320,13 @@ reflects findings 3, 5, and 14):
    > the time elapsed since it was handled (re-anchored on backward jumps > 10 s). The grazing buffer ends when
    > `performance.now()` reaches the touch's timestamp plus the buffer, so a touch handled late waits less, never more
    > than the buffer.
-2. **§2, insert after line 83:**
+2. **§2, insert after line 91:**
    > Amended 2026-12-09 (HF4c rank 3): a touch that is palm by size at its down drops the touches still in the grazing
    > buffer that landed at most 75 ms before it. A touch landing within 75 ms after a size palm or after a touch
    > dropped this way, while any palm is down, is dropped too and counts as palm.
    > Amended 2026-12-09 (HF4c rank 5): when a touch still in the grazing buffer gets `pointercancel`, the touches
    > buffered with it are dropped too; none of them is palm.
-3. **§3, insert after line 129:**
+3. **§3, insert after line 156:**
    > Amended 2026-12-09 (HF4c rank 6): a 1-finger tap waits while a touch that landed before its lift, within 75 ms
    > after its down, is still in the grazing buffer (§2), and fires once that touch leaves the buffer, not before 75 ms
    > and at most one buffer length after the buffer was due to end. If that touch survives and landed before the lift,
@@ -332,11 +334,11 @@ reflects findings 3, 5, and 14):
    > Amended 2026-12-09 (HF4c rank 4): while a text box is edited, a second touch hands a 1-finger touch that started
    > in the editor to the palm shield and the recogniser, as if it had started on the canvas, so the two can pinch, pan
    > or 2-finger tap.
-4. **§3, replace line 156:**
+4. **§3, replace line 183:**
    `Draw mode or with the Text tool; the first tap is never delayed. No delay beyond the 75 ms arrival window, unless a touch that landed before its lift within it is still in the grazing buffer (§2); then the tap waits until that buffer ends (at most one extra buffer length).`
-5. **§3, replace lines 163–164 (line 165 stays):**
+5. **§3, replace lines 190–191 (line 192 stays):**
    `- 1-finger touches that start inside the editor are not preventDefault()ed and reach the recogniser only when a second touch lands (the two then form a 2-finger gesture), so WebKit places the caret and shows selection handles and the loupe. The editor element gets`
-6. **Amendment log, append after line 516:**
+6. **Amendment log, append after line 564:**
    `- 2026-12-09 · HF4c · §1, §2, §3 · input times are event timestamps (10 s backward re-anchor); a size palm drops buffered touches of a chord that began within 75 ms and chains 75 ms suppression while a palm is down; a system cancel drops the whole grazing group; a 1-finger tap waits for a buffered touch that landed before its lift within 75 ms (bounded to one extra buffer length); a second touch hands a text-box touch to the recogniser.`
 
 ### Kavin iPad retest steps

@@ -148,7 +148,7 @@ Date: 2026-12-10 (UTC). Same branch `Kav-1n/ipad-hotfix-4e`, starting from `e142
 
 ### Phase 1 (commit `7697372a`)
 
-- **Finding 2 (`src/engine/palm/shield.test.ts:1185-1226`):** added the three chord-cancel tests after the finding 17
+- **Finding 2 (`src/engine/palm/shield.test.ts:1187-1226`):** added the three chord-cancel tests after the finding 17
   test.
 - **Finding 7 (`src/engine/palm/shield.test.ts:1228-1248`):** added the two boundary tests (`palmGrowthWindowMs`
   150/151 ms and relaxed late cap 125/134 pt).
@@ -197,14 +197,14 @@ Date: 2026-12-10 (UTC). Same branch `Kav-1n/ipad-hotfix-4e`, starting from `e142
      frame. During `rollback(c, true)`, `easeFrame` updates the camera for `120 ms`, cancelling and rescheduling
      `SETTLE_MS` on each frame, so `snapshot('viewport')` does not update until `120 ms (ease) + 120 ms (SETTLE_MS)`
      `>= 240 ms` (longer under WebKit load).
-   - `settledTopPt()` (`e2e/gestures-touch.spec.ts:794-803`) read `prev` immediately (~10 ms after reject) and waited
+   - `settledTopPt()` (`e2e/gestures-touch.spec.ts:798-807`) read `prev` immediately (~10 ms after reject) and waited
      only `250 ms`. Whenever `ease + SETTLE_MS` exceeded ~260 ms, `cur` read the same pre-settle cached snapshot as
      `prev`, `|cur - prev| === 0 < 0.01` matched early, and the helper returned the stale pre-rollback `topPt`.
    - No product race exists; the coordinator can drop the temporary KNOWN_ISSUES entry proposed in finding 1.
-3. **Fix (`e2e/gestures-touch.spec.ts:794-833`):**
+3. **Fix (`e2e/gestures-touch.spec.ts:798-831`):**
    - Added `await page.waitForTimeout(450)` at the start of `settledTopPt()` so the 120 ms ease + 120 ms `SETTLE_MS`
      debounce completes before the first sample is taken.
-   - Included `lastGesture(page)` in the case 8 assertion failure message (`:825-830`).
+   - Included `lastGesture(page)` in the case 8 assertion failure message (`:827-831`).
 4. **Verification:**
    - Queued 20× WebKit loop (ticket 219, `ci-slot.sh -p 5958`, `--project=webkit-landscape --workers=2 --repeat-each=20`
      `-g "HF4b"`): **20 passed, 0 failed** (8.5 m).
