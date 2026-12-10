@@ -1880,3 +1880,321 @@ All direct, under `nice -n 10` and `timeout`, with `E2E_PORT=5896` and `--worker
 - Where the product sets the 744 pt threshold that `hasTopBarPresets` (`:1171`) mirrors. The audit passes with it
   on all seven projects in the builder's runs, and on three in mine.
 - The builder's B2 and B10 proofs, which I did not rerun.
+
+---
+
+# Q2c re-check (087a1a0..948e3e60)
+
+**VERDICT for Q2c (head `948e3e60`): FIX NEEDED.**
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5), Orca task `task_631e1a0c2dcb`. The builder was the neon builder.
+  Date: 2026-12-10 (UTC).
+- **Change:** branch `Kav-1n/q2b-audit`, re-checked as `git diff 087a1a0..948e3e60`.
+  - Two merges come first: `f1b8d6e` (train-12 `8d02531`) and `fce462a` (v1-visual `268b308`).
+  - Then three Q2c commits: `ccd8dd0` (the fix), `f6691d9` (tests and two baselines) and `948e3e6` (docs).
+    `git diff --stat fce462a..948e3e6` gives 23 files, +946/−64.
+- **Contract:**
+  - the coordinator's Q2c re-check brief;
+  - the "Suggested fix" of R1–R3 in "Q2b fix round re-check" above, and of M1, m1, m2, n1 and n2 in my T12 menu
+    landmark review (`48390b3`);
+  - the builder's "Q2c" section, `docs/notes/Q2.md:658–714`.
+- **Scope:** the eight items, the two merges, the two updated baselines, the builder's shots, and regressions on the
+  surfaces that use `SegmentedControl` or show toasts. I did not redo the checks of the Q2b review or its re-check.
+- **`npm run ci`:** not run, and no queued run.
+  - Every run was direct: one spec and one project per command, Playwright `--workers` 1 or 2 and Vitest
+    `--maxWorkers=2`, under `nice -n 10` and `timeout`, on port 5896.
+  - Probes and mutants ran in `/tmp` copies of head and of base `fce462a`, which I deleted at the end.
+- **Evidence kept**, in the gitignored `.shots/Q2c-recheck/`: 46 screenshots, listed under "Screenshots (Q2c)".
+
+## Summary (Q2c)
+
+**FIX NEEDED: 0 blockers, 1 major, 1 minor and 4 nits.**
+
+- **R1's layout rule works, but its hidden measuring probe makes sheet bodies scroll sideways (C1, major).**
+  - Every group is one row when it fits and one column when it does not, at every width from 320 to 1024 pt and at
+    100–200 % text. There is no 2 + 1, no flash and no oscillation; segments are at least 44 pt tall, the selected
+    pill is intact, and each group is one radio group. Groups that fit look as they did before Q2b.
+  - But the probe keeps its one-row width when its group stacks, and nothing clips it. At 320 pt the Export & share
+    and Paper & template sheets scroll sideways by 75–98 px at 100 % text, and those two and Pen options by
+    320–373 px at 200 %, where a sideways swipe can move all their content out of view. Base `fce462a` does not do
+    this. Settings is spared only because its card clips.
+  - The long-word guard in stacked segments does not work (C2, minor).
+- **R2 and R3 are fixed.** At 320 pt, at 150 and 200 %, in light and dark and with Reduced Transparency, both coach
+  actions stay in view with the card scrolled to the top or to the bottom. The new shadow is not a token (C3, nit).
+- **M1, m1, m2, n1 and n2 are fixed.**
+  - While a sheet menu is open at 320 pt, the toast drops under the scrim, stays in the Notifications landmark, and
+    every menu row is hittable. When the menu closes, the toast is back at z 70 with its action hittable.
+  - The new E2E test checks only the first half of that (C4, nit).
+  - My mutants of the portal target, the landmark rules and the toast flag are all caught.
+- **Two more nits:** each group re-measures on every `<html style>` write (C5), and the new `geometry.ts` exemption
+  is wider than it needs to be (C6).
+- **The two merges are plain**, and head merges with train 13 (`77ad71a4`, now `d66ac32`) with no conflicts.
+
+## Findings (Q2c)
+
+### C1. major: the hidden measuring probe makes sheet bodies scroll sideways at 320 pt and with large text
+
+- **File:line:**
+  - `src/ui/primitives/Forms.module.css:72–85`, `.segMeasure` (`position: absolute`, `visibility: hidden`,
+    `width: max-content`), inside `.segmented` (`:1–13`), which has `position: relative` and no clip;
+  - `src/ui/primitives/SegmentedControl.tsx:196–203`, the probe, rendered as the first child of every group.
+- **What is wrong:**
+  - The probe always lays out the one-row width, so once its group stacks it is wider than the group: 355 px for
+    Export's "Format" in a 278 px sheet body at 100 %, and 607 px at 200 %.
+  - `visibility: hidden` hides the probe but keeps its box, and an absolutely positioned box adds to the scrollable
+    overflow of every scroll container above it. So each `overflow: auto` ancestor of a stacked group gains a
+    sideways scroll range.
+  - At 320 pt (Split View and Slide Over), the bodies of the Export & share and Paper & template sheets scroll
+    sideways at 100 % text, and those two and Pen options at 200 % (table under "Sheet bodies at 320 pt"). At 200 %
+    the range (320–373 px) is wider than the body (278 px), so a sideways swipe, or a diagonal one while scrolling
+    down, can leave the sheet blank.
+  - Base `fce462a` has 0 px in the same places, apart from the 3, 26 and 99 px it already had with no probe
+    involved. So Q2c causes it.
+  - Settings is spared only because its `.card` has `overflow-x: hidden` (P6). The same probes overflow there
+    (`_section_…` and `_panel_…` report a `scrollWidth` 227–561 px over their width), but nothing can scroll.
+  - `SegmentedControl` is used in 15 files besides its own: ExportSheet, PaperTemplateSheet, ToolOptionsPopover,
+    ColorPicker, DockPopover, the tool settings, ElementsPopover, SmartViewSheet, SearchResults, GalleryScreen,
+    ShortcutOverlay, PageNavigator, TextToolOptions, SettingsRows and the Settings primitives. Any scroll container
+    that holds a stacked group gets the same sideways range.
+  - Nothing needs the sideways scroll to be read, so it is not a strict 1.4.10 failure. But it puts a second scroll
+    axis on primary sheets at the narrow Split View width that AGENTS.md requires, and it can hide all content.
+- **Evidence:**
+  - P7 and P8 at 320 pt on `webkit-landscape`, head against base (table below). P8 sends a wheel with `deltaX` 400
+    to the sheet body.
+  - Shots: `p8-head-export-100-320-panned.png` (the content cut off at the left, an empty band at the right)
+    against `p8-base-export-100-320-panned.png`, and `p8-head-pen-200-320-panned.png` (the body blank after the
+    pan).
+  - P9 confirms the cause and the fix (next bullet).
+- **Suggested fix:**
+  - Clip the probe: wrap it in a `<div aria-hidden="true">` styled `position: absolute; inset: 0; overflow: hidden;
+    visibility: hidden; pointer-events: none`, with `.segMeasure` unchanged inside it. P9 did this in the page at
+    320 pt: Export 98 → 0 and 350 → 0, Paper 75 → 0 and 320 → 99 (the 99 px base already has), Pen 373 → 3 (the
+    3 px base already has). Every probe width was the same before and after, so the fit measurement does not
+    change. `contain: strict` on a zero-size box may also work (**unverified**).
+  - Add a test: at 320 pt, at 100 and 200 %, `scrollWidth - clientWidth <= 1` on the Export & share and Paper &
+    template sheet bodies. Paper at 200 % needs its existing 99 px fixed, or a recorded allowance, first.
+
+### C2. minor: the long-word guard in stacked segments does not work
+
+- **File:line:** `src/ui/primitives/Forms.module.css:63–70` (`.segmentedStacked .segBtn`, with `white-space: normal`
+  and `overflow-wrap: break-word`), and the label `<span>` at `SegmentedControl.tsx:231`.
+- **What is wrong:**
+  - The label `<span>` is a flex item of the button, so its `min-width: auto` resolves to its min-content width.
+    `overflow-wrap: break-word` does not lower the min-content width, so a word wider than the button can neither
+    shrink nor break, and it spills out.
+  - P3 put a 45-letter word in a stacked Focus puck corner segment at 320 pt: it spilled 48 px past the button.
+  - A real case: Export's "Format" at 320 pt and 200 %, where "NotEnoughNotes" in "NotEnoughNotes notebook (.nen)"
+    spills 11 px past the group's border. Base does the same, so the case is not new, but `Q2.md:668` gives
+    `overflow-wrap: break-word` as the guard for stacked segments, and it does not guard.
+- **Evidence:** P3 and P3b at 320 pt; shots `longword-320-toolbar.png`, `p7-head-export-320-200.png` and
+  `p7-base-export-320-200.png`.
+- **Suggested fix:** `.segmentedStacked .segBtn > span { min-width: 0; }`, or `overflow-wrap: anywhere` on
+  `.segmentedStacked .segBtn`. P3b tried both in the page: overflow 0, the word on two lines, the segment 53.8 px
+  tall.
+
+### C3. nit: the coach's sticky actions use a hard-coded shadow colour
+
+- **File:line:** `src/app/pwa/installHint.module.css:42`, `box-shadow: 0 -8px 16px -8px rgba(0, 0, 0, 0.16)`.
+- **What is wrong:** it is the only raw colour in the file; the rest of the rule uses tokens (`--bg-surface`,
+  `--border-subtle`). On the dark card (`rgb(32, 32, 37)`) the shadow is close to invisible, and only the hairline
+  marks the edge. The cue still works in both schemes in my shots, so R2 is met.
+- **Suggested fix:** a shadow token, tuned for the dark theme.
+
+### C4. nit: the M1 test does not check that the toast comes back, or that it stays in its landmark
+
+- **File:line:** `e2e/b3e-elements.spec.ts:1139–1229`: the toast checks at `:1201` and `:1222`, and the closing steps
+  at `:1204–1207` and `:1225–1228`.
+- **What is wrong:**
+  - While a menu is open, the test asserts only `toHaveCount(1)` on the toast. The comment at `:1200` says that the
+    toast stays in the Notifications landmark, but nothing checks it.
+  - After each menu closes, the test asserts that the menu and the sheet are gone, but not that the toast is back at
+    z 70 with its action hittable. A rule that left toasts lowered after the menu closes would pass.
+  - The unit test checks that the flag goes away for PageNavigator (`PageNavigator.a11y.test.tsx:365`), but not for
+    ElementsPopover, and the ref count in `landmarks.ts:77–97` has no test.
+- **Evidence:** reading. My P4 probe checks both halves (table under "Q2c items: status").
+- **Suggested fix:** after each close, assert that `<html>` has no `data-sheet-menu-open`, and while the menu is
+  open, that the toast is inside `section[aria-label="Notifications"]`.
+
+### C5. nit: every group re-measures on each `<html style>` write, and on each render with inline options
+
+- **File:line:** `src/ui/primitives/SegmentedControl.tsx:128–137` (one `MutationObserver` per group on `<html>`,
+  filtered on `style`, `class`, `data-large-text` and `data-width`) and `:156` (effect deps `[options, remeasure]`);
+  `src/app/layout/viewport.ts:39–40`; `src/features/text/ui/TextToolOptions.tsx:72`.
+- **What is wrong:**
+  - `viewport.ts` writes `--vv-height` and `--vv-offset-top` to `<html style>` on every visual-viewport resize and
+    scroll frame. So each mounted group runs `remeasure()` (computed styles and a layout read) on each frame while
+    the keyboard moves or the page zooms.
+  - Callers that pass `options` inline, such as `TextToolOptions.tsx:72`, get new observers and a measure on every
+    render.
+  - The cost is **unverified**; only a few groups are mounted at once.
+- **Suggested fix:** a `ResizeObserver` on the probe instead of the `MutationObserver` and font listeners (the probe
+  changes size whenever the text size or the font does), and key the effect on the option labels, not the array.
+
+### C6. nit: the new `geometry.ts` exemption applies even when the container cannot scroll further
+
+- **File:line:** `e2e/support/geometry.ts:698–721` (`inScrollContainer`, then `bottomFold` at `:718–721`), used at
+  `:786`.
+- **What is wrong:** a row inside a scroll container that can scroll at all (`scrollHeight > clientHeight + 1`) is
+  exempt from the bottom edge band, even when the container is already at its end and the row cannot move up.
+- **Evidence:** reading. The change is right for the case it targets: with the base `geometry.ts`, the Settings test
+  fails on the Toolbar rows "Move up Shapes", "Move down Shapes" and "Shapes" (y 742.2–786.2 against the band at 780
+  in 320 × 800), which can scroll up ("Fail-first proofs (Q2c)"). `geometry.ts` was fenced in the Q2b fix round;
+  Q2c changes it, and `Q2.md:678` says so.
+- **Suggested fix:** exempt a row only while its container has scroll left below it
+  (`scrollTop + clientHeight < scrollHeight - 1`).
+
+## Q2c items: status
+
+| Item | Status | Where and notes |
+|---|---|---|
+| R1: one row when it fits, else one column, never 2 + 1 | fixed | P1 at 320, 507, 744 and 1024 pt in General, Pencil & touch, Gestures and Toolbar; P2 every 8 pt from 320 to 1024 pt (Pencil's One-finger drag is a column up to 367 pt and a row from 368; Toolbar's Focus puck corner is a column up to 551, a row at 552–743, a column at 744–823 where the split layout starts, and a row from 824); the Phase 3 test (`q2-a11y-audit.spec.ts:1019–1109`); mutant d caught |
+| R1: no first-paint flash, no oscillation | fixed | P1 logged each group's `data-stacked` per animation frame from mount: none changed after its first frame; P2 found no flip between neighbouring widths; P1-text (100 → 200 → 100 → 150 → 100 % at 507 pt) comes back to the same layout each time |
+| R1: the probe is silent to assistive tech | fixed; C1 | first child, `aria-hidden="true"`, no roles, no focusable elements, `visibility: hidden` (P1) |
+| R1: 44 pt, the pill, arrow keys, one radio group | fixed | stacked segments at least 44 pt tall and the selected pill inside its segment (P1); arrow keys in `SegmentedControl.a11y.test.tsx` (code at `:158–184`) |
+| R1: groups that fit look as before Q2b | fixed | the media query is gone; the two updated baselines carry the pre-Q2b padding ("Baselines (Q2c)"); the other 17 baselines are byte-clean in the builder's ticket 201 |
+| R1: containers stretch for stacked groups | fixed | `Settings.module.css:331–334` and `SettingsRows.module.css:90–93`; the `button` rule at `Settings.module.css:336` no longer reaches radios and tabs |
+| R1: V1's grid override | fixed | `SegmentedControl.tsx:85–88`; Pen type at 200 % keeps V1's 2 × 2 grid (P7) |
+| R1: long words in stacked segments | C2 | |
+| R1: side effects | C1, C5 | |
+| R2 | fixed; C3 | P5 at 320 pt, 150 and 200 %, light and dark, with Reduced Transparency: an opaque card (`rgb(252, 252, 252)` and `rgb(32, 32, 37)`, no backdrop filter); "Remind later" and "Don't show again" inside the card and hittable with the card scrolled to the top and to the bottom (46 and 46 px tall at 150 %, 56 and 94 px at 200 %); the R2 checks at `q2-a11y-audit.spec.ts:865–936` |
+| R3 | fixed | `q2-a11y-audit.spec.ts:627` |
+| Docs | fixed | `Q2.md:598` (B6 "superseded by Q2c R1"), `:643` and `:647`; the V1 notice at `:702–707`; item 5 (`:678`) discloses the `geometry.ts` change |
+| M1 | fixed; C4 | P4 at 320 pt: with the Elements card menu (5 rows) or the page menu (10 rows) open, the toast is at z 59 with `pointer-events: none`, in the Notifications landmark, not hidden or inert, and every row hits itself; after close the flag is gone and the toast is at z 70 with its "Rename" action hittable; mutant b caught |
+| m1 | fixed | `PageNavigator.a11y.test.tsx:292–365` and the axe step at `d4d-contrast.spec.ts:524–529`; mutant a caught by both |
+| m2 | fixed | `landmarks.ts:19–55`, tested in `overlays.a11y.test.tsx`; mutants c1 and c2 caught |
+| n1 | fixed | `EditorScreen.tsx` exports `OverlayRegion`, and `elements.test.tsx` uses it |
+| n2 | fixed | the corrections in `docs/notes/T12-menu-landmark.md` |
+| Copy and dependencies | unchanged | `git diff --stat fce462a..948e3e6 -- package.json package-lock.json src/ui/strings/ public/ '*.json'` is empty |
+| Regressions: Settings at 320, 507, 744 and 1024 pt | none | P1, P2 and the audit runs |
+| Regressions: toasts with no sheet menu, and the drawer from 744 pt | none | P4 at 1024 and 320 pt, and with the Elements sheet open but no menu: z 70, action hittable, Notifications landmark; the drawer page menu portals into the "Additional options" region and does not set the flag |
+| Regressions: sheets at 320 pt | C1 | |
+
+## Sheet bodies at 320 pt (head against base)
+
+From P7 and P8 on `webkit-landscape` at 320 × 800. "Overflow" is the sheet body's `scrollWidth − clientWidth` in px
+(the body is 278 px wide), with the probes removed from the page in brackets. "Pan" is the body's `scrollLeft` after
+a wheel with `deltaX` 400.
+
+| Sheet | Text | Head: overflow (no probes) | Head: pan | Base: overflow | Base: pan |
+|---|---|---|---|---|---|
+| Export & share | 100 % | 98 (0) | 98 | 0 | 0 |
+| Paper & template | 100 % | 75 (0) | 75 | 0 | 0 |
+| Pen options | 100 % | 3 (3) | 3 | 3 | 3 |
+| Export & share | 200 % | 350 (0) | 350 | 0 | 0 |
+| Paper & template | 200 % | 320 (99) | 320 | 99 | 99 |
+| Pen options | 200 % | 373 (3) | 373 | 3 | 3 |
+| Pen options, custom pen | 200 % | 373 (26) | not panned | 26 | not panned |
+
+- P9, at head with each probe wrapped in a clipping box: 0, 0, 3, 0, 99 and 3 for the first six rows, with every
+  probe width the same before and after.
+- Base had 2 + 1 rows in Paper's "Apply to" and Export's "Page range" at 100 %; head stacks them, as R1 asks.
+- Export's "Format" spills 11 px past its group at 200 % at head and at base (C2).
+
+## Baselines (Q2c)
+
+- `settings-general-light-webkit-slim.png` (46589 → 46590 bytes, md5 `58e46e3d…` → `d3514fe7…`) and
+  `settings-general-dark-webkit-slim.png` (46697 → 46701 bytes, `003df7ce…` → `2c559260…`).
+- I opened the old and new PNGs. They differ only in Appearance: the System pill moves from x 42–108 to 42–116, and
+  the group ends near x 238 instead of 214. That is the 12 px segment padding coming back with the media query gone,
+  as `Q2.md:707` says, and it matches the padding before Q2b.
+- The builder's ticket 201 passes 19 of 19 baselines after the update. I did not rerun the baseline suite, which is
+  a heavy run.
+
+## Screenshots (Q2c)
+
+- **The builder's 34 shots in `.shots/Q2c/`:** I opened 21. The other 13 are light or dark twins of shots I opened.
+  - `coach-320-*` (8, all opened): the sticky actions row, with both actions, at the top and the bottom of the card.
+  - `seg-320-general-{100,150,200}-light` and `-200-dark`, `seg-320-pencil-100-light`, `-150-dark` and
+    `-200-light`, `seg-320-gestures-100-light`, `-150-dark` and `-200-light`, and `seg-320-toolbar-100-light`,
+    `-150-light` and `-200-dark`: every group one row or one column, never 2 + 1.
+  - `seg-507-general-100-light` and `seg-507-toolbar-100-light`: Appearance and Default dock on one row, Focus puck
+    corner in one column.
+- **My 46 shots in `.shots/Q2c-recheck/`**, on `webkit-landscape` with the viewport set per shot:
+  - `coach-320-{150,200}-{light,dark}-rt-{top,bottom}` (8): the coach with Reduced Transparency, scrolled to the
+    top and to the bottom;
+  - `toast-320-{no-menu,card-menu-open,page-menu-open,after-close}` and `toast-1024-drawer-page-menu` (5): M1, and
+    the drawer at 1024 pt;
+  - `seg-{744,1024}-{general,gestures,pencil,toolbar}-100-light` (8): R1 at the wide widths;
+  - `longword-320-toolbar` (1): P3's 45-letter word spilling out of its segment (C2);
+  - `p7-{head,base}-*` (12): the three sheets at 320 pt, at rest;
+  - `p8-{head,base}-*` (12): the same sheets after the sideways pan (C1).
+
+## Fail-first proofs (Q2c)
+
+| Mutant | Change | Run | Result |
+|---|---|---|---|
+| a | `PageNavigator.tsx:1365`: the page menu portals to `document.body` | `PageNavigator.a11y.test.tsx` | caught: 1 failed of 4, "expected false to be true" |
+| a | the same | `d4d-contrast.spec.ts` on `chromium-landscape`, `-g "Library, editor, tool options"` | caught: axe "[moderate] region … `._inlineMenuPopover_rnctv_396`" |
+| b | `landmarks.ts:87`: `useSheetMenuOpen` does nothing | `b3e-elements.spec.ts` on `webkit-slim`, `-g "Q2c M1"` | caught: "Page navigator page menu menuitem 8 hit clear of toast at 320 pt" |
+| c1 | `landmarks.ts:30`: a header or footer inside sectioning content counts as a landmark | `overlays.a11y.test.tsx` | caught: 1 failed of 7 |
+| c2 | `landmarks.ts:23` and `:28`: unnamed regions, sections and forms count | `overlays.a11y.test.tsx` | caught: 1 failed of 7 |
+| d | `SegmentedControl.tsx:111`: never stack (`setStacked(false)`) | `SegmentedControl.a11y.test.tsx` | caught: 1 failed of 2, "expected null to be 'true'" |
+| d | the same | `q2-a11y-audit.spec.ts` on `webkit-slim` | caught: 2 failed, 3 passed (1.2 min): `segOverflow` 13 > 1 (`:719`, in the Settings test at `:600`), and "general/Appearance/System (200% light) overflow <= 1 px", received 4 (the test at `:778`) |
+| geom | `e2e/support/geometry.ts` back to `fce462a` | `q2-a11y-audit.spec.ts` on `webkit-slim` | 1 failed, 4 passed (1.2 min): the Settings test (`:600`) reports the edge band on "Move up Shapes", "Move down Shapes" and "Shapes" (C6) |
+
+- Mutant a is the builder's m1 proof (`Q2.md:699–700`), and it fails as the note says. I did not rerun the builder's
+  R1 and R2 proofs (`:697–698`); mutant d and the geom copy cover R1, and P5 covers R2.
+- The mutants ran one at a time in a `/tmp` copy of head, with a fresh `build:e2e` for each E2E row, and I reverted
+  each one before the next.
+
+## Runs (Q2c)
+
+| Run | Where | Result |
+|---|---|---|
+| `npm run build:e2e` | worktree at head (copied into the head probe copy); `/tmp` copies of base `fce462a` and of mutants a, b and d | exit 0 each |
+| `npx vitest run src/ui/primitives src/ui/overlays src/features/templates/ui src/app/editor/elements --maxWorkers=2` | worktree at head | 11 files, 85 tests passed |
+| The audit (`q2-a11y-audit.spec.ts`) on `webkit-slim` | worktree at head | 5 passed (1.0 min) |
+| The audit on `chromium-landscape` | worktree at head | 7 passed (46.7 s) |
+| `b3e-elements.spec.ts` on `webkit-slim` | worktree at head | 2 passed (16.6 s), with the M1 test |
+| Probes P3 (long word), P4 (toasts) and P5 (coach) | `/tmp` copy of head, `webkit-landscape` | passed; P1 and P2 failed in the same run on a probe bug (the Settings stack below 744 pt), fixed for the next run |
+| Probes P1 (rows, flash and probe semantics), P1-text and P2 (the sweep) | head copy | P1-text and P2 passed (4.1 min); P1 failed only on my own soft "real overflow" check, which caught another group's probe (clipped by `.card`, as in C1) and the slot button under "Outside this round" |
+| Probes P3b and P6 | head copy | passed |
+| Probes P7 and P8 | head copy, then base copy | passed: 1 each at head (14.1 and 14.3 s, and P7 again for the shots in 17.5 s), 2 at base (25.4 s) |
+| Probe P9 (the clip wrapper) | head copy | 1 passed (10.7 s) |
+| Mutants | a `/tmp` copy of head, one mutant at a time | "Fail-first proofs (Q2c)" |
+| `git merge-tree --write-tree` for both merges, and against train 13 | worktree | "Merges (Q2c)" |
+
+## Merges (Q2c)
+
+| Merge | Parents | Brought in | Check |
+|---|---|---|---|
+| `f1b8d6e` | `087a1a0` (my Q2b re-check) and train-12 `8d02531` | 25 files: the T12 menu landmark fix and its review, the train-12 CI #2 test fixes, Q1 follow-up 2 and the C2 pre-commit | `git merge-tree --write-tree` gives the recorded tree `0d9548a…`; `git show --remerge-diff` is empty; the tree equals train-12 `8d02531`, which already had Q2b |
+| `fce462a` | `f1b8d6e` and v1-visual `268b308` | 99 files of V1 | the recorded tree `d82b939…` is reproduced; the remerge diff is empty; `git diff --stat 268b308 fce462a` lists only 9 train-12 files that v1-visual did not have yet |
+
+- Head merges with train 13 with no conflicts: `git merge-tree --write-tree 948e3e60 77ad71a4` and the same with
+  `Kav-1n/train-13` (now `d66ac32`) both exit 0.
+
+## Outside this round (Q2c)
+
+- **Still open from the Q2b re-check** ("Outside this round" above): the FaceRadio font picker at 200 %, the
+  toolbar slot buttons at 320 pt (the "Next preset or color (unavailable)" slot button ends 7 px past its pane),
+  and the truncated "System setting" selects at 200 %.
+- **New, and not caused by Q2c's probe:**
+  - At 320 pt and 150 or 200 %, with Settings open, the document is 49 or 100 px wider than the viewport. The extra
+    width comes from the library shell (`_shell_…`) behind the Settings overlay, not from a probe.
+  - The Paper & template sheet body overflows by 99 px at 200 %, and the Pen options sheet with a custom pen by
+    26 px, with no probe involved and the same at base.
+
+## Checked and fine (Q2c)
+
+- **The `geometry.ts` change** (C6 aside): rows in a scrolling fixed overlay, such as `.settingsOverlayStack`, are no
+  longer treated as fixed chrome, and fixed or sticky chrome is still held to the band. The geom copy shows why it is
+  needed: Q2c's taller stacked groups push Toolbar rows across the band, where they can still scroll.
+- **The coach at the bottom of its scroll:** Close scrolls out of view, but both actions stay in view and both
+  dismiss the card, and Close comes back when the card scrolls up.
+- **The drawer page menu at 1024 pt** paints above the toast and covers its action while open. That is the order M1
+  asks for, and Q2c does not change it.
+- **The flag only lowers toasts:** `data-sheet-menu-open` is not in `SegmentedControl`'s attribute filter, and the
+  rule at `Overlays.module.css:414–417` touches only `.toast`.
+- **No copy change:** `src/ui/strings/editor.ts` changes in the range only through the train-12 merge `f1b8d6e`
+  (HF2 and the C2 pre-commit), not in the Q2c commits.
+
+## Unverified (Q2c)
+
+- On a real iPad: how easily a mostly vertical swipe in a sheet also pans it sideways (C1), and how VoiceOver reads a
+  stacked group and a lowered toast.
+- Sheets at 507 pt and popovers at 744 pt and up with large text, where a group may also stack inside a scroll
+  container (C1).
+- The native `prefers-reduced-transparency` media query; I set the app's Reduced Transparency attribute instead.
+- Whether a toast can time out while it sits under the scrim.
+- The real cost of C5.
