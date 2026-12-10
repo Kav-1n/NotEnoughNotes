@@ -246,6 +246,7 @@ export function shapeMarks(
   return marks;
 }
 
+// region C6b
 /** Cumulative arc length at each vertex of a fit: along the fit itself, and along a spine `length` pt long. */
 interface VertexArcs {
   readonly fit: readonly number[];
@@ -297,6 +298,7 @@ function fitToSpine(v: number, arcs: VertexArcs): number {
   const s1 = spine[i + 1] ?? s0;
   return f1 > f0 ? s0 + ((v - f0) * (s1 - s0)) / (f1 - f0) : s0;
 }
+// endregion C6b
 
 /** Merges whole `solid` spans into the marks: dashes they meet join them, dots inside them go. */
 function withSolid(marks: DashMark[], solid: readonly (readonly [number, number])[]): DashMark[] {
@@ -612,6 +614,7 @@ function allInk(lengths: DashLengths, dotted: boolean, length: number): boolean 
   return !dotted && length <= lengths.dash;
 }
 
+// region C6b
 /**
  * The marks of a stroke: its fit's pattern when it has a valid fit, else the freehand pattern; `solid` spans (along
  * the fit when there is one, else along the spine) merge in whole.
@@ -639,6 +642,7 @@ function strokeMarks(
   const marks = freehandMarks(lengths, dotted, length);
   return solid === undefined ? marks : withSolid(marks, solid);
 }
+// endregion C6b
 
 /** Options of `dashOutline`. */
 export interface DashOptions {

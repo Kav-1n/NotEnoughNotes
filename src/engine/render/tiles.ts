@@ -166,6 +166,7 @@ export function createTileManager<C extends PoolCanvasElement>(
   // region C6
   // The dash geometry is its own chunk (C6 split). If it lands after tiles drew, each tile holding a dashed or dotted
   // stroke (drawn solid until then) redraws its ink layer once; `path2dCache` has dropped their solid paths by then.
+  // region C6b
   // Likewise when the arrow kit lands, for the tiles holding a dashed or dotted polyline, whose arrow heads drew
   // dashed until then (C6b T14m).
   const redrawInk = (needs: (data: IndexedStroke['data']) => boolean): void => {
@@ -179,16 +180,19 @@ export function createTileManager<C extends PoolCanvasElement>(
       }
     }
   };
+  // endregion C6b
   if (dashKit() === null) {
     void loadDashKit().then((kit) => {
       if (kit !== null) redrawInk((data) => lineStyleOf(data) !== 'solid');
     });
   }
+  // region C6b
   if (arrowKit() === null) {
     void loadArrowKit().then((kit) => {
       if (kit !== null) redrawInk(needsArrowKit);
     });
   }
+  // endregion C6b
   // endregion C6
 
   const unEvict = pool.onEvict((key) => {

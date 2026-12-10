@@ -754,6 +754,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                 const kit =
                   inkMod.lineStyleOf(decoded.stroke) === 'solid' ? undefined : inkMod.dashKit();
                 if (kit === null) renderState.sawPending = true;
+                // region C6b
                 // Without the arrow kit a dashed or dotted arrow's heads draw dashed (C6b T14m).
                 if (
                   kit !== undefined &&
@@ -761,6 +762,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                   inkMod.arrowKit() === null
                 )
                   renderState.sawPending = true;
+                // endregion C6b
                 const outline = kit
                   ? kit.styledOutline(decoded.stroke)
                   : inkMod.outlineStroke(decoded.stroke);

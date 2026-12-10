@@ -140,6 +140,7 @@ export function SelectionActionBar({
     registered('selection.saveAsElement') &&
     (readOnly || enabled('selection.saveAsElement'));
   // endregion B3e
+  // region C6b
   // C6b T14p: the controls that do not fit this window move to the top of More, which then shows. The bar's border
   // (2 pt with Increase Contrast) narrows their room.
   const moreHasContent = moreMenuHasContent(actions, snap);
@@ -159,6 +160,7 @@ export function SelectionActionBar({
   const moved: ReadonlySet<string> = new Set(overflow);
   const barClip = clip.filter((c) => !moved.has(c.id));
   const showMore = moreHasContent || overflow.length > 0;
+  // endregion C6b
   const hasControls =
     clip.length > 0 ||
     showRecolor ||

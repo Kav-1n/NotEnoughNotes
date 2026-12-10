@@ -32,8 +32,10 @@ import { arrowKit, dashKit, lineStyleOf, needsArrowKit } from '@/ink';
 
 /** Replay paths of dashed or dotted strokes traced solid before the dash kit loaded (C6 split): rebuilt once it has. */
 const solidFallbacks = new WeakSet<PathSink>();
+// region C6b
 /** Replay paths of dashed or dotted polylines traced before the arrow kit loaded (C6b T14m): rebuilt once it has. */
 const headFallbacks = new WeakSet<PathSink>();
+// endregion C6b
 // endregion C6
 
 export type ReplayStrokePhase = 'future' | 'active' | 'completed';
@@ -361,8 +363,10 @@ export function createReplayController(
     // region C6
     if (entry.path !== null && solidFallbacks.has(entry.path) && dashKit() !== null)
       entry.path = null;
+    // region C6b
     if (entry.path !== null && headFallbacks.has(entry.path) && arrowKit() !== null)
       entry.path = null;
+    // endregion C6b
     // endregion C6
     if (entry.path !== null) return entry.path;
     // region C6

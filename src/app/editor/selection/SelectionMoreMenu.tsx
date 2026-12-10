@@ -92,12 +92,14 @@ function ownedRow(actions: MenuActions, id: string): ContextMenuItem[] {
   return row(actions, id, action.title, isIconName(action.icon) ? action.icon : 'layers');
 }
 
+// region C6b
 /** The bar controls moved into More (T14p), with the bar's own labels, icons and actions. */
 function overflowRow(actions: MenuActions, id: BarOverflowId): ContextMenuItem[] {
   return id === 'saveElement'
     ? row(actions, 'selection.saveAsElement', t('selection.addToElements'), 'sticker')
     : row(actions, 'edit.duplicate', t('selection.duplicate'), 'layers');
 }
+// endregion C6b
 
 /**
  * The More menu's rows, empty groups left out. `onMoveToPage` opens the page picker; `overflow` are the bar controls
@@ -129,12 +131,14 @@ export function moreMenuGroups(
       ]
     : [];
   const groups: ContextMenuGroup[] = [
+    // region C6b
     {
       id: 'overflow',
       items: BAR_OVERFLOW_ORDER.filter((id) => overflow.includes(id)).flatMap((id) =>
         overflowRow(actions, id),
       ),
     },
+    // endregion C6b
     {
       id: 'move',
       items: [
@@ -179,6 +183,7 @@ export function moreMenuHasContent(
   );
 }
 
+// region C6b
 /** The menu's scroll container: the ContextMenu root inside the positioned anchor. */
 function menuScroller(anchor: HTMLElement | null): HTMLElement | null {
   const el = anchor?.firstElementChild;
@@ -201,6 +206,7 @@ function revealFocused(event: FocusEvent<HTMLDivElement>): void {
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 }
+// endregion C6b
 
 export interface SelectionMoreMenuProps {
   readonly id: string;
@@ -216,8 +222,10 @@ export interface SelectionMoreMenuProps {
   readonly rootRef: RefObject<HTMLDivElement | null>;
   readonly onClose: () => void;
   readonly onMoveToPage: () => void;
+  // region C6b
   /** Bar controls that did not fit the bar (T14p), shown as the menu's first group. */
   readonly overflow?: readonly BarOverflowId[];
+  // endregion C6b
 }
 
 export function SelectionMoreMenu({
@@ -238,6 +246,7 @@ export function SelectionMoreMenu({
   const size = useNaturalSize(rootRef);
   const [sizePct, setSizePct] = useState(SIZE_START_PCT);
 
+  // region C6b
   // Every render: the fade follows the rows and the room; scrolling and resizes update it in between.
   useLayoutEffect(() => {
     const scroller = menuScroller(rootRef.current);
@@ -257,6 +266,7 @@ export function SelectionMoreMenu({
       observer?.disconnect();
     };
   }, [rootRef]);
+  // endregion C6b
 
   const groups = moreMenuGroups(actions, snap, onMoveToPage, overflow);
   const showSize = actions.get('selection.scale') !== undefined;

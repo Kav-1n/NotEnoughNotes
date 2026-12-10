@@ -265,10 +265,12 @@ export async function renderThumbnailOffscreen(
   if (pens.some((s) => lineStyleOf(s) !== 'solid') && (await loadDashKit()) === null) {
     throw new Error('Dash kit unavailable');
   }
+  // region C6b
   // Likewise the arrow kit for a dashed or dotted polyline, whose heads draw dashed without it (C6b T14m).
   if (pens.some((s) => needsArrowKit(s)) && (await loadArrowKit()) === null) {
     throw new Error('Arrow kit unavailable');
   }
+  // endregion C6b
   // Shape fills (C6 item 3): after images and before the highlighter, in stroke order, under `fillComposite`.
   for (const stroke of pens) {
     const poly = fillPolygon(stroke);

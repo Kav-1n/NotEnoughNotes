@@ -127,6 +127,7 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
   // Paths of dashed or dotted strokes traced solid before the dash kit loaded (C6 split). When it lands they are
   // dropped, so the tiles' redraw (`tiles.ts`) traces them dashed.
   const solidFallbacks = new WeakSet<CachedPath>();
+  // region C6b
   // Paths of dashed or dotted polylines traced before the arrow kit loaded, whose heads drew dashed (C6b T14m): when
   // it lands they are dropped too, and the tiles redraw them with whole heads.
   const headFallbacks = new WeakSet<CachedPath>();
@@ -137,16 +138,19 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
       }
     }
   };
+  // endregion C6b
   if (dashKit() === null) {
     void loadDashKit().then((kit) => {
       if (kit !== null) dropMarked(solidFallbacks);
     });
   }
+  // region C6b
   if (arrowKit() === null) {
     void loadArrowKit().then((kit) => {
       if (kit !== null) dropMarked(headFallbacks);
     });
   }
+  // endregion C6b
   // endregion C6
   return {
     get(pageId, strokeId, data, bbox, outline) {

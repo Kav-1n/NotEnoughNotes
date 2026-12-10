@@ -148,6 +148,7 @@ export function defaultTargetPage(ownPageNo: number, total: number): number {
   return ownPageNo < total ? ownPageNo + 1 : Math.max(1, ownPageNo - 1);
 }
 
+// region C6b
 /** The bar's controls that move to the top of More while the bar does not fit, in this order (C6b T14p ruling). */
 export const BAR_OVERFLOW_ORDER = ['saveElement', 'edit.duplicate'] as const;
 export type BarOverflowId = (typeof BAR_OVERFLOW_ORDER)[number];
@@ -203,6 +204,7 @@ export function verticalFade(
   if (top) return 'top';
   return bottom ? 'bottom' : '';
 }
+// endregion C6b
 
 /**
  * Roving focus in a horizontal row (WAI-ARIA toolbar pattern): the index to focus after `key`, or `null` when the key

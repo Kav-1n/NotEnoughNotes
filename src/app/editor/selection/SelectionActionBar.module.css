@@ -243,6 +243,7 @@
   flex-direction: column;
 }
 
+/* region C6b */
 /*
  * C6b T14o: the More menu takes the whole room beside the bar, not the menus' shared 60vh cap, so its fullest form
  * shows every row whenever that room allows. The scroll padding keeps a focused row clear of the edge fades.
@@ -284,6 +285,7 @@
   margin-block-start: calc(-1 * (var(--space-6) + var(--space-0-5)));
   background: linear-gradient(to top, var(--glass-bg), transparent);
 }
+/* endregion C6b */
 
 .steppers {
   display: flex;
