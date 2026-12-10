@@ -428,17 +428,25 @@ test('[GEST-1][TXT-1] HF4c rank 4: 2-finger pinch on a focused text box zooms wi
   expect((await view(page)).topPt).toBeCloseTo(top0, 1);
   expect((await view(page)).zoom).toBeCloseTo(z0, 3);
 
-  // 2-finger pinch starting inside the focused text box zooms without changing caret/selection.
-  await fingerPinchTimed(editable, {
-    center: { x: edBox.width / 2, y: edBox.height / 2 },
-    startDistance: 40,
-    endDistance: 160,
-    steps: 5,
-    stepMs: 16,
-    restMs: 120,
-    widths: [62.5, 72.9, 83.4],
-    basePointerId: 610,
-  });
+  // 2-finger pinch starting inside the focused text box with a pre-moved finger 1 zooms without changing
+  // caret/selection (HF4c rank 4, fix round 1 findings 4 & 7).
+  const f1x0 = Math.max(8, edBox.width / 2 - 60);
+  const f1x1 = Math.min(edBox.width - 8, f1x0 + 40);
+  const f2x0 = Math.min(edBox.width - 8, f1x1 + 50);
+  const fy = edBox.height / 2;
+  await pointerSequence(editable, [
+    { type: 'down', pointerType: 'touch', pointerId: 610, x: f1x0, y: fy, t: 0, width: 62.5, height: 62.5 },
+    { type: 'move', pointerType: 'touch', pointerId: 610, x: f1x1, y: fy, t: 16, width: 62.5, height: 62.5 },
+    { type: 'down', pointerType: 'touch', pointerId: 611, x: f2x0, y: fy, t: 32, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 610, x: f1x1 - 20, y: fy, t: 96, width: 72.9, height: 72.9 },
+    { type: 'move', pointerType: 'touch', pointerId: 611, x: f2x0 + 30, y: fy, t: 98, width: 83.4, height: 83.4 },
+    { type: 'move', pointerType: 'touch', pointerId: 610, x: f1x1 - 45, y: fy, t: 114, width: 83.4, height: 83.4 },
+    { type: 'move', pointerType: 'touch', pointerId: 611, x: f2x0 + 65, y: fy, t: 116, width: 83.4, height: 83.4 },
+    { type: 'move', pointerType: 'touch', pointerId: 610, x: f1x1 - 70, y: fy, t: 132, width: 83.4, height: 83.4 },
+    { type: 'move', pointerType: 'touch', pointerId: 611, x: f2x0 + 100, y: fy, t: 134, width: 83.4, height: 83.4 },
+    { type: 'up', pointerType: 'touch', pointerId: 610, x: f1x1 - 70, y: fy, t: 160, width: 83.4, height: 83.4 },
+    { type: 'up', pointerType: 'touch', pointerId: 611, x: f2x0 + 100, y: fy, t: 162, width: 83.4, height: 83.4 },
+  ]);
   await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
   expect(await readSelection()).toEqual(selBefore);
 
@@ -448,6 +456,9 @@ test('[GEST-1][TXT-1] HF4c rank 4: 2-finger pinch on a focused text box zooms wi
 test('[GEST-1] HF4c rank 6: staggered 2-finger tap (60 ms stagger) fires undo2 instead of tap1', async ({
   page,
 }) => {
+  // Install Playwright fake clock before page load so we can pause and step the stagger deterministically
+  // without real setTimeout lateness under CPU load (HF4c finding 7).
+  await page.clock.install();
   await openEditor(page, 2);
   const vp = canvas(page);
   const box = await vp.boundingBox();
@@ -459,54 +470,78 @@ test('[GEST-1] HF4c rank 6: staggered 2-finger tap (60 ms stagger) fires undo2 i
   await expect.poll(() => strokeCount(page)).toBe(1);
   await page.waitForTimeout(400);
 
-  // Real-time stagger: finger 2 lands at +60 ms (after finger 1's 50 ms grazing buffer, within 75 ms arrival),
-  // and finger 1 lifts at 85 ms before finger 2's grazing buffer ends at 110 ms.
-  await vp.evaluate(
-    async (el, { x, y }) => {
-      const g = globalThis as unknown as {
-        PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
-        performance: { now(): number };
-      };
-      const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
-      const base = g.performance.now();
-      const dispatch = (
-        type: string,
-        id: number,
-        px: number,
-        py: number,
-        primary: boolean,
-        offsetMs: number,
-      ) => {
-        const ev = new g.PointerEvent(type, {
+  const dispatchAt = (type: string, id: number, px: number, py: number, primary: boolean) =>
+    vp.evaluate(
+      (el, arg) => {
+        const g = globalThis as unknown as {
+          PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
+          performance: { now(): number };
+        };
+        const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+        const ev = new g.PointerEvent(arg.type, {
           bubbles: true,
           cancelable: true,
           composed: true,
-          pointerId: id,
+          pointerId: arg.id,
           pointerType: 'touch',
-          isPrimary: primary,
-          clientX: px,
-          clientY: py,
+          isPrimary: arg.primary,
+          clientX: arg.px,
+          clientY: arg.py,
           width: 62.5,
           height: 62.5,
-          pressure: type === 'pointerup' ? 0 : 0.5,
+          pressure: arg.type === 'pointerup' ? 0 : 0.5,
           button: 0,
-          buttons: type === 'pointerup' ? 0 : 1,
+          buttons: arg.type === 'pointerup' ? 0 : 1,
         });
-        Object.defineProperty(ev, 'timeStamp', { value: base + offsetMs });
+        Object.defineProperty(ev, 'timeStamp', { value: g.performance.now() });
         targetEl.dispatchEvent(ev);
-      };
-      const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-      dispatch('pointerdown', 701, x - 45, y, true, 0);
-      await wait(60);
-      dispatch('pointerdown', 702, x + 45, y, false, 60);
-      await wait(25);
-      dispatch('pointerup', 701, x - 45, y, true, 85);
-      await wait(40);
-      dispatch('pointerup', 702, x + 45, y, false, 120);
-    },
-    { x: box.x + cx, y: box.y + cy },
-  );
+      },
+      { type, id, px, py, primary },
+    );
+
+  // Pause clock and step exact intervals: finger 1 down at 0, finger 2 down at 60,
+  // finger 1 up at 85 (before finger 2's grazing buffer ends at 110), finger 2 up at 120.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  await dispatchAt('pointerdown', 701, box.x + cx - 45, box.y + cy, true);
+  await page.clock.runFor(60);
+  await dispatchAt('pointerdown', 702, box.x + cx + 45, box.y + cy, false);
+  await page.clock.runFor(25);
+  await dispatchAt('pointerup', 701, box.x + cx - 45, box.y + cy, true);
+  await page.clock.runFor(35);
+  await dispatchAt('pointerup', 702, box.x + cx + 45, box.y + cy, false);
+  await page.clock.runFor(250);
+  await page.clock.resume();
 
   await expect.poll(() => strokeCount(page)).toBe(0);
   expect((await lastGesture(page))?.kind).toBe('undo2');
+});
+
+test('[GEST-1] HF4c finding 7: 2-finger pinch across the gap between two pages zooms cleanly', async ({
+  page,
+}) => {
+  await openEditor(page, 2);
+  const vp = canvas(page);
+  const box = await vp.boundingBox();
+  if (!box) throw new Error('no viewport box');
+  // Scroll down so the gap between page 1 and page 2 sits near the middle of the viewport.
+  const cx = Math.round(box.width / 2);
+  await fingerSequence(vp, [
+    { type: 'down', pointerId: 750, x: cx, y: box.height * 0.85, t: 0, width: 62.5, height: 62.5 },
+    { type: 'move', pointerId: 750, x: cx, y: box.height * 0.15, t: 80, width: 62.5, height: 62.5 },
+    { type: 'move', pointerId: 750, x: cx, y: box.height * 0.05, t: 140, width: 62.5, height: 62.5 },
+    { type: 'up', pointerId: 750, x: cx, y: box.height * 0.05, t: 160, width: 62.5, height: 62.5 },
+  ]);
+  await page.waitForTimeout(300);
+  const z0 = (await view(page)).zoom;
+  await fingerPinchTimed(vp, {
+    center: { x: cx, y: Math.round(box.height / 2) },
+    startDistance: 60,
+    endDistance: 200,
+    steps: 5,
+    stepMs: 16,
+    restMs: 100,
+    widths: [62.5, 72.9, 83.4],
+    basePointerId: 760,
+  });
+  await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
 });
