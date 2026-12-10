@@ -5,7 +5,12 @@
  * (client coordinates, coalesced samples with the `[event]` fallback, predicted samples capped by config) and routes
  * every contact: palm shield first (when B12 installed one), then the selection interceptor, then the active tool or
  * the gesture recogniser. Nothing here reads layout: client → page conversion goes through the host, which caches the
- * viewport rect from a `ResizeObserver`.
+ * viewport rect from a `ResizeObserver` (the one exception is the recogniser's rare `press` effect, which looks up the
+ * canvas control under a recognised tap).
+ *
+ * Canvas controls (HF7, `./canvasControls.ts`): a pen or mouse down on a `data-nen-canvas-control` element takes the
+ * `control` route (no tool, no capture); a pen lift within `tapSlopPt` and before `longPressMs` presses it, the mouse
+ * keeps its platform click, and a platform click that follows a touch or pen contact on the control is dropped.
  *
  * Contact ends (ADR-0006 §2, B1b item 8): `pointerup` commits; `pointercancel` (reason `system`) and the lifecycle
  * exits `blur`, hidden, `lostpointercapture` and `destroy()` (reason `lifecycle`) discard a stroke shorter than
@@ -23,6 +28,7 @@ import { scheduleClockTimer } from '@/lib/clock';
 import type { Point, Unsubscribe } from '@/lib/pure/geometry';
 import type { PageAt, PointerClaim, PointerInterceptor, Tool, ToolPointer } from '../types';
 import { WHEEL_ZOOM_FACTOR } from '../camera/constants';
+import { canvasControlAt, canvasControlOf, createCanvasControls } from './canvasControls';
 import { createContactTokens } from './contacts';
 import type {
   GestureConfig,
@@ -175,7 +181,8 @@ export interface RouterContactInfo {
 // Implementation
 // ---------------------------------------------------------------------------------------------------------------
 
-type Route = 'tool' | 'claim' | 'gesture' | 'pan' | 'ignored' | 'held';
+/** `control`: a pen or mouse contact that went down on a canvas control (HF7); `contacts()` reports it as `ignored`. */
+type Route = 'tool' | 'claim' | 'gesture' | 'pan' | 'ignored' | 'held' | 'control';
 
 interface Contact {
   readonly id: number;
@@ -194,6 +201,10 @@ interface Contact {
   held: RawPointerEvent[] | null;
   /** Pen/mouse contacts captured on the viewport. */
   captured: boolean;
+  /** The canvas control a `control` contact went down on (HF7). */
+  control: HTMLElement | null;
+  /** Farthest distance (client px) a `control` contact moved from its down point. */
+  drift: number;
 }
 
 const LINE_PX = 16;
@@ -305,6 +316,7 @@ export function createRouter(options: RouterOptions): Router {
   /** Whether the window fallback listeners are attached (`syncWindowListeners`). */
   let windowAttached = false;
   const listeners: Unsubscribe[] = [];
+  const controls = createCanvasControls(viewport, () => host.now());
 
   // --- helpers -----------------------------------------------------------------------------------------------
 
@@ -527,6 +539,12 @@ export function createRouter(options: RouterOptions): Router {
           host.invoke(effect.actionId, effect.point);
         });
         return;
+      case 'press':
+        safely('canvas control press', () => {
+          const control = canvasControlAt(viewport, effect.point.x, effect.point.y);
+          if (control !== null) controls.press(control);
+        });
+        return;
       case 'claimTool': {
         const c = contacts.get(effect.id);
         if (c?.route !== 'gesture') return;
@@ -603,12 +621,15 @@ export function createRouter(options: RouterOptions): Router {
     });
   }
 
-  function onDown(e: RawPointerEvent): Contact | null {
+  /** `control`: the canvas control the DOM down landed on (HF7), `null` elsewhere and for replays and injections. */
+  function onDown(e: RawPointerEvent, control: HTMLElement | null = null): Contact | null {
     const stale = contacts.get(e.pointerId);
     if (stale !== undefined) endContact(stale, 'lifecycle', e.t);
     // Only a pen or primary mouse contact without space-pan draws or claims here (touch claims need an open page).
     const draws =
-      (e.pointerType === 'pen' || (e.pointerType === 'mouse' && e.button === 0)) && !spacePan;
+      control === null &&
+      (e.pointerType === 'pen' || (e.pointerType === 'mouse' && e.button === 0)) &&
+      !spacePan;
     const owner = host.ownerAt(e.x, e.y, draws);
     const c: Contact = {
       id: e.pointerId,
@@ -626,6 +647,8 @@ export function createRouter(options: RouterOptions): Router {
       lastT: e.t,
       held: null,
       captured: false,
+      control: null,
+      drift: 0,
     };
     track(c);
 
@@ -690,6 +713,12 @@ export function createRouter(options: RouterOptions): Router {
       host.camera.begin(e.t);
       return c;
     }
+    // HF7: a canvas control is no drawing surface; a pen tap presses it on lift, the mouse keeps its platform click.
+    if (left && control !== null) {
+      c.route = 'control';
+      c.control = control;
+      return c;
+    }
     if (!left || owner === null) return c;
     startToolContact(c, e);
     return c;
@@ -722,6 +751,9 @@ export function createRouter(options: RouterOptions): Router {
       case 'pan':
         if (dx !== 0 || dy !== 0) host.camera.dragBy(dx, dy);
         return;
+      case 'control':
+        c.drift = Math.max(c.drift, Math.hypot(e.x - c.startX, e.y - c.startY));
+        return;
       case 'ignored':
       case 'held':
         return;
@@ -750,6 +782,25 @@ export function createRouter(options: RouterOptions): Router {
         noteEnd(c, e.t);
         host.camera.release(0, 0);
         return;
+      case 'control': {
+        release(c);
+        noteEnd(c, e.t);
+        // HF7: a pen tap presses the control; a drag past tap slop or a long press presses nothing.
+        const cfg = host.config();
+        const drift = Math.max(c.drift, Math.hypot(e.x - c.startX, e.y - c.startY));
+        const control = c.control;
+        if (
+          c.type === 'pen' &&
+          control !== null &&
+          drift <= cfg.tapSlopPt &&
+          e.t - c.startT < cfg.longPressMs
+        ) {
+          safely('canvas control press', () => {
+            controls.press(control);
+          });
+        }
+        return;
+      }
       case 'ignored':
       case 'held':
         release(c);
@@ -773,6 +824,7 @@ export function createRouter(options: RouterOptions): Router {
         noteEnd(c, t);
         host.camera.release(0, 0);
         return;
+      case 'control':
       case 'ignored':
       case 'held':
         release(c);
@@ -817,6 +869,8 @@ export function createRouter(options: RouterOptions): Router {
       lastT: e.t,
       held: null,
       captured: false,
+      control: null,
+      drift: 0,
     };
     const p = pointerOf(hover, e, true);
     safely('hover', () => tool.onHover?.(p));
@@ -835,8 +889,15 @@ export function createRouter(options: RouterOptions): Router {
     };
   }
 
-  /** Routes one event. `fromHold`: a replay of an event the palm shield held (already seen by it). */
-  function handle(e: RawPointerEvent, fromHold: boolean): Contact | null {
+  /**
+   * Routes one event. `fromHold`: a replay of an event the palm shield held (already seen by it). `control`: the
+   * canvas control a DOM down landed on (HF7).
+   */
+  function handle(
+    e: RawPointerEvent,
+    fromHold: boolean,
+    control: HTMLElement | null = null,
+  ): Contact | null {
     if (destroyed) return null;
     if (!fromHold) noteEventClock(e.t);
     const existing = contacts.get(e.pointerId);
@@ -873,7 +934,7 @@ export function createRouter(options: RouterOptions): Router {
     }
     switch (e.kind) {
       case 'down':
-        return onDown(e);
+        return onDown(e, control);
       case 'move': {
         if (existing === undefined) return null;
         onMove(e, existing);
@@ -911,6 +972,8 @@ export function createRouter(options: RouterOptions): Router {
       lastT: e.t,
       held: null,
       captured: false,
+      control: null,
+      drift: 0,
     };
     track(c);
     return c;
@@ -949,6 +1012,7 @@ export function createRouter(options: RouterOptions): Router {
         tokens.release(c.id);
         return;
       case 'pan':
+      case 'control':
       case 'ignored':
         return;
     }
@@ -1096,9 +1160,18 @@ export function createRouter(options: RouterOptions): Router {
     const raw = normalizePointerEvent(e, 'down', host.caps, host.config());
     if (raw === null) return;
     host.tap?.(raw);
-    const c = handle(raw, false);
+    // HF7: a touch or pen down on a canvas control (palms and locked-out touches too) owns its platform click.
+    const control = canvasControlOf(viewport, e.target);
+    if (control !== null && type !== 'mouse') controls.contactDown(e.pointerId, control);
+    const c = handle(raw, false, control);
     if (type !== 'touch') e.preventDefault();
-    if (c !== null && type !== 'touch' && c.route !== 'ignored' && c.route !== 'held') {
+    if (
+      c !== null &&
+      type !== 'touch' &&
+      c.route !== 'ignored' &&
+      c.route !== 'held' &&
+      c.route !== 'control'
+    ) {
       try {
         viewport.setPointerCapture(e.pointerId);
         c.captured = true;
@@ -1143,6 +1216,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointerup', (e) => {
+    controls.contactEnd(e.pointerId);
     if (clearEditable(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'up', host.caps, host.config());
     if (raw === null) return;
@@ -1151,6 +1225,7 @@ export function createRouter(options: RouterOptions): Router {
   });
 
   listen('pointercancel', (e) => {
+    controls.contactEnd(e.pointerId);
     if (clearEditable(e.pointerId)) return;
     const raw = normalizePointerEvent(e, 'cancel', host.caps, host.config());
     if (raw === null) return;
@@ -1165,6 +1240,7 @@ export function createRouter(options: RouterOptions): Router {
   function onWindowPointer(e: PointerEvent): void {
     if (e.composedPath().includes(viewport)) return;
     if (e.type === 'pointerup' || e.type === 'pointercancel') {
+      controls.contactEnd(e.pointerId);
       if (clearEditable(e.pointerId)) return;
     }
     if (!contacts.has(e.pointerId)) return;
@@ -1263,6 +1339,16 @@ export function createRouter(options: RouterOptions): Router {
   listenAny('contextmenu', preventUnlessEditable);
   listenAny('selectstart', preventUnlessEditable);
   listenAny('dragstart', preventUnlessEditable);
+
+  // HF7: a platform click on a canvas control right after a touch or pen contact on it is that contact's click; the
+  // engine already pressed the control or rejected the contact, so it is dropped (one page per press).
+  listen(
+    'click',
+    (e) => {
+      controls.filterClick(e);
+    },
+    { capture: true },
+  );
 
   const onBlur = (): void => {
     endAll();
@@ -1451,6 +1537,7 @@ export function createRouter(options: RouterOptions): Router {
   function endAll(): void {
     const t = eventNow();
     for (const c of [...contacts.values()]) endContact(c, 'lifecycle', t);
+    controls.endAll();
     editableIds.clear();
     editableTouches.clear();
     syncWindowListeners();
@@ -1479,7 +1566,8 @@ export function createRouter(options: RouterOptions): Router {
       return Array.from(contacts.values(), (c) => ({
         id: c.id,
         type: c.type,
-        route: c.route,
+        // A canvas control contact (HF7) is one no tool wanted.
+        route: c.route === 'control' ? 'ignored' : c.route,
         startT: c.startT,
       }));
     },

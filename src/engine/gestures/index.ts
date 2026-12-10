@@ -2,7 +2,8 @@
  * Gestures and palm-shield install (B12 items 2–4; ADR-0006 §1–§5, J4, J5, J8, J10, J11). **Owner: B12.**
  *
  * `createEngine` calls `installGestures` once per engine. It creates the palm shield (`../palm/shield.ts`) and wraps
- * the pure recogniser (`./recognizer.ts`) as the router's `GestureRecognizer`: camera and claim effects pass through,
+ * the pure recogniser (`./recognizer.ts`) as the router's `GestureRecognizer`: camera, claim and canvas-control
+ * `press` (HF7) effects pass through,
  * everything else (actions with `source: 'gesture'` and `ctx.point`, gesture events, fit-width snaps, text-box blur)
  * becomes an in-order `call` effect. It also registers `view.panHold` (Space-drag pans) and maps the Apple Pencil
  * double-tap and squeeze (`./pencil.ts`). Everything it subscribes to is released by `destroy()`.
@@ -17,6 +18,7 @@ import type { Scheduler } from '@/lib/scheduler';
 import type { GestureSettings, NotebookHistory, PrefsAccessor } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { ActionRegistry } from '../actions/types';
+import { canvasControlAt } from '../input/canvasControls';
 import { resolveInputConfig } from '../input/config';
 import type { GestureConfig, GestureEffect, GestureRecognizer, PalmShield } from '../input/gesture';
 import { createPalmShield } from '../palm/shield';
@@ -163,6 +165,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     tapOwned: (id) => shield.tapOwned(id),
     heldDeadlineWithin: (sinceT, windowMs) => shield.heldDeadlineWithin(sinceT, windowMs),
     relaxed: (id) => shield.isRelaxed(id),
+    controlAt: (point) => canvasControlAt(viewport, point.x, point.y) !== null,
   };
 
   function emit(kind: string, extra: Omit<GestureEvent, 'kind' | 'at'> = {}): void {
@@ -231,6 +234,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
         case 'momentum':
         case 'release':
         case 'timer':
+        case 'press':
           out.push(e);
           break;
         case 'action':
