@@ -353,6 +353,24 @@ describe('notebookTitle and readNotebook', () => {
 });
 
 describe('buildExportPlan', () => {
+  it('reads nothing when cancelled before it starts (C2 review minor 2)', async () => {
+    const nb = await book();
+    nb.addPage();
+    const open = vi.spyOn(handle.services.docStore, 'open');
+    const cancel = new AbortController();
+    cancel.abort();
+    await expect(
+      buildExportPlan(planDeps(), {
+        notebookId: nb.id,
+        pageIds: null,
+        options: AS_SHOWN,
+        createdAtMs: 1_700_000_000_000,
+        signal: cancel.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('reads late blobs once, converts other images to PNG and counts what it cannot carry', async () => {
     const { services } = handle;
     const remote = 'a'.repeat(64);

@@ -17,6 +17,7 @@ import { createOverlay } from '../overlay/overlay';
 import { createTipPulse } from '../overlay/tipPulse';
 import { createTileExclusions } from '../render/exclusions';
 import { createHighlighterScratch } from '../render/highlighterScratch';
+import { layerItems } from '../render/items';
 import { createPath2DCache, type PathFactory } from '../render/path2dCache';
 import { renderPageToCanvas, renderedPageSize } from '../render/renderPage';
 import { createCanvasPool, MAX_CANVAS_SIDE_PX } from '../render/pool';
@@ -33,6 +34,7 @@ import type {
   EngineSnapshots,
   EngineToolRegistry,
   EngineTopic,
+  FlatPainter,
   GestureEvent,
   HistoryMeta,
   HitTestApi,
@@ -164,11 +166,15 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   });
   const exclusions = createTileExclusions((pageId, ids) => {
     let bounds: Rect | undefined;
+    const view = views.get(pageId);
     for (const id of ids) {
-      const rect = views.get(pageId)?.bounds(id);
+      // A DOM item (a text box) paints no tile, so it repaints none (C2b).
+      const rect = view?.tileBounds(id);
       if (rect !== undefined) bounds = bounds === undefined ? rect : union(bounds, rect);
     }
     if (bounds !== undefined) tiles.invalidate(pageId, bounds, 'both');
+    // An excluded DOM item (a text box) hides with its tiles (C2b): the transform preview draws it instead.
+    view?.syncHidden(ids);
   });
 
   const readOnly = () => docs.isReadOnly(nbId);
@@ -880,42 +886,63 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       return Promise.reject(new Error('Selection image exceeds the canvas size limit'));
     }
     const wanted = new Set(ids);
-    const canvas = makeCanvas();
-    const scratch = createHighlighterScratch(makeCanvas);
-    // The canvas is released once encoded (or on a synchronous failure), never while `toBlob` may still read it.
-    const release = () => {
-      canvas.width = canvas.height = 0;
+    const accessor = {
+      ...page,
+      strokeIds: () => page.strokeIds().filter((id) => wanted.has(id)),
+      items: () => page.items().filter((item) => wanted.has(item.id)),
     };
-    return new Promise<Blob>((resolve, reject) => {
-      canvas.width = widthPx;
-      canvas.height = heightPx;
-      try {
-        const ctx = canvas.getContext('2d');
-        if (ctx === null) throw new Error('Selection image requires a 2D context');
-        const itemEnv = pages.itemEnv(record.id);
-        renderPageToCanvas(ctx, record, scale, {
-          accessor: {
-            ...page,
-            strokeIds: () => page.strokeIds().filter((id) => wanted.has(id)),
-            items: () => page.items().filter((item) => wanted.has(item.id)),
-          },
-          background: null,
-          scratch,
-          items: deps.items,
-          ...(itemEnv && { itemEnv }),
-          ...(host.makePath && { makePath: host.makePath }),
-        });
-        canvas.toBlob((blob) => {
+    const draw = (flat: ReadonlyMap<string, FlatPainter>): Promise<Blob> => {
+      const canvas = makeCanvas();
+      const scratch = createHighlighterScratch(makeCanvas);
+      // The canvas is released once encoded (or on a synchronous failure), never while `toBlob` may still read it.
+      const release = () => {
+        canvas.width = canvas.height = 0;
+      };
+      return new Promise<Blob>((resolve, reject) => {
+        canvas.width = widthPx;
+        canvas.height = heightPx;
+        try {
+          const ctx = canvas.getContext('2d');
+          if (ctx === null) throw new Error('Selection image requires a 2D context');
+          const itemEnv = pages.itemEnv(record.id);
+          renderPageToCanvas(ctx, record, scale, {
+            accessor,
+            background: null,
+            scratch,
+            items: deps.items,
+            flat,
+            ...(itemEnv && { itemEnv }),
+            ...(host.makePath && { makePath: host.makePath }),
+          });
+          canvas.toBlob((blob) => {
+            release();
+            if (blob === null) reject(new Error('Unable to encode the selection image'));
+            else resolve(blob);
+          }, 'image/png');
+        } catch (error) {
           release();
-          if (blob === null) reject(new Error('Unable to encode the selection image'));
-          else resolve(blob);
-        }, 'image/png');
-      } catch (error) {
-        release();
-        reject(error instanceof Error ? error : new Error(String(error)));
-      } finally {
-        scratch.destroy();
-      }
+          reject(error instanceof Error ? error : new Error(String(error)));
+        } finally {
+          scratch.destroy();
+        }
+      });
+    };
+    // DOM-layer items (typed text) are laid out and their fonts loaded first (C2b), then drawn over the ink; an
+    // ink-only selection draws at once, as before. A prepare that fails rejects: no image leaves out its text.
+    const prepares: Promise<readonly [string, FlatPainter | null]>[] = [];
+    for (const { item, kind } of layerItems(accessor.items(), deps.items).dom) {
+      if (kind.flatRender === undefined) continue;
+      // A kind that throws before it returns its promise rejects the same way.
+      const prepared = new Promise<FlatPainter | null>((resolve) => {
+        resolve(kind.flatRender?.(item, { page, pageSize: record.size }) ?? null);
+      });
+      prepares.push(prepared.then((paint) => [item.id, paint] as const));
+    }
+    if (prepares.length === 0) return draw(new Map());
+    return Promise.all(prepares).then((entries) => {
+      const flat = new Map<string, FlatPainter>();
+      for (const [id, paint] of entries) if (paint !== null) flat.set(id, paint);
+      return draw(flat);
     });
   }
 

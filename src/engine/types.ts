@@ -244,7 +244,8 @@ export interface PagesApi {
   ): { readonly value: T } | null;
   /**
    * Leaves strokes or items (by id) out of the live editor tiles until every holder has unsubscribed; ref-counted per
-   * id (seam added 2026-12-07 for B8's ink replay). Thumbnails and `renderPageToCanvas` are not affected.
+   * id (seam added 2026-12-07 for B8's ink replay). An excluded DOM-layer item's host is hidden for as long (C2b), so
+   * a transform preview never shows it twice. Thumbnails and `renderPageToCanvas` are not affected.
    */
   excludeFromTiles(pageId: string, ids: readonly string[]): Unsubscribe;
   /**
@@ -423,7 +424,8 @@ export interface SelectionApi {
   registerTapHandler(handler: (tap: TapEvent) => boolean): Unsubscribe;
   /**
    * Renders the given strokes and items of the current page to a PNG at `scale` device px per pt, through
-   * `SelectionEnv.renderSelection` (seam added 2026-12-09 for C2). Rejects when no selection is installed.
+   * `SelectionEnv.renderSelection` (seam added 2026-12-09 for C2). Typed text is drawn too, once laid out with its
+   * fonts loaded (C2b, `ItemKind.flatRender`). Rejects when no selection is installed.
    */
   renderSelection(ids: readonly string[], scale: number): Promise<Blob>;
 }
@@ -877,6 +879,17 @@ export interface ItemMount {
   unmount(): void;
 }
 
+/** Draws one prepared DOM-layer item in page pt; the caller has set the pt → device px transform (C2b). */
+export type FlatPainter = (ctx: Ctx2D) => void;
+
+/** What a DOM-layer kind reads to prepare its flat render (C2b). */
+export interface FlatRenderEnv {
+  /** The open page the item is on (a text item's fragment is read from it). */
+  readonly page: PageAccessor;
+  /** The page size in pt: an auto-width box wraps at the page's right edge, as its `mount` does. */
+  readonly pageSize: { readonly w: number; readonly h: number };
+}
+
 export interface ItemKind {
   readonly kind: string;
   readonly layer: 'canvas' | 'dom';
@@ -885,6 +898,13 @@ export interface ItemKind {
   hitTest(item: ItemRecord, at: Point, tolerancePt: number): boolean;
   render?(ctx: Ctx2D, item: ItemRecord, tile: TileView, env: ItemEnv): 'done' | 'pending';
   mount?(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount;
+  /**
+   * DOM-layer kinds (C2b, ARCH §6.5): lays the item out as `mount` shows it on light paper in the light theme, loads
+   * its fonts (a font that fails to load falls back, as the DOM does) and resolves to a painter, or `null` when there
+   * is nothing to draw. Only flat renders of a selection use it (`renderPageToCanvas`'s `flat`): the selection PNG,
+   * Copy's PNG and the transform preview. Live tiles never draw a DOM item (its host shows it); thumbnails keep N9.
+   */
+  flatRender?(item: ItemRecord, env: FlatRenderEnv): Promise<FlatPainter | null>;
   transform(item: ItemRecord, m: Matrix): ItemPatch;
   exportPart(item: ItemRecord, env: ExportEnv): Promise<ExportItem>;
   capture?(item: ItemRecord, page: PageAccessor): unknown;

@@ -354,6 +354,8 @@ export async function buildExportPlan(
 ): Promise<ExportPlanResult> {
   const { services, fonts } = deps;
   const { options, signal } = request;
+  // C2 review minor 2: a cancel before the plan starts reads nothing.
+  throwIfAborted(signal);
   const print = options.style === 'print';
   const selection = request.selection ?? null;
   if (selection !== null) {

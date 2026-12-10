@@ -414,6 +414,31 @@ describe('[SEL-2] exportSelection, end to end in Node', () => {
     expect([canvas.width, canvas.height]).toEqual([0, 0]);
   });
 
+  it('stops before the decode and the encode when cancelled during the engine render (C2 review minor 2)', async () => {
+    const log = newLog();
+    const toBlob = vi.fn();
+    const createElement = vi.fn(() => ({ width: 0, height: 0, getContext: () => null, toBlob }));
+    vi.stubGlobal('document', { createElement });
+    const decode = vi.fn(() => Promise.resolve({ width: 1224, height: 1584, close: vi.fn() }));
+    vi.stubGlobal('createImageBitmap', decode);
+    const cancel = new AbortController();
+    const renderSelection = vi.fn<RenderSelection>(() => {
+      // Cancel while the engine draws (it waits for the text fonts since C2b).
+      cancel.abort();
+      return Promise.resolve(new Blob([PNG], { type: PNG_MIME_TYPE }));
+    });
+    await expect(
+      exportSelection(
+        deps(seeded, log),
+        request(seeded, { format: 'png', signal: cancel.signal, renderSelection }),
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(renderSelection).toHaveBeenCalledTimes(1);
+    expect(decode).not.toHaveBeenCalled();
+    expect(createElement).not.toHaveBeenCalled();
+    expect(toBlob).not.toHaveBeenCalled();
+  });
+
   it('counts a selected image whose bytes are not on this device as one skipped item, in every format', async () => {
     const log = newLog();
     const selection = { ...seeded.selection, itemIds: ['i1', 'i2', 'i4'] };

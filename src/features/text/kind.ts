@@ -5,15 +5,16 @@ import type { Engine, ExportEnv, ExportItem, ItemEnv, ItemKind, ItemMount } from
 import type { ItemRecord, ItemPatch, ItemFrame, TextItemRecord } from '@/model';
 import type { Matrix, Point, Rect } from '@/lib/pure/geometry';
 import { applyMatrix } from '@/lib/pure/geometry';
-import { resolveInkColor } from '@/ink/color';
+import { styleBox } from './box';
 import { captureText, prepareTextClone } from './clone';
 import { taskItemsOf, toggleTask } from './checklist';
+import { flatRenderText } from './flat';
 import { isSafeLinkHref } from './link';
 import { textControllerOf } from './state';
 import { measureText } from './measure';
 import { renderStatic } from './static/render';
 import { checkFragment } from './table';
-import { clampSize, FACE_VAR, parseTextStyle, writeTextStyle } from './style';
+import { clampSize, parseTextStyle, writeTextStyle } from './style';
 import styles from './text.module.css';
 
 export interface BoxHandle {
@@ -106,28 +107,7 @@ export function textTransform(item: ItemRecord, m: Matrix): ItemPatch {
 }
 
 function applyBox(handle: BoxHandle, item: TextItemRecord): void {
-  const { host, root, env } = handle;
-  const { style } = parseTextStyle(item.style);
-  const f = item.frame;
-  host.style.position = 'absolute';
-  host.style.left = `${String(f.x)}px`;
-  host.style.top = `${String(f.y)}px`;
-  host.style.boxSizing = 'border-box';
-  host.style.minHeight = `${String(f.h)}px`;
-  host.style.transformOrigin = 'center';
-  host.style.transform = f.rot === 0 ? '' : `rotate(${String(f.rot)}rad)`;
-  if (item.autoWidth) {
-    host.style.width = 'max-content';
-    host.style.maxWidth = `calc(100% - ${String(f.x)}px)`;
-  } else {
-    host.style.width = `${String(f.w)}px`;
-    host.style.maxWidth = '';
-  }
-  root.dataset.tone = env.tone();
-  root.style.fontFamily = FACE_VAR[style.face];
-  root.style.fontSize = `${String(style.size)}px`;
-  root.style.setProperty('--nen-box-light', style.color);
-  root.style.setProperty('--nen-box-dark', resolveInkColor(style.color, 'dark', 'pen'));
+  styleBox(handle.host, handle.root, item, handle.env.tone());
 }
 
 function mountText(el: HTMLElement, item: ItemRecord, env: ItemEnv): ItemMount {
@@ -277,5 +257,6 @@ export function createTextKind(): ItemKind {
       const runs = text && fragment ? await measureText(text, fragment) : [];
       return { kind: 'text', frame: item.frame, runs };
     },
+    flatRender: flatRenderText,
   };
 }

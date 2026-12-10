@@ -53,11 +53,15 @@ export interface SelectionEnv {
   /** Asked first for every pen/mouse down and every 1-finger touch the palm shield lets through (J3). */
   setPointerInterceptor(fn: PointerInterceptor): Unsubscribe;
   /**
-   * Hides strokes and items from the live page tiles (while a selection is being transformed). Delegates to
-   * `PagesApi.excludeFromTiles` (ref-counted per id).
+   * Hides strokes and items from the live page tiles (while a selection is being transformed), and the DOM hosts of
+   * DOM-layer items (C2b). Delegates to `PagesApi.excludeFromTiles` (ref-counted per id).
    */
   excludeFromTiles(pageId: string, ids: readonly string[]): Unsubscribe;
-  /** Renders the given strokes and items of the current page to a PNG at `scale` device px per pt. */
+  /**
+   * Renders the given strokes and items of the current page to a PNG at `scale` device px per pt, typed text included
+   * (C2b: DOM-layer items through `ItemKind.flatRender`). The promise exists at once (Copy hands it to `ClipboardItem`
+   * inside the gesture); it settles once the text is laid out and its fonts are loaded.
+   */
   renderSelection(ids: readonly string[], scale: number): Promise<Blob>;
 }
 
