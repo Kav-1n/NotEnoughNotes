@@ -411,6 +411,11 @@
   font-weight: var(--font-weight-medium);
 }
 
+:root[data-sheet-menu-open='true'] .toast {
+  z-index: calc(var(--z-sheet) - 1);
+  pointer-events: none;
+}
+
 .toastInline {
   position: static;
   inset-block-end: auto;

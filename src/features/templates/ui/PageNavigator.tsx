@@ -21,7 +21,9 @@ import {
   EmptyState,
   Sheet,
   computePopoverPosition,
+  resolveMenuPortalTarget,
   useOverlayBehavior,
+  useSheetMenuOpen,
   type AnchorRect,
   type ContextMenuGroup,
   type WritingHand,
@@ -316,7 +318,9 @@ export function PageNavigator({
     readonly anchor: AnchorRect;
     readonly measuredHeight: number;
     readonly portalTarget: HTMLElement | null;
+    readonly insideModalSheet: boolean;
   } | null>(null);
+  useSheetMenuOpen(menuState?.insideModalSheet === true);
   const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
   const [bookmarkDraft, setBookmarkDraft] = useState('');
   const draggedPageId = useRef<string | null>(null);
@@ -759,11 +763,7 @@ export function PageNavigator({
   ): void => {
     const triggerEl = ev.currentTarget;
     const rect = triggerEl.getBoundingClientRect();
-    const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
-    const portalTarget =
-      dialogEl?.getAttribute('aria-modal') === 'true'
-        ? dialogEl
-        : triggerEl.closest<HTMLElement>('[role="region"], main, aside, nav, header, footer');
+    const { target: portalTarget, insideModalSheet } = resolveMenuPortalTarget(triggerEl);
     setMenuState({
       page,
       index,
@@ -777,6 +777,7 @@ export function PageNavigator({
       },
       measuredHeight: 360,
       portalTarget,
+      insideModalSheet,
     });
   };
 

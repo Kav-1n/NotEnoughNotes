@@ -7,6 +7,12 @@ export {
 export { Dialog, type DialogProps } from './Dialog';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export {
+  closestLandmark,
+  resolveMenuPortalTarget,
+  useSheetMenuOpen,
+  type MenuPortalResolution,
+} from './landmarks';
+export {
   NotificationsPortal,
   NotificationsRegion,
   resetNotificationsRegion,

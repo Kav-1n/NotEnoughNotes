@@ -38,7 +38,7 @@ type MountedEditor = ReturnType<typeof mountEngine>;
 type EditorRoute = Extract<ScreenComponentProps['route'], { kind: 'editor' }>;
 
 /** Exposes the overlay landmark only while an overlay child is mounted (Q2b A7). */
-function OverlayRegion({
+export function OverlayRegion({
   label,
   children,
 }: {

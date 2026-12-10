@@ -520,6 +520,20 @@ test('[APP-1] Library, editor, tool options, sheet and menus pass axe WCAG 2.2 A
       await expect(cardMenu).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(elDialog).toHaveCount(0);
+
+      // 7. PageNavigator page actions menu inside landmark (Q2c m1)
+      await page.getByTestId('page-indicator-wrap').getByRole('button').first().click();
+      const navDialog = page.getByRole('dialog', { name: /Page navigator/i }).first();
+      await expect(navDialog).toBeVisible();
+      await navDialog.getByRole('button', { name: 'Actions for page 1', exact: true }).click();
+      const pageMenu = page.getByRole('menu', { name: 'Actions for page 1', exact: true });
+      await expect(pageMenu).toBeVisible();
+      await settleTransitions(page);
+      await expectNoAxeViolations(page);
+      await page.keyboard.press('Escape');
+      await expect(pageMenu).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(navDialog).toHaveCount(0);
     }
   }
 });

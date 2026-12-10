@@ -27,6 +27,8 @@ import {
   ContextMenu,
   EmptyState,
   Popover,
+  resolveMenuPortalTarget,
+  useSheetMenuOpen,
   type AnchorRect,
   type ContextMenuItem,
   type WritingHand,
@@ -198,8 +200,10 @@ export function ElementsPopover({
     readonly left: number;
     readonly top: number;
     readonly portalTarget: HTMLElement | null;
+    readonly insideModalSheet: boolean;
     readonly triggerEl: HTMLElement | null;
   } | null>(null);
+  useSheetMenuOpen(menuState?.insideModalSheet === true);
   const menuFloatRef = useRef<HTMLDivElement>(null);
   const [draftName, setDraftName] = useState('');
   const [prevRenamingId, setPrevRenamingId] = useState<string | null>(null);
@@ -737,13 +741,8 @@ export function ElementsPopover({
                           bottom: rect.bottom,
                         };
                         const triggerEl = ev.currentTarget;
-                        const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
-                        const portalTarget =
-                          dialogEl?.getAttribute('aria-modal') === 'true'
-                            ? dialogEl
-                            : triggerEl.closest<HTMLElement>(
-                                '[role="region"], main, aside, nav, header, footer',
-                              );
+                        const { target: portalTarget, insideModalSheet } =
+                          resolveMenuPortalTarget(triggerEl);
                         const initial = computeCardMenuPosition(
                           anchor,
                           { width: 256, height: 240 },
@@ -758,6 +757,7 @@ export function ElementsPopover({
                                 left: initial.left,
                                 top: initial.top,
                                 portalTarget,
+                                insideModalSheet,
                                 triggerEl,
                               },
                         );

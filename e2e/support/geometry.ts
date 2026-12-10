@@ -562,6 +562,9 @@ export async function auditPageGeometry(
       nodeType: number;
       tagName: string;
       textContent: string | null;
+      scrollTop: number;
+      scrollHeight: number;
+      clientHeight: number;
       parentElement: DomElementLike | null;
       classList: { contains: (cls: string) => boolean };
       getAttribute: (name: string) => string | null;
@@ -696,17 +699,27 @@ export async function auditPageGeometry(
 
       const clipped = isClippedByScrollAncestor(el, r);
       let isOverlay = false;
+      let inScrollContainer = false;
       let cur: DomElementLike | null = el;
       while (cur && cur !== g.document.body) {
-        const pos = g.getComputedStyle(cur).position;
-        if (pos === 'fixed' || pos === 'sticky') {
-          isOverlay = true;
+        const cs = g.getComputedStyle(cur);
+        if (
+          !inScrollContainer &&
+          (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
+          cur.scrollTop + cur.clientHeight < cur.scrollHeight - 1
+        ) {
+          inScrollContainer = true;
+        }
+        if (cs.position === 'fixed' || cs.position === 'sticky') {
+          if (!inScrollContainer) isOverlay = true;
           break;
         }
         cur = cur.parentElement;
       }
       const bottomFold =
-        !isOverlay && g.document.documentElement.scrollHeight > vh + 1 && r.bottom > vh - 20;
+        !isOverlay &&
+        (inScrollContainer || g.document.documentElement.scrollHeight > vh + 1) &&
+        r.bottom > vh - 20;
       const label = (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
         .trim()
         .replace(/\s+/g, ' ')

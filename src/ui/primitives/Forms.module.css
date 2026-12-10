@@ -1,4 +1,5 @@
 .segmented {
+  position: relative;
   display: inline-flex;
   align-items: stretch;
   padding: var(--space-1);
@@ -52,18 +53,63 @@
   cursor: default;
 }
 
-@media (max-width: 400px) {
-  .segmented {
-    flex-wrap: wrap;
-  }
+.segmentedStacked {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
 
-  .segBtn {
-    white-space: normal;
-    overflow-wrap: break-word;
-    text-align: center;
-    padding-block: var(--space-1-5);
-    padding-inline: var(--space-2);
-  }
+.segmentedStacked .segBtn {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: center;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+}
+
+.segmentedStacked .segBtn > span {
+  min-width: 0;
+}
+
+.segMeasureClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.segMeasure {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: stretch;
+  padding: var(--space-1);
+  border: 1px solid transparent;
+  gap: var(--space-0-5);
+  width: max-content;
+  white-space: nowrap;
+}
+
+.segMeasureItem {
+  flex: 0 0 auto;
+  min-width: var(--size-touch-min);
+  padding-block: var(--space-0);
+  padding-inline: var(--space-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
 }
 
 /* Switch */

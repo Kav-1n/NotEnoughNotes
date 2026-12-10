@@ -87,6 +87,11 @@
   max-width: 100%;
 }
 
+.control:has([data-stacked='true']) {
+  width: 100%;
+  margin-inline-start: 0;
+}
+
 .sliderRow {
   padding-block: var(--space-3);
 }

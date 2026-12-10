@@ -21,6 +21,7 @@ import {
   openElementsPopover,
   resetElementsUiState,
 } from './index';
+import { OverlayRegion } from '../EditorScreen';
 import { ElementsPopover } from './ElementsPopover';
 
 function makeStroke(color = '#191820ff', tool: 1 | 4 | 6 = TOOL.ballpoint): Uint8Array {
@@ -1452,9 +1453,9 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       const { unmount } = render(
         <ServicesProvider services={services}>
           <OverlayHost />
-          <div role="region" aria-label="Additional options" data-testid="overlay-landmark">
+          <OverlayRegion label="Additional options">
             <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
-          </div>
+          </OverlayRegion>
         </ServicesProvider>,
       );
 
@@ -1462,7 +1463,7 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       trigger.focus();
       fireEvent.click(trigger);
 
-      const landmark = screen.getByTestId('overlay-landmark');
+      const landmark = screen.getByRole('region', { name: 'Additional options' });
       const menus = screen.getAllByRole('menu', { name: 'Options for Landmark Card' });
       expect(menus).toHaveLength(1);
       const [menu] = menus;
@@ -1476,6 +1477,44 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByRole('menu', { name: 'Options for Landmark Card' })).toBeNull();
       expect(document.activeElement).toBe(trigger);
+
+      unmount();
+      closeElementsPopover();
+    } finally {
+      ext.destroy();
+    }
+  });
+
+  it('sets data-sheet-menu-open while the compact Elements card menu is open and clears it on close (Q2d C4)', () => {
+    const ext = createElementsExtension(env.ctx, { library: services.library.accessor });
+    services.library.accessor.elements.create({
+      name: 'Sheet Menu Card',
+      bounds: { w: 40, h: 40 },
+      strokes: [makeStroke()],
+    });
+
+    try {
+      openElementsPopover();
+      const { unmount } = render(
+        <ServicesProvider services={services}>
+          <OverlayHost />
+          <OverlayRegion label="Additional options">
+            <ElementsPopover engine={env.engine} widthClass="compact" hand="right" />
+          </OverlayRegion>
+        </ServicesProvider>,
+      );
+
+      expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBeNull();
+      const trigger = screen.getByRole('button', { name: 'Options for Sheet Menu Card' });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      expect(screen.getByRole('menu', { name: 'Options for Sheet Menu Card' })).toBeTruthy();
+      expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBe('true');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('menu', { name: 'Options for Sheet Menu Card' })).toBeNull();
+      expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBeNull();
 
       unmount();
       closeElementsPopover();
