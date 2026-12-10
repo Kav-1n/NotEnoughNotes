@@ -35,6 +35,8 @@ export const INPUT_CONFIG = Object.freeze({
   handoverMs: entry(250, 150, 400),
   /** Source: ADR-0006 §2 rule 4 (rollback ease); no range documented. */
   penArrivalRollbackEaseMs: entry(120),
+  /** Source: HF4d (pen window: strict contact-size limits while pen is active and this long after last pen event). */
+  penWindowMs: entry(1500, 500, 5000),
 
   // --- Recogniser (ADR-0006 §3); no ranges documented, so min = max = value. ---
   /** Source: ADR-0006 §3 (pan starts after 8 pt of travel). */

@@ -340,11 +340,22 @@ describe('strokeCentreline', () => {
     },
   );
 
+  it('accepts the centreline of a thin right angle, whose chamfer is within the check (HF4a)', () => {
+    // Since HF4a the engine offsets a right angle's outline along the bisector of the turn, so its chamfer is smaller
+    // than before (about 0.34 pt from the round join at 1.5 pt, was 0.44 pt): within the check, so it exports as a line.
+    const s = stroke(TOOL.fineliner, 1.5, turn(90));
+    const line = accepted(s);
+    const allowed = CENTRELINE_PARITY_PT - CENTRELINE_CHECK_SPACING_PT / 2;
+    expect(distanceNear(s, line, turnEnds(90).corner, 4)).toBeLessThanOrEqual(allowed);
+    expect(distanceNear(s, line, [100, 200], 4)).toBeLessThan(0.1);
+  });
+
   it('keeps the filled outline where the engine chamfers a turn wider than the bound allows', () => {
     // The engine caps only turns of more than 90°: it chamfers the outside of a right angle, which the round join of a
-    // stroked centreline overshoots by more than the export's check allows from about 1 pt (about 0.44 pt at 1.5 pt)
-    // and by more than the bound from about 3 pt (about 0.86 pt at 3 pt, 1.05 pt at 4 pt).
-    for (const width of [1.5, 3, 4]) {
+    // stroked centreline overshoots by more than the bound at 4 pt (about 0.58 pt since HF4a's bisector offset, was
+    // 1.05 pt). At 3 pt the overshoot is about 0.47 pt since HF4a (was 0.86 pt), no longer over the bound, so 3 pt left
+    // this list, and 1.5 pt has its own test above.
+    for (const width of [4]) {
       const s = stroke(TOOL.fineliner, width, turn(90));
       const candidate = centrelineCandidate(s);
       expect(candidate).not.toBeNull();

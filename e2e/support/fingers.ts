@@ -475,7 +475,7 @@ export async function fingerPinch(target: Locator, options: FingerPinchOptions):
 }
 
 /**
- * Simulates a large resting palm contact (`width >= 96`, `height >= 104.2`, > 88 pt cutoff) for palm-rejection tests.
+ * Simulates a large resting palm contact (`width >= 115`, `height >= 125`, > 112 pt relaxed cap) for palm-rejection tests.
  */
 export async function palmContact(
   target: Locator,
@@ -484,8 +484,8 @@ export async function palmContact(
 ): Promise<void> {
   await fingerTap(target, [point], {
     basePointerId: options.pointerId ?? 301,
-    width: options.width ?? 96,
-    height: options.height ?? 104.2,
+    width: options.width ?? 115,
+    height: options.height ?? 125,
   });
 }
 

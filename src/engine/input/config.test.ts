@@ -125,9 +125,17 @@ describe('[GEST-1] resolveInputConfig', () => {
     expect(resolved.penArrivalMs).toBe(750);
   });
 
-  it('lets only the eight palm thresholds of ADR-0006 §2 and the Q1 prediction horizon vary', () => {
+  it('lets only the eight palm thresholds of ADR-0006 §2, penWindowMs and the Q1 prediction horizon vary', () => {
     const ranged = names.filter((name) => INPUT_CONFIG[name].min < INPUT_CONFIG[name].max);
-    expect(ranged).toEqual([...PALM_CONFIG_NAMES, 'predictionMaxSamples']);
+    expect(ranged).toEqual([...PALM_CONFIG_NAMES, 'penWindowMs', 'predictionMaxSamples']);
+  });
+
+  it('[GEST-1] clamps penWindowMs to 500–5000 ms with default 1500 ms (HF4d)', () => {
+    expect(INPUT_CONFIG.penWindowMs).toEqual({ value: 1500, min: 500, max: 5000 });
+    expect(resolveInputConfig().penWindowMs).toBe(1500);
+    expect(resolveInputConfig({ penWindowMs: 499 }).penWindowMs).toBe(500);
+    expect(resolveInputConfig({ penWindowMs: 5001 }).penWindowMs).toBe(5000);
+    expect(resolveInputConfig({ penWindowMs: 2200 }).penWindowMs).toBe(2200);
   });
 
   it('[INK-9] lets the diagnostics HUD override the prediction horizon to 0, 1 or 2 samples (Q1, R4a)', () => {

@@ -273,11 +273,15 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     expect(count('redo3')).toBe(1);
     drag({ id: 21, x: 400, y: 300 }, 3_000);
     expect(count('scroll1')).toBe(1);
-    // A contact wider than `palm.contactSizePt` (88 pt) is a palm.
+    // Outside the pen window in Scroll mode, a 100 pt contact is relaxed: it scrolls without lighting palm (HF4d).
+    drag({ id: 30, x: 400, y: 300, size: 100 }, 3_500);
+    expect(count('scroll1')).toBe(2);
+    expect(count('palm')).toBe(0);
+    // A contact wider than the 112 pt relaxed cap outside the pen window is a palm (HF4d).
     at(4_000);
-    fire('pointerdown', { id: 31, x: 500, y: 500, size: 100 });
+    fire('pointerdown', { id: 31, x: 500, y: 500, size: 115 });
     at(4_100);
-    fire('pointerup', { id: 31, x: 500, y: 500, size: 100 });
+    fire('pointerup', { id: 31, x: 500, y: 500, size: 115 });
     expect(count('palm')).toBe(1);
     expect(pad.getSnapshot().lastGesture).toMatchObject({
       kind: 'palm',
@@ -487,12 +491,12 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     at(3_600);
     await until(() => contact(53) === undefined);
 
-    // A palm-sized contact, a drawing finger, an ignored finger and the pen.
+    // A palm-sized contact (> 112 pt relaxed cap outside the pen window, HF4d), a drawing finger, an ignored finger and the pen.
     at(4_000);
-    fire('pointerdown', { id: 54, x: 500, y: 500, size: 100 });
+    fire('pointerdown', { id: 54, x: 500, y: 500, size: 115 });
     await until(() => contact(54)?.claim === 'palm');
     at(4_100);
-    fire('pointerup', { id: 54, x: 500, y: 500, size: 100 });
+    fire('pointerup', { id: 54, x: 500, y: 500, size: 115 });
 
     await device.set('oneFingerMode', 'draw');
     slide(55, 6_000);

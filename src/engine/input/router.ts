@@ -638,6 +638,13 @@ export function createRouter(options: RouterOptions): Router {
           c.last = p;
           const claim = intercept(p);
           if (claim !== null) {
+            if (palm?.isRelaxed?.(c.id) === true) {
+              safely('palm cancel', () => {
+                claim.onPointerCancel(p, 'palm');
+              });
+              palm.rejectRelaxed?.(c.id);
+              return c;
+            }
             c.route = 'claim';
             c.claim = claim;
             tokens.acquire(c.id);
@@ -959,6 +966,10 @@ export function createRouter(options: RouterOptions): Router {
           },
           discard(pointerId) {
             discardHeld(pointerId);
+          },
+          isClaimed(pointerId) {
+            const route = contacts.get(pointerId)?.route;
+            return route === 'tool' || route === 'claim';
           },
           // endregion B12
         });

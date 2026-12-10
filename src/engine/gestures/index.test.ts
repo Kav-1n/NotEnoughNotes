@@ -787,7 +787,7 @@ describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
 
   it('reports a palm with its reason and pointer id', () => {
     const r = rig();
-    expect(r.touch('down', 4, { x: 300, y: 300 }, at(0), 94)).toBe('reject');
+    expect(r.touch('down', 4, { x: 300, y: 300 }, at(0), 115)).toBe('reject');
     expect(r.events).toEqual([
       { kind: 'palm', at: r.clock.now(), detail: { reason: 'size', pointerId: 4 } },
     ]);
@@ -809,6 +809,7 @@ describe('[GEST-1][GEST-3] installGestures: gesture events (J8)', () => {
 describe('[GEST-1] installGestures: live device settings', () => {
   it('applies palm settings at once, clamped to their ranges', () => {
     const r = rig();
+    r.changeDevice({ oneFingerMode: 'draw' });
     expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 80)).not.toBe('reject');
     r.changeDevice({ palm: { contactSizePt: 64 } });
     expect(r.touch('down', 2, { x: 300, y: 300 }, at(10), 65)).toBe('reject');
