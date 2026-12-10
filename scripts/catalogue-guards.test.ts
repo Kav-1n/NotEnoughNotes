@@ -608,6 +608,7 @@ export function entryChains(
   host: SourceHost,
   roots: readonly string[],
   forbidden: readonly string[],
+  where = 'the library entry',
 ): string[] {
   const parent = new Map<string, string | null>();
   const queue = [...roots];
@@ -626,7 +627,7 @@ export function entryChains(
     const chain: string[] = [];
     for (let at: string | null | undefined = target; at != null; at = parent.get(at))
       chain.unshift(at);
-    failures.push(`${target} is in the library entry: ${chain.join(' -> ')}`);
+    failures.push(`${target} is in ${where}: ${chain.join(' -> ')}`);
   }
   return failures;
 }
@@ -655,5 +656,72 @@ describe('entry guard (P1 slice B)', () => {
     files['src/storage/index.ts'] =
       "export { a } from './x';\nexport type { copyNotebookFromScratch } from './purge';";
     expect(entryChains(host, ['src/main.tsx'], ['src/storage/purge.ts'])).toEqual([]);
+  });
+});
+
+/**
+ * C6b kit guard: the dash geometry (`src/ink/dash.ts`) and the arrow geometry (`src/ink/shapes/arrow.ts`) stay out of
+ * the static closures of the library entry and of the editor route's chunk. Both load only through `import()`: the
+ * kits (`src/ink/dashKit.ts`, `src/ink/shapes/arrowKit.ts`), which the editor starts when it opens and the thumbnail
+ * worker awaits. The export chunk, which itself only loads through `import()`, may import them statically. A failure
+ * names the import chain that pulled the geometry back in.
+ */
+export const KIT_GEOMETRY: readonly string[] = ['src/ink/dash.ts', 'src/ink/shapes/arrow.ts'];
+/**
+ * The editor route's chunk roots: the module the router loads lazily for the editor
+ * (`registerScreen('editor', { load: () => import('@/app/editor') })` in `src/app/compose.ts`) and the editor installs
+ * that compose loads with it (`import('@/app/editor/installs')`), which start both kits.
+ */
+export const EDITOR_ROOTS = ['src/app/editor/index.tsx', 'src/app/editor/installs.ts'] as const;
+/** Each kit loader and the geometry module it may reach only through `import()`. */
+const KIT_LOADERS = [
+  ['src/ink/dashKit.ts', 'src/ink/dash.ts'],
+  ['src/ink/shapes/arrowKit.ts', 'src/ink/shapes/arrow.ts'],
+] as const;
+
+describe('kit guard (C6b)', () => {
+  it('keeps the dash and arrow geometry out of the library entry', () => {
+    expect(entryChains(repoHost(), INITIAL_ROOTS, KIT_GEOMETRY)).toEqual([]);
+  });
+
+  it('keeps the dash and arrow geometry out of the editor route chunk', () => {
+    const host = repoHost();
+    for (const root of EDITOR_ROOTS) expect(host.exists(root)).toBe(true);
+    expect(entryChains(host, EDITOR_ROOTS, KIT_GEOMETRY, 'the editor chunk')).toEqual([]);
+  });
+
+  it('each kit loader reaches its geometry through import() only', () => {
+    const host = repoHost();
+    for (const [loader, geometry] of KIT_LOADERS) {
+      const source = host.read(loader);
+      const resolve = (specifier: string): string | null => resolveImport(host, loader, specifier);
+      expect(staticImportSpecifiers(source).map(resolve)).not.toContain(geometry);
+      expect(dynamicImportSpecifiers(source).map(resolve)).toContain(geometry);
+    }
+  });
+
+  it('names the chain when an editor module imports the geometry statically; import() and type imports pass', () => {
+    const files: Record<string, string> = {
+      'src/app/editor/index.tsx': "export { default } from './EditorScreen';",
+      'src/app/editor/EditorScreen.tsx':
+        "import { tiles } from '@/engine/render/tiles';\nexport default tiles;",
+      'src/engine/render/tiles.ts':
+        "import { loadDashKit } from '@/ink/dashKit';\nimport type { DashOptions } from '@/ink/dash';\nexport const tiles = loadDashKit;",
+      'src/ink/dashKit.ts': "export const loadDashKit = () => import('./dash');",
+      'src/ink/dash.ts': 'export const dashOutline = 1;',
+      'src/ink/shapes/arrow.ts': 'export const arrowHeadRanges = 1;',
+    };
+    const host: SourceHost = {
+      read: (f) => files[f] ?? '',
+      exists: (f) => f in files,
+    };
+    const roots = ['src/app/editor/index.tsx'];
+    expect(entryChains(host, roots, KIT_GEOMETRY, 'the editor chunk')).toEqual([]);
+    files['src/engine/render/tiles.ts'] =
+      "import { loadDashKit } from '@/ink/dashKit';\nimport { dashOutline } from '@/ink/dash';\nimport { arrowHeadRanges } from '@/ink/shapes/arrow';\nexport const tiles = [loadDashKit, dashOutline, arrowHeadRanges];";
+    expect(entryChains(host, roots, KIT_GEOMETRY, 'the editor chunk')).toEqual([
+      'src/ink/dash.ts is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/EditorScreen.tsx -> src/engine/render/tiles.ts -> src/ink/dash.ts',
+      'src/ink/shapes/arrow.ts is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/EditorScreen.tsx -> src/engine/render/tiles.ts -> src/ink/shapes/arrow.ts',
+    ]);
   });
 });
