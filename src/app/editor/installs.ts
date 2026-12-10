@@ -29,7 +29,7 @@ import {
 } from '@/engine/zoomBox'; // B3x
 import { install as installAudio } from '@/features/audio';
 import { install as installImages } from '@/features/images';
-import { installTemplatesEditor } from '@/features/templates'; // B4
+import { ensureThumbnailService, installTemplatesEditor } from '@/features/templates'; // B4
 import { installSearchEditor } from '@/features/search'; // B10
 import { installRecognitionEditor } from '@/features/recognition'; // B10
 import { openExport } from '@/features/export/boot'; // B7
@@ -59,6 +59,9 @@ import { ARROWS_EXTENSION_ID, createArrowsExtension } from './selection/arrows';
 import { loadDashKit } from '@/ink';
 import { createFillDashExtension, FILL_DASH_EXTENSION_ID } from './selection/fillDash';
 // endregion C6
+// region T14l
+import { scheduleIdleWarm } from './lazyWarm';
+// endregion T14l
 
 function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -290,6 +293,14 @@ function installEditorFeatures(services: AppServices): () => void {
   void loadDashKit();
   cleanups.push(services.extensions.register(FILL_DASH_EXTENSION_ID, createFillDashExtension));
   // endregion C6
+  // region T14l
+  cleanups.push(
+    scheduleIdleWarm(() => Promise.all([ensureThumbnailService()]), {
+      idle: services.idle,
+      scheduler: services.scheduler,
+    }),
+  );
+  // endregion T14l
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };
