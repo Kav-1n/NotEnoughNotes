@@ -161,8 +161,10 @@ Run against one `npm run build:e2e` on `webkit-landscape` and `chromium-landscap
    expose `hasHeldWithin(sinceT, windowMs)` from `shield.ts` through `RecognizerEnv`; defer `tap1` until the held
    group releases so staggered 2-finger taps (51–75 ms) fire `undo2` instead of `tap1 × 2`.
 
-All 5 fixes stay strictly inside `src/engine/input/**`, `src/engine/palm/**`, and `src/engine/gestures/**` — no
-editor DOM layer edits, no default/ADR changes, and palm rejection stays at least as strong as HF4b.
+All 5 fixes stayed strictly inside `src/engine/input/**`, `src/engine/palm/**`, and `src/engine/gestures/**` — no
+editor DOM layer edits and no default changes. (Update in Fix round 1 below: rank 2 was dropped per review finding 1,
+rank 3 was narrowed to held-only touches with chained suppression per finding 3, and ADR-0006 amendment text is
+proposed below.)
 
 ## Fixes
 
@@ -184,7 +186,9 @@ Implemented in the requested order (one commit per cause on `bd8e848`, before th
 
 ### Verification (pre-HF4b-merge)
 
-- **Fail-first unit run on base `bd8e848`:** `npx vitest run src/engine/palm/shieldEngine.test.ts src/engine/input/router.test.ts --maxWorkers=2 -t "HF4c"` → **9 failed | 1 guard passed | 61 skipped**.
+- **Fail-first unit run on base `bd8e848`:** `-t "HF4c"` on `shieldEngine.test.ts` and `router.test.ts` gave
+  **9 failed | 1 guard passed | 61 skipped**; the wider 4-file base run gave **13 failed | 472 passed** (every new
+  behaviour test plus the changed `shield.test.ts:541`).
 - **Passing unit run:** `npx vitest run src/engine/palm src/engine/gestures src/engine/input --maxWorkers=2` → **13 files, 485 passed, 0 failed**.
 - **Prettier, ESLint `--cache`, incremental `tsc` (`tsconfig.app.json`, `tsconfig.node.json`):** clean, 0 errors.
 - **E2E (`e2e/hf4c-notes-gestures.spec.ts` on `chromium-landscape`, `webkit-landscape`, `webkit-portrait`):** **12 passed, 0 failed** (41.8 s).
@@ -239,7 +243,10 @@ No DOM overlay or UI state remained stuck over `.viewport` in any of the 25 prob
   - `npm run typecheck`: all 4 TypeScript projects passed.
   - `npm run lint`: 0 errors, 0 warnings.
   - `npx vitest run src/engine --maxWorkers=2`: **47 files, 907 passed, 0 failed**.
-  - Playwright (6 specs × 3 projects): **118 passed, 31 skipped, 1 failed** (6.6 m). The single failure was `[chromium-landscape] e2e/hf4c-notes-gestures.spec.ts:549` (Rank 6 stagger test) caused by `scheduleGestureTimer` mixing `performance.now()` with synthetic `timeStamp` under load — resolved by the event-clock fix (`b42c6ef`) and verified green below.
+  - Playwright (6 specs × 3 projects): **118 passed, 31 skipped, 1 failed** (6.6 m). The single failure was
+    `[chromium-landscape] e2e/hf4c-notes-gestures.spec.ts:549` (Rank 6 stagger test). Its exact root cause is
+    **(unverified)** — real `setTimeout` lateness under load (finding 7) is as likely as clock mixing (finding 12).
+    Fix round 1 makes the stagger test clock-driven via `page.clock`.
 
 ## Merge with the HF4b fix round
 
