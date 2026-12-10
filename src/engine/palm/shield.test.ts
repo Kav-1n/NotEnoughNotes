@@ -1184,6 +1184,68 @@ describe('[GEST-1] HF4d: pen-window palm policy', () => {
     expect(r.touch('down', 3, { size: 41.7 })).toBe('hold');
   });
 
+  it('rejects a new finger within 75 ms while a chord-cancelled finger is still down (HF4c finding 17)', () => {
+    const r = rig();
+    openPenWindow(r);
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    r.clock.advance(30);
+    expect(r.touch('down', 2, { size: 104.2 })).toBe('reject');
+    r.clock.advance(10);
+    expect(r.touch('up', 2, { size: 104.2 })).toBe('pass');
+    r.clock.advance(20);
+    expect(r.touch('down', 3, { size: 41.7 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 41.7 })).toBe('reject');
+  });
+
+  it('never replays a lifted held finger caught by the chord cancel (HF4c finding 17)', () => {
+    const r = rig();
+    openPenWindow(r);
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    r.clock.advance(20);
+    expect(r.touch('up', 1, { size: 41.7 })).toBe('pass');
+    r.clock.advance(10);
+    expect(r.touch('down', 2, { size: 104.2 })).toBe('reject');
+    r.clock.advance(100);
+    expect(r.hooks.releaseAll).not.toHaveBeenCalledWith([1]);
+    expect(r.hooks.release).not.toHaveBeenCalledWith(1);
+  });
+
+  it('discards and reports a lifted held finger caught by the chord cancel (HF4c finding 17)', () => {
+    const r = rig();
+    openPenWindow(r);
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    r.clock.advance(20);
+    expect(r.touch('up', 1, { size: 41.7 })).toBe('pass');
+    r.clock.advance(10);
+    expect(r.touch('down', 2, { size: 104.2 })).toBe('reject');
+    expect(r.hooks.discard).toHaveBeenCalledWith(1);
+    expect(r.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+    ]);
+  });
+
+  it('treats 104.2 pt at exactly palmGrowthWindowMs as early (rejected) and 1 ms later as late (kept)', () => {
+    const r = rig();
+    openPenWindow(r);
+    liveTouch(r, 1, { size: 41.7 });
+    r.clock.advance(100);
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
+    const s = rig();
+    openPenWindow(s);
+    liveTouch(s, 2, { size: 41.7 });
+    s.clock.advance(101);
+    expect(s.touch('move', 2, { size: 104.2 })).toBe('pass');
+  });
+
+  it('keeps a relaxed touch growing to 125 pt late and rejects it at 134 pt (133 pt relaxed late cap)', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 41.7 });
+    r.clock.advance(150);
+    expect(r.touch('move', 1, { size: 125 })).toBe('pass');
+    expect(r.touch('move', 1, { size: 134 })).toBe('reject');
+  });
+
   it('treats pen hover as a pen event for the pen window', () => {
     const r = rig();
     r.pen('hover', { t: 2000 });

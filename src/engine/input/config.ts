@@ -38,13 +38,25 @@ export const INPUT_CONFIG = Object.freeze({
   penArrivalRollbackEaseMs: entry(120),
   /** Source: HF4d (pen window: strict contact-size limits while pen is active and this long after last pen event). */
   penWindowMs: entry(1500, 500, 5000),
-  /** Source: HF4b (extra diameter headroom on move within `palmGrowthWindowMs`; no range documented). */
+  /**
+   * Source: HF4b. At the 88 pt default, +12 pt (100 pt) sits between UIKit step 9 (93.8 pt, a 72.9 pt fingertip
+   * flattening by two steps) and step 10 (104.2 pt, a palm settling onto the glass); no range documented.
+   */
   palmGrowthMarginPt: entry(12),
-  /** Source: HF4b (duration after down using `palmGrowthMarginPt` before `palmLateMarginPt`; no range documented). */
+  /**
+   * Source: HF4b. Covers the 50 ms grazing buffer plus 100 ms of initial gesture or camera claim (when a palm that
+   * lands small settles past finger size) before `palmLateMarginPt` applies; no range documented.
+   */
   palmGrowthWindowMs: entry(150),
-  /** Source: HF4b fix round 1 (extra diameter headroom on move after `palmGrowthWindowMs`; no range documented). */
+  /**
+   * Source: HF4b fix round 1. At the 88 pt default, 88 + 21 = 109 pt sits midway between 104.2 pt (a flat finger
+   * mid-scroll, kept) and 114.6 pt (a slow palm, rejected); no range documented.
+   */
   palmLateMarginPt: entry(21),
-  /** Source: HF4c (backward jump threshold that re-anchors the event clock; no range documented). */
+  /**
+   * Source: HF4c. Backward jump larger than this re-anchors the event clock so one early stamp cannot hold it ahead
+   * forever; no range documented.
+   */
   eventClockReanchorMs: entry(10_000),
 
   // --- Recogniser (ADR-0006 §3); no ranges documented, so min = max = value. ---
