@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { NenManifest } from '@/features/export';
-import { createOutlineBuilder, decodeStroke, encodeStroke, outlineStroke } from '@/ink';
+import { createOutlineBuilder, decodeStroke, encodeStroke, styledOutline } from '@/ink';
 import { createIdFactory } from '@/lib/ids';
 import { createScheduler } from '@/lib/scheduler';
 import { sha256Hex } from '@/lib/sha256';
@@ -1387,7 +1387,7 @@ describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
               const back = decodeStroke(bytes);
               expect(back.ok).toBe(true);
               if (!back.ok) return;
-              expect(bitDiff(outlineStroke(back.stroke).points, wet)).toBeNull();
+              expect(bitDiff(styledOutline(back.stroke).points, wet)).toBeNull();
             } finally {
               verify.close();
             }
