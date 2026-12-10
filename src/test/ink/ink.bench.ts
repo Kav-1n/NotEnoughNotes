@@ -417,6 +417,79 @@ describe('Q1 rows', () => {
     BENCH_TIMEOUT_MS,
   );
   // region C6
+  /** One `STROKE_READINGS` stroke as `strokeMoves` draws it at 2.5 pt, with the style overrides `line` (C6). */
+  function lineMoves(
+    tool: ToolCode,
+    line: Parameters<typeof style>[0],
+    onMove: (ms: number) => void = () => undefined,
+  ): void {
+    const b = createOutlineBuilder({
+      tool,
+      style: style({ width: 2.5, ...line }),
+      pointerType: 'pen',
+      twistSeen: false,
+    });
+    for (let i = 0; i + COALESCED <= STROKE_READINGS.length; i += COALESCED) {
+      const t0 = performance.now();
+      b.push(STROKE_READINGS.slice(i, i + COALESCED));
+      b.peek(STROKE_READINGS.slice(i + COALESCED, i + 2 * COALESCED));
+      onMove(performance.now() - t0);
+    }
+    b.finish({ createdAt: HLC });
+  }
+
+  test(
+    'P-MOVE: push + peek per pointermove, dashed and dotted against solid (ballpoint, fineliner)',
+    () => {
+      const lines = { solid: {}, dashed: { dashed: true }, dotted: { dotted: true } } as const;
+      const names = ['solid', 'dashed', 'dotted'] as const;
+      const moves: Record<(typeof names)[number], number[]> = { solid: [], dashed: [], dotted: [] };
+      // Three untimed strokes per pen and line style, then 20 rounds that time every pen in each line style in turn,
+      // so a change of load falls on all three alike; every move is one sample (C6 ruling 7: at most 1.25x solid).
+      for (let w = 0; w < 3; w++) {
+        for (const tool of [1, 3] as const) for (const name of names) lineMoves(tool, lines[name]);
+      }
+      const start = load1();
+      for (let s = 0; s < 20; s++) {
+        for (const tool of [1, 3] as const) {
+          for (const name of names) lineMoves(tool, lines[name], (ms) => moves[name].push(ms));
+        }
+      }
+      const load = { start, end: load1(), cpus: vcpus() };
+      const solid = summarize(moves.solid, 3, load);
+      expect(solid.n).toBeGreaterThan(1000);
+      const r3 = (v: number): number => Math.round(v * 1000) / 1000;
+      for (const name of ['dashed', 'dotted'] as const) {
+        const m = summarize(moves[name], 3, load);
+        const ratio = m.p95 / solid.p95;
+        console.info(
+          `[bench] ${name} vs solid pointermove (push + peek): p50 ${m.p50.toFixed(4)} / ${solid.p50.toFixed(4)} ms, ` +
+            `p95 ${m.p95.toFixed(4)} / ${solid.p95.toFixed(4)} ms (${ratio.toFixed(3)}x; the cap is 1.25x)`,
+        );
+        recordRow(
+          rowFrom(m, {
+            id: 'P-MOVE',
+            metric: `builder-push-peek-${name}`,
+            name: `Outline builder push (2 coalesced) + peek (2 predicted) per pointermove; ${name} ballpoint and fineliner (node)`,
+            unit: 'ms',
+            target: '<= 1.25 x the solid p95 of the same pens and moves (C6 ruling 7)',
+            pass: ratio <= 1.25,
+            labels: MOVE_LABELS,
+            source: 'vitest',
+            reason:
+              'interleaved with solid strokes of the same pens; warm-ups are 3 strokes per pen and line style',
+            extra: {
+              solidP50: r3(solid.p50),
+              solidP95: r3(solid.p95),
+              ratioP50: r3(m.p50 / solid.p50),
+              ratioP95: r3(ratio),
+            },
+          }),
+        );
+      }
+    },
+    BENCH_TIMEOUT_MS,
+  );
   // endregion C6
 
   test(
