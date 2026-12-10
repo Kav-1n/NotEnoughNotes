@@ -15,6 +15,17 @@ import {
   createReplayController,
   nextTransitionAfter,
 } from './replay';
+// region C6
+import {
+  dashKit,
+  lineStyleOf,
+  loadDashKit,
+  outlineStroke,
+  traceOutline,
+  withLineStyle,
+  type LineStyle,
+} from '@/ink';
+// endregion C6
 
 function makeStroke(opts: {
   readonly recordingId?: string;
@@ -756,3 +767,188 @@ describe('src/features/audio/replay — phase transitions, ref-counted tile excl
     }
   });
 });
+
+// region C6
+/** Records a replay path's commands, so a test can compare it with a traced outline (C6 item 14, B8). */
+class ReplaySinkRecorder implements PathSink {
+  readonly ops: string[] = [];
+  moveTo(x: number, y: number): void {
+    this.ops.push(`M${x.toFixed(3)},${y.toFixed(3)}`);
+  }
+  lineTo(x: number, y: number): void {
+    this.ops.push(`L${x.toFixed(3)},${y.toFixed(3)}`);
+  }
+  quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void {
+    this.ops.push(`Q${cpx.toFixed(3)},${cpy.toFixed(3)},${x.toFixed(3)},${y.toFixed(3)}`);
+  }
+  closePath(): void {
+    this.ops.push('Z');
+  }
+}
+
+function tracedOps(outline: Parameters<typeof traceOutline>[0]): string {
+  const sink = new ReplaySinkRecorder();
+  traceOutline(outline, sink);
+  return sink.ops.join(' ');
+}
+
+function moveCount(ops: string | undefined): number {
+  return (ops ?? '').split(' ').filter((op) => op.startsWith('M')).length;
+}
+
+describe('[C6 item 14, B8] replay paths of dashed and dotted strokes', () => {
+  it('traces the solid outline before the dash kit loads, then rebuilds those paths once with the styled outline', async () => {
+    // A fresh module graph per test file (vitest isolate), and nothing in this file starts the kit before here.
+    expect(dashKit()).toBeNull();
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Dashed replay' });
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      nbAcc.ensureMeta({ notebookId: nb.id }, 'system');
+      const pageRec = nbAcc.pages.create(undefined, 'system');
+
+      const blobs = new Map<string, Blob>();
+      const memBlobStore = {
+        put: (b: Blob, mime: string) => {
+          const id = `sha_b_${String(blobs.size + 1).padStart(58, '0')}`;
+          blobs.set(id, new Blob([b], { type: mime }));
+          return Promise.resolve(id);
+        },
+        get: (id: string) => Promise.resolve(blobs.get(id) ?? null),
+        has: (id: string) => Promise.resolve(blobs.has(id)),
+      };
+      const sha = await memBlobStore.put(
+        new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mp4' }),
+        'audio/mp4',
+      );
+      const rec = nbAcc.recordings.create(
+        { id: 'rec_c6dash_000_s', title: 'Dashes' },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.registerAsset(
+        { sha256: sha, kind: 'audio', mime: 'audio/mp4', bytes: 3 },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.recordings.appendSegment(
+        rec.id,
+        { blob: sha, startMs: 0, durationMs: 60_000, mime: 'audio/mp4' },
+        AUDIO_ORIGIN,
+      );
+
+      const styledStroke = (
+        look: LineStyle,
+        tool: StrokeData['tool'],
+        offsetMs: number,
+        x: number,
+      ): StrokeData => {
+        const base = makeStroke({ recordingId: rec.id, offsetMs, durationMs: 400, x, y: 80 });
+        return { ...base, tool, style: withLineStyle(base.style, look) };
+      };
+      const strokes = new Map<string, StrokeData>([
+        ['dashed', styledStroke('dashed', TOOL.ballpoint, 1_000, 40)],
+        ['dotted', styledStroke('dotted', TOOL.fineliner, 2_000, 140)],
+        ['solid', styledStroke('solid', TOOL.ballpoint, 3_000, 240)],
+      ]);
+      expect([...strokes.values()].map(lineStyleOf)).toEqual(['dashed', 'dotted', 'solid']);
+
+      const overlayHost = document.createElement('div');
+      Object.defineProperty(overlayHost, 'getBoundingClientRect', {
+        value: () => ({ left: 0, top: 0, width: 1024, height: 768, right: 1024, bottom: 768 }),
+      });
+      const ctx = {
+        notebookId: nb.id,
+        clock: h.clock,
+        overlay: { element: overlayHost },
+        pages: {
+          list: () => [{ id: pageRec.id, size: { w: 612, h: 792 }, paper: 'white' }],
+          page: () => ({
+            strokeIds: () => [...strokes.keys()],
+            stroke: () => null,
+            observe: () => () => undefined,
+          }),
+          notebook: () => nbAcc,
+          subscribe: () => () => undefined,
+          excludeFromTiles: () => () => undefined,
+        },
+        hit: {
+          stroke: (_pid: string, sid: string) => strokes.get(sid) ?? null,
+        },
+        camera: {
+          zoom: () => 1,
+          toClient: (_pid: string, pt: { x: number; y: number }) => pt,
+          subscribe: () => () => undefined,
+        },
+        selection: {
+          registerTapHandler: () => () => undefined,
+        },
+      } as unknown as EngineExtensionContext;
+
+      const harness = createTestAudioHarness({
+        ...h.services,
+        blobStore: memBlobStore,
+        library: h.services.library.accessor,
+        autoRecover: false,
+      });
+      const made: ReplaySinkRecorder[] = [];
+      const filled: unknown[] = [];
+      const trackingCtx = Object.create(createSpyCanvas2d().ctx2d) as Ctx2D & {
+        fill(path: unknown): void;
+      };
+      trackingCtx.fill = (path: unknown) => {
+        filled.push(path);
+      };
+      const controller = createReplayController(ctx, harness.audio, () => undefined, {
+        getContext2d: () => trackingCtx,
+        makePath: () => {
+          const path = new ReplaySinkRecorder();
+          made.push(path);
+          return path;
+        },
+      });
+      const opsOf = (path: unknown): string =>
+        path instanceof ReplaySinkRecorder ? path.ops.join(' ') : '';
+      const solidOps = new Map([...strokes].map(([id, s]) => [id, tracedOps(outlineStroke(s))]));
+
+      // Before the kit loads every stroke draws its solid outline, and nothing throws.
+      await harness.audio.play(nb.id, rec.id, 0);
+      expect(dashKit()).toBeNull();
+      expect(made).toHaveLength(3);
+      expect(new Set(filled.map(opsOf))).toEqual(new Set(solidOps.values()));
+      const solidPath = made.find((p) => opsOf(p) === solidOps.get('solid'));
+      expect(solidPath).toBeDefined();
+
+      const kit = await loadDashKit();
+      if (kit === null) throw new Error('the dash kit did not load');
+      const styledOps = new Map(
+        [...strokes].map(([id, s]) => [id, tracedOps(kit.styledOutline(s))]),
+      );
+      for (const id of ['dashed', 'dotted']) {
+        expect(styledOps.get(id), id).not.toBe(solidOps.get(id));
+        expect(moveCount(styledOps.get(id)), id).toBeGreaterThan(moveCount(solidOps.get(id)) + 1);
+      }
+      expect(styledOps.get('solid')).toBe(solidOps.get('solid'));
+
+      // The next redraw rebuilds the two solid stand-ins with the styled outline and keeps the solid stroke's path.
+      filled.length = 0;
+      controller.redrawNow();
+      expect(made).toHaveLength(5);
+      expect(new Set(filled.map(opsOf))).toEqual(new Set(styledOps.values()));
+      expect(filled).toContain(solidPath);
+
+      // Rebuilt once: later redraws reuse the styled paths.
+      filled.length = 0;
+      controller.redrawNow();
+      expect(made).toHaveLength(5);
+      expect(new Set(filled.map(opsOf))).toEqual(new Set(styledOps.values()));
+
+      controller.destroy();
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+// endregion C6
