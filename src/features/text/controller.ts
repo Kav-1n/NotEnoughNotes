@@ -27,6 +27,8 @@ export const UI_ATTR = 'data-text-ui';
 /** Tap-to-place limits (WCAG 2.5.2): at most this far and this long between down and up. */
 export const PLACE_SLOP_PX = 10;
 export const PLACE_MAX_MS = 500;
+/** Touch-gesture blur window (R9): a blur within this window after touch-up keeps Text active. */
+const TOUCH_BLUR_WINDOW_MS = 150;
 
 export interface TextController {
   startEditing(pageId: string, itemId: string, caretAt?: Point): Promise<boolean>;
@@ -125,6 +127,8 @@ export function createController(
   let token = 0;
   let endedEdit = false;
   let pendingReturnPointerId: number | null = null;
+  const touchPointers = new Set<number>();
+  let lastTouchUpMs = -Infinity;
   const locked = new Map<string, () => void>();
   const keyOf = (p: string, i: string): string => `${p}/${i}`;
   const doc = (): Document => document;
@@ -368,6 +372,7 @@ export function createController(
           burst.setComposing(active);
         },
         blur: () => {
+          const touchBlur = touchPointers.size > 0 || _now() - lastTouchUpMs < TOUCH_BLUR_WINDOW_MS;
           requestAnimationFrame(() => {
             if (session !== s) return;
             const active = doc().activeElement;
@@ -380,7 +385,7 @@ export function createController(
                 active === doc().documentElement ||
                 active.id === 'nen-main' ||
                 active.closest('.viewport') !== null;
-              stopEditing('focus', false, !focusToPaper || insideChrome(active));
+              stopEditing('focus', false, touchBlur || !focusToPaper || insideChrome(active));
             }
           });
         },
@@ -422,6 +427,7 @@ export function createController(
     readonly t: number;
   } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') touchPointers.add(e.pointerId);
     if (!session) return;
     if (session.handles?.armed()) {
       if (insideUi(e.target)) return;
@@ -453,6 +459,7 @@ export function createController(
     stopEditing('pointer', false, true);
   };
   const onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch' && touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
     if (pendingReturnPointerId === e.pointerId) {
       pendingReturnPointerId = null;
       queueMicrotask(returnIfUnlocked);
@@ -467,6 +474,7 @@ export function createController(
     if (clean) session.handles?.consumeTap(e);
   };
   const onPointerCancel = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch' && touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
     if (pendingReturnPointerId === e.pointerId) {
       pendingReturnPointerId = null;
       queueMicrotask(returnIfUnlocked);
@@ -509,7 +517,12 @@ export function createController(
     if (readOnly()) return;
     const client = point ?? centre();
     const hit = ctx.pages.pageAt(client);
-    if (!hit) return;
+    if (!hit) {
+      if (session && source === 'gesture' && !isTextLocked()) {
+        stopEditing('pointer');
+      }
+      return;
+    }
     const page = ctx.pages.page(hit.pageId);
     if (!page) return;
     const existing = page
@@ -625,6 +638,7 @@ export function createController(
       window.removeEventListener('pagehide', onVisibility);
       offTool();
       offStatus();
+      touchPointers.clear();
     },
   };
 }

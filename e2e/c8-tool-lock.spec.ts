@@ -1,5 +1,6 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
+import { fingerDrag } from './support/fingers.ts';
 import { expectImageCount, insertViaPicker, makeImage } from './support/images.ts';
 import { setColorScheme } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
@@ -336,6 +337,20 @@ test('[TXT-1] R2: finger tap on active Text button while editing opens Tool opti
   await expect(page.getByRole('dialog', { name: 'Tool options' })).toBeVisible();
   await expect.poll(() => activeToolId(page)).toBe('text');
   await page.keyboard.press('Escape');
+});
+
+test('[TXT-1] R9: one-finger scroll while editing unlocked Text ends the edit and keeps Text', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await selectTextTool(page);
+  await insertBoxAt(page, 180, 220);
+  await page.keyboard.type('ScrollKeep');
+  const viewport = page.locator('.viewport');
+  await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 0, y: -180 }, { steps: 10 });
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
 });
 
 test('[INK-5] @layout toolbar lock badge and Keep tool selected menu fit inside viewport (including right dock)', async ({

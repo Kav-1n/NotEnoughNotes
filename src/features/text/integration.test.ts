@@ -1400,4 +1400,191 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       h.off();
     }
   });
+
+  it('R9: touch-gesture blur (held or up < 150 ms) keeps Text, touch up 300 ms returns, pen unchanged, off-page finger tap returns', async () => {
+    const h = await boot();
+    try {
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      let nowMs = 1_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const realCreate = liveEditorModule.createLiveEditor;
+      let blurCb: (() => void) | null = null;
+      vi.spyOn(liveEditorModule, 'createLiveEditor').mockImplementation((o) => {
+        blurCb = () => {
+          o.callbacks.blur();
+        };
+        return realCreate(o);
+      });
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+        queueMicrotask(() => {
+          cb(0);
+        });
+        return 1;
+      });
+      const flushRaf = async (): Promise<void> => {
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      const viewport = document.createElement('div');
+      viewport.className = 'viewport';
+      document.body.append(viewport);
+
+      // 1) Touch down (held) + blur to document.body -> edit ends, Text stays
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 120, y: 120 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 71,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 71,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+
+      // 2) Touch up 50 ms before blur to document.body -> edit ends, Text stays
+      nowMs = 2_000;
+      await h.controller.insertAt({ x: 140, y: 140 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 72,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 72,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      nowMs = 2_050;
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+
+      // 3) Touch up 300 ms before blur to document.body -> edit ends, returns to ballpoint
+      nowMs = 3_000;
+      await h.controller.insertAt({ x: 160, y: 160 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 73,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 73,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      nowMs = 3_300;
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 4) Pen down on empty paper -> unchanged (deferred return on pointerup)
+      nowMs = 4_000;
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 180, y: 180 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 74,
+          pointerType: 'pen',
+          button: 0,
+        }),
+      );
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 74,
+          pointerType: 'pen',
+          button: 0,
+        }),
+      );
+      await Promise.resolve();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 5) Off-page finger tap (pageAt returns null) while editing unlocked Text -> returns to ballpoint
+      nowMs = 5_000;
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 200, y: 200 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 75,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 75,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: -500, y: -500 },
+      });
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
 });
