@@ -1016,10 +1016,10 @@ the coordinator moves them to **Resolved**.
   unused 0.3 pt reserve would save about 10 % more bytes at a deviation of at most 0.32 pt, and taking it means changing
   the tolerance pin in `refit.test.ts` (B7g note, open issues 4, 5 and 7 to 9).
 - (HF1, HF4b, H1) Palm contact size is not yet calibrated on a device. The default is 88 pt (64–112,
-  `src/engine/input/config.ts:28`): a touch is a palm if it lands above it, grows past 100 pt (+12) within 150 ms or
-  past 109 pt (+21) later (`src/engine/palm/shield.ts:154-168`, `:449-453`, `:481`, `:516-545`). The numbers come from
-  WebKit's source and a model of about 10.42 pt steps (`docs/notes/HF4b.md:17-19`, `:81-84`), not from iPad
-  measurements. Legacy pre-HF1 values (32–56 pt) are dropped on load, so the default applies
+  `src/engine/input/config.ts:29`): a touch is a palm if it lands above it, grows past 100 pt (+12) within 150 ms or
+  past 109 pt (+21) later (`src/engine/input/config.ts:42-46`; `src/engine/palm/shield.ts:426-430`, `:458`, `:493-522`).
+  The numbers come from WebKit's source and a model of about 10.42 pt steps (`docs/notes/HF4b.md:17-19`, `:81-84`), not
+  from iPad measurements. Legacy pre-HF1 values (32–56 pt) are dropped on load, so the default applies
   (`src/app/services/device/store.ts:70-109`). Since HF4d these limits are strict only in Draw mode or within 1.5 s of a
   Pencil event; elsewhere a flat finger or hand up to 112 pt may scroll or zoom (see the (HF4d) resting-hand entry).
   Kavin's retest of release 2 (`4323cc3`, 2026-12-10) found scrolling and pinching smooth and the palm tests clean, and
@@ -1027,7 +1027,7 @@ the coordinator moves them to **Resolved**.
   on an iPad (finger, flat finger, palm, hand edge) and tune the default (H1).
 - (HF1, B6) Crop handles ignore the Contact size setting: `isPalmContact`
   (`src/features/images/ui/CropOverlay.tsx:42-48`) compares a touch against the static default
-  `INPUT_CONFIG.contactSizePt.value` (88 pt), while the palm shield (`src/engine/palm/shield.ts:451`, `:518`) and the
+  `INPUT_CONFIG.contactSizePt.value` (88 pt), while the palm shield (`src/engine/palm/shield.ts:428`, `:495`) and the
   Zoom Box (`src/app/editor/inkExtras/ZoomBoxPane.tsx:455`) follow the user's `palm.contactSizePt`. It matters only once
   the slider moves from 88. Fix: read `clampConfig('contactSizePt', services.device.get('palm.contactSizePt'))` there
   and add a `CropOverlay.test.tsx` case at iPad sizes (41.7 pt passes, 104.2 pt is rejected) (HF1 review, finding 1).
@@ -1075,8 +1075,8 @@ the coordinator moves them to **Resolved**.
 - (tests) Synthetic finger contacts default to 22 × 22 CSS px (`resolveContacts`, `e2e/support/fingers.ts:45-46`), well
   under a real iPad fingertip (about 41.7 to 62.5 pt; `IPAD_FINGERTIP_PT` at `:21`, step values unverified). Real sizes
   are used only where a test sets them: HF1's two guards (`e2e/b13/settings.spec.ts:357-358`,
-  `e2e/gestures-touch.spec.ts:510-511`), HF4b's size cases (`e2e/gestures-touch.spec.ts:545-834`), the palm tap after a
-  pen line (96 × 104.2, `:924`) and `e2e/hf4d-pen-window.spec.ts`. `palmContact` defaults to 115 × 125
+  `e2e/gestures-touch.spec.ts:510-511`), HF4b's size cases (`e2e/gestures-touch.spec.ts:545-843`), the palm tap after a
+  pen line (96 × 104.2, `:933`) and `e2e/hf4d-pen-window.spec.ts`. `palmContact` defaults to 115 × 125
   (`e2e/support/fingers.ts:487-488`), above the 112 pt relaxed cap. Proposed: make the real size the default in a later
   test task.
 - (B3, H1) The caption "Velocity width active for USB-C Pencil" (`toolOptions.usbcPressure`,
@@ -1243,7 +1243,7 @@ the coordinator moves them to **Resolved**.
   and offer a reload only if that fails and a new build is confirmed (the (T9a, B14) P1c and P1d entries); a
   `vite:preloadError` handler cannot do the retry, since the event carries only the error.
 - (B12, HF5) Slow scribbles do not erase (Kavin's report). Scribble to erase needs three alternating sharp reversals
-  within 700 ms (`scribbleWindowMs`, `src/engine/input/config.ts:79`; checked at `src/ink/scribble.ts:417`), which is
+  within 700 ms (`scribbleWindowMs`, `src/engine/input/config.ts:92`; checked at `src/ink/scribble.ts:417`), which is
   two passes of about 350 ms, so a slower scribble over ink stays ink (shading). HF5 (`1862521`, merged in train 13 as
   `4fd97df3`) swept longer windows and held the change, as no window is safe: each longer one also lets zigzag
   handwriting such as `www`, `vvv` and `MMM` erase the ink it is written over at speeds that are safe today (in its
@@ -1257,36 +1257,36 @@ the coordinator moves them to **Resolved**.
   `src/engine/gestures/scribbleSpeedCorpus.test.ts`, with an on-demand report at `:826`; `docs/notes/HF5.md:6-35`, open
   issues 1 and 2 at `:253-259`). It did not sweep a stabiliser above 0 or, for draw-and-hold, a zoom above 1, and short
   slow legs (12 pt at 500 ms per pass or slower) fail `MIN_LEG_STRAIGHTNESS` at any window (`:260-264`).
-- (HF4d) A resting hand can leave a small scroll. Outside the 1.5 s pen window in Scroll (or Nothing) mode, a hand
-  contact up to 112 pt can scroll or zoom the page (never ink, tap, hold, undo or move a selection); it may grow to
-  124 pt within 150 ms and to 133 pt later. If it starts moving the page more than 0.75 s before Apple Pencil touches
-  down or hovers, it becomes a palm when the Pencil arrives, but the page is not moved back. In Draw mode, or within
-  1.5 s of a Pencil event, the strict limits apply (88 pt by default), so Draw mode avoids it. In release 2 (`4323cc3`)
-  and train 13 (`src/engine/palm/shield.ts:355-363`, `:395-417`, `:449-453`, `:481`, `:516-521` and
-  `src/engine/gestures/recognizer.ts:735-738`; `src/engine/input/config.ts:28`, `:31`, `:39`; `docs/notes/HF4d.md:5-23`;
-  ADR-0006 §2, `docs/adr/0006-input-gestures-platform-bridge.md:126-134`). Kavin's release 2 retest (2026-12-10) found
-  scrolling and pinching smooth and the palm tests clean. No test covers the case where the page stays put, or the
-  133 pt late cap (HF4d review, finding 4, `docs/notes/HF4d-review.md:64-74`).
-- (B5, HF4d review) While a text box handle is armed, a quick touch (under 0.5 s and 10 px) places the box even when it
-  is a resting hand: armed placement listens to raw pointer events and skips palm rejection (`onPointerDown` and
-  `consumeTap` in `src/features/text/controller.ts`, with `PLACE_SLOP_PX` and `PLACE_MAX_MS`;
-  `src/features/text/handles.ts:258-268`). Older than HF4d, which changed nothing here; in release 2 and train 13. Fix:
-  route armed placement through the palm verdict (HF4d review, finding 11, `docs/notes/HF4d-review.md:120-124`).
-- (tests, HF4d review) Three HF4d test gaps (minors 2, 3 and 14, `docs/notes/HF4d-review.md:39-48`, `:50-62`,
-  `:253-274`): no test pins the router's guard that cancels a relaxed touch's interceptor claim
-  (`src/engine/input/router.ts:660-667`; mutant T1 survives); HF4b's keep-a-finger tests now run in the relaxed regime,
-  so they no longer catch their mutants (`src/engine/palm/shield.test.ts:268`, `:310`, `:365` and
-  `src/engine/palm/shieldEngine.test.ts:591`, `:651`), and the 109 pt cap rests on `shield.test.ts:356` alone (mutant
-  B1); and case 9 of the real-size E2E sends its 104.2 pt move about 140 ms after down, only 10 ms inside the 150 ms
-  early window (`e2e/gestures-touch.spec.ts:826-828`). Fixes: a shieldEngine test with a 104.2 pt tap outside the pen
-  window, a pen down before the keep-a-finger cases, and `waitBeforeMs: 30` on case 9's step (`:828`). Nits 7, 12 and 13
-  name three weaker tests (`docs/notes/HF4d-review.md:96-101`, `:235-251`). The review ran its mutants before HF4c,
-  which added palm tests, and they have not been re-run since.
+- (HF4d) A resting hand can leave a small scroll. Outside the 1.5 s pen window in Scroll mode, a hand contact up to
+  112 pt can scroll or zoom the page (never ink, tap, hold, undo or move a selection). If it starts moving the page more
+  than 0.75 s before Apple Pencil touches down or hovers, it becomes a palm when the Pencil arrives, but the page is not
+  moved back. The 0.75 s (the Pen arrival setting) counts from when the hand landed, not from when the page started to
+  move as HF4d review finding 4 said (`docs/notes/HF4d-review.md:68-69`), so a scroll that a hand starts after resting
+  that long is not moved back however soon the Pencil follows (`src/engine/gestures/recognizer.ts:750`, `:779`;
+  `src/engine/palm/shield.ts:387`; `src/engine/gestures/index.test.ts:717-746`). The contact may grow to 124 pt within
+  150 ms and to 133 pt later (`src/engine/palm/shield.ts:493-498`); with One-finger drag set to Nothing the limits relax
+  too, but a hand then moves the page only in a two-finger pan or pinch (`docs/notes/HF4d.md:13-17`, `:103-105`). In
+  Draw mode, or within 1.5 s of a Pencil event, the strict limits apply (88 pt by default), so Draw mode avoids it. In
+  release 2 (`4323cc3`) and train 13 (`src/engine/palm/shield.ts:332-340`, `:372-394`, `:426-430`, `:458`;
+  `src/engine/input/config.ts:29`, `:32`, `:40`, `:42-46`; `docs/notes/HF4d.md:5-23`; ADR-0006 §2,
+  `docs/adr/0006-input-gestures-platform-bridge.md:157-165`). Wording from HF4e (`docs/notes/HF4e.md:113-118`) after
+  HF4d review finding 4 (`docs/notes/HF4d-review.md:64-74`). Kavin's release 2 retest (2026-12-10) found scrolling and
+  pinching smooth and the palm tests clean. No test checks the 133 pt late cap.
+- (B5, HF4d review, HF4e) A resting hand can place an armed text box. While a text box is being edited and a tap on its
+  move grip or a resize pill has armed that handle, a quick single touch on the same page (lifted within 0.5 s, moved
+  under 10 px), even a palm brushing the glass, moves the box there or sets its width; on another page it only disarms
+  the handle. Armed placement listens to raw capture-phase pointer events and never asks the palm shield
+  (`src/features/text/controller.ts:469-482`, `:519-526`, `consumeTap` at `:526`, listeners at `:549-551`;
+  `src/features/text/handles.ts:258-269`); one Undo puts the box back (`:149-154`). Seen in the code, not yet on an iPad
+  (unverified). Older than HF4d, which changed nothing here (HF4d review, finding 11,
+  `docs/notes/HF4d-review.md:120-124`); in release 2 (`4323cc3`) and train 13. Proposed fix (HF4e hand-off 3,
+  `docs/notes/HF4e.md:129-134`): route armed placement through the palm verdict and ignore touches the shield marks as
+  palm or relaxed, so a resting hand cannot place the box.
 - (HF4a, H1) What HF4a's outline fix leaves (release 2 and train 13): stem beads and Fountain blobs
   (`docs/notes/HF4a.md:511-515`), notches of 3 to 12 device px in 31 of 8,640 cases (`:488-501`), and 6 of 1,440
   Fountain cases that pinch to 36–48 % (HF4a review, findings 3 and 4, `docs/notes/HF4a-review.md:46-59`). Two earlier
   candidates are unchanged: the Pencil tool's grain (`capsuleRadius`, `src/ink/pencil.ts:377-383`) and broken contacts
-  (`cancelShortMs`, 80 ms, `src/engine/input/config.ts:32`; `src/engine/input/router.ts:475-494`). Kavin's release 2
+  (`cancelShortMs`, 80 ms, `src/engine/input/config.ts:33`; `src/engine/input/router.ts:485-504`). Kavin's release 2
   retest saw no cuts. If dots come back: tune the grain constants (allowed under v1, `docs/IPAD_CHECKLIST.md:239-242`),
   stitch fragments, and keep the default stabiliser at 0. H1 checks S3-9.
 - (HF4a) Cached thumbnails keep the old outline: library covers
@@ -1386,6 +1386,25 @@ the coordinator moves them to **Resolved**.
   tap will not press it; one placed over a page also needs a `controlAt` guard before the `claimTool` at
   `src/engine/gestures/recognizer.ts:570-579`, or, with One-finger drag set to Draw, a finger on it draws instead of
   pressing it (`docs/notes/HF7.md:269-271`; HF7 review finding 3).
+- (C8) While a text box is being edited, a one-finger scroll (One-finger drag on canvas set to Scroll) or, with that
+  setting on Draw, a pinch or two-finger pan ends the edit and closes the keyboard; the Text tool stays selected, locked
+  or not (C8 fix rounds 3, 5 and 6: `d1a9ec66`, `64c68829`, `ec20ddf0`; `e2e/c8-tool-lock.spec.ts:342-354`, `:424-451`).
+  With Scroll a pinch keeps the edit, and with Nothing so does a one-finger drag (`docs/notes/C8.md:182`, `:362-371`).
+  Keeping the edit through a scroll needs a recognizer change (`src/engine/gestures/recognizer.ts:740-747`, `:570-574`),
+  planned as a later task. In train 13 with C8's tool lock; not in a release yet.
+- (B12, C8 re-check 6) A pinch that starts slowly can undo instead of zooming. Two fingers held still for 0.6 s are the
+  two-finger hold, bound to Undo by default (`src/model/prefs.ts:65`, `hold.delayMs` 600 at `:69`): it undoes one step,
+  then one more every 0.12 s until a finger moves more than 12 pt or lifts, and the pinch does not zoom until the
+  fingers lift and land again (`src/engine/gestures/recognizer.ts:420-463`, armed at `:676-678`, ended at `:718-723`;
+  `src/engine/input/config.ts:60`, `:66`). While a text box is being edited with One-finger drag on canvas set to Draw,
+  the first finger ends the edit, so a 0.6 s hold undoes the typing and, 0.12 s later, the text box too; with Scroll the
+  same touches keep the edit and undo nothing (`docs/notes/C8-review.md:1890-1901`). Redo brings the changes back one
+  step at a time (in one WebKit run with 600 ms frames, the one Redo tried brought nothing back; three reruns did not
+  repeat it, unverified). Workaround: start the pinch moving, or use Redo. Turning off Hold to repeat undo and redo in
+  Settings, Gestures avoids it; a longer Hold delay (up to 1.2 s) makes it rarer
+  (`src/app/keyboard/SettingsRows.tsx:419-440`; `src/engine/gestures/prefs.ts:127-130`; `src/model/prefs.ts:82`). This
+  is the designed gesture, not C8 code, and it is in release 2 (`4323cc3`) too; it will be weighed with the later
+  recognizer task (C8's amended ruling 10, `docs/notes/C8-review.md:888-890`).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -1393,6 +1412,18 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (tests, HF4d review, HF4e) The three HF4d test gaps (minors 2, 3 and 14, `docs/notes/HF4d-review.md:39-48`, `:50-62`,
+  `:253-274`) are closed. A shieldEngine test taps 104.2 pt on an armed Move here outside the pen window and expects a
+  size palm, no `selection.moveTo` and unchanged bounds, so the router's relaxed-claim guard
+  (`src/engine/input/router.ts:681-687`) is pinned and mutant T1 is caught
+  (`src/engine/palm/shieldEngine.test.ts:1769-1798`). HF4b's keep-a-finger tests open the pen window first
+  (`src/engine/palm/shield.test.ts:268`, `:311`, `:367`; `src/engine/palm/shieldEngine.test.ts:597`, `:659`), so they
+  catch B1 and B2 again. Case 9 of the real-size E2E sends its 104.2 pt move about 105 ms after down
+  (`waitBeforeMs: 30`, `e2e/gestures-touch.spec.ts:826-840`). Nits 7, 12 and 13 are fixed too: the Draw-mode test uses
+  95 pt (`src/engine/palm/shieldEngine.test.ts:1567`), and the Test Pad checks a 100 pt contact inside the pen window
+  (`src/app/keyboard/testPad.test.ts:290-303`) and runs its live 112 pt check after the Draw-mode drag (`:389-395`).
+  HF4e's fail-first runs on train 13 with HF4c catch T1, M3, M1, B1, B2 and dE; the review's other mutants were not
+  re-run (`docs/notes/HF4e.md:59-76`) (`ed51d286`; HF4e, train 13).
 - (B4, HF7) In the Home Screen app, tapping the "Add new page" card at the end of a note did nothing (no flash, no
   page), while it worked in Kavin's Safari tab (reported 2026-12-10 on release 2, `4323cc3`). The router prevents every
   `touchstart` in the viewport outside a focused text box (`src/engine/input/router.ts:1280-1295`), so a finger tap on
