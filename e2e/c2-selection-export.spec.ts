@@ -3,8 +3,8 @@
  *
  * Projects: the export, Cancel and axe rows run on chromium-landscape, webkit-landscape and webkit-portrait (the PNG
  * text, too-large and failed rows on chromium-landscape only), and the sheet layout row (`@layout`) runs on
- * webkit-split (507 pt), webkit-1024, webkit-pro13 (1366 pt) and webkit-slim (320 pt). The PNG text row is expected
- * to fail until C2b.
+ * webkit-split (507 pt), webkit-1024, webkit-pro13 (1366 pt) and webkit-slim (320 pt). The PNG text row checks C2b's
+ * typed text (`e2e/c2b-text-canvas.spec.ts` covers its Copy PNG, drag preview and fidelity).
  *
  * The files are read the way B7's spec reads them: Save to Files is a browser download and Share goes through a
  * `navigator.share` stub (the unit rig's FakeBridge `savedFiles` / `sharedPayloads` do not exist in the app). With
@@ -588,6 +588,15 @@ async function compareShot(
       ).document;
       return Array.from(doc.images).every((img) => img.complete && img.naturalWidth > 0);
     });
+    // C2 review nit 3: WebKit captured a blank "On screen" panel, so wait until every image is decoded as well.
+    await viewer.evaluate(async () => {
+      const doc = (
+        globalThis as unknown as {
+          document: { images: ArrayLike<{ decode: () => Promise<void> }> };
+        }
+      ).document;
+      await Promise.all(Array.from(doc.images).map((img) => img.decode()));
+    });
     await shot(viewer, testInfo, name);
   } finally {
     await viewer.close();
@@ -802,9 +811,7 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     }
   });
 
-  test('[SEL-2] the selection PNG carries its typed text (expected to fail until C2b)', async ({
-    page,
-  }, testInfo) => {
+  test('[SEL-2] the selection PNG carries its typed text', async ({ page }, testInfo) => {
     onlyOn(testInfo, CHROMIUM);
     const { pageId, image, crop } = await lassoInkTextAndImage(page);
     const text = await textRect(page, pageId, 'Selected words');
@@ -828,10 +835,8 @@ test.describe('[SEL-2][PDF-2] Share as image', () => {
     // The control: the same count finds the ink, so the PNG is drawn and the probe works.
     expect(probe.darkIn[0] ?? 0, 'dark pixels on the ink').toBeGreaterThan(20);
 
-    // `renderSelection` (src/engine/core/engine.ts) draws only canvas-layer items and the text kind is DOM-layer, so
-    // the PNG has no typed text yet (docs/notes/C2.md). C2b draws the text on the canvas: this then passes, Playwright
-    // reports "expected to fail, but passed", and C2b removes this `test.fail`.
-    test.fail(true, 'C2b: the selection PNG leaves out typed text');
+    // The text kind is DOM-layer: `renderSelection` (src/engine/core/engine.ts) draws it through the kind's
+    // `flatRender` (C2b, src/features/text/flat.ts) after its fonts load.
     expect(
       probe.darkIn[1] ?? 0,
       `dark pixels where 'Selected words' sits ${JSON.stringify(textBox)}`,
