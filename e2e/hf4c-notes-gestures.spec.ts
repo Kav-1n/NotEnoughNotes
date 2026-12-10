@@ -1,4 +1,4 @@
-import { openEditor, strokeCount } from './support/editor.ts';
+import { openEditor, openNotebook, strokeCount } from './support/editor.ts';
 import {
   fingerPinchTimed,
   fingerSequence,
@@ -6,7 +6,10 @@ import {
   type TimedTouchStep,
   type TouchPoint,
 } from './support/fingers.ts';
+import { expectImageCount, imageItems, insertViaPicker, makeImage } from './support/images.ts';
+import { pageClientBox, ptToClient } from './support/pdf.ts';
 import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
+import { invokeAction, selectionSnapshot } from './support/selection.ts';
 import { insertBoxAt, selectTextTool } from './support/text.ts';
 import { expect, test, type Locator, type Page } from './support/test.ts';
 
@@ -715,4 +718,53 @@ test('[GEST-1] HF4c finding 7: 2-finger pinch across the gap between two pages z
     basePointerId: 760,
   });
   await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
+});
+
+test('[GEST-1] HF4c finding 20: 2-finger pinch inside an unselected image zooms cleanly', async ({
+  page,
+}) => {
+  const { pageIds } = await openNotebook(page, 1);
+  const pageId = pageIds[0];
+  if (pageId === undefined) throw new Error('no page id');
+  await insertViaPicker(page, [await makeImage(page)]);
+  await expectImageCount(page, 1);
+  await invokeAction(page, 'selection.clear');
+  await expect.poll(async () => (await selectionSnapshot(page)).itemIds).toEqual([]);
+
+  const before = (await imageItems(page))[0];
+  if (before === undefined) throw new Error('no image item');
+  const vp = canvas(page);
+  const vpBox = await vp.boundingBox();
+  if (!vpBox) throw new Error('no viewport box');
+  const pgBox = await pageClientBox(page, pageId);
+  if (pgBox === null) throw new Error('no page box');
+
+  const PAGE_PT = { w: 595.28, h: 841.89 } as const;
+  const centerClient = ptToClient(
+    pgBox,
+    PAGE_PT,
+    before.frame.x + before.frame.w / 2,
+    before.frame.y + before.frame.h / 2,
+  );
+  const imgClientW = (before.frame.w * pgBox.width) / PAGE_PT.w;
+  const startDistance = Math.min(60, Math.floor(imgClientW * 0.5));
+  expect(startDistance).toBeGreaterThanOrEqual(20);
+  const centerInVp = { x: centerClient.x - vpBox.x, y: centerClient.y - vpBox.y };
+
+  const strokes0 = await strokeCount(page);
+  const z0 = (await view(page)).zoom;
+  await fingerPinchTimed(vp, {
+    center: centerInVp,
+    startDistance,
+    endDistance: Math.max(startDistance + 80, 180),
+    steps: 5,
+    stepMs: 16,
+    restMs: 100,
+    widths: [62.5, 72.9, 83.4],
+    basePointerId: 770,
+  });
+  await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);
+  const after = (await imageItems(page))[0];
+  expect(after?.frame).toEqual(before.frame);
+  expect(await strokeCount(page)).toBe(strokes0);
 });

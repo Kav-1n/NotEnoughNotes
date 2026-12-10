@@ -267,6 +267,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
 
   it('keeps a live finger that steps up 41.7 → 83.4 pt and 72.9 → 93.8 pt mid-gesture without rollback', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 41.7 });
     r.shield.noteCameraClaim([1], r.clock.monotonic());
     r.moveCamera(PAGE_B);
@@ -309,6 +310,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
 
   it('stops size-reclassifying a live finger after the 150 ms growth window', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 52.1 });
     r.shield.noteCameraClaim([1], r.clock.monotonic());
     r.moveCamera(PAGE_B);
@@ -364,6 +366,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
 
   it('keeps an 83.4 pt finger that reaches 104.2 pt at 400 ms as a finger', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 83.4 });
     r.shield.noteCameraClaim([1], r.clock.monotonic() - 50);
     r.moveCamera(PAGE_B);
@@ -1148,6 +1151,37 @@ describe('[GEST-1] HF4d: pen-window palm policy', () => {
     s.pen('up', { t: 1020 });
     expect(s.touch('down', 3, { t: 2521, size: 104.2 })).toBe('hold');
     expect(s.palms).toEqual([]);
+  });
+
+  it('rejects a 2521 ms touch via rank 3 when a 2519 ms strict palm is down (HF4c finding 18)', () => {
+    const r = rig();
+    r.pen('down', { t: 1000 });
+    r.pen('up', { t: 1020 });
+    // 1499 ms after lift (inside window): strict size palm.
+    expect(r.touch('down', 1, { t: 2519, size: 104.2 })).toBe('reject');
+    // 1501 ms after lift (outside window, 2 ms after palm 1): rejected by rank 3's 75 ms trailing rule.
+    expect(r.touch('down', 2, { t: 2521, size: 104.2 })).toBe('reject');
+    expect(r.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+    ]);
+  });
+
+  it('does not leave a lifted held touch in palms after chord cancel (HF4c finding 17)', () => {
+    const r = rig();
+    openPenWindow(r);
+    // Finger 1 taps and lifts while still held in the grazing buffer.
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    r.clock.advance(20);
+    expect(r.touch('up', 1, { size: 41.7 })).toBe('pass');
+    // Palm 2 lands at 30 ms and chord-cancels held finger 1, then lifts at 40 ms.
+    r.clock.advance(10);
+    expect(r.touch('down', 2, { size: 104.2 })).toBe('reject');
+    r.clock.advance(10);
+    expect(r.touch('up', 2, { size: 104.2 })).toBe('pass');
+    // Finger 3 at 60 ms (within 75 ms of palm 2): no palm is down, so it must be held, not rejected.
+    r.clock.advance(20);
+    expect(r.touch('down', 3, { size: 41.7 })).toBe('hold');
   });
 
   it('treats pen hover as a pen event for the pen window', () => {

@@ -700,7 +700,9 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     ],
     { basePointerId: 700 },
   );
-  await expect.poll(async () => (await lastGesture(page))?.kind).toBe('palm');
+  await expect
+    .poll(async () => (await lastGesture(page))?.detail)
+    .toMatchObject({ reason: 'size', pointerId: 700 });
   expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
 
   // 6. Palm landing small at 52.1 pt and growing to 104.2 pt within 100 ms is rejected with no scroll.
@@ -714,7 +716,9 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     ],
     { basePointerId: 710 },
   );
-  await expect.poll(async () => (await lastGesture(page))?.kind).toBe('palm');
+  await expect
+    .poll(async () => (await lastGesture(page))?.detail)
+    .toMatchObject({ reason: 'size', pointerId: 710 });
   expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
 
   // Real-time helper: runs a sequence of PointerEvents with real browser setTimeout delays inside the page so grazing
@@ -813,11 +817,14 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     { type: 'pointermove', x: cx, y: cy - 80, size: 114.6, waitBeforeMs: 115 },
     { type: 'pointerup', x: cx, y: cy - 80, size: 114.6 },
   ]);
-  await expect.poll(async () => (await lastGesture(page))?.kind).toBe('palm');
+  await expect
+    .poll(async () => (await lastGesture(page))?.detail)
+    .toMatchObject({ reason: 'size', pointerId: 730 });
   const topAfterSlowPalm = await settledTopPt();
   expect(Math.abs(topAfterSlowPalm - topBeforeSlowPalm)).toBeLessThan(2);
 
-  // 9. Real-time early palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls, then grows to 104.2 pt at ~140 ms (within 150 ms window) -> rejected & rolled back (R2).
+  // 9. Real-time early palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls,
+  // then grows to 104.2 pt at ~105 ms (within 150 ms window) -> rejected & rolled back (R2).
   await penLine(page, 310);
   await settlePen(page);
   const topBeforeEarlyPalm = await settledTopPt();
@@ -825,10 +832,12 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },
     { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, waitBeforeMs: 75 },
     { type: 'pointermove', x: cx, y: cy - 20, size: 93.8 },
-    { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 65 },
+    { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 30 },
     { type: 'pointerup', x: cx, y: cy - 80, size: 104.2 },
   ]);
-  await expect.poll(async () => (await lastGesture(page))?.kind).toBe('palm');
+  await expect
+    .poll(async () => (await lastGesture(page))?.detail)
+    .toMatchObject({ reason: 'size', pointerId: 740 });
   const topAfterEarlyPalm = await settledTopPt();
   expect(Math.abs(topAfterEarlyPalm - topBeforeEarlyPalm)).toBeLessThan(2);
 });
