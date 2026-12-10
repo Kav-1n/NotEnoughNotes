@@ -102,24 +102,57 @@ describe('snapBoxMove property tests (ADR-0007 §4)', () => {
     );
   });
 
-  it('property 2 (idempotence): snapping an already-snapped box yields zero delta and identical guides', () => {
-    fc.assert(
-      fc.property(
-        arbRect,
-        arbCandidates,
-        fc.double({ min: 0, max: 12, noNaN: true, noDefaultInfinity: true }),
-        (rawBox, candidates, thresholdPt) => {
-          const first = snapBoxMove(rawBox, candidates, thresholdPt);
-          const second = snapBoxMove(first.box, candidates, thresholdPt);
-          expect(Math.abs(second.dx)).toBeLessThanOrEqual(1e-9);
-          expect(Math.abs(second.dy)).toBeLessThanOrEqual(1e-9);
-          expect(second.guides.map((g) => [g.axis, g.at, g.source])).toEqual(
-            first.guides.map((g) => [g.axis, g.at, g.source]),
-          );
-        },
-      ),
-      { numRuns: 200 },
+  // The app passes `snapThresholdPt(zoom)`, which is clamped to 1–12 pt (guides.ts:47-54): a smaller threshold is an
+  // input it never produces (T14u).
+  const arbAppThreshold = fc.double({ min: 1, max: 12, noNaN: true, noDefaultInfinity: true });
+  // Mirrors TIE_EPS in guides.ts (not exported): lines closer than this tie, and a tie goes to the first line in the
+  // list. A line just outside the threshold on the first pass can lie inside it after the box has snapped to a second
+  // line less than TIE_EPS away, win that tie and move the guide by less than TIE_EPS.
+  const TIE_EPS = 1e-9;
+  const guideKey = (g: { axis: string; source: string }): string[] => [g.axis, g.source];
+
+  function expectIdempotent(rawBox: Rect, candidates: SnapCandidates, thresholdPt: number): void {
+    const first = snapBoxMove(rawBox, candidates, thresholdPt);
+    const second = snapBoxMove(first.box, candidates, thresholdPt);
+    expect(Math.abs(second.dx)).toBeLessThanOrEqual(1e-9);
+    expect(Math.abs(second.dy)).toBeLessThanOrEqual(1e-9);
+    expect(second.guides.map(guideKey)).toEqual(first.guides.map(guideKey));
+    second.guides.forEach((g, i) => {
+      expect(Math.abs(g.at - (first.guides[i]?.at ?? Number.NaN))).toBeLessThanOrEqual(TIE_EPS);
+    });
+  }
+
+  it('property 2 (idempotence): snapping an already-snapped box yields zero delta and the same guides', () => {
+    const runs = Number(process.env['GUIDES_P2_RUNS'] ?? '200');
+    fc.assert(fc.property(arbRect, arbCandidates, arbAppThreshold, expectIdempotent), {
+      numRuns: runs,
+    });
+  });
+
+  const line = (at: number): SnapLine => ({ at, min: 0, max: 500, source: 'page', priority: 0 });
+
+  it('property 2 counterexample (seed -590938658): lines within TIE_EPS move the guide by less than TIE_EPS', () => {
+    const candidates: SnapCandidates = { x: [line(-2e-323), line(0)], y: [] };
+    const first = snapBoxMove({ x: 5e-324, y: 0, w: 1, h: 1 }, candidates, 2e-323);
+    const second = snapBoxMove(first.box, candidates, 2e-323);
+    expect(first.guides[0]?.at).toBe(0);
+    expect(second.guides[0]?.at).toBe(-2e-323);
+    expect(Math.abs((second.guides[0]?.at ?? 1) - (first.guides[0]?.at ?? 0))).toBeLessThan(
+      TIE_EPS,
     );
+  });
+
+  it('property 2 at an app threshold: a line just outside the threshold wins the tie on the second pass', () => {
+    const candidates: SnapCandidates = { x: [line(105.000000000001), line(105)], y: [] };
+    const rawBox = { x: 100, y: 0, w: 1000, h: 10 };
+    const first = snapBoxMove(rawBox, candidates, 5);
+    const second = snapBoxMove(first.box, candidates, 5);
+    expect(first.guides[0]?.at).toBe(105);
+    expect(second.guides[0]?.at).toBe(105.000000000001);
+    expect(Math.abs((second.guides[0]?.at ?? 0) - (first.guides[0]?.at ?? 0))).toBeLessThan(
+      TIE_EPS,
+    );
+    expectIdempotent(rawBox, candidates, 5);
   });
 });
 
