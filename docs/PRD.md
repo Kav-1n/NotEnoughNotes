@@ -11,7 +11,7 @@
 
 - **Mission:** Build **NotEnoughNotes** ("Made by Kav1n"), an iPad-first handwriting and PDF note-taking app improving on Notability, Goodnotes, and Apple Notes without cloning them.
 - **Priorities:** UI/UX quality → Apple Pencil feel → zero-data-loss reliability → feature breadth → maintainability.
-- **Visual identity:** Lavender accent (`#9373D1`, light `#BCA5F2`, light-mode AA text `#7151B8`) on `#F8F7FC` light and `#191820`/`#222129` dark surfaces, dedicating > 90% of viewport to paper (`visual-direction.png`).
+- **Visual identity:** Lavender accent (`#9373D1`, light `#BCA5F2`, light-mode AA text `#7151B8`) on neutral greys (`#F9FAFB` light with `#FCFCFC` surfaces, `#101011` dark with `#202025` surfaces), dedicating > 90% of viewport to paper (`visual-direction.png` for brand and accent, `docs/design/reference/d4-chrome/` for the app chrome).
 - **Delivery (ADR-0001):** Strict TypeScript/React/Vite web core shipping first as an offline-first Home Screen PWA (Stage A, P0), plus optional thin Capacitor shell (Stage B, P1, `B15`, gated on user OK) for Pencil double-tap/squeeze, haptics, edge deferral, and Keychain OAuth.
 - **Zero-data-loss Drive sync (ADR-0003/0004):** Per-stroke IndexedDB commit (≤ 50 ms p95), per-page Yjs CRDTs, and automatic two-way sync to visible `NotEnoughNotes/` in the user's Drive via immutable logs and content-addressed blobs (`R1 §6`).
 - **Low-latency web ink (ADR-0002):** Canvas2D tiled vector engine with 240 Hz `getCoalescedEvents()`, transient `getPredictedEvents()` wet-tip (≤ 18 ms perceived lag at 60 Hz), One Euro stabilizer, behind-ink highlighter (multiply on light pages, screen on dark), scribble-to-erase, and hold-to-snap shapes.
@@ -416,7 +416,7 @@
 ### 5.16 Settings & Themes (`SET` — Owner: `B13`)
 
 - **`SET-1` — Appearance, Themes & Writing Defaults** (`P0` · `B13`): *As a user, I can configure System/Light/Dark themes, Pencil/touch, gestures, toolbar, and template defaults.*
-  - Playwright: Appearance switches `System` / `Light` (`#F8F7FC`) / `Dark` (`#191820`/`#222129`), updating `theme-color` and WCAG AA contrast (`#7151B8`/`#BCA5F2`) across reload.
+  - Playwright: Appearance switches `System` / `Light` (`#F9FAFB`) / `Dark` (`#101011`/`#202025`), updating `theme-color` and WCAG AA contrast (`#7151B8`/`#BCA5F2`) across reload.
   - Playwright: Covers Pencil & touch, Gestures (`GEST-3`), Toolbar (`TOOL-2`), and default new-notebook size/template/paper.
   - Playwright: In-app "Reduce transparency" toggle switches chrome to tinted, opaque surfaces immediately; (`P1`) Left/Right-handedness toggle applies cleanly.
 - **`SET-2` — Sync, Storage Persistence, HWR & About** (`P0` · `B13`): *As a user, I can inspect Drive sync, storage quota/`persist()`, HWR download, licenses, and About.*
@@ -429,7 +429,7 @@
 - **`APP-1` — Installable Offline PWA, Updates & Splash** (`P0` · `B14`): *As an iPad user, I can install to Home Screen, work offline, see a calm splash, and never lose a stroke to updates.*
   - Playwright: Valid `manifest.webmanifest` (`display: "standalone"`) and Service Worker precaching shell/fonts/icons while bypassing Google APIs; offline cold start reaches Library ≤ 1.5 s with full local authoring.
   - Playwright: Waiting Service Worker never calls `skipWaiting()` or reloads mid-stroke or during audio recording; prompts quietly only when idle.
-  - Playwright: Cold boot renders themed splash (`#F8F7FC`/`#191820`) with lavender mark, **"NotEnoughNotes"**, and subtle **"Made by Kav1n"** (honoring Reduced Motion).
+  - Playwright: Cold boot renders themed splash (`#F9FAFB`/`#101011`) with lavender mark, **"NotEnoughNotes"**, and subtle **"Made by Kav1n"** (honoring Reduced Motion).
 - **`APP-2` — Optional Thin Native Shell (Capacitor)** (`P1` · `B15`): *As an opt-in user after Stage A, I can install a thin native wrapper sharing the same Drive data.*
   - Vitest: Core bundle has zero `@capacitor/*` imports; native hooks pass exclusively through `PlatformBridge` (`ADR-0001`/`0006`).
   - CI + iPad Check (H1, Stage B): Capacitor iOS SPM builds unsigned `.ipa` on GitHub Actions, authenticates via `ASWebAuthenticationSession` + PKCE + Keychain `refresh_token`, and flushes Drive via `beginBackgroundTask`.
@@ -471,7 +471,7 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 
 | Input | Hardware | PWA (Stage A) | Native Shell (Stage B) |
 |---|---|---|---|
-| **Pressure & tilt** | Pencil 1, 2, Pro | Pressure + float `altitudeAngle`/`azimuthAngle`, sub-pixel coords (Safari 26+) | Identical |
+| **Pressure & tilt** | Pencil 1, 2, Pro | Pressure + float `altitudeAngle`/`azimuthAngle`, sub-pixel coords (Safari 26.2+) | Identical |
 | **No-pressure draw** | Pencil (USB-C) | Detects active `pressure === 0` → `0.5` + velocity width | Identical |
 | **Hover preview** | M2+ Pro/Air, mini A17 Pro | Nib footprint / eraser ring (toggleable) | Identical |
 | **Barrel roll** | Pencil Pro | Rotates Fountain/Highlighter nib where `twist` exposed | Native `rollAngle` |
@@ -527,7 +527,7 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 ### 7.3 Accessibility (WCAG 2.2 AA)
 
 - **Conformance:** All chrome passes **WCAG 2.2 AA** (0 critical/serious `axe-core` violations in `Q2`).
-- **Contrast tokens:** Light accent text & white-on-lavender buttons use **`#7151B8`** (5.52–5.88:1; `#9373D1` fails 4.5:1 on light and is restricted to icons/borders/large text/ink). Dark accent uses **`#BCA5F2`** (7.44–8.22:1, AAA).
+- **Contrast tokens:** Light accent text & white-on-lavender buttons use **`#7151B8`** (5.63–5.88:1; `#9373D1` fails 4.5:1 on light and is restricted to icons/borders/large text/ink). Dark accent uses **`#BCA5F2`** (7.57–8.88:1, AAA).
 - **Operation:** ≥ **44×44 pt** touch targets; VoiceOver labels and live announcements; each page container has `role="group"` and a label ("Page n of N"); its ink canvases sit in a `role="img"` element labelled "Handwriting" (plus recognised text when handwriting recognition is on), with typed text beside it, never inside it; freehand drawing is the WCAG 2.1.1 path-dependent exception and every other function is keyboard-operable; single-pointer parity; dynamic text scaling (`rem`); `prefers-reduced-motion` and `prefers-reduced-transparency` honored (plus the in-app toggle, `SET-1`).
 
 ### 7.4 Privacy & Security
@@ -547,7 +547,7 @@ Every gesture has a 1-tap UI equivalent (WCAG 2.2 SC 2.5.1/2.5.7) and is customi
 
 ## 8. Branding
 
-Reference: `docs/design/reference/visual-direction.png`. Palette: `#9373D1` / `#BCA5F2` / `#7151B8` on `#F8F7FC`/`#FFFFFF` (light) and `#191820`/`#222129` (dark).
+Reference: `docs/design/reference/visual-direction.png` (brand and accent) and `docs/design/reference/d4-chrome/` (the app chrome: D4d's 11 shots, approved by Kavin on 2026-12-09). Palette: `#9373D1` / `#BCA5F2` / `#7151B8` on `#F9FAFB`/`#FCFCFC` (light) and `#101011`/`#202025` (dark).
 
 - **"NotEnoughNotes" appears in:** Manifest (`name`), `<title>`, Home Screen label, cold-boot Splash (`APP-1`), Library root header (with lavender notebook mark), Welcome notebook (`ONB-1`), Settings → About (`SET-2`), OAuth branding, and `NotEnoughNotes/` Drive folder.
 - **Subtle "Made by Kav1n" appears in:** Muted subtitle beneath "NotEnoughNotes" on Splash (`APP-1`) and Library root header (hidden inside open notebooks), Settings → About (`SET-2`), and `NotEnoughNotes/README.txt`.
@@ -581,7 +581,7 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 | **Accessibility** | `Q2` | `axe-core` (Light/Dark) + keyboard + real-iPad VoiceOver | 0 WCAG 2.2 AA violations; `#7151B8`/`#BCA5F2` contrast; ≥ 44×44 pt targets; Reduced Motion/Transparency. |
 | **Zero-Data-Loss** | `Q3` | Fake Drive v3 + fault/crash injection + `fast-check` | 0 lost strokes across ≥ 1,000 runs; ≤ 50 ms commit; ≤ 1 s audio loss; 100% convergence. |
 | **Security** | `S1` | CSP check, Playwright network audit, XSS fuzzing, license scan | 0 unexpected requests; CSP as in §7.4 (0 inline scripts, 0 `eval`); 0 XSS; 0 dependencies outside the ADR-0007 §8 licence allowlist (AGPL, GPL, LGPL, SSPL, BUSL, CC-BY-SA never); 0 paid services; 0 secrets. |
-| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` | ≥ 90% canvas at 744–1366 pt, ≥ 85% below 744 pt reported honestly (`ia.md` §5), ≥ 95% Focus; 0 clipping 320–1366 pt; 0 lorem UI. |
+| **Visual Craft** | `V1` | Playwright screenshots (portrait/landscape/Split View, Light/Dark) vs `visual-direction.png` (brand) and `reference/d4-chrome/` (chrome) | ≥ 90% canvas at 744–1366 pt, ≥ 85% below 744 pt reported honestly (`ia.md` §5), ≥ 95% Focus; 0 clipping 320–1366 pt; 0 lorem UI. |
 | **Real-iPad** | `H1` | Manual checklist on physical iPadOS 26/27 + Apple Pencil | Install, offline boot, `persist()`, Pencil telemetry/palm, vector PDF Share, Drive sync, audio replay pass. |
 
 > Amended 2026-12-08 (RT4b, V1 R8): the Visual Craft canvas share follows `docs/design/ia.md` §5 and
@@ -640,3 +640,10 @@ Zero telemetry means readiness is gated by automated tests, static audits, and r
 - 2026-12-09 · coordinator (B7f follow-up 2) · §5.8 (`PDF-2`) · The stroke budget is measured per mix on a named
   reference corpus (Q1's `generateStrokeData`, seed 0x5101) until a recorded Apple Pencil corpus replaces it; train
   11 measures 674.4 KB and 452.1 KB per 1,000 strokes on it, and B7g refits filled outlines to meet the budget.
+- 2026-12-09 · coordinator (D4a rulings 10 and 17, Kavin's D4d approval; CP-22) · §1, §5.16 (`SET-1`), §5.17
+  (`APP-1`), §7.3, §8, §10 · The app chrome uses UI direction 3's neutral greys (`#F9FAFB` with `#FCFCFC` surfaces
+  light, `#101011` with `#202025` dark) with the lavender accent; `visual-direction.png` stays the brand and accent
+  reference, and D4d's 11 approved shots in `docs/design/reference/d4-chrome/` are the chrome reference. The
+  contrast ranges are measured on the new surfaces.
+- 2026-12-09 · coordinator (CP-22) · §6.2 · Sub-pixel coordinates shipped in Safari 26.2, not 26.0 (WebKit
+  Features for Safari 26.2, https://webkit.org/blog/17640/webkit-features-for-safari-26-2/).

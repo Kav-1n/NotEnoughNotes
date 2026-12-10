@@ -19,7 +19,7 @@
   - pressure, tilt and hover (Safari 13 / 16.1);
   - `getCoalescedEvents()` (all 240 Hz samples), `getPredictedEvents()` and float `altitudeAngle` /
     `azimuthAngle` (Safari 18.2);
-  - sub-pixel coordinates (Safari 26).
+  - sub-pixel coordinates (Safari 26.2).
 - Pencil Pro `twist` is off by default, hover carries no tilt, and Apple Pencil (USB-C) reports `pressure: 0`.
 - WebKit still caps `requestAnimationFrame` and page rendering near 60 Hz by default in Safari, Home Screen web apps
   and `WKWebView` (`PreferPageRenderingUpdatesNear60FPSEnabled`, WebKit bug 294338). `desynchronized` canvases are
@@ -47,7 +47,7 @@
 - **Browser floor:** Safari / iPadOS **18.4**. Primary target: iPadOS **26/27**. Vite `build.target` =
   `['safari18', 'chrome130', 'firefox130', 'edge130']`.
 - Why 18.4: it guarantees coalesced/predicted events, altitude/azimuth, Screen Wake Lock in Home Screen apps and
-  `MediaRecorder` with AAC and Opus. Sub-pixel coordinates (26) and WebGPU (26) are progressive enhancements.
+  `MediaRecorder` with AAC and Opus. Sub-pixel coordinates (26.2) and WebGPU (26) are progressive enhancements.
 - **Feature detection, not UA sniffing**, for every optional API (coalesced/predicted events, hover, `twist`,
   OffscreenCanvas, `storage.persist`, Wake Lock). Never rely on `desynchronized`.
 
@@ -79,6 +79,11 @@ shell requires a GitHub repo for macOS CI and an Apple ID for signing, both behi
   `window.Capacitor?.isNativePlatform()` is true.
 
 ### 6. Hosting is undecided until the user approves it (task H1)
+> Amended 2026-12-09 (coordinator, CP-22): hosting is decided. Kavin chose Cloudflare Pages on the Free plan (H1
+> option A, 14:32 UTC) at https://notenoughnotes.pages.dev: a Git-connected project builds the production branch
+> `release` (preview branches off), which the coordinator fast-forwards only on Kavin's explicit OK. Netlify (Free)
+> stays the documented fallback (`docs/DEPLOY.md`).
+
 - The app needs only static HTTPS hosting; there is no server code.
 - Candidates: GitHub Pages, Cloudflare Pages, Netlify (free tiers; each needs the user's account and OK).
 - Real-iPad testing before hosting needs a trusted HTTPS origin, for example a LAN dev server with a locally
@@ -126,3 +131,7 @@ shell requires a GitHub repo for macOS CI and an Apple ID for signing, both behi
 
 ## Amendment log
 - 2026-12-06 · A4 F16 · Decision · Promoted decision items 1–6 to `### 1.`…`### 6.` subheadings; text unchanged.
+- 2026-12-09 · coordinator (CP-22) · Context, Decision §2 · Sub-pixel coordinates shipped in Safari 26.2, not
+  26.0 (WebKit Features for Safari 26.2, https://webkit.org/blog/17640/webkit-features-for-safari-26-2/).
+- 2026-12-09 · coordinator (CP-22) · Decision §6 · Hosting decided at H1: Cloudflare Pages (Free plan), production
+  branch `release`, preview branches off (`docs/DEPLOY.md`).

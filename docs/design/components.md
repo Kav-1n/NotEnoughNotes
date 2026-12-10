@@ -171,6 +171,10 @@ Additional D4 component rules (coordinator rulings 15–16):
 - **States:** Default, Hover (`border.accent` subtle tint), Focused (`border-color: focus.ring` + `0 0 0 3px focus.halo`), Error (`border-color: status.danger` + inline helper error message with `circle-exclamation-point`), Disabled.
 - **Tokens:** `bg.surface`, `border.control`, `focus.ring`, `focus.halo`, `text.primary`, `text.tertiary`, `status.danger`, `radius.md`.
 - **Accessibility:** Explicit `<label>` (or `aria-label` for search); Apple Pencil **Scribble enabled** inside inputs; blurs automatically when Pencil starts inking on canvas (preventing iPadOS 3-finger text gesture collisions per R3 §4).
+- **Hint length:** a placeholder must fit the narrowest instance of its field, focused and unfocused (the 1024 and
+  1180 pt sidebar search gives 158 px at 15 pt Inter, about 20 characters). Chromium and WebKit draw an ellipsis on
+  an unfocused field only; a focused field clips its placeholder whatever the CSS. `e2e/t12b-fields.spec.ts` checks
+  the library search hint at six sizes.
 
 ### 3.6 List Row (`ListRow`)
 - **Anatomy:** Full-width interactive row (`min-height: 48–52px`, `padding: 10px 16px`) for Settings, Outlines, Drive Sync history, and Library List view. Leading `20 pt` icon (optional tinted `32×32 pt` squircle badge), vertical stack of `body`/`headline` primary label + optional `footnote` secondary description, trailing metadata/switch/chevron (`chevron-right`). Inset hairline divider (`1px solid border.subtle`).

@@ -76,7 +76,8 @@ The HTML mockups in `docs/design/mockups/` include visual staging helpers that e
 | [`tools/axe_d2f.py`](./tools/axe_d2f.py) | Python Playwright + `axe-core` runner checking WCAG 2.0/2.1/2.2 A & AA on every mockup state in Light & Dark themes (zero critical, zero serious violations). |
 | [`tools/gate_d2f_layout.py`](./tools/gate_d2f_layout.py) | Real clipping, `toolbar-rows.json` parity, non-jitter, vertical dock, and full state × width matrix overflow gate (`320–1440 pt`). |
 | [`shots/*.png`](./shots/) | Verified visual snapshots: 6 D1 specimen shots + D2/D2f screen/state shots (`D2-*.png`, `D2f-*.png`). |
-| [`reference/visual-direction.png`](./reference/visual-direction.png) | Brand and accent visual direction reference (D4's approved `tldraw-ink-lavender` shots at `~/orca/workspaces/NotEnoughNotes/ui-directions/.shots/D4/tldraw-ink-lavender/` guide the neutral opaque chrome refresh until D4d's approved after set becomes the chrome reference). |
+| [`reference/visual-direction.png`](./reference/visual-direction.png) | Brand and accent visual direction reference (the app chrome reference is `reference/d4-chrome/`). |
+| [`reference/d4-chrome/*.png`](./reference/d4-chrome/) | Chrome reference: D4d's after set (11 shots, light and dark, 320–1180 pt), approved by Kavin on 2026-12-09 13:58 UTC (D4a ruling 10, V1 R10). |
 
 ---
 

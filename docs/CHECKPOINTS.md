@@ -915,3 +915,382 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   claude-sonnet-5-5, worktree `h1-deploy`, branch `Kav-1n/h1-deploy` from train 12 once it has merged the feature
   branch at CP-21, port 5900. Then the R7 picks C2 (after B7g: both change the PDF export files), C8, C4, then C3 with
   C6.
+
+## CP-22 — 2026-12-10 (merge train 12: T12a, B7g, Q2, HF1, H1, T12b, D4d, HF2, H2, Q2b; the first releases)
+
+- **Merge train 12** (`a19b1be`, 2026-12-10 00:24 UTC; `Kav-1n/train-12`, worktree `train12`, made at
+  12:03 from `0818570`, CI port 5952: `6f6fd12`, then the test fix `bb9e71b`, the second full CI's test fixes, the menu
+  landmark fix and the KNOWN_ISSUES commit; it took main at CP-21 (`8f1a050`) as `b1c688b`; release 2 merged after it,
+  and the CP-22 docs follow on the integration branch):
+  - V1 Phase A (`135a15c`, merges `c8f8d54`) and Phase B part 1 (`e80a85b`, merges `c2f9654`), both recorded at CP-21.
+    The rest of V1 moved to train 13 (below).
+  - D4b (`8cb83a9`, merges `5608e95`; recorded at CP-21): the Library shell and sidebar in direction 3, with the docked
+    status banner's band in rem.
+  - T12a (`1854100`, merges `0b36130`; fix `f85a214`): an audio segment is identified by its blob hash and `startMs`,
+    and recovery matches derived starts by claimed position, so the second of two byte-identical segments is no longer
+    dropped (`e2e/b8-audio.spec.ts:597`, the train 11 CI failure, passed 20 of 20 runs). claude-sonnet-5-5
+    `ctx_8810feee7ca2` built it; gemini-4-carbon review `ctx_76c6b059df23` PASS (0 blockers, 0 majors, 2 minors, 3
+    nits): m1 became the residual KNOWN_ISSUES entry (`8cbdda0`), m2, n1 and n2 go to T13a. Audio unit tests 27 of 27
+    on the merged tree.
+  - B7g (`dab7741`, merges `a02c1bc`): the filled outline contours are refit as closed cubics (tolerance 0.2 pt): 463.13
+    and 328.94 B per stroke on the reference corpus against the `PDF-2` budget of 520 and 360 (CP-21: 674.4 and 452.08),
+    so `PDF-2` passes; wall-time ratio 0.966; 35 of 36 mutations killed. claude-opus-5-5 `ctx_00514ebc92a2` built it;
+    gemini-4-neon review `ctx_9447b4fa164f` PASS (`786b829`, 2 lows), fixed in `25a2034` (`ctx_ad10e4514622`:
+    `OUTLINE_REFIT_TOLERANCE_PT` pinned at 0.2, two more mutation tests). Export Vitest 33 files, 384 tests.
+  - Q2 (`b2568e8`, merges `777adef`): the WCAG 2.2 AA review and fixes: PageNavigator focus and drag, landmarks around
+    the editor overlays and the gallery toolbar, the More menu toggles as `menuitemcheckbox` items, the compact Settings
+    back button, and the page indicator's zoom label `editor.pageIndicatorZoomA11y` (shipped; the veto window ended at
+    16:00). gemini-4-neon `ctx_e9735b5a709f` built it; claude-opus-5-5 review `ctx_8e482c71a6a9` FIX NEEDED (`ee1e20b`:
+    1 blocker, 5 majors, 4 minors, 8 nits); round A by gemini-4-neon `ctx_1ff6491526e7` (`3246f74`); re-review by
+    claude-opus-5-5 `ctx_f9730e29395e` FIX NEEDED (`2ebcaf7`: 1 major, a flaky WebKit test; 2 minors, 6 nits); round B
+    by gemini-4-neon `ctx_14d784c849ed` (`777adef`, ticket 102 56 of 56; diff checked by the coordinator, no re-review).
+    Vitest 32 files, 222 tests. The rest of the review went to Q2b, nit 15 to V1 part 3.
+  - HF1 (`2eb0283`, merges `a5d1836`; live on `release` since `b2a3992`): Kavin's iPad report of 15:49 (iPad Air 5th
+    gen, iPadOS 26.6.1, Pencil 2): every finger touch was rejected as a palm, so one-finger scroll did nothing. The palm
+    shield's contact-size cutoff `contactSizePt` is now 80 pt (range 64–112; was 40, 32–56), and stored values below 64
+    clamp to 64; the builder rewrote the ADR-0006 §2 table and rationale (`638ebcb`). claude-opus-5-5 `ctx_e16d28b9d08e`
+    built it (`7a05ebd`); gemini-4-neon review `ctx_99456310b17a` PASS (`a5d1836`: 1 minor, CropOverlay, to
+    KNOWN_ISSUES; 1 nit). Vitest 45 files, 850 tests.
+  - H1 (`c5abfb5`, merges `eaded38`; docs only): `docs/DEPLOY.md` (install and deploy: Cloudflare Pages Free,
+    Git-connected to `release`, Kavin's option A) and `docs/IPAD_CHECKLIST.md` (the real-iPad checklist; S3-1 at 80 pt
+    (64–112), S3-8 finger gestures (a blocker on fail) and S3-9 Pencil ink sharpness (a major on fail)). gemini-4-argon
+    Stage 1 (`3cba871`), Kavin's answers at 14:32, Stage 2a `ctx_423f020ab8fe` (`b6d8638`); claude-sonnet-5-5 review
+    `ctx_2fc586618a5a` FIX NEEDED (`e12fd52`: 0 blockers, 1 major, 9 minors, 3 nits); fix round 1 `ctx_326998d1b0ca`
+    with the OAuth Branding steps (`033eb9c`, checked by the coordinator); Stage 2b `ctx_c65b0d08721c` (`eaded38`) after
+    Q2 merged. V1's two checklist marks (lines 76 and 85) and the `DEPLOY.md` "until H2 is live" wording go to the H1
+    follow-up.
+  - T12b (`7e0c10b`, merges `884b44d`): the New notebook sheet selects its template chip, each text and search field
+    draws one focus ring, the library search hint is "Notes, ink, PDFs…" (Kavin's option 1, 15:12), and two singular
+    strings (`library.notebookCountOne`, `library.emptyTrashConfirmBodyOne`); +50 B gz on the library entry (198,295 of
+    204,800 B). claude-opus-5-5 `ctx_981d9f4e7207` built it (`cf6718b`); gemini-4-neon review `ctx_ad51a4d4b7d1` PASS
+    (`884b44d`: 2 nits to KNOWN_ISSUES; 9 of 9 mutants killed). Vitest 21 files, 165 tests.
+  - D4d (`58055a3`, merges `2c7a933`; follow-up `6ee8bf9`, merges `f8297cd`): the direction 3 geometry and contrast
+    specs (`d4d-geometry`, `d4d-contrast`), the measured status band, a canvas share of 93.41–96.47 % at rest and
+    99.24–99.86 % in Focus mode, and the owner hand-off: Kavin approved all 11 after shots at 13:58 (recorded in
+    `66edd49`). gemini-4-neon `ctx_fdd371afa537` built it (`b78ffbd`); claude-opus-5-5 review `ctx_4d8dec8f3c1c` FIX
+    NEEDED (`5f0b88e`: 0 blockers, 2 majors, 3 minors, 6 nits); fix round A (`c8bed0f`, ticket 77 180 of 180); re-check
+    by claude-opus-5-5 `ctx_20490c2476a8` PASS (`2c7a933`: minors R1 and R2, nits R3 to R5). Follow-up by gemini-4-neon
+    `ctx_17261c5e246a` (`f8297cd`, tests and note only; ticket 121 16 of 16). Vitest 17 files, 72 tests.
+  - HF2 (`a5a7a12`, merges `a4ee9c6`; live on `release` as `4c226b7`): sharp ink on the iPad: settled tiles render at
+    the exact settled zoom × dpr on page origins snapped to whole device pixels, and `.page` and the tiles are placed
+    with CSS `transform`. gemini-4-neon `ctx_cb0fd19647df` built it (`f939233`); claude-opus-5-5 review
+    `ctx_55633eaedc91` FIX NEEDED (`43fab64`: 0 blockers, 1 major, 5 minors, 3 nits); a test-only fix round by
+    `ctx_ce3792446412` (`a4ee9c6`, ticket 130; diff checked by the coordinator). `src/engine` Vitest 48 files, 866
+    tests. The O1 test fix (`2ee665b`, merges `32be880`; gemini-4-neon `ctx_91ca688102a8`, test-only): the HF2 spec
+    turns off draw-and-hold snap and the highlighter's hold to straighten, whose 450 ms wall-clock timer raced the test.
+  - H2 (`a0398bb`, merges the release commit `b2a3992`, which holds H2 `62f5596` and HF1): static `/about`, `/privacy`
+    and `/terms` pages; `check:dist` fails while a `PENDING-OWNER-INPUT` marker is left. claude-opus-5-5
+    `ctx_a123f91c0516` built it (`b732563`); gemini-4-neon review `ctx_0153d6c20eb0` PASS (`62f5596`, 1 nit). Kavin
+    approved the wording before the 18:45 release push.
+  - `9971de8` (merges `4c226b7`, the HF2 release of 19:00; no content change).
+  - The C2 pre-commit `d57f646` (coordinator, 19:24): the `SelectionApi.renderSelection` seam (`src/engine/types.ts`,
+    `core/defaults.ts`, `selection/state.ts`, the new `selection/selection.render.test.ts`), two test updates
+    (`templates/operations.test.ts`, `templates/ui/PagesUi.test.tsx`) and empty string regions for C2, C8, C3 and C6 in
+    `src/ui/strings/editor.ts`; check-changed passed, 13 Vitest files, 185 tests. C2 and C8 started from it.
+  - Q1 follow-up 2 (`ed9d172`, merges `71a1b59`; `9f918a5` fixes the `e2e/perf/drivers.ts` header comment): the queued
+    bench after D4's glass chrome and HF2: rows relabelled after D4, the P-PDF first page unlabelled, and P-MEM's
+    `visible()` reads the page translate (HF2 places `.page` by `transform`; the first run's P-MEM failure, ticket 135,
+    was the bench, not memory). Run 2 (ticket 141, load 10 to 24, `1c2be6c`) is the committed baseline: P-WET, P-MOVE,
+    both pans (58.6 to 60 fps), P-SRCH and the P-PDF size rows pass; the pinches pass at load 3 to 5 and miss at 13 to
+    16; pinch settle, P-XFORM and P-HWR still miss; pan settle reads about 516 ms because of the momentum glide (Q1
+    follow-up 3). Test and bench only, checked by the coordinator; `scripts/bench.test.ts` 13 of 13. claude-opus-5-5
+    `ctx_5a9baa997adc`.
+  - Q2b (`6f6fd12`, merges `087a1a0`): the accessibility audit across all width classes (Trash dialogs, Settings
+    sections, KI (d) coach and segmented checks, overlay focus walks); the compact coach card is capped with an internal
+    scroll and the compact SegmentedControl wraps (`installHint.module.css`, `Forms.module.css`). gemini-4-neon
+    `ctx_102b1226a84a` built it (`1b64a66`, ticket 119 65 of 65); claude-opus-5-5 review `ctx_4242592b4538` FIX NEEDED
+    (`5bb5fff`: blocker B1, the audit keyed its compact floors on the project name `webkit-slim`, so `webkit-split`
+    failed 3 of 4; minors B2 to B4 and B6; nits B5 and B7 to B11); fix round by gemini-4-neon `ctx_de58116ee4fc`
+    (`f9d78b7`: B1 to B6 and B9 to B11; B7 and B8 deferred); re-check by claude-opus-5-5 `ctx_d97cfee36ce6` PASS
+    (`087a1a0`: 1 minor, R1, and 3 nits, R2 to R4; R1 to R3 go to Q2c).
+  - The menu landmark fix (`8d02531`; fix `a53ea70`, test `01e98ee`): Q2's `f0e6d6d` took `role="region"` and
+    `aria-label` off the ContextMenu that is not inline, so its name is read once. That left the Elements card menu,
+    portaled to `body` when not modal (`ElementsPopover.tsx`), outside every landmark, and axe's `region` rule failed
+    `e2e/d4d-contrast.spec.ts:427` on the three full-suite projects in the second full CI, the first full CI on train 12
+    to reach E2E. The fix portals that menu into the nearest enclosing landmark, the editor's overlay region; in a modal
+    sheet it stays in the sheet's dialog. The PageNavigator page menu had the same `document.body` portal, a real axe
+    `region` failure at 1024, 506 and 320 pt that no test caught: it now goes into the overlay region, or below 744 pt
+    into the modal sheet's dialog. Q2b's builder, gemini-4-neon, made it in `q2-a11y` (branch `Kav-1n/t12-menu-landmark`
+    from `bb9e71b`, port 5896; `docs/notes/T12-menu-landmark.md`). Review by claude-opus-5-5 `ctx_281cf7a90a82`: FIX
+    NEEDED (`48390b3`: 0 blockers, 1 major, 2 minors, 2 nits). M1: inside the sheet, toasts paint over the page menu,
+    and at 320 pt a toast covers its "Clear page" row. The coordinator accepted M1 under the widened known issue
+    (below), the reviewer's option b, which makes the verdict a PASS. m1 (no test catches a revert of the PageNavigator
+    change), m2 (one shared `closestLandmark` helper that skips unnamed regions and nested `header` or `footer` and
+    warns in dev when it falls back to `body`), n1 and n2 go to Q2c in train 13.
+  - Docs and process commits: the spec line `a4a6a0d`, the B7f follow-up 2 note (`5dc42c6`), the D4a ruling 17 spec
+    follow-ups (`871fe0b`) and the H1 spec ruling R7 (`27bd79d`), all recorded at CP-21; the residual KNOWN_ISSUES (B8,
+    T12a) entry (`8cbdda0`); the train's KNOWN_ISSUES update (`877f4f9`). The CP-22 docs commit follows
+    on the integration branch, after release 2's merges (Releases, below).
+- **V1 moves to train 13 (coordinator, 21:05):** Phase B went on in `v1-visual` (gemini-4-neon `ctx_954b04be4d0a`): part
+  2 (`1490444`: the Fineliner glyph is Lucide `pen-tool`, Kavin's pick at 13:58), parts 2b and 2c (`dd54171`,
+  `70051e8`), part 3a (`cd27f43`), the crop zoom buttons with Lucide `minus` and `plus` (`f070be6`, Kavin's pick at
+  15:49) and part 3b (`01ffe0f`: Q2's strings folded into `ia.md` §8, the stacked pen-type labels and the colour tab
+  strip fit at 1180 and 320 pt). Baselines by gemini-4-neon: stage 1 (`ctx_69dc722906ac`, `3284d68`, 18 tests on 4
+  WebKit projects) and stage 2 (`ctx_b5b690e4a09a`, `3249bde`: 53 PNGs, 3.1 MB, ticket 138). claude-opus-5-5 review
+  `ctx_de0a1e445fe9` FIX NEEDED (`85428b3`: 0 blockers, 1 major, 7 minors, 12 nits; the major: the two Reduced
+  Transparency PNGs captured no reduced transparency); fix round 2 by gemini-4-neon `ctx_e77882ecb7cf` (`169f1eb`: 57
+  WebKit baselines regenerated, the R4 tolerance amended, see Decisions); re-check by claude-opus-5-5 `ctx_ed3e9e2c7657`
+  FIX NEEDED (`f756ceb`: 0 blockers, 1 major, 3 minors, 4 nits). The major: the `@container (max-width: 14.5em)` query
+  meant for 200 % text also matches at 100 % text in the 320 pt Pen and Study tool sheets; one minor:
+  `settings-general-light-webkit-slim` must be regenerated on top of Q2b. So train 12 closed without the rest of V1. Fix
+  round 3 by gemini-4-neon `ctx_f1825fc434bc` (on the V1 builder's terminal, as for fix round 2) merged train 12
+  `6f6fd12` into `v1-visual` (`c63d782`), then fixed R1 to R8 (`77533de`, 21:22): the query is 13.75em (R1), four PNGs
+  are regenerated (R2 and R4: the audio player bar on `webkit-landscape` and Settings General on `webkit-slim`, light
+  and dark), and the RV-A and RV-B colour picker tests are new (R3); tickets 156 and 158, 3 of 3 zero-diff. Its re-check
+  by claude-opus-5-5 `ctx_e8012b8a02af` passed (`268b308`, 22:05: 0 blockers, 0 majors; 1 minor, S1: the 320 pt sheet
+  stacks from about 102 % text, not from 120 % as its CSS comment and the note say; 1 nit, S2, in the note), so V1
+  opened train 13 (`4943bf36`, 2026-12-10 00:32; S1 and S2 fixed in `8e4b539f`, 00:35).
+- **Releases (Kavin's option A, 14:32):** `release` was made at 14:33 at `8f1a050` (CP-21). It deploys to Cloudflare
+  Pages Free at https://notenoughnotes.pages.dev and moves only on Kavin's say-so, after a green RC CI on the candidate
+  branch.
+  - RC1 (`Kav-1n/release-hf1` at `b2a3992`: H2 `62f5596` and HF1 `a5d1836` on `8f1a050`): the first run (task-19636,
+    `timeout 2700`) stopped at test 875 of 1,275 with exit 124 after stages 1 to 6 passed; the completion run
+    (task-20003): 1,128 passed, 3 failed, 147 skipped (two known B8 audio failures and one LIB-3 keymap reload timing
+    flake). Re-runs passed except `e2e/b8-audio.spec.ts:597` on webkit-split (3 of 3, ticket 128; older than HF1, fixed
+    by T12a in train 12), so RC1 counted as green with that note. Pushed at 18:45:41; the Cloudflare build failed at
+    18:47:03 (cause unknown; the same build passes locally), and the empty commit `280d8d6` (same tree) deployed at
+    18:57:09.
+  - RC2 (`Kav-1n/release-hf2` at `cbad769`, HF2 on top; task-20178, port 5944, `timeout 5400`): 1,126 passed, 8 failed,
+    147 skipped (45.9 min); stages 8 and 9 passed. The failures: `e2e/b8-audio.spec.ts:597` on webkit-portrait,
+    webkit-split and webkit-slim (known, fixed in train 12), the `e2e/b2w-boot.spec.ts:116` flake (a worker load cut off
+    by the reload; KNOWN_ISSUES) and 4 browser crashes when the user's systemd and D-Bus restarted at 18:37 (linger
+    off); all 5 non-audio failures passed on re-run. `4c226b7` (its tree equals `cbad769`) went to the integration
+    branch and to `release` at 19:00:45 and deployed at 19:01:44.
+  - Live checks: `/about`, `/privacy` and `/terms` answer 200 with their own titles, `/privacy.html` redirects (308) to
+    `/privacy`, and `/` is sent with `Cache-Control: no-cache`.
+  - Release 1 (`Kav-1n/release-hf4` at `061e84c`, made from `68f6943`, which is `4c226b7` plus HF2's O1 test fix): HF3
+    (`f035374`, 22:11, then its notes `d20ff700`), HF6 (`0bed9ac`, 22:28) and HF4b after its fix round 1 (`061e84c`,
+    22:38). RC A (ticket 182) passed every stage (shard 1: 381 passed, 54 skipped). RC B (ticket 183): shard 2 361
+    passed and 1 failed, shard 3 406 passed and 4 failed. `e2e/b8-audio.spec.ts:597` failed on 4 WebKit projects (the
+    known failure with the fake recorder's identical segments; T12a fixes it in train 12, and release 1 lacks T12a):
+    direct re-runs passed on webkit-portrait, webkit-slim and webkit-1024, and webkit-split failed again, as on trains
+    10 and 11. `hf2-ink-sharpness:497` failed on chromium-landscape and passed on a re-run. Pushed to `release` at
+    23:58:53 (`4c226b7..061e84c`) and deployed at 23:59:50 (preview `e205d133`). The live bundle carries HF3's "Draw a
+    big circle" string; its entry hash differs from a local build (the build environment) and equals the commit's
+    preview. Kavin got the retest steps at 2026-12-10 00:05 UTC, with a request for slow scribble recordings for HF5.
+  - The integration branch took release 1 before train 12 (pushed 2026-12-10 00:04, `4c226b7..45864585`): `51097191`
+    merges `Kav-1n/release-hf4` (`061e84c`), `41321cd1` merges HF4b's re-check notes (`f419dab`), and `45864585` records
+    the ADR amendments: ADR-0002 (HF3's hold-path size gate in §7, an option D pressure note and a log entry) and
+    ADR-0006 (HF3's size gate and tip pulse; HF4b's Contact size of 88 pt and its stored-row rule). HF6 needs no ADR
+    change.
+  - Release 2 (`Kav-1n/release-hf5` at `4323cc33`: release 1 plus HF4a (`92dca9b`, merged as `b5aaaedb`), HF4a's review
+    note (`1a8ee0e`, as `57707455`) and HF4d without HF4c (`ecd5e99`)): RC2 A (ticket 191) passed format, lint,
+    typecheck, tokens, coverage (390 files, 5,024 tests), the build, `check:dist` (405 files, CSP OK), `check:bundle`
+    and shard 1 of 3 (385 passed, 54 skipped, 0 failed); the audit found the 4 known moderate advisories. RC2 B (ticket
+    192): shard 2 363 passed, 75 skipped and 1 failed (`s1-security.spec.ts:1022` SEC-7 on webkit-portrait, the known
+    thumbs worker flake; 3 of 3 on a re-run), shard 3 413 passed, 19 skipped and 1 failed (`e2e/b8-audio.spec.ts:597` on
+    webkit-split, known; release 2 lacks T12a). Pushed to `release` at 2026-12-10 01:04 and deployed at 01:05:47: live
+    since 01:05 UTC (20:05 EST, Dec 9). `/`, `/about`, `/privacy` and `/terms` answer 200, and the live entry equals the
+    commit's preview. Kavin got the retest steps at 01:07, with a proposed helper text for the Contact size slider. His
+    retest passed at about 01:19: the white cuts are gone in new and old notes, 10 one-finger scrolls and 10 flat
+    pinches were smooth with the Pencil away, the palm tests were clean, and HF3's shape snap and the straight
+    highlighter work; two slow scribble traces for HF5 are still to come. He approved the helper text word for word, and
+    HF8 adds it.
+  - The integration branch took release 2 after train 12 (pushed 2026-12-10 01:16, `a19b1beb..7de5092e`): `86967420`
+    merges `Kav-1n/release-hf5` (`4323cc33`; its `budget.test.ts` conflict is resolved with values re-measured on the
+    merged tree: 500.5 B per stroke for the variable mix against `PDF-2`'s 520 B and 319.2 B for the uniform mix against
+    360 B, 11 of 11 budget tests passing), `44c14b08` re-measures the refit byte shares with HF4a's outlines (test only:
+    Ballpoint 0.75, Fountain 0.72, Pencil 0.74), `4794cca0` merges HF4d's review notes (`5b2c7d04`), and `7de5092e`
+    records the ADR amendments: ADR-0002 §7 and ADR-0003 §3 (HF4a: outline algorithm version 1 is corrected in place to
+    remove the white cuts across strokes, the one exception to `algorithmVersion`; stored samples are unchanged) and
+    ADR-0006 §1 and §2 (HF4d: the 1500 ms pen window palm policy, camera-only relaxed touches outside the window, and
+    the HF4b review's R1 claim-age guard on the palm rollback). check-changed with `vitest related`: 208 files, 3,249
+    tests passed.
+- **Train 13 so far** (`Kav-1n/train-13`, worktree `train13`, made at 2026-12-10 00:25 from `a19b1beb`; local, not
+  pushed): V1 (`4943bf36`, 00:32; S1 and S2 fixed in `8e4b539f`), HF5's sweep and corpus (`4fd97df3`, test and docs
+  only), C2 (`0a33fe78`), the release 2 candidate (`3509c3dc`; the same `budget.test.ts` re-measure), the refit byte
+  shares re-measured with HF4a (`8b5b50b0`, test only), C2b (`029dd895`) with the ARCHITECTURE §6.5 amendment
+  (`1e34a3d9`), and the integration branch at `7de5092e` (`77ad71a4`, 01:15). The coordinator cancelled C2b's builder CI
+  (ticket 196): train 13's full CI covers it.
+- **CI under a private session bus (19:13):** the E2E browsers abort when the owner's last login session closes and the
+  user's D-Bus stops with it (linger is off). Under `dbus-run-session --` (dbus 1.14.10) the probe passed:
+  `b14p-present:174` on chromium-landscape (5.3 s) and `t10a-notifications:118` on webkit-portrait (17.8 s). Since then
+  full CI and RC CI run as `ci-slot.sh -p <port> -r <dir> -c 'timeout 5400 dbus-run-session -- npm run ci'`. Linger
+  stays off (a host change: optional, needs Kavin's OK).
+- **Full CI** (`dbus-run-session -- npm run ci`, port 5952): the first run, on `6f6fd12` (ticket 155, queue slot 2,
+  21:03:50 to 21:20:43), passed stages 1 to 4 and failed at stage 5 (coverage): 6 of the 46 tests in
+  `src/app/editor/selection/SelectionActionBar.test.tsx` failed, and the other 4,965 tests passed (plus 2 expected
+  fails). Q2b's `1a3a52f` (Q2 review item A7) adds `bottomSlotLabel` in `SelectionMoreMenu.tsx:219`, which gives the
+  More menu's control group the Size Stepper's name, so two groups answer to Size and the ruling 17 test still looked
+  for the old name. The second full CI, on `bb9e71b` (ticket 160, queue slot 2, 21:28:23 to 22:57:45), passed stages 1
+  to 6 (Vitest 400 files, 4,971 tests passed and 2 expected fails; `check:dist` and the bundle budgets passed) and
+  failed at stage 7, E2E: 1,256 passed, 15 failed, 118 skipped (73.9 min; 89.4 min in all), so the queue skipped stages
+  8 and 9. The coordinator ran them directly on `89acd71`: `check:deps` passed (597 packages, 105 runtime, 35 licence
+  notices) and the audit exited 0 (4 moderate advisories, the known `minimatch` chain under `workbox-build` and `glob`,
+  below the gate). The 15 failures, on webkit-landscape, webkit-portrait and chromium-landscape unless noted:
+  - `b3s-anatomy.spec.ts:403`, both cases: strict mode; Q2b's Size name for the More menu's control group also matches
+    the Size Stepper's group. Test fix: `.last()`.
+  - `b3e-elements.spec.ts:730` (RC3-1): two queued "Saved … to Elements" action toasts (8 s or more each, above the
+    sheet) cover the card menu's last row at 320 pt during the hit tests. Test fix: wait for the toasts to clear;
+    KNOWN_ISSUES takes the product follow-up.
+  - `d4d-contrast.spec.ts:427`: the landmark bug (the menu landmark fix, above).
+  - `d4d-contrast.spec.ts:527` on webkit-landscape (a keymap chunk `preloadError`) and `b13/onboarding.spec.ts:96` on
+    chromium-landscape (new): flakes, both in the targeted re-run.
+  - `b3x-ink-extras.spec.ts:979` ([INK-8] @layout Zoom Box) on webkit-slim only, new: the reduced-motion check found one
+    running animation, a 150 ms `color` transition on the SegmentedControl's Custom tab. At 320 pt the pointer from the
+    menu click rests on that tab, and train 12's layout changes (`flex: 1 1 auto` from D4d's `79de1ec` and Q2b's
+    narrow-width wrap) moved the tab under it. The tokens keep 150 ms colour fades under reduced motion
+    (`src/design/tokens.css`), so this is not motion. Test fix: the check ignores colour and opacity transitions; no
+    KNOWN_ISSUES entry.
+- **Fixes and the targeted re-run:** the test-only fixes below plus one small product fix, the menu landmark (above),
+  verified by a targeted re-run on all 8 projects through the queue (ticket 187: `b3s-anatomy`, `b3e-elements`,
+  `b3x-ink-extras`, `d4d-contrast`, `b13/onboarding`, `q2-a11y-audit`, `q2-navigator`, `b4-pages` and `b7-pdf`):
+  203 passed, 0 failed, 35 skipped on `8d02531` (23:57 to 00:20 UTC).
+  Bundle on the final head: Initial JS 194.3 KB gz, editor chunk 226.5 KB gz (train 11: 193.6 and 225.8).
+  The fixes change the tested tree, and the merge combines it with release 1 (`45864585`), so this is an exception to
+  the merge rule (a full CI unless the merge's non-docs tree equals the tested commit): the coordinator's call, with no
+  third full CI. The KNOWN_ISSUES commit is docs only.
+- **Test-only fixes:** the HF2 O1 test fix (`2ee665b`, listed above) and `bb9e71b` (`SelectionActionBar.test.tsx` takes
+  the innermost Size group and expects the ruling 17 group under its new name; a mutant without `bottomSlotLabel` fails
+  it); from the second full CI, `89acd71` (`b3s-anatomy:403`, `b3e-elements:730` and
+  `b3x-ink-extras:979`, above).
+- **KNOWN_ISSUES** (`877f4f9`, docs only): the train 12 items' entries resolved and their review
+  follow-ups added, with the release findings (the Cloudflare build failure, the `b2w-boot:116` flake, the D-Bus aborts)
+  and the C2 pre-commit's line shift; from the second full CI and the menu landmark review, the widened "Action toasts
+  cover the lower rows of menus inside sheets at 320 pt" (the Elements card menu and the page menu; Q2c closes it in
+  train 13); and HF5's two older false erases, each undone in one step (a fast narrow w or v, or a joined W or M,
+  written over ink; hatching inside an open circle). The report that a recording drops a segment byte-identical to an
+  earlier one gets no entry, as T12a fixed it in train 12 (`f85a214`); the entry for the release line, which lacks that
+  fix, is held. `PDF-2` is resolved by B7g. CP-22 makes no other KNOWN_ISSUES edit.
+- **Decisions today that matter later:**
+  - V1 R4 amended (coordinator, 2026-12-09): the `toHaveScreenshot` tolerance is `threshold: 0.05` and
+    `maxDiffPixels: 10`, replacing `maxDiffPixelRatio: 0.002`, because the review showed the old values let a
+    card-border colour change, a one-letter typo and a 4 px shift pass while the server's noise is 0 px; proven by 10 of
+    10 zero-diff runs (ticket 147) and 3 of 3 seeded regressions caught.
+  - Kavin's picks: D4d's 11 after shots (13:58) become the app chrome reference (D4a ruling 10, V1 R10); the Fineliner
+    glyph is Lucide `pen-tool` (13:58); Cloudflare Pages Free with a `release` branch that moves only on his say-so
+    (option A, 14:32); the search hint "Notes, ink, PDFs…" (option 1, 15:12); the crop zoom buttons Lucide `minus` and
+    `plus` (15:49); H2's wording (before 18:45); pen snap only for clear shapes bigger than handwriting (option a) with
+    a tip pulse; the pulse look and HF3's Exercise 4 title and hint (21:11, through Elilarasi); tonight's hotfixes go
+    out as soon as they pass review and CI; for scribble to erase, real data first (HF5); for palms, his pen-window rule
+    (HF4d); on 2026-12-10, option A for C8's ruling 10, C8's four phrases with the pin badge moved off the Text box T
+    (C8 review, below), and the Contact size helper line, word for word (HF8).
+  - Hotfixes outside train 12: HF3 builds the snap pick and the tip pulse, plus option D (a pressure-0 `pointerup` keeps
+    the last measured pressure); its copy round puts the approved Exercise 4 copy in the app, while the Welcome seed
+    keeps frozen v1 strings so the shipped seed stays byte-identical (coordinator, option B; ADR-0003 §1). HF4a
+    (Ballpoint white cuts and outline necks) and HF4b (finger gestures reclassified as palms mid-gesture) come from
+    Kavin's 19:53 iPad report on `4c226b7`. HF4b's review found that a palm settling after its 150 ms window scrolls the
+    page, so fix round 1 adds a late cap at `contactSizePt` + 21 (109 pt) and drops a stored `palm.contactSizePt` row
+    below 64, the pre-HF1 scale (coordinator OK). Kavin's data from 21:17 to 21:29 (`4c226b7` in a Safari tab): Contact
+    size 80 and the Test Pad never failed, but in notes scroll, pinch and the two-finger tap failed (112 pt was better,
+    not reliable), and his ink trace came back empty twice (Settings opened over the library, and Safari 26 reloads the
+    page on an address-bar hash edit). New hotfixes: HF4c (why finger gestures and palm rejection fail in notes, with
+    HF4b review findings 5 and 6), HF5 (scribble to erase at slower speeds) and HF6 (an Export ink trace row in the
+    note's More menu while the HUD shows). By 22:47, HF3 (`f035374`), HF6 after its review PASS (`0bed9ac`) and HF4b
+    after its fix round 1 (`061e84c`) were merged on `Kav-1n/release-hf4`. HF5 found no safe slower window (every longer
+    one lets zigzag handwriting erase the ink under it), so the timing stays (the proposed ADR-0006 §4 keeps 700 ms)
+    until Kavin's traces. HF4c's audit found `PointerEvent.timeStamp` mixed with `performance.now()` in `shield.ts` and
+    `router.ts`; the coordinator approved the clock fix as its own commit after HF4c merges HF4b. HF4d (Kavin's
+    proposal) judges finger touches outside a 1.5 s pen window as if Contact size were 112 pt; the coordinator limited
+    such touches to scroll, pan and pinch, and the rule needs an ADR-0006 §2 amendment. HF4b's re-check passed
+    (`f419dab`, 23:16: 0 blockers, 0 majors, 2 minors, 2 nits; R1 and R2 are fixed in HF4d). HF4a's gemini-4-neon review
+    passed (`1a8ee0e`, 23:18, at `92dca9b`: 0 blockers, 0 majors, 6 minors, 1 nit; gate ticket 175: 93 passed, 45
+    skipped). HF4c merged HF4b's fix round (`e09e100`) and added the clock fix (`b42c6ef`), but its review found FIX
+    NEEDED (`00cbc7d`, 23:51, at `9236e97`: 1 blocker, `b72bfd0`'s 2 s stale-pen expiry cuts a still Pencil's stroke
+    when a touch lands; 2 majors, 6 minors, 4 nits), so HF4c moves to release 3. HF4d (gemini-4-neon `ctx_edf1fcb665cb`,
+    `31088df`) uses a 1500 ms pen window and relaxes the size cap to 112, 124 and 133 pt; the coordinator made
+    `Kav-1n/ipad-hotfix-4d-solo` (`ecd5e99`, 23:54), so release 2 ships HF4d without HF4c. HF4d's review
+    (claude-opus-5-5 `ctx_c360fc13f174`): phase 1 FIX NEEDED (`6547b0cb`, 2026-12-10 00:11, at `31088df`: 0 blockers, 1
+    major, 4 minors, 6 nits; the major, two Test Pad unit tests, is fixed in `ecd5e99`), phase 2 PASS (`5b2c7d04`,
+    00:21, at `ecd5e99`: 0 blockers, 0 majors, 5 minors, 9 nits); its findings go to the HF4d follow-ups task. HF4c's
+    review addendum (`19361da3`, 00:22) adds finding 14, a major: the rank 6 E2E passed only 6 of 10 runs (ticket 186,
+    at `9236e97`). HF4c's fix round 1 (note `e66ba015`, 01:18) reverts `b72bfd0` (`607e858c`), merges
+    `Kav-1n/ipad-hotfix-4d-solo` (`a114b21e`) and fixes finding 14 (`97f926de`); gate ticket 199: 56 passed, 22 skipped,
+    then the rank 6 loop 10 of 10; claude-opus-5-5 (`ctx_0f32df8b1782`) re-checks it (due 03:15). New on 2026-12-10: HF7
+    (claude-opus-5-5 `ctx_b64627920420`, from `e66ba015`, port 5950; gemini-4-neon reviews it) finds and fixes why the
+    Add new page card at the end of a note does nothing in the Home Screen app (a Safari tab works). Phase 1 found the
+    cause: the router's touch guard prevents every `touchstart` in the viewport, so a finger tap on the card's buttons
+    gets no click. Ruling A (01:47): a deliberate finger tap, in every One-finger drag mode, or a Pencil tap presses the
+    card's two buttons, the palm layers stay as they are, and each press adds exactly one page; phase 2 is due at 03:15
+    (latest 03:30), and Kavin's answers to five questions only add retest detail. HF8 (gemini-4-neon `ctx_26a800ac5ed3`,
+    from `4323cc33`, port 5957) adds the Contact size helper line Kavin approved: built at 01:56 (`6e18d7e4`), and
+    claude-opus-5-5 reviews it (due 02:45).
+  - Hotfix releases (Kavin: push items as soon as they pass review and CI): release 1 (HF3, HF4b and HF6) went live at
+    23:59 and release 2 (HF4a and HF4d) at 2026-12-10 01:05 (Releases, above). Release 2 was re-scoped at about 23:55 to
+    leave HF4c out, and it was pushed once HF4d's review passed and RC2 (tickets 191 and 192) was green. Release 2's
+    retest passed on Kavin's iPad at about 01:19. Release 3 adds HF4c after its re-check, and HF7 and HF8 if they pass
+    in time (about 05:30 to 06:00 UTC or in the morning); its candidate `Kav-1n/release-hf6` (`040deca8`, 01:45: release
+    2 plus HF4c's `e66ba015`) has an early RC running (tickets 203 and 204). HF5's change waits for Kavin's traces. Each
+    release goes out after one RC CI under `dbus-run-session`, then merges into the integration branch with its ADR
+    amendments, as releases 1 and 2 did; HF4c's ADR-0006 text is ready for release 3.
+  - Dotted strokes: the report ranks beading from tiny backtracks first and finds ADR-0002 §7's "light smoothing" for
+    the Ballpoint stale (every pen's stabiliser defaults to 0); the fixes wait for Kavin's trace and five answers (asked
+    17:30 through Elilarasi). His two trace exports (21:17 to 21:29) came back empty, hence HF6.
+  - From the Q2b review: a brief that changes an `@layout` test puts `webkit-split`, `webkit-1024` and `webkit-pro13` in
+    its run shape. Q2b's R1 to R3 become Q2c, with sheet menus clear of toasts (M1; it closes the known issue) and the
+    menu landmark review's m1, m2, n1 and n2. gemini-4-neon `ctx_dff5a6ae2d96` built it from 23:27 on `v1-visual`
+    (`268b308`) and train 12 (`8d02531`), so it did not wait for V1 to merge: done at 2026-12-10 01:19 (`948e3e60`; gate
+    tickets 198 and 201 passed once the two slim Settings General baselines were regenerated); it goes into train 13
+    after its re-check.
+  - Q1 pan settle: proposal 2, a bench follow-up after train 12 (Q1 follow-up 3); the bench clock restarts on any change
+    after the lift, such as the momentum glide.
+  - C2 path grant (19:29): C2 may edit `src/workers/export.ts` so the worker routes `'export.buildSvg'` as well as
+    `'export.build'` (spec Deliverable 6; no other task touches the file).
+  - C2 ruling A (coordinator): the PNG export drops typed text because `renderSelection` draws only the canvas-layer
+    kinds; C2 ships the PNG on the seam with a KNOWN_ISSUES entry, and C2b (a canvas draw for the text kind, used by
+    `renderSelection`, Copy PNG and the drag preview) must land before the release that carries C2. C2's review passed
+    (`293bfa3`); C2b (claude-opus-5-5 `ctx_251a37214c05`; `5f5e12f8`, 2026-12-10 00:32) also took the review's minor 2
+    and nit 3 (minor 1 deferred), and its gemini-4-neon review passed (`4781ae17`, 00:51: 0 blockers, 0 majors, 1 minor,
+    2 nits). C2 and C2b merged into train 13 together (`0a33fe78`, `029dd895`).
+  - C8 review (coordinator): a bundle overage up to +2.0 KB is accepted (the review measured +1.61 KB); N4 (a finger tap
+    outside keeps Text, older than C8) stays as it is and goes on the follow-up list. Fix round 1 (`206ae808`) measures
+    +2,131 B gz on the editor chunk, 83 B over the +2.0 KB. The re-check (`4e53a5f2`, 2026-12-10 00:25: 0 blockers, 0
+    majors, 2 minors, 6 nits) found that the N4 row and owner step 1 promise a return that a finger tap does not give
+    (R1). Kavin then chose option A for ruling 10: a finger never ends an edit at `pointerdown`, so a finger scroll or
+    pinch keeps it, and a completed finger tap on empty paper ends it; unlocked Text then returns to the previous tool
+    and places no box, and locked Text places a new box (B5). The accepted overage became +2,355 B gz (2.3 KB) over
+    `d57f646`. Fix round 2 (gemini-4-neon `ctx_296ac9e8c7ba`, `92754630`, 01:01) measures +2,104 B. Re-check 2
+    (claude-opus-5-5 `ctx_2e45618482d9`) found FIX NEEDED (`db9faddc`, 01:23: 0 blockers, 1 major, 0 minors, 1 nit): R9,
+    a one-finger scroll while editing still ends the edit (B5, ADR-0006 §3) and, with Text unlocked, switches to the
+    previous tool; R10, stale lines in the note. The coordinator amended ruling 10 again at 01:24: such a scroll ends
+    the edit and the tool stays Text, locked or not; a pinch keeps the edit, every tap case stays, and keeping the edit
+    through a scroll is a later recognizer task. Kavin approved C8's four phrases and asked for the pin badge to move
+    off the Text box T. Fix round 3 (gemini-4-neon `ctx_58feb2180b00`) took R9, R10 and the badge (`d1a9ec66`, 01:39: a
+    blur while a touch is down, or less than 150 ms after the last touch lifts, ends the edit and keeps Text; the badge
+    sits in the button's top-right corner without its white circle; editor chunk +2,225 B). Re-check 3 (claude-opus-5-5
+    `ctx_7aa5bc9c1b56`) is due at 02:30. Kavin was asked for his OK on the new pin shots at about 01:40, and C8 reaches
+    the live app only after it; a one-time pin hint comes in a later round.
+  - New follow-up tasks (rows in `docs/TASKS.md`): T13a (T12a review m2, nits n1 and n2), T13b (T12b follow-ups 1, 6 and
+    10, and D4d's hard-coded colours in `e2e/d4c-editor.spec.ts`), Q2c, C2b, Q1 follow-up 3 and the H1 follow-up (the
+    two `(V1 merge: confirm)` marks, the `DEPLOY.md` wording now that H2 is live, T12b follow-up 9 for the checklist).
+- **Doc edits at CP-22:**
+  - `docs/adr/0002-app-architecture-and-ink-engine.md` §6: the Tiles bullet takes HF2's proposed wording (exact settled
+    zoom, snapped page origins, `transform` placement), with an Amended line and a log entry.
+  - `docs/adr/0002-app-architecture-and-ink-engine.md` §7: the Ballpoint row says no built-in smoothing (the
+    dotted-strokes report), with an Amended line and a log entry.
+  - `docs/research/web-pencil-platform.md` (with a correction note), ADR-0001 and the PRD §6.2: fractional
+    `PointerEvent` coordinates shipped in Safari 26.2, not 26.0 ([WebKit Features for Safari
+    26.2](https://webkit.org/blog/17640/webkit-features-for-safari-26-2/), 2025-12-12).
+  - `docs/design/components.md` §3.5: T12b's hint-length rule for placeholders.
+  - The chrome reference (D4a ruling 10, V1 R10): D4d's 11 approved shots copied to `docs/design/reference/d4-chrome/`
+    (1.67 MB in all, the largest 214,512 B), and the PRD (§1, §5.16, §5.17, §7.3, §8, §10),
+    `docs/design/README.md` and the V1 spec R10 point to it with the neutral grey palette.
+  - `docs/task-specs/V1.md` R4: the tolerance amendment above.
+  - `docs/adr/0001-platform-and-delivery.md` §6: hosting is decided (Cloudflare Pages Free, a Git-connected project
+    with `release` as the production branch; `docs/DEPLOY.md`), with an Amended line and a log entry.
+- **Disk:** at 14:35 the regenerable output (`node_modules`, `dist`, `dist-e2e`, `coverage`, `test-results`,
+  `playwright-report`, `.vite`) went from 9 merged, idle workspaces (`b3e-elements`, `b8-audio`, `d4c-editor`,
+  `q3-faults`, `s1-security`, `t10a-toasts`, `t9a-anothertab`, `train10`, `train11`), each checked first: head in the
+  integration branch, no process inside, no queue ticket, no live worker; `.shots` kept. Free space 21 → 22 GB (the
+  `node_modules` were mostly hard links); `q1-perf`, `d4a-tokens` and `b7-pdf` were kept while in use. 16 GB free at
+  20:20. At 23:10 six more idle workspaces with heads in the integration branch were cleaned (`b7-pdf`, `d4a-tokens`
+  with its `.shots` kept, `h2-legal`, `ipad-hotfix`, `release-hf1`, `release-hf2`): du counted 5.1 GB, but free space
+  rose only from 14.6 to 15.1 GiB (hard links); `b7g-pdf` and `q1-perf` wait for the train 12 merge. `/tmp/rc-hf4-b`
+  (939 MB) went at 2026-12-10 00:04, leaving 16 GB free; 17 GB free at 01:09 and 15 GB at 01:55.
+- **Live at CP-22** (states at 2026-12-10 02:00 UTC): releases 1 and 2 are live and in the integration branch, and
+  release 2's retest passed on Kavin's iPad at about 01:19. HF4c's fix round 1 is done (`e66ba015`), and claude-opus-5-5
+  re-checks it (`ctx_0f32df8b1782`, due 03:15; its queued E2E run, ticket 202, passed) for release 3. For release 3,
+  whose candidate `Kav-1n/release-hf6` (`040deca8`) has an early RC running, HF7 (the Add new page card in the Home
+  Screen app; claude-opus-5-5 `ctx_b64627920420`) builds ruling A (due 03:15, latest 03:30; gemini-4-neon reviews it),
+  and HF8 (the Contact size helper line; gemini-4-neon `ctx_26a800ac5ed3`) is built (`6e18d7e4`) and goes to a
+  claude-opus-5-5 review (due 02:45). HF5 is done, with its change held until Kavin's traces. Train 13 (`77ad71a4`,
+  local) holds V1, HF5's sweep, C2, C2b and release 2. C8's fix round 3 is done (`d1a9ec66`), its re-check 3
+  (claude-opus-5-5 `ctx_7aa5bc9c1b56`) is due at 02:30, and Kavin was asked for his OK on the new pin shots at about
+  01:40. Q2c is built (`948e3e60`), and claude-opus-5-5 re-checks it (`ctx_03fa2604a2ed`, due 03:00).
+- **Next:** release 3 (HF4c, with HF7 and HF8 if they pass in time; about 05:30 to 06:00 UTC or in the morning) after
+  HF4c's re-check and one RC CI, pushed as soon as both pass (Kavin's ask) and then merged into the integration branch;
+  HF5's change waits for Kavin's traces. Train 13: C8 after its re-check 3, Q2c after its re-check, the train 13
+  KNOWN_ISSUES update, one full CI, then the merge. C4 starts on train 13 after the C8 and HF8 merges (gemini-4-neon
+  builds, claude-opus-5-5 reviews; its copy waits for Kavin), then C3 with C6; the HF4d follow-ups task, T13a, T13b, Q1
+  follow-up 3 and the H1 follow-up when there is room; the dotted-stroke fixes after Kavin's trace and answers. Clean
+  the merged, idle workspaces listed in `docs/STATUS.md` once nothing uses them.

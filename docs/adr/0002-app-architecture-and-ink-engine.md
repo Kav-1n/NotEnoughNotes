@@ -155,6 +155,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 ### 6. Rendering pipeline
 > Amended 2026-12-06 (A4 F8): text crispness is verified by B1b.
 > Amended 2026-12-06 (A4 F15): per-stroke `Path2D` cache and one shared highlighter scratch canvas.
+> Amended 2026-12-09 (HF2): settled tiles render at the exact settled zoom on page origins snapped to device pixels.
 
 **DOM structure** (inside the editor viewport):
 ```
@@ -172,10 +173,13 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
   background is transparent, so highlights show behind glyphs). "Bring forward/backward" exists among images and
   among text boxes only.
 - **Tiles.** Each layer is split into **512×512 device-px canvases** covering only the visible area plus a margin of
-  half a viewport in the scroll direction. Tiles are rendered at the **settled zoom** (rounded to 1/64), so they are
-  pixel-crisp. During pinch/pan the `.world` transform changes on the compositor and existing tiles are scaled;
-  about 120 ms after the gesture settles, visible tiles re-render at the new zoom, visible first, then margin,
-  time-sliced (≤ 8 ms per frame). Translation is rounded to device pixels.
+  half a viewport in the scroll direction. Settled tiles are rendered at the exact settled zoom × dpr, and each page's
+  tile origin is snapped to a whole device pixel (a shift of at most 0.5 device px), so tiles map 1:1 to device
+  pixels. `.page` and `canvas.tile` are placed with CSS `transform` (layout units would round `left`/`top`/`width`);
+  `canvas.wet` and `.overlay` use the same scale and snapped origin. During pinch/pan the `.world` transform changes
+  on the compositor and existing tiles are scaled; about 120 ms after the gesture settles, visible tiles re-render at
+  the new zoom, visible first, then margin, time-sliced (≤ 8 ms per frame). Because settled zoom is exact, a change of
+  viewport width at fit-width re-renders the visible tiles once per settle. Translation is rounded to device pixels.
 - **Stroke path cache.** The engine keeps an in-memory cache of `(Path2D, bbox, createdAt)` per stroke, built once
   from the stored record and reused by every tile render and hit-test. Entries are evicted when the page unmounts or
   the stroke is removed; the cache is never persisted.
@@ -206,6 +210,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 ### 7. Ink: capture, math and pens
 > Amended 2026-12-06 (A4 F11): palette, ink pairs and the adaptive rule are pure constants in `ink/color.ts`, parity-tested against `tokens.json`.
 > Amended 2026-12-06 (coordinator, B1a review): nib angle convention and auto rules, rotation-equivariant stabiliser, polygon 4–8 corners.
+> Amended 2026-12-09 (CP-22): the Ballpoint has no built-in smoothing; every pen uses the stabiliser (default 0).
 
 - **Input samples** (`ink/sample.ts`): `{ x, y, t, pressure, altitude?, azimuth?, twist? }` in page-local pt and ms.
   For each `pointermove`, take `getCoalescedEvents()` (if it returns `[]`, use `[event]`, R4a Bug 284852). Use
@@ -236,7 +241,7 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 
   | Pen | Width model | Caps | Notes |
   |---|---|---|---|
-  | Ballpoint | base × (0.6 + 0.4·pressure) | round | light smoothing; optional dashed or dotted (C6, P2) |
+  | Ballpoint | base × (0.6 + 0.4·pressure) | round | no built-in smoothing (the stabiliser setting, default 0, as for every pen); optional dashed or dotted (C6, P2) |
   | Fountain | base × (0.35 + 0.65·\|sin(θ_stroke − θ_nib)\|) × (0.7 + 0.3·pressure); θ_nib = the explicit nib angle, else auto: the broad edge perpendicular to the barrel's on-screen direction (azimuth + 90°) plus the barrel roll (`twist`) when present, else 45°; auto is smoothed causally in doubled-angle space, weighted by tilt, with no fixed prior | tapered | nib angles are calligraphy degrees: counter-clockwise from the page horizontal as seen on screen |
   | Fineliner | constant | round | optional dashed or dotted (C6, P2) |
   | Highlighter | constant chisel (rectangular nib, 3:1); nib angle explicit (set only by transforms), else 90° + barrel roll, else 90° | flat | straight line on hold; composited per §6 |
@@ -398,3 +403,8 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
   the last measured pressure (option D).
 - 2026-12-09 · HF4a · §7 · outline algorithm v1 corrected in place to remove white cuts across strokes (no new version,
   stored samples unchanged; every v1 stroke re-renders without the cuts).
+- 2026-12-09 · coordinator (HF2, CP-22) · §6 · settled tiles render at the exact settled zoom × dpr, not rounded to
+  1/64, on page tile origins snapped to whole device pixels; `.page` and `canvas.tile` are placed with CSS
+  `transform`, and `canvas.wet` and `.overlay` use the same scale and snapped origin (sharp saved ink on the iPad).
+- 2026-12-09 · coordinator (dotted-strokes report, CP-22) · §7 · the Ballpoint row said "light smoothing", but no
+  pen smooths on its own: every pen uses the stabiliser setting, which defaults to 0 (a pass-through).
