@@ -37,6 +37,12 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
 ### 1. Input pipeline (`engine/input`)
 > Amended 2026-12-06 (A4 F10): each non-palm contact holds one scheduler contact token, released idempotently.
 > Amended 2026-12-06 (A4 F15): one-finger selection drags and taps pass through the palm shield first.
+> Amended 2026-12-09 (HF4c): gesture timers, late palm reclassification and the ends on blur, hidden page or tool
+> switch use the event clock: the latest event timestamp plus the time since it was handled (a timestamp more than
+> 10 s older than the latest restarts it). A grazing buffer ends when `performance.now()` reaches its latest touch's
+> timestamp plus the buffer, and never more than one buffer length after that touch is handled.
+> Amended 2026-12-10 (HF7): the engine presses a button inside the viewport marked `data-nen-canvas-control` on a finger
+> or Pencil tap and drops the platform click that may follow (Canvas controls, below).
 
 - One `InputRouter` per editor engine, attached to `.viewport` (ADR-0002 §6):
   - `pointerdown/move/up/cancel`, `pointerover/out/leave` (hover) and `lostpointercapture`; pointer capture on
@@ -60,12 +66,32 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
   page-local page pt through the camera (ADR-0002 §5). Samples follow ADR-0002 §7 (coalesced events with the
   `[event]` fallback, float angles, `twist` only once non-zero values are seen, the USB-C `pressure: 0` rule).
 - **Routing by pointer type:**
-  - **Pen** → always the active tool. A pen-down ends every touch gesture at once (no momentum, no tap fires), and
-    touches that are down at that moment become palm (§2). New touches are ignored while the pen is down or
-    hovering and during the cooldown after.
+  - **Pen** → always the active tool, except on a canvas control (below). A pen-down ends every touch gesture at once
+    (no momentum, no tap fires), and touches that are down at that moment become palm (§2). New touches are ignored
+    while the pen is down or hovering and during the cooldown after.
   - **Touch** → palm shield (§2), then the gesture recogniser (§3), or the active tool in Draw mode.
-  - **Mouse/trackpad** → left button = active tool; middle button, or left drag while Space is held = pan; wheel =
-    scroll; ctrl/⌘ + wheel and trackpad pinch = zoom; right click = context menu.
+  - **Mouse/trackpad** → left button = active tool, except on a canvas control (below); middle button, or left drag
+    while Space is held = pan; wheel = scroll; ctrl/⌘ + wheel and trackpad pinch = zoom; right click = context menu.
+- **Canvas controls.** The `preventDefault()` on `touchstart` (above) also cancels the platform click that would follow
+  a finger or Pencil tap, so the end card's buttons in `.column-footer` did nothing in the iPad Home Screen app. The
+  engine presses a button inside the viewport marked `data-nen-canvas-control` (`engine/input/canvasControls.ts`)
+  instead, with one `click()` on the control under the contact's down point, so a lift up to `tapSlopPt` outside the
+  control still presses it.
+  - A 1-finger tap presses it in Scroll, Draw and Nothing modes (§3). A pen down on it takes the `control` route (no
+    tool, no pointer capture, no ink) and presses it on a lift within `tapSlopPt` (12 pt) and before `longPressMs`
+    (450 ms); a drag past slop, a longer hold or a cancel presses nothing. A primary mouse down takes the same route and
+    keeps its own platform click.
+  - A capture-phase `click` listener on `.viewport` drops any click on the control other than the engine's own while a
+    touch or pen contact on it is down (at most 10 s) and for 700 ms after that contact ends or the engine presses it,
+    so a tap clicks once even where the platform still sends its own click.
+  - Unchanged: the touch listeners above (`touchGuard` in `engine/input/router.ts`); finger drags, pans and pinches that
+    start on a control keep their behaviour and press nothing; a shield palm, a relaxed touch (§2, HF4d), a touch in the
+    pen lockout, a touch whose tap another feature owns (B5's armed text-box handle) and a system-cancelled touch never
+    press; keyboard, VoiceOver (not yet checked on a device), mouse and script clicks pass the filter at any other time.
+  - Only the end card's two buttons (`features/templates/ui/AddPageEndCard.tsx`) carry the attribute; a future button
+    inside the viewport needs it too. A control placed over a page also needs a `controlAt` guard before Draw mode's
+    `claimTool` (`engine/gestures/recognizer.ts`): a Draw-mode finger presses the card only because no page lies under
+    it (`docs/notes/HF7.md` decision 2).
 - **Selections are direct.** In every 1-finger mode, a touch that starts on the current selection (inside its
   bounds or on a handle) moves or transforms it, and a tap on it opens its action bar. Such touches still pass
   through the palm shield (§2) first: they wait out the grazing buffer like any touch, and a move or transform is
@@ -89,6 +115,11 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
 > down, then limit + 21 pt; stored values below 64 are dropped (§11).
 > Amended 2026-12-09 (HF4d): outside the 1500 ms pen window in Scroll/Nothing modes, size relaxes to 112/124/133 pt
 > for camera scroll/pan/pinch only; relaxed touches never tap, hold, or claim tools/interceptors.
+> Amended 2026-12-09 (HF4c): a touch that is palm by size when it lands also drops as palm every touch still in the
+> grazing buffer if the oldest of them landed at most 75 ms (`multiFingerArrivalMs`) before it; live touches stay.
+> While a palm is down, a touch landing at most 75 ms after the last touch made palm by size when it landed is made
+> palm by size too. When the system cancels a touch still in the grazing buffer, the touches buffered with it are
+> dropped too, not as palm.
 
 **1-finger mode** (device-only, ADR-0003 §9): `scroll` (default) | `draw` | `nothing`. Two-finger pan and pinch and
 multi-finger taps work in every mode. On a device where no pen has ever been seen (`penSeen` false), the first
@@ -154,6 +185,11 @@ Rationale:
 ### 3. Gesture recogniser (`engine/gestures`)
 > Amended 2026-12-07 (wave 3a, B12 J11): the 1-finger tap invokes an action at `ctx.point`; owners handle what
 > lies under it through `ItemKind.onTap?` (ARCHITECTURE §6.5).
+> Amended 2026-12-09 (HF4c): a 1-finger tap waits while a touch that landed after its down, before its lift and
+> within 75 ms is still in the grazing buffer (§2). If that touch is let through, the two make one 2-finger gesture
+> (a staggered 2-finger tap undoes once, unless either touch is relaxed, §2 HF4d); if not, the tap fires just after that
+> buffer was due to end, not before 75 ms and at most one buffer length late. A second touch hands a 1-finger touch that
+> started in an edited text box to the shield and the recogniser, at its latest point and the second touch's time.
 
 A pure state machine, `(state, event, config) → (state, effects)`, with no DOM access, fed with surviving touch
 contacts by the palm shield. Effects are camera changes, action invocations (§5), hit-test requests and HUD text.
@@ -180,18 +216,25 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
   `ctx.point`; a missing action does nothing. Opening a link (finger only, `rel="noopener"`, http/https/mailto),
   selecting an item, starting text editing and clearing the selection belong to those actions' owners (B3s, B5)
   through `ItemKind.onTap?`. The 1-finger double tap toggles zoom only when both taps hit empty canvas, never in
-  Draw mode or with the Text tool; the first tap is never delayed. No delay beyond the 75 ms arrival window.
+  Draw mode or with the Text tool; the first tap is never delayed. No delay beyond the 75 ms arrival window, unless
+  a touch that landed within it, before the lift, is still in the grazing buffer (§2); then the tap waits for it.
+  Amended 2026-12-10 (HF7): a tap on a canvas control (§1) presses it instead of invoking `text.insertAt` or
+  `selection.selectAt`, in every 1-finger mode (in Draw mode only where no page lies under it), as does a slower tap
+  within `tapSlopPt` that lifts before `longPressMs` (450 ms); a press never pairs into a double tap and blurs an edited
+  text box first.
 - **Momentum** when the release velocity over the last 80 ms exceeds 0.05 pt/ms: `v *= 0.998^dt`, rubber-band
   overscroll 0.55 and a 300 ms spring back (ADR-0002 §5). Reduced motion: none of these. **Pinch snap (P1):** a fast
   pinch-in ending below 90% of fit-width snaps to fit-width (synced, default on).
 - Each hold repeat is one undo step; every undo and redo is announced through the live region (§9), the same as
   from the toolbar or keyboard (`HIST-1`).
 - **While a text box is being edited** (ADR-0005 §4):
-  - 1-finger touches that start inside the editor are not `preventDefault()`ed and never reach the recogniser, so
-    WebKit places the caret and shows selection handles and the loupe. The editor element gets
+  - 1-finger touches that start inside the editor are not `preventDefault()`ed and reach the recogniser only when
+    a second touch lands (the two then form a 2-finger gesture), so WebKit places the caret and shows selection
+    handles and the loupe. The editor element gets
     `touch-action: manipulation`; B5 verifies caret and selection under `.viewport { touch-action: none }`.
   - 3-finger touches are yielded to iPadOS (its undo/redo/clipboard gestures and HUD); the recogniser ignores them.
-  - 2-finger touches go to the recogniser as usual (pinch, pan, 2-finger tap undo).
+  - 2-finger touches go to the recogniser as usual (pinch, pan, 2-finger tap undo). Amended 2026-12-09 (HF4c): if either
+    touch is relaxed (§2, HF4d), they only pinch or pan.
   - A touch outside the editor blurs it first and is then handled normally.
   - **Undo stays notebook-wide:** the text feature intercepts `beforeinput` with `inputType` `historyUndo` or
     `historyRedo` (3-finger swipe, the HUD, shake, the software keyboard's undo key, the Edit menu), calls
@@ -458,6 +501,9 @@ interface PlatformBridge {
 
 ### 11. Thresholds in code
 > Amended 2026-12-07 (wave 3a, B12 J1): synced gesture values live in `model/prefs.ts`; palm overrides mirrored.
+> Amended 2026-12-10 (HF7): the canvas-control click window (700 ms, `CONTROL_CLICK_WINDOW_MS`) and hold cap (10 s,
+> `CONTROL_HOLD_MAX_MS`) are constants in `engine/input/canvasControls.ts`, not in `config.ts`; canvas-control taps
+> reuse `tapMaxDurationMs`, `tapSlopPt` and `longPressMs`.
 
 Every number in this ADR lives once in `engine/input/config.ts` as `{ value, min, max }`, except the synced gesture
 parameters, which live once in `model/prefs.ts` (`DEFAULT_GESTURES`, `GESTURE_RANGES`). The eight `palm.*` device
@@ -562,3 +608,14 @@ now; moving them into `config.ts` is a follow-up.
   mode the size cap relaxes to 112/124/133 pt; relaxed touches only scroll, pan and pinch (no taps, holds or
   tool/interceptor claims); a palm caught by size rolls back pan/zoom only while its claim is younger than
   `penArrivalMs`, within the 150 ms growth window too (HF4b-review R1).
+- 2026-12-09 · HF4c · §1, §2, §3 · gesture timers, late palm reclassification and blur/hidden/tool-switch ends use
+  the event clock (latest stamp plus elapsed time; a stamp over 10 s older restarts it); a size palm at a touch's
+  down drops the buffered touches if the oldest landed at most 75 ms before it, and makes palm the touches landing
+  within 75 ms of the last such palm while a palm is down; a system cancel drops the whole buffered group; a 1-finger
+  tap waits for a buffered touch that landed before its lift within 75 ms (at most one buffer length late); a second
+  touch hands a text-box touch to the shield and the recogniser.
+- 2026-12-10 · HF7 · §1, §3, §11 · a finger tap (in Scroll or Nothing mode, or in Draw mode off the pages) or a Pencil
+  tap, within 12 pt and under 450 ms, on a button marked `data-nen-canvas-control` is pressed by the engine
+  (`engine/input/canvasControls.ts`; `touchGuard` unchanged); a capture-phase filter drops the platform click while a
+  contact on it is down and for 700 ms after; only the end card's two buttons carry it; a control over a page needs a
+  Draw-mode `controlAt` guard.
