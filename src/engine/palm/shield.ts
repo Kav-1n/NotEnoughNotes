@@ -439,7 +439,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
         if (e.t - oldest <= cfg.multiFingerArrivalMs) {
           for (const k of held) {
             touches.delete(k.id);
-            palms.add(k.id);
+            if (!k.ended) palms.add(k.id);
             dropFromGroup(k.id);
             if (hooks?.discard !== undefined) hooks.discard(k.id);
             else hooks?.reject(k.id);
