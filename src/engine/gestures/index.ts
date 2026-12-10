@@ -10,6 +10,8 @@
  *
  * A feature that takes the next one-finger tap (B5's armed text-box handle) registers a tap owner on the engine's
  * overlay (`./tapOwners.ts`); the shield asks the owners at each touch's raw down and the recogniser stands aside.
+ * The shield's per-touch verdicts are registered on the same overlay (`./touchVerdicts.ts`, T14h), so a feature that
+ * reads raw pointer events (B5's armed placement) never lets a palm or a relaxed touch act as a finger tap.
  */
 import { monotonicNow } from '@/lib/clock';
 import type { Clock } from '@/lib/clock';
@@ -45,6 +47,7 @@ import {
   type RecognizerState,
 } from './recognizer';
 import { isTapOwned } from './tapOwners';
+import { registerTouchVerdicts } from './touchVerdicts';
 
 /** The router hooks B12 drives. */
 export interface GesturesRouter {
@@ -122,6 +125,9 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     tapOwned: () => isTapOwned(env.overlay),
     oneFingerMode: () => env.device.oneFingerMode,
   });
+  const offVerdicts = registerTouchVerdicts(env.overlay, (pointerId) =>
+    shield.touchVerdict(pointerId),
+  );
 
   /** The focused canvas text box (`[contenteditable="true"]` inside `.text-layer`), if any. */
   function focusedTextBox(): HTMLElement | null {
@@ -345,6 +351,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
       offPrefs();
       offPanHold();
       offPencil();
+      offVerdicts();
       shield.destroy();
     },
   };

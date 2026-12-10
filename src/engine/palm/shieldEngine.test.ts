@@ -19,6 +19,7 @@ import { createActionRegistry } from '../actions';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { createEngine, engineRuntime } from '../core/engine';
 import { subscribeGestureEvents } from '../gestures/events';
+import { touchVerdict } from '../gestures/touchVerdicts';
 import { selectionExtension } from '../selection';
 import type { RawPointerKind } from '../input/router';
 import {
@@ -32,6 +33,7 @@ import type {
   EngineDeps,
   EngineExtensionContext,
   GestureEvent,
+  OverlayApi,
   PalmThresholds,
   Point,
   ToolFactory,
@@ -290,6 +292,8 @@ async function rig(options: RigOptions = {}) {
     actions: deps.actions,
     tools,
     selectTool: (toolId: string) => extCtx?.tools.select(toolId) ?? false,
+    /** The overlay every extension gets (`EngineExtensionContext.overlay`), `null` before the engine started. */
+    overlay: (): OverlayApi | null => extCtx?.overlay ?? null,
     selectStrokes: (strokeIds: readonly string[]) =>
       extCtx?.selection.set({ empty: false, pageId: page.id, strokeIds, itemIds: [] }),
     page: () => runtime.pages.page(page.id),
@@ -1853,5 +1857,42 @@ describe('[GEST-1] HF4d: pen-window palm policy and relaxed-touch limits (real e
     // All 4 pen events (down, move before pause, move after pause, up) belong to one unbroken stroke (no cut/cancel).
     expect(r.penEvents).toEqual(['down', 'move', 'move', 'up']);
     await r.destroy();
+  });
+});
+
+describe('[GEST-1][TXT-1] palm shield on a real engine: touch verdicts on the engine overlay (T14h)', () => {
+  it('a feature reads what the shield made of each touch through the overlay until the engine is destroyed', async () => {
+    const r = await rig();
+    const overlay = r.overlay();
+    if (overlay === null) throw new Error('No extension context');
+    // A palm-sized contact is a palm from its down, and still one after its up.
+    r.touch('down', 1, 0, 125);
+    expect(touchVerdict(overlay, 1)).toBe('palm');
+    r.at(10);
+    r.touch('up', 1, 10);
+    expect(touchVerdict(overlay, 1)).toBe('palm');
+    // A finger tap later is a finger, through its up; the palm before it is forgotten when it lands.
+    r.at(300);
+    r.touch('down', 2, 300, 30);
+    expect(touchVerdict(overlay, 1)).toBeNull();
+    expect(touchVerdict(overlay, 2)).toBe('finger');
+    r.at(330);
+    r.touch('up', 2, 330);
+    r.at(500);
+    expect(touchVerdict(overlay, 2)).toBe('finger');
+    // A Pencil hovering in mid-tap makes the finger a palm.
+    r.touch('down', 3, 500, 30);
+    r.at(520);
+    r.pen('hover', 520);
+    expect(r.palms()).toEqual([
+      { reason: 'size', pointerId: 1 },
+      { reason: 'pen', pointerId: 3 },
+    ]);
+    r.at(530);
+    r.touch('up', 3, 530);
+    expect(touchVerdict(overlay, 3)).toBe('palm');
+    expect(touchVerdict(overlay, 99)).toBeNull();
+    await r.destroy();
+    expect(touchVerdict(overlay, 3)).toBeNull();
   });
 });
