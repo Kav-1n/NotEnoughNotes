@@ -233,7 +233,16 @@ test('[GEST-1] HF4d: 104.2 pt and 93.8->104.2 pt scroll and pinch 10x outside th
     .poll(async () => {
       await page.evaluate(
         () =>
-          new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+          new Promise((resolve) => {
+            const g = globalThis as unknown as {
+              requestAnimationFrame(cb: () => void): number;
+            };
+            g.requestAnimationFrame(() => {
+              g.requestAnimationFrame(() => {
+                resolve(null);
+              });
+            });
+          }),
       );
       const v = await view(page);
       const cur = `${v.topPt.toFixed(2)}|${v.zoom.toFixed(4)}`;

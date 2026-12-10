@@ -402,7 +402,16 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
       .poll(async () => {
         await page.evaluate(
           () =>
-            new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+            new Promise((resolve) => {
+              const g = globalThis as unknown as {
+                requestAnimationFrame(cb: () => void): number;
+              };
+              g.requestAnimationFrame(() => {
+                g.requestAnimationFrame(() => {
+                  resolve(null);
+                });
+              });
+            }),
         );
         const b = await drawTapBox.boundingBox();
         const cur = b ? [b.x, b.y, b.width, b.height].map((n) => n.toFixed(1)).join(',') : '';
