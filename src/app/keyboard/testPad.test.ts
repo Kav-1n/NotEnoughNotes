@@ -287,6 +287,20 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
       kind: 'palm',
       detail: { reason: 'size' },
     });
+    // Inside the pen window (500 ms after a pen tap), a 100 pt contact is strict and lights Palm (HF4d finding 12).
+    at(4_500);
+    fire('pointerdown', { id: 32, x: 400, y: 300, type: 'pen' });
+    at(4_520);
+    fire('pointerup', { id: 32, x: 400, y: 300, type: 'pen' });
+    at(5_020);
+    fire('pointerdown', { id: 33, x: 500, y: 500, size: 100 });
+    at(5_100);
+    fire('pointerup', { id: 33, x: 500, y: 500, size: 100 });
+    expect(count('palm')).toBe(2);
+    expect(pad.getSnapshot().lastGesture).toMatchObject({
+      kind: 'palm',
+      detail: { reason: 'size' },
+    });
 
     expect(seen).toHaveBeenCalled();
     off();
@@ -366,18 +380,19 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     multiTap(2, 2_000);
     expect(count('undo2')).toBe(1);
 
-    await device.set('palm.contactSizePt', 112);
-    at(3_000);
-    fire('pointerdown', { id: 31, x: 500, y: 500, size: 100 });
-    at(3_100);
-    fire('pointerup', { id: 31, x: 500, y: 500, size: 100 });
-    expect(count('palm')).toBe(0);
-
     // One finger draws instead of scrolling once `oneFingerMode` is `draw`.
     await device.set('oneFingerMode', 'draw');
     drag({ id: 21, x: 400, y: 300 }, 4_000);
     await until(() => pad.getSnapshot().canUndo);
     expect(count('scroll1')).toBe(0);
+
+    // Draw mode stays strict outside the pen window, so 100 pt passes only because `contactSizePt` is raised to 112.
+    await device.set('palm.contactSizePt', 112);
+    at(5_000);
+    fire('pointerdown', { id: 31, x: 500, y: 500, size: 100 });
+    at(5_100);
+    fire('pointerup', { id: 31, x: 500, y: 500, size: 100 });
+    expect(count('palm')).toBe(0);
     expect(errors).not.toHaveBeenCalled();
   });
 
@@ -491,7 +506,8 @@ describe('[GEST-3] createTestPadSession on a real engine', () => {
     at(3_600);
     await until(() => contact(53) === undefined);
 
-    // A palm-sized contact (> 112 pt relaxed cap outside the pen window, HF4d), a drawing finger, an ignored finger and the pen.
+    // A palm-sized contact (> 112 pt relaxed cap outside the pen window, HF4d), a drawing finger,
+    // an ignored finger and the pen.
     at(4_000);
     fire('pointerdown', { id: 54, x: 500, y: 500, size: 115 });
     await until(() => contact(54)?.claim === 'palm');

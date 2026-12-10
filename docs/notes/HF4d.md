@@ -103,6 +103,10 @@ Audited every path a touch can take in Scroll and Nothing modes across all tools
 5. **All other tools (ink tools, eraser, shape, laser, tape) with nothing selected:**
    1-finger drags only pan the camera (Scroll mode) or do nothing (Nothing mode); long-press only opens `menu.context`
    (blocked for relaxed touches too). Never draws ink or erases.
+6. **Known gap — armed text-box placement (`src/features/text/controller.ts:378-407`) (corrected in HF4e):**
+   Raw document `pointerdown`/`pointerup` listeners call `consumeTap` (`:407`) for a quick primary touch while the
+   handle is armed, with no palm-shield check. This predates HF4d (which did not change it); a follow-up to route
+   armed placement through the palm verdict is proposed in `docs/notes/HF4e.md`.
 
 ## Fail-first evidence and mutant table
 
@@ -113,20 +117,22 @@ Audited every path a touch can take in Scroll and Nothing modes across all tools
   `penWindowMs + 1` rejected, hover `+1501 ms` rejected; `shieldEngine.test.ts`: 104.2 scroll `topPt` stayed `-24`,
   palm-before-pen scroll `topPt` stayed `-24`).
 
-### 5-mutant verification (run in `/tmp/hf4d-mut`, deleted after completion)
+### 5-mutant verification (run in `/tmp/hf4d-mut`, deleted after completion) (corrected in HF4e)
 
 | Mutant | Result (`shield.test.ts` + `shieldEngine.test.ts`) | Failures |
 |---|---|---|
-| M1: window ignored (always relaxed) | **CAUGHT** | 21 failed, 101 passed |
+| M1: window ignored (always relaxed) | **CAUGHT** | 22 failed at `31088df` (was 21 before R1/R2) |
 | M2: never relaxed (window always open) | **CAUGHT** | 7 failed, 115 passed |
 | M3: Draw guard removed | **CAUGHT** | 2 failed, 120 passed |
 | M4: outside cap removed (`Infinity`) | **CAUGHT** | 7 failed, 115 passed |
 | M5: relaxed members allowed in taps and holds | **CAUGHT** | 3 failed, 119 passed |
 
-## Commands and results (standalone)
+## Commands and results (standalone) (corrected in HF4e)
 
-- `scripts/check-changed.sh -b eee8c87 -V`: **PASS** (Prettier, ESLint `--cache`, `tsc` on `ink`, `worker`, `app`, `node`).
-- `npx vitest run src/engine src/app/services/device --maxWorkers=2`: **48 passed (48), 922 passed (922)** (14.92 s).
+- `scripts/check-changed.sh -b eee8c87 -V`: **PASS** (Prettier, ESLint `--cache`, `tsc` on `ink`, `worker`, `app`,
+  `node`; `-V` skipped Vitest, which hid two stale Test Pad tests later fixed in `ecd5e99`).
+- `npx vitest run src/engine src/app/services/device --maxWorkers=2`: **48 passed (48), 922 passed (922)** at 23:17 UTC
+  (**923 passed** at `31088df` after G1 in `c8393fd`) (14.92 s).
 - `npm run build:e2e`: **PASS** (2.88 s).
 - `E2E_PORT=5957 nice -n 10 dbus-run-session -- npx playwright test e2e/hf4d-pen-window.spec.ts --project=chromium-landscape --project=webkit-landscape --project=webkit-portrait --workers=2`: **6 passed, 0 failed** (2.6 m).
 - `E2E_PORT=5957 nice -n 10 dbus-run-session -- npx playwright test e2e/gestures-touch.spec.ts --project=chromium-landscape --project=webkit-landscape --project=webkit-portrait --workers=2`: **38 passed, 22 skipped, 0 failed** (3.1 m).
@@ -158,24 +164,25 @@ Audited every path a touch can take in Scroll and Nothing modes across all tools
   > Strict limit while writing with Apple Pencil or in Draw mode. When scrolling or pinching without the Pencil, flat
   > fingers up to 112 pt are allowed for moving the page only.
 
-## Draft known-issue entry (`docs/KNOWN_ISSUES.md`, not edited here)
+## Draft known-issue entry (`docs/KNOWN_ISSUES.md`, not edited here) (corrected in HF4e)
 
-- **Palm landing > 750 ms before a non-hover Pencil may leave a small scroll (HF4d):** Outside the 1500 ms pen window
-  in Scroll mode, a palm between `contactSizePt` and 112 pt is allowed to scroll the page (it can never ink, tap, hold,
-  undo, or move a selection). On iPads without Apple Pencil Hover (e.g. iPad Air 5th gen), if a palm rests and drags
-  for more than `penArrivalMs` (750 ms) before the Pencil touches down, pen arrival rejects the palm but does not roll
-  back the camera, leaving the page slightly scrolled.
+- **A resting hand can leave a small scroll (HF4d).** Outside the 1.5 s pen window in Scroll mode, a hand contact up
+  to 112 pt can scroll or zoom the page (never ink, tap, hold, undo or move a selection). If it starts moving the page
+  more than 0.75 s before Apple Pencil touches down or hovers, it becomes a palm when the Pencil arrives, but the page
+  is not moved back.
 
-## Retest steps for Kavin (iPad Safari tab & Home Screen app)
+## Retest steps for Kavin (iPad Safari tab & Home Screen app) (corrected in HF4e)
 
-1. Wait 2 seconds without touching the Apple Pencil, then in a multi-page note do 10 one-finger scrolls and 10
-   two-finger pinches using a flat finger or thumb. Every scroll and pinch should move/zoom smoothly without jumping
-   back.
+1. Put Apple Pencil down on the table, or hold it well away from the screen. Wait 2 seconds, then in a multi-page note
+   do 10 one-finger scrolls and 10 two-finger pinches using a flat finger or thumb. Every scroll and pinch should
+   move/zoom smoothly without jumping back.
 2. Draw a stroke with the Apple Pencil, then immediately (within 1 second) rest your palm on the glass — it must be
    rejected with no page movement.
-3. Wait 2 seconds, rest your palm on the glass and drag slightly, then bring the Apple Pencil down within half a
-   second — the page should snap back to where it was before your palm landed.
-4. Draw two strokes, wait 2 seconds, then rest two broad contacts (or your palm + flat thumb) still on the glass for a
-   full second — it must NOT trigger Undo or wipe your strokes.
-5. Select a stroke, wait 2 seconds, then try to drag it with a broad palm contact — the selection must stay in place
-   and the page must not scroll.
+3. Put Apple Pencil down on the table, or hold it well away from the screen. Wait 2 seconds, rest your palm on the
+   glass and drag slightly, then bring the Apple Pencil down within half a second — passes if the page does not move,
+   or it moves and snaps back.
+4. Put Apple Pencil down on the table, or hold it well away from the screen. Draw two strokes, wait 2 seconds, then
+   rest two broad contacts (or your palm + flat thumb) still on the glass for a full second — it must NOT trigger Undo
+   or wipe your strokes.
+5. Put Apple Pencil down on the table, or hold it well away from the screen. Select a stroke, wait 2 seconds, then try
+   to drag it with a broad palm contact — the selection must stay in place and the page must not scroll.

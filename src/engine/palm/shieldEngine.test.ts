@@ -19,6 +19,7 @@ import { createActionRegistry } from '../actions';
 import { createMemoryDocs, createModelKit } from '../__fixtures__/model';
 import { createEngine, engineRuntime } from '../core/engine';
 import { subscribeGestureEvents } from '../gestures/events';
+import { selectionExtension } from '../selection';
 import type { RawPointerKind } from '../input/router';
 import {
   createBackgroundRegistry,
@@ -52,6 +53,8 @@ interface RigOptions {
   readonly pageCount?: number;
   /** Adds this delay (ms) to 50 ms grazing timers to test late shield release vs router tick (HF4c finding 14). */
   readonly grazingTimerLateMs?: number;
+  /** Registers `selectionExtension` so actions such as `selection.moveHere` and `selection.moveTo` are live. */
+  readonly selectionActions?: boolean;
 }
 
 /** Where the contacts land, in page pt (well inside the page and away from the Safari-tab edge bands). */
@@ -136,6 +139,9 @@ async function rig(options: RigOptions = {}) {
     extCtx = ctx;
     return { destroy: () => undefined };
   });
+  if (options.selectionActions === true) {
+    extensions.register('b3s.selection', selectionExtension);
+  }
   const deps: EngineDeps = {
     ...kit,
     docs,
@@ -590,6 +596,8 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
 
   it('one-finger scroll and pinch stay fingers when stepping from 72.9 to 93.8 pt (catches mutants a and b)', async () => {
     const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.pen('down', -410);
+    r.pen('up', -400);
     const top0 = r.camera().topPt;
     const grow = [72.9, 83.4, 93.8] as const;
     r.touch('down', 1, 0, grow[0], { x: 300, y: 550 });
@@ -650,6 +658,8 @@ describe('[GEST-1] real-size iPad gestures through router, shield and recogniser
 
   it('keeps an 83.4 pt finger that reaches 104.2 pt at 400 ms scrolling (catches mutant c1)', async () => {
     const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.pen('down', -410);
+    r.pen('up', -400);
     const top0 = r.camera().topPt;
     r.touch('down', 1, 0, 83.4, { x: 300, y: 580 });
     r.at(60);
@@ -1014,6 +1024,36 @@ describe('HF4c: grazing-buffer stagger corner case (Rank 6 / Finding 6)', () => 
     await r.destroy();
   });
 
+  it('HF4c finding 15 (a): touch at 45 ms resting to 300 ms keeps finger 1 tap1 (catches M5b)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(40);
+    r.touch('up', 1, 40, 62.5, { x: 260, y: 400 });
+    r.at(45);
+    r.touch('down', 2, 45, 30, { x: 360, y: 400 });
+    r.at(300);
+    r.touch('up', 2, 300, 30, { x: 360, y: 400 });
+    r.at(400);
+    expect(r.events.filter((e) => e.kind === 'tap1').length).toBe(1);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+    await r.destroy();
+  });
+
+  it('HF4c finding 15 (b): touch at 45 ms lifting at 90 ms fires two tap1 (catches M5b)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(40);
+    r.touch('up', 1, 40, 62.5, { x: 260, y: 400 });
+    r.at(45);
+    r.touch('down', 2, 45, 30, { x: 360, y: 400 });
+    r.at(90);
+    r.touch('up', 2, 90, 30, { x: 360, y: 400 });
+    r.at(300);
+    expect(r.events.filter((e) => e.kind === 'tap1').length).toBe(2);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+    await r.destroy();
+  });
+
   it('fires tap1 at lift (85 ms) when touch 2 lands at 76 ms (1 ms past multiFingerArrivalMs, catches m9c)', async () => {
     const r = await rig({ oneFingerMode: 'scroll' });
     r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
@@ -1258,6 +1298,56 @@ describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
     expect(r.router.liveTokens).toBe(0);
     await r.destroy();
   });
+
+  it('reclassifyAsPalm uses event clock: growing palm 10 min behind skips longPress1 (catches m10e)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const contextMenu = vi.fn();
+    r.actions.register({
+      id: 'menu.context',
+      title: 'Menu',
+      group: 'edit',
+      enabled: () => true,
+      run: contextMenu,
+    });
+    r.jump(TEN_MIN_MS);
+    r.pen('down', -410);
+    r.pen('up', -400);
+    r.touch('down', 1, 0, 52.1, { x: 300, y: 400 });
+    r.at(TEN_MIN_MS + 60);
+    r.touch('move', 1, 60, 62.5, { x: 300, y: 400 });
+    r.at(TEN_MIN_MS + 90);
+    r.touch('move', 1, 90, 104.2, { x: 300, y: 400 });
+    r.at(TEN_MIN_MS + 1000);
+    r.touch('up', 1, 1000, 104.2, { x: 300, y: 400 });
+    r.at(TEN_MIN_MS + 1100);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(r.events.some((e) => e.kind === 'longPress1')).toBe(false);
+    expect(contextMenu).not.toHaveBeenCalled();
+    await r.destroy();
+  });
+
+  it('control for HF4c finding 16: non-growing touch 10 min behind opens menu.context once', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const contextMenu = vi.fn();
+    r.actions.register({
+      id: 'menu.context',
+      title: 'Menu',
+      group: 'edit',
+      enabled: () => true,
+      run: contextMenu,
+    });
+    r.jump(TEN_MIN_MS);
+    r.pen('down', -410);
+    r.pen('up', -400);
+    r.touch('down', 1, 0, 52.1, { x: 300, y: 400 });
+    r.at(TEN_MIN_MS + 500);
+    r.touch('up', 1, 500, 52.1, { x: 300, y: 400 });
+    r.at(TEN_MIN_MS + 600);
+    expect(r.palms()).toEqual([]);
+    expect(r.events.filter((e) => e.kind === 'longPress1').length).toBe(1);
+    expect(contextMenu).toHaveBeenCalledTimes(1);
+    await r.destroy();
+  });
 });
 
 describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Finding 4)', () => {
@@ -1474,13 +1564,13 @@ describe('[GEST-1] HF4d: pen-window palm policy and relaxed-touch limits (real e
     await r.destroy();
   });
 
-  it('keeps Draw mode strict outside the pen window (104.2 pt rejected, no stroke)', async () => {
+  it('keeps Draw mode strict outside the pen window (95 pt rejected, no stroke; catches M3)', async () => {
     const r = await rig({ oneFingerMode: 'draw', pageCount: 3 });
-    r.touch('down', 1, 0, 104.2, { x: 300, y: 400 });
+    r.touch('down', 1, 0, 95, { x: 300, y: 400 });
     r.at(60);
-    r.touch('move', 1, 60, 104.2, { x: 340, y: 420 });
+    r.touch('move', 1, 60, 95, { x: 340, y: 420 });
     r.at(100);
-    r.touch('up', 1, 100, 104.2, { x: 340, y: 420 });
+    r.touch('up', 1, 100, 95, { x: 340, y: 420 });
     r.at(200);
     expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
     expect(r.strokes()).toBe(0);
@@ -1672,6 +1762,37 @@ describe('[GEST-1] HF4d: pen-window palm policy and relaxed-touch limits (real e
       { reason: 'size', pointerId: 1 },
       { reason: 'size', pointerId: 2 },
     ]);
+    expect(r.engine.getSnapshot('selection').bounds).toEqual(selBefore.bounds);
+    await r.destroy();
+  });
+
+  it('rejects a relaxed tap on armed Move here without invoking selection.moveTo (catches T1)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3, selectionActions: true });
+    r.pen('down', 0, { x: 260, y: 360 });
+    r.at(10);
+    r.pen('move', 10, { x: 340, y: 420 });
+    r.at(20);
+    r.pen('up', 20, { x: 340, y: 420 });
+    r.at(2000);
+    expect(r.strokes()).toBe(1);
+    const strokeIds = r.page()?.strokeIds() ?? [];
+    expect(strokeIds).toHaveLength(1);
+    r.selectStrokes(strokeIds);
+    const selBefore = r.engine.getSnapshot('selection');
+    expect(selBefore.empty).toBe(false);
+    expect(selBefore.bounds).not.toBeNull();
+
+    expect(
+      await r.actions.invoke('selection.moveHere', { screen: 'editor', source: 'toolbar' }),
+    ).toBe(true);
+    const invoked = vi.spyOn(r.actions, 'invoke');
+    // Relaxed 104.2 pt tap (down, up, no move) away from the selection.
+    r.touch('down', 1, 2000, 104.2, { x: 520, y: 560 });
+    r.at(2060);
+    r.touch('up', 1, 2060, 104.2, { x: 520, y: 560 });
+    r.at(2200);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(invoked).not.toHaveBeenCalledWith('selection.moveTo', expect.anything());
     expect(r.engine.getSnapshot('selection').bounds).toEqual(selBefore.bounds);
     await r.destroy();
   });

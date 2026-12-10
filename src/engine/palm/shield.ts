@@ -2,12 +2,13 @@
  * The palm shield (B12 item 2; ADR-0006 §1–§2, invariants `E2`–`E4`). It sees every pointer event before the router
  * routes it and decides per touch: `pass`, `hold` (the grazing buffer) or `reject` (palm). The eight rules:
  *
- * 1. **Contact size & pen window** — `max(width, height) > contactSizePt` on down is palm; on move, `> contactSizePt + 12 pt`
- *    (`PALM_GROWTH_MARGIN_PT`) within `PALM_GROWTH_WINDOW_MS` (150 ms) of down or `> contactSizePt + 21 pt`
- *    (`PALM_LATE_MARGIN_PT`) later is palm. Late reclassifications roll back the camera only while the claim is still
- *    young (`e.t - c.since < penArrivalMs`), ending older scrolls in place without a jump (HF4b). Outside the pen
- *    window (`penWindowMs` after `lastPenT`) in Scroll/Nothing mode, the cap relaxes to 112/124/133 pt for camera
- *    scroll/pan/pinch only; relaxed touches never tap, hold or claim tools/interceptors (HF4d).
+ * 1. **Contact size & pen window** — `max(width, height) > contactSizePt` on down is palm; on move,
+ *    `> contactSizePt + palmGrowthMarginPt` (12 pt) within `palmGrowthWindowMs` (150 ms) of down or
+ *    `> contactSizePt + palmLateMarginPt` (21 pt) later is palm. Late reclassifications roll back the camera only
+ *    while the claim is still young (`e.t - c.since < penArrivalMs`), ending older scrolls in place without a jump
+ *    (HF4b). Outside the pen window (`penWindowMs` after `lastPenT`) in Scroll/Nothing mode, the cap relaxes to
+ *    112/124/133 pt for camera scroll/pan/pinch only; relaxed touches never tap, hold or claim tools/interceptors
+ *    (HF4d).
  * 2. **Pen lockout** — a touch that starts while the pen is down or hovering, or within `penLockoutMs` after the last
  *    pen event (lift, hover, hover-leave), is palm.
  * 3. **Grazing buffer** — a new touch is held for `grazingMs` from its own down. A touch that lands while a member of a
@@ -145,28 +146,6 @@ interface Ease {
   cancel: TimerCancel | null;
 }
 
-/**
- * Extra diameter headroom (pt) allowed on `pointermove` above `contactSizePt` before an accepted finger is
- * reclassified as a palm (HF4b). UIKit quantises `UITouch.majorRadius` in steps of ~5.21 pt (~10.42 pt diameter), so
- * +12 pt sits between step 9 (93.8 pt: a 72.9 pt fingertip flattening by two steps) and step 10 (104.2 pt: a palm
- * settling onto the glass) at the 88 pt default.
- */
-const PALM_GROWTH_MARGIN_PT = 12;
-
-/**
- * Duration (ms) after touch-down during which `touchMove` uses the tighter `PALM_GROWTH_MARGIN_PT` cap (HF4b). Covers
- * the 50 ms grazing buffer plus 100 ms of initial gesture / camera claim (when a palm that lands small settles past
- * finger size); after this window, `PALM_LATE_MARGIN_PT` applies (and pen rules 2 and 4 still apply).
- */
-const PALM_GROWTH_WINDOW_MS = 150;
-
-/**
- * Extra diameter headroom (pt) allowed on `pointermove` after `PALM_GROWTH_WINDOW_MS` (HF4b fix round 1). ~2 UIKit
- * steps above `contactSizePt` (109 pt at the 88 pt default, midway between 104.2 and 114.6 pt): keeps a flat finger
- * that reaches 104.2 pt mid-scroll while still rejecting slow palms once they reach 114.6 pt.
- */
-const PALM_LATE_MARGIN_PT = 21;
-
 /** Slider maximum used as the contact-size cap outside the pen window in Scroll/Nothing modes (HF4d). */
 const RELAXED_CONTACT_SIZE_PT = INPUT_CONFIG.contactSizePt.max;
 
@@ -211,11 +190,9 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   let lastEventT = Number.NEGATIVE_INFINITY;
   let lastEventWallT = 0;
 
-  /** Backward jump larger than this re-anchors the event clock so one early stamp cannot hold it ahead forever. */
-  const EVENT_CLOCK_REANCHOR_MS = 10_000;
-
   function noteEventClock(eventT: number): void {
-    if (eventT >= lastEventT || eventT < lastEventT - EVENT_CLOCK_REANCHOR_MS) {
+    const reanchorMs = deps.config().eventClockReanchorMs;
+    if (eventT >= lastEventT || eventT < lastEventT - reanchorMs) {
       lastEventT = eventT;
       lastEventWallT = deps.now();
     }
@@ -462,7 +439,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
         if (e.t - oldest <= cfg.multiFingerArrivalMs) {
           for (const k of held) {
             touches.delete(k.id);
-            palms.add(k.id);
+            if (!k.ended) palms.add(k.id);
             dropFromGroup(k.id);
             if (hooks?.discard !== undefined) hooks.discard(k.id);
             else hooks?.reject(k.id);
@@ -513,8 +490,8 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (palms.has(id)) return 'reject';
     const k = touches.get(id);
     if (k === undefined) return 'pass';
-    const early = e.t - k.startT <= PALM_GROWTH_WINDOW_MS;
-    const margin = early ? PALM_GROWTH_MARGIN_PT : PALM_LATE_MARGIN_PT;
+    const early = e.t - k.startT <= cfg.palmGrowthWindowMs;
+    const margin = early ? cfg.palmGrowthMarginPt : cfg.palmLateMarginPt;
     const strictLimit = cfg.contactSizePt + margin;
     const maxLimit = k.outsideWindow
       ? Math.max(strictLimit, RELAXED_CONTACT_SIZE_PT + margin)
