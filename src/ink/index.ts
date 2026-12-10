@@ -261,6 +261,21 @@ export {
 export * from './scribble';
 
 // region C3
+export {
+  ARROW_CONFIG,
+  arrowEndDirections,
+  arrowHeadRanges,
+  detectArrow,
+  lockArrowShaft,
+  moveArrowVertex,
+  parseArrow,
+  recognizeWithArrows,
+  withArrowheads,
+  type ArrowDirection,
+  type ArrowEndDirections,
+  type ArrowHeads,
+  type ArrowParts,
+} from './shapes/arrow';
 // endregion C3
 
 // region C6

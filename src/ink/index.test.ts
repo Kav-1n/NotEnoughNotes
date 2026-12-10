@@ -179,6 +179,18 @@ const RUNTIME_EXPORTS = [
   'SCRIBBLE_TOOLS',
   'findScribbleEraseTargets',
   'isScribbleStroke',
+  // region C3
+  // Ink-native arrows (C3).
+  'ARROW_CONFIG',
+  'arrowEndDirections',
+  'arrowHeadRanges',
+  'detectArrow',
+  'lockArrowShaft',
+  'moveArrowVertex',
+  'parseArrow',
+  'recognizeWithArrows',
+  'withArrowheads',
+  // endregion C3
 ] as const;
 
 describe('src/ink/index.ts', () => {
