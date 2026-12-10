@@ -4,6 +4,7 @@ import { CONTACT_COOLDOWN_MS } from '@/lib/scheduler';
 import { notebookDocId, notebookOf, pageDocId, pageOf, type PdfPageRef } from '@/model';
 import type { LocalStore } from '@/storage';
 import { createTestServices, type TestServicesHandle } from '@/test/services';
+import { createSearchCore } from './core';
 import { INDEX_VERSION } from './constants';
 import type { SearchConnection } from './connection';
 import {
@@ -469,6 +470,38 @@ describe('search indexer', () => {
     await rig.idle();
     expect(rig.test.extracted()).toEqual(['p1']);
     expect((await rig.query('mitochondria')).map((hit) => hit.pageId)).toEqual(['p1']);
+  });
+
+  it('ignores and rebuilds a record made by the previous tokenizer (T14u)', async () => {
+    const handle = await services();
+    const kana = await addNotebook(handle, 'Units', [{ id: 'p1', typed: 'Wert 5 ㌥' }]);
+    // The previous tokenizer indexed `㌥` as the one term `テシ`, which no query of today reaches.
+    const old = createSearchCore();
+    old.setNotebook(kana, { title: 'Units', tags: [], trashed: false, pages: ['p1'] });
+    old.replacePages(kana, [{ pageId: 'p1', typed: 'wert 5 テシ', pdf: '', hwr: '' }]);
+    const modified = handle.services.library.accessor.notebooks.get(kana)?.modified ?? {};
+    await writeRecord(handle.services.store, {
+      v: 1,
+      indexVersion: INDEX_VERSION - 1,
+      notebookId: kana,
+      modified,
+      index: old.serialize(kana) ?? '',
+    });
+    const rig = createRig(handle);
+    rig.indexer.start();
+    // As on a first start: no hit while the pages are extracted, and no error.
+    expect(await rig.query('デシ')).toEqual([]);
+    await rig.idle();
+    expect(rig.test.extracted()).toEqual(['p1']);
+    for (const query of ['㌥', 'デシ', 'テシ']) {
+      expect(
+        (await rig.query(query)).map((hit) => hit.pageId),
+        query,
+      ).toEqual(['p1']);
+    }
+    await rig.indexer.flush();
+    const stored = (await readRecord(handle.services.store, kana)) as { indexVersion: number };
+    expect(stored.indexVersion).toBe(INDEX_VERSION);
   });
 
   it('answers from a stale record at once and re-extracts its pages', async () => {

@@ -116,6 +116,28 @@ describe('createSearchCore', () => {
     expect(hit.snippet.slice(range.start, range.end)).toBe('chemical');
   });
 
+  it('finds a compatibility character by any form of the query (T14u)', () => {
+    const core = createSearchCore();
+    core.setNotebook('nb', meta({ title: 'Units', pages: ['a', 'b'] }));
+    core.replacePages('nb', [
+      page('a', { typed: 'Der Wert: 5 ㌥ gemessen' }),
+      page('b', { typed: 'nichts' }),
+    ]);
+    for (const query of ['㌥', 'デシ', 'テシ']) {
+      const result = core.query(query);
+      expect(
+        result.hits.map((h) => h.id),
+        query,
+      ).toEqual(['p:a:typed']);
+      const hit = result.hits[0];
+      if (hit === undefined) throw new Error('no hit');
+      expect(
+        hit.ranges.map((r) => hit.snippet.slice(r.start, r.end)),
+        query,
+      ).toEqual(['㌥']);
+    }
+  });
+
   it('round-trips through serialize and load', () => {
     const core = seeded();
     const json = core.serialize('nb1');
