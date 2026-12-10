@@ -7,9 +7,10 @@
 | Branch | `Kav-1n/c8-tool-lock`, `d57f646..9a5f022` (one commit, 36 files, +1476/−34) |
 | Judged against | `docs/task-specs/C8.md` (rulings 1-8 at :264-290 win over the body), `docs/notes/C8.md`, `AGENTS.md`, and the coordinator's path grants and owner decisions in the dispatch |
 
-> Fix round 1 (`206ae808`) was re-checked on 2026-12-10: see "Re-check (fad9bd7..206ae808)" at the end. Fix round 2
-> (`92754630`) was re-checked the same day: see "Re-check 2 (4e53a5f2..92754630)" at the very end. The verdict below is
-> the original review of `9a5f022` and is left unchanged.
+> Fix round 1 (`206ae808`) was re-checked on 2026-12-10: see "Re-check (fad9bd7..206ae808)" near the end. Fix round 2
+> (`92754630`) was re-checked the same day: see "Re-check 2 (4e53a5f2..92754630)". Fix round 3 (`d1a9ec66`) was
+> re-checked the same day too: see "Re-check 3 (db9faddc..d1a9ec66)" at the very end. The verdict below is the
+> original review of `9a5f022` and is left unchanged.
 
 ## Verdict
 
@@ -870,3 +871,276 @@ mutant I restored the source and checked it with `cmp`.
 Result: of the 9 behaviour mutants, 8 are caught. The ninth, MB3, is most likely equivalent.
 
 Cleanup: I removed my /tmp copies and logs (`/tmp/c8r3-*`) and deleted nothing else.
+
+## Re-check 3 (db9faddc..d1a9ec66)
+
+| | |
+|---|---|
+| Reviewer | Opus, Orca worker (task `task_ce5639c55981`, dispatch `ctx_7aa5bc9c1b56`). Review only: no code changed. |
+| Date | 2026-12-10 (UTC) |
+| Range | `db9faddc..d1a9ec66`: one commit, "fix(text,ui): C8 fix round 3 (R9 touch-scroll guard, pin-v2 badge, R10)", 5 files, +300/−17. The product change is 18 lines in `src/features/text/controller.ts` and 14 in `src/ui/primitives/Button.module.css`; the rest is tests and the note. |
+| Judged against | The coordinator's amended ruling 10 and the owner's pin must-fix, as the dispatch gives them (below), and R9 and R10 above. |
+
+**What the dispatch asks**
+- R9, amended ruling 10: a one-finger scroll while editing ends the edit (B5, unchanged) but keeps Text, locked or
+  unlocked. A pinch keeps the edit. Every tap case stays as in round 2: `blurText`, then `text.insertAt` with the edit
+  still live. Keeping the edit through a scroll is a later recognizer task.
+- Pin v2, the owner's must-fix: the pin touches no glyph on Eraser, Shapes or Text box, selected or unselected, light
+  and dark, at 1180×820, 820×1180 and 320 pt. Contrast is at least 3:1 in every state. The badge stays out of the
+  accessible name, the focus ring is not clipped, the 44 pt hit area is unchanged, and forced colours still show it.
+- R10: the note's line numbers and counts are true, and the owner steps include scrolling while typing.
+
+### Re-check 3 verdict
+
+**FIX NEEDED: 0 blocker, 0 major, 1 minor, 2 nit.**
+
+What works:
+- R9 is fixed as ruled, on both engines. A one-finger scroll while typing ends the edit and keeps Text, unlocked and
+  locked, with no new box and no tool change.
+  - This holds for Playwright's quick `fingerDrag`, where the blur comes about 50-60 ms after the up.
+  - On Chromium it also holds for a real CDP touch held about 1 s, where the blur comes while the finger is down.
+- A pinch keeps the edit. Every tap case of ruling 10 gives the round-2 result on both engines with the default
+  one-finger setting. That includes off-page taps, slow taps, taps right after a scroll or a pinch, Pencil taps inside
+  the 150 ms window, and the menu's *Insert text box*.
+- The new unit test catches 8 of my 9 mutants of the round-3 code, including the 0 ms and always-true windows. The new
+  E2E catches the 0 ms window at `c8-tool-lock.spec.ts:352`.
+- Pin v2 passes every check:
+  - no glyph contact;
+  - contrast of at least 4.74:1 in every state and theme;
+  - out of the accessible name;
+  - focus ring not clipped;
+  - 44×44 hit area;
+  - visible in forced colours.
+- The builder's shots are fit to send to the owner as they are.
+- R10 is done. All required runs pass. The editor chunk is +2,248 B, 107 B under the +2,355 B limit.
+
+What is left:
+- **R11 (minor):** with the non-default setting "Draw with finger", a finger tap or stroke on paper while editing
+  unlocked Text now keeps Text. Round 2 returned to the previous pen, as a Pencil tap still does. The fix is one guard
+  in `src/features/text`; the coordinator may instead rule that this is fine.
+- **R12 (nit):** no test covers the `pointercancel` stamp of the touch window.
+- **R13 (nit):** the note's Fix round 3 rows have small drifts: line numbers, R2 references shifted by the new import,
+  and two contrast values.
+
+### R9 and the tap cases, probe by probe
+
+I used my probes `c8r4-probe.spec.ts`, `c8r4-menu.spec.ts` and `c8r4-draw.spec.ts` (not shipped) on head `d1a9ec66`,
+with the default one-finger setting (scroll) unless a row says otherwise. Both engines gave the same results unless a
+row says otherwise. "Unlocked" means the previous tool is Ballpoint.
+
+| Case | Input | Result on chromium-landscape and webkit-landscape |
+|---|---|---|
+| One-finger scroll while typing, unlocked and locked | `fingerDrag` | The edit ends, Text stays, 1 box. The blur came about 50-60 ms after the up. ✓ |
+| The same with a real touch held about 1 s (Chromium only) | CDP `Input.dispatchTouchEvent` | The blur came 28-67 ms after the down, with the finger still down. The edit ends, Text stays, 1 box. ✓ |
+| Pinch while typing | `fingerPinch` | The edit is kept. ✓ |
+| Finger tap on empty paper while editing, unlocked | `touchscreen.tap` | Ballpoint, 1 box. Order: `focusout`, then `text.insertAt` 0-1 ms later, then `tool.previous`. ✓ |
+| The same, locked | `touchscreen.tap` | A new box is placed and edited; Text stays. ✓ |
+| Quick tap whose blur lands 76 ms after the up, inside the window | touch `PointerEvent`s | As the two rows above. ✓ |
+| Slow tap (200 ms down), unlocked | touch `PointerEvent`s | Ballpoint. ✓ |
+| Hold of 300 ms, over `tapMaxDurationMs` (240, `recognizer.ts:741`) | touch `PointerEvent`s | Nothing happens; the edit and Text are kept. This is B12 ruling 3, unchanged. ✓ |
+| Off-page finger tap at (30, 120) after a zoom-out pinch, unlocked | `touchscreen.tap` | Ballpoint, 1 box. ✓ |
+| The same, locked | `touchscreen.tap` | The edit ends and Text stays, 1 box. No box is placed, which shows the point was off the page. ✓ |
+| Pinch, then a finger tap about 40 ms after the up (165-475 ms on WebKit) | `fingerPinch`, `touchscreen.tap` | Unlocked: Ballpoint, no new box. Locked: a new box. ✓ |
+| Pinch, then a Pencil tap 14 ms (Chromium) or 37 ms (WebKit) after the up | pen `PointerEvent`s | Unlocked: Ballpoint after the pen up, no box, no stroke. Locked: the edit ends and Text stays. A pen blur inside the window is not taken for a touch blur. ✓ |
+| Pencil tap outside while editing | pen `PointerEvent`s | Unlocked: Ballpoint. Locked: Text. ✓ |
+| Finger tap on another box | `touchscreen.tap` | That box is edited, Text stays, 2 boxes. ✓ |
+| Long-press while editing, then *Insert text box*, unlocked and locked | `fingerHold`, then a tap on the item | With the menu open the edit has ended and Text stays. The insert adds a second box, which is edited. ✓ |
+| Scroll, then a finger tap about 58 ms later | `fingerDrag`, `touchscreen.tap` | The scroll ends the edit and keeps Text, so the tap places a new box, as idle Text does. This follows from the ruling (info only). |
+| "Draw with finger" on: finger tap or stroke on paper while editing, unlocked | `touchscreen.tap`, `fingerDrag` | The edit ends but **Text stays**, 1 box, 0 strokes. Round 2 returned to Ballpoint (R11). ✗ |
+| The same, locked | `touchscreen.tap`, `fingerDrag` | The edit ends, Text stays, 1 box, 0 strokes. ✓ |
+
+**Why the 150 ms window does not catch taps or the Pencil**
+- `touchBlur` is computed when the blur fires (`controller.ts:375`). It matters only when the blur's
+  `requestAnimationFrame` callback is what ends the edit (`:376-390`).
+- Taps: the recognizer pushes `blurText` and the tap action in the same effect batch (`recognizer.ts:358-364`). So
+  `text.insertAt` ends the edit, and returns the tool when unlocked, before the frame runs. The frame then finds
+  `session !== s` and does nothing.
+- Off-page taps are decided in `insertAt`'s new `!hit` branch (`controller.ts:520-525`). Before round 3 the blur did
+  this return, so the branch keeps the round-2 result now that the blur keeps Text.
+- Pencil: `onPointerDown` ends the edit for a pen before any blur (`:446-459`), and the return runs on the pen up.
+  Touch tracking takes no part, so a resting palm does not change it **(palm not probed)**.
+- A long press blurs while the finger is held (`recognizer.ts:375`), and Text stays, as in round 2. A two-finger tap
+  (undo) pushes no `blurText`. Chrome taps kept Text before and still do.
+- That leaves the scroll (`recognizer.ts:665`) as the case the window is for, with one exception: in draw mode the
+  recognizer blurs at a finger's down (`recognizer.ts:495`), and that blur now keeps Text too (R11).
+- The keyboard's hide key sends no pointer event to the page, so it still returns the tool when unlocked, as in round
+  2.
+
+### R11 (minor): with "Draw with finger" on, a finger tap outside no longer returns the tool
+
+**What happens:** the one-finger setting "Draw with finger" (`oneFingerMode: 'draw'`) is on, and Text is unlocked. The
+user types in a box, then taps or strokes the paper with a finger. The edit ends, but Text stays. In round 2 the tool
+went back to the previous pen, and a Pencil tap still does that.
+
+| Build, Draw with finger on | Finger tap on paper while editing | Finger stroke on paper while editing |
+|---|---|---|
+| `92754630` (round 2), unlocked | The edit ends, **Ballpoint**, 1 box, 0 strokes | The edit ends, **Ballpoint**, 1 box, 0 strokes |
+| **`d1a9ec66`**, unlocked | The edit ends, **Text stays**, 1 box, 0 strokes | The edit ends, **Text stays**, 1 box, 0 strokes |
+| Both builds, locked | The edit ends, Text stays, 1 box, 0 strokes | The same |
+
+Both engines (chromium-landscape and webkit-landscape) gave the same results, with my probe `c8r4-draw.spec.ts`.
+
+**Why:** in draw mode the recognizer does not make a tap. It pushes `blurText` at the finger's down and hands the
+finger to the tool (`recognizer.ts:492-496`). The finger is still down when the blur fires, so `touchBlur` is true and
+the blur keeps Text (`controller.ts:375, 388`). Round 2 had no touch tracking, so the blur returned the tool.
+
+**Why it matters:** with this setting the finger is the pen, and C8's rule is that an unlocked tool returns after one
+use. The dispatch also asks that every tap case stays as in round 2. The people most likely to turn this on are those
+without a Pencil, and they would get Text left selected after each box. Nothing is lost; picking the pen again costs
+one extra tap. The default setting is not affected.
+
+**Fix:** in `src/features/text` (allowed), do not track touches when the finger draws.
+```ts
+// controller.ts:430
+if (e.pointerType === 'touch' && ctx.device.oneFingerMode !== 'draw') touchPointers.add(e.pointerId);
+```
+- `ctx.device` is the extension context's `DeviceSettings` (`src/engine/types.ts:795`). Its `oneFingerMode` getter
+  reads the live setting (`src/app/editor/deviceSettingsAdapter.ts:23`).
+- I built this in a /tmp copy (not committed). `tsc` for the app project is clean, `integration.test.ts` passes (43
+  tests), and `c8-tool-lock.spec.ts` passes on chromium-landscape (7). My draw probe then gives the round-2 results on
+  both engines. The editor chunk grows by 3 B, to 234,214 B.
+- Add a unit test with `oneFingerMode: 'draw'`: a touch down, a blur to `<body>`, then the rAF; expect the previous
+  tool. An E2E like my probe can use the `setDevice` helper of `e2e/gestures-touch.spec.ts:117`.
+- The coordinator can instead rule that a drawing finger keeps Text, like a scroll. Then only the note needs a line.
+
+### R12 (nit): no test covers the `pointercancel` stamp
+
+- Mutant MCX survives: `pointercancel` removes the pointer from `touchPointers` but does not set `lastTouchUpMs`
+  (`controller.ts:477`). No test sends a touch `pointercancel` followed by a blur.
+- The viewport sets `touch-action: none` (`src/engine/core/dom.ts:26`), so a scroll does not fire `pointercancel`.
+  Only a system cancel does, so the gap is small.
+- Fix: in the R9 test, add a touch `pointerdown`, a touch `pointercancel` and a blur 50 ms later, and expect Text.
+- Two limits, neither probed **(unverified)**:
+  - `touchPointers` is cleared only on destroy (`:641`). If a touch `pointerup` or `pointercancel` were ever lost, every
+    later blur would count as a touch blur. Then the keyboard's hide key would keep Text instead of returning. I found
+    no path that loses one, and the listeners are on `document` in the capture phase (`:485-487`).
+  - A quick flick whose blur lands more than 150 ms after the up, on a busy device, would return the tool. With a real
+    finger the blur came while the finger was still down (28-67 ms after the down), so the window is only the
+    fallback.
+
+### R13 (nit): small drifts in the note's Fix round 3 rows
+
+- R9 row (`docs/notes/C8.md:288`): `controller.ts:428` is `:430` (`touchPointers.add`), and `:637` is `:641`
+  (`touchPointers.clear()`). `372-390` is the blur callback at `:374-391`, and `518-524` is the `!hit` branch at
+  `:520-525`. `30-31`, `130-131`, `461` and `477` are right.
+- MR9 row (`:301`): the mutated line is `controller.ts:388`, not `:386`.
+- The same commit added the `fingerDrag` import at the top of `e2e/c8-tool-lock.spec.ts`. So the R2 references in the
+  note (`:237`, `:256` and `:290`) are one line off at head: the R2 test is at `c8-tool-lock.spec.ts:325-340` and its
+  failing line is `:338`. Likewise the round-2 `controller.ts:440` and `:383` are now `:446` and `:388`.
+- Contrast table (`:309`): dark selected is **8.88:1** (`#101011` on `#BCA5F2`), not 9.02:1. Light selected is 5.88:1,
+  not 5.86:1. Both still pass, and my pixel samples agree with the computed values.
+
+### Re-check 3 mutants
+
+I ran Vitest with `--maxWorkers=2` on `src/features/text/integration.test.ts` (43 tests) in a /tmp copy. After each
+mutant I restored the source and checked it with `cmp`.
+
+| Mutant | Change in `controller.ts` | Result |
+|---|---|---|
+| MW0 | window 0 ms | caught: `integration.test.ts:1496` ("touch up 50 ms before blur keeps Text"), and the E2E at `c8-tool-lock.spec.ts:352` on chromium-landscape ("Expected: text, Received: ballpoint") |
+| MWT | `touchBlur` always true | caught: `integration.test.ts:1397` (R2, blur to `<body>` returns) and `:1525` (a touch up 300 ms before the blur returns) |
+| MWF | `touchBlur` always false (the note's MR9) | caught by the R9 test (`integration.test.ts:1404-1589`) |
+| MWH | drop the held check | caught by the R9 test |
+| MWU | drop the recent-up check | caught by the R9 test |
+| MW1000 | window 1,000 ms | caught by the R9 test |
+| MOP | drop the new off-page branch in `insertAt` | caught by the R9 test |
+| MDN | no touch tracking on `pointerdown` | caught by the R9 test |
+| MCX | `pointercancel` drops the pointer but does not stamp `lastTouchUpMs` | **survived** (R12) |
+
+Result: 8 of 9 caught, including the two the dispatch names (0 ms and always true).
+
+### Pin v2
+
+The change (`src/ui/primitives/Button.module.css:168-171, 210-215` and the forced-colours block): the badge is now
+10×10 instead of 12×12, transparent, 2 px from the top-right corner. On a selected button the surface disc and ring are
+gone, and the pin is drawn in `--icon-on-accent`, or `HighlightText` in forced colours.
+
+I used my probe `c8r4-pin.spec.ts` (not shipped): 7 passed on chromium-landscape and 7 on webkit-landscape. It samples
+pixels in light and dark, selected and unselected.
+
+**Gap between the pin and the glyph** (smallest distance between pin ink and glyph ink)
+
+| Button | Smallest gap |
+|---|---|
+| Eraser | 8.49 px (8.1 px pressed) |
+| Shapes | 10.7 px on Chromium, 10.55 px on WebKit |
+| Text box | 6.36 px (5.99 px pressed; 4.95 px selected in forced colours) |
+
+- Nothing touches. The button is 44×44 at every width, so the geometry is the same wherever a button shows.
+- At 1180×820 all three buttons are in the toolbar. At 820×1180 Text is in More. At 320×800 only Eraser is; Shapes and
+  Text are in More.
+- The pin is drawn only by `ToolButton` (`src/ui/primitives/ToolButton.tsx:65`), which the More menu does not use, so
+  More rows show no pin (read from the code).
+
+**Contrast of the pin against the button behind it** (smallest ratio over the pin's pixels; WCAG 1.4.11 needs 3:1)
+
+| Theme and state | Normal | Hover | Pressed | Focus-visible |
+|---|---|---|---|---|
+| Light, unselected | 5.73 | 5.14 | 4.74 | 5.73 |
+| Light, selected | 5.88 | 7.67 | 7.67 | 5.88 |
+| Dark, unselected | 10.1 | 8.61 | 7.42 | 10.1 |
+| Dark, selected | 8.88 | 11.05 | 11.05 | 8.88 |
+
+- Hover, pressed and focus-visible were forced with CDP `CSS.forcePseudoState`, so those columns are Chromium only.
+- Forced colours (Chromium emulation): 21:1 unselected (black on white) and 11.31:1 selected (`HighlightText` on
+  Highlight `#37336d`).
+
+**Other checks**
+- The badge has `aria-hidden="true"`. The accessible names are "Eraser, locked", "Shapes, locked" and "Text box,
+  locked"; the pin adds nothing to them.
+- Focus ring: solid 2 px, offset 2 px, accent colour. No ancestor's `overflow` clips it, in any state or at any size.
+- Hit area: every button is 44×44. Pressed scales it to 41.8 px; that is the existing `:active` transform.
+- The badge box is 10×10 at (31, 3) inside the button. The 8 px corner radius does not cut it.
+
+**Shots:** the builder's 11 shots are in `.shots/C8/pin-v2-*`. I looked at `pin-v2-crops-4x-selected-light`,
+`pin-v2-crops-4x-unselected-dark`, `pin-v2-toolbar-320x800-light`, `pin-v2-toolbar-1180x820-light` and
+`pin-v2-toolbar-820x1180-dark`. They match head and show the pin clear of every glyph. **They are fit to send to the
+owner as they are.**
+
+### R10 and the note
+
+| Item | Status |
+|---|---|
+| MB1 E2E `c8-tool-lock.spec.ts:337`, `controller.ts:383`, `integration.test.ts:1387` | **Fixed.** True at `db9faddc`; the same commit then moved two of them (R13). |
+| R2 row: `c8-tool-lock.spec.ts:324-339`, `integration.test.ts:1339-1402` | **Fixed**, with the same caveat for the E2E range (R13). |
+| Ruling 10 row: the finger early return at `controller.ts:440` | **Fixed** at `db9faddc`; it is `:446` at head (R13). |
+| R8 count: 13 tests (8, 3 and 2) | **Fixed** |
+| Owner steps include scrolling while typing | **Done**: step 2 (`docs/notes/C8.md:148`) asks for a one-finger scroll while typing with Text unlocked, and checks that the keyboard closes and Text stays. |
+| N4 and Ruling 10 rows follow the amended scroll ruling | **Done** |
+
+### Re-check 3 bundle
+
+| Build | Editor chunk (B gz) | Library (B gz) |
+|---|---|---|
+| `d57f646` (base) | 231,963 | 198,904 |
+| `92754630` (round 2) | 234,088 (+2,125) | 199,000 (+96) |
+| **`d1a9ec66`** | **234,211 (+2,248)** | **199,000 (+96)** |
+
+- Same method as before: after `vite build`, the gzip size (level 9) of the editor chunk's static imports, minus the
+  library's.
+- The limit is +2,355 B, so 107 B are left. Round 3 adds 123 B.
+- The builder reports 234,188 (+2,225) and 199,006. As before, the gap of about 20 B comes from the method.
+
+### Re-check 3 commands and results
+
+All runs used /tmp copies (`git archive` plus `cp -al node_modules`) of `d1a9ec66`, or of `92754630` for the round-2
+comparison, except `check-changed.sh`, which ran in the worktree. Every run used `nice -n 10`, `E2E_PORT=5934` and at
+most 2 workers, one spec file per run.
+
+| Run | Result |
+|---|---|
+| `npm run build:e2e` and `vite build`, head | both exit 0 |
+| `e2e/c8-tool-lock.spec.ts`, chromium-landscape | 7 passed (13.3 s) |
+| `e2e/c8-tool-lock.spec.ts`, webkit-landscape | 7 passed (18.0 s) |
+| `e2e/b5-text.spec.ts`, webkit-landscape | 12 passed (22.4 s) |
+| `npx vitest run src/features/text src/ui --maxWorkers=2` | 24 files, 198 tests passed |
+| `scripts/check-changed.sh -b db9faddc` (5 changed files, 3 of them code) | PASS: Prettier clean, ESLint clean, `tsc` clean for the ink, worker, app and node projects, `vitest related` 65 files and 714 tests passed |
+| Probe `c8r4-probe.spec.ts` (R9 and tap cases) | chromium-landscape 20 passed; webkit-landscape 19 passed, 1 skipped (CDP touch is Chromium only) |
+| Probe `c8r4-menu.spec.ts` (long-press *Insert text box*) | 4 passed, both engines |
+| Probe `c8r4-pin.spec.ts` (pin v2) | 7 passed on each engine |
+| Probe `c8r4-draw.spec.ts` (Draw with finger), head and `92754630` | 8 passed on each build; results as in R11 |
+| MW0 build: `c8-tool-lock.spec.ts --grep "R9:"`, chromium-landscape | fails at `:352` ("Expected: text, Received: ballpoint"), as wanted |
+| Vitest mutants | see "Re-check 3 mutants" |
+| R11 fix sketch (/tmp only): `tsc -p tsconfig.app.json`, `integration.test.ts`, `c8-tool-lock.spec.ts` on chromium-landscape, draw probe on both engines | `tsc` clean; 43 passed; 7 passed; 8 passed with the round-2 results; editor chunk 234,214 B |
+
+Cleanup: I removed my /tmp copies and logs (`/tmp/c8r4-*`) and deleted nothing else.
