@@ -396,11 +396,11 @@ the coordinator moves them to **Resolved**.
 - (B14, U1) A lazy chunk that fails to load online resolves `undefined`: B14's `vite:preloadError` listener prevents the
   default (`src/main.tsx:24-27`), so Vite's preload helper swallows the error and code that reads the module throws
   (the Library cover crashed this way offline, fixed in `48de910`). The editor and library screens crash the page:
-  `lazy(registration.load)` (`src/app/router/screenRegistry.tsx:53`) wraps `src/app/compose.ts:237` and `:223`, no
+  `lazy(registration.load)` (`src/app/router/screenRegistry.tsx:53`) wraps `src/app/compose.ts:413` and `:399`, no
   error boundary wraps a screen, and `preloadScreen` reads `mod.default` (`:66-71`). Likely case: opening a notebook
   offline before the editor chunk is cached. Fix: a helper that turns `undefined` into a rejection, used by every
   loader, plus a screen error boundary with Retry. Full loader list: `docs/notes/sync-train.md` (round 2).
-- (B14, U1) Slot fills inside a `FillErrorBoundary` (`src/app/slots/index.tsx:194`) vanish until reload when their
+- (B14, U1) Slot fills inside a `FillErrorBoundary` (`src/app/slots/index.tsx:218`) vanish until reload when their
   chunk fails: the ⌘/ overlay (`src/app/keyboard/ShortcutOverlayHost.tsx:8`), the page pill, add-page card and pages
   overlay (`src/app/editor/pages/index.tsx:5-11`), the crop overlay (`src/app/editor/images/fills.tsx:7`) and the
   text format bar, link chip and tool options (`src/app/editor/text/fills.tsx:8-10`). `loadTextEditor`
@@ -783,7 +783,7 @@ the coordinator moves them to **Resolved**.
   `scheduler.quiet()`.
 - (RC2 CI, release 2 RC, tests) The same navigation-cancelled load failed `e2e/b2w-boot.spec.ts:116` [SYNC-1] once on
   webkit-portrait in the RC2 CI (release-hf2 cbad769, 2026-12-09): `page.reload()` cancelled the thumbnail worker's
-  script (`thumbs-*.js`; `new Worker` in `src/app/compose.ts:289-290`, started by `getWorker()` in
+  script (`thumbs-*.js`; `new Worker` in `src/app/compose.ts:291-292`, started by `getWorker()` in
   `src/features/templates/thumbnails.ts:414-445` from a scheduler wait that runs at once when the page hides,
   `src/lib/scheduler/index.ts:88-98`). WebKit logged "Cannot load … due to access control checks.", which Playwright
   reports as a page error; the test's own snapshot check passed, so no data was lost. First failure in about 60 CI runs
@@ -800,7 +800,7 @@ the coordinator moves them to **Resolved**.
   fails the error guard. Not seen; it was the same before T9a, with a different message (T9a note).
 - (tests) A reload in WebKit can cancel the old document's idle `appKeyboard-*.js` request. B14's `vite:preloadError`
   handler calls `preventDefault()` while online (`src/main.tsx:24-28`), so the import resolves `undefined`, the loader's
-  destructuring throws (`src/app/compose.ts:236`) and `src/app/keyboard/lazyKeymap.ts:174` logs `[keymap] load failed`
+  destructuring throws (`src/app/compose.ts:238`) and `src/app/keyboard/lazyKeymap.ts:174` logs `[keymap] load failed`
   (`TypeError: Cannot destructure property 'installAppKeyboard' from null or undefined value`), which fails the console
   guard (`e2e/support/test.ts:110-116`, `:181`). Seen on `webkit-landscape` in `e2e/library-core.spec.ts:221` (H2 + HF1
   RC CI; it passed 3 of 3 on a re-run) and on `webkit-portrait` in `e2e/d4d-geometry.spec.ts:590` (D4d CI). Fix: treat
@@ -811,13 +811,13 @@ the coordinator moves them to **Resolved**.
   mounts, the pill renders in a fallback section first and then remounts into the region: its message is announced
   again, and focus on its Cancel button is lost (T10a review probes P3, P4). The app cannot reach this today, because
   the pill hosts register lazily, long after `StatusHost` mounts (`src/features/pdf/hostStore.ts:162-178`,
-  `src/features/export/host.ts:25-35`, `src/app/compose.ts:170,193`); a remount of the overlay subtree, for example an
+  `src/features/export/host.ts:25-35`, `src/app/compose.ts:172,195`); a remount of the overlay subtree, for example an
   error-boundary reset, would reach it. Fix: render `null` until a layout effect confirms `hostCount === 0`, or drop the
   fallback and wrap the isolated tests in `NotificationsRegion` (T10a review, nit 5; left as a follow-up, T10a note).
 - (T10a, U1) Every `NotificationsPortal` portals into the one target `<div>`
   (`src/ui/overlays/NotificationsRegion.tsx:113`, `:139-141`), so the DOM order of `pdf-host-pills` and
   `export-host-pills`, and with it which stack paints on top (they share a row and `--z-toast`), follows which one
-  appeared first; before T10a it was the fixed `app.overlay` fill order (`src/app/slots/index.tsx:102-106`). It matters
+  appeared first; before T10a it was the fixed `app.overlay` fill order (`src/app/slots/index.tsx:118-122`). It matters
   only while an import and a backup run at the same time (probe P6). Fix: a fixed target per consumer, for example an
   `order` prop that picks one of two target divs, or record the change (T10a review, nit 6; left as a follow-up, T10a
   note).
@@ -1026,7 +1026,7 @@ the coordinator moves them to **Resolved**.
   and add a `CropOverlay.test.tsx` case at iPad sizes (41.7 pt passes, 104.2 pt is rejected) (HF1 review, finding 1).
   HF4d's relaxed limits must not apply there: a relaxed touch may only move the page (`docs/notes/HF4d.md:5-23`).
 - (T12b) Five progress and result strings are plural on `{total}` and rendered with `t()`, so a total of 1 reads wrong:
-  `settings.backupImportPartial` (`src/ui/strings/en.ts:960-961`, rendered at `src/app/sync/versions/backupJobs.ts:353`
+  `settings.backupImportPartial` (`src/ui/strings/en.ts:972-973`, rendered at `src/app/sync/versions/backupJobs.ts:353`
   and `:368`: "Imported 0 of 1 notebooks…"), `settings.hwrRecognizing` (`en.ts:331`,
   `src/features/recognition/ui/RecognitionCard.tsx:144`), `state.importProgress` (`src/ui/strings/editor.ts:220`,
   `src/features/pdf/ui/PdfHostUi.tsx:101`: "Importing PDF · 1 of 1 pages"), `export.backupProgress` (`editor.ts:274`,
@@ -1515,8 +1515,8 @@ the coordinator moves them to **Resolved**.
   returns focus to the trigger (`f0e6d6d`, unit `overlays.a11y.test.tsx`, E2E `e2e/q2-a11y-audit.spec.ts`; Q2,
   train 12).
 - (B3, D4c, Q2) Toolbar tool buttons did not set `aria-expanded` while `ToolOptionsPopover` was open. `toolbarItems`
-  (`src/app/editor/toolbarItems.ts:125`) now takes `openToolPopoverId` and sets `expanded` on the tool whose popover is
-  open (`:138-140`, `:189`), as `components.md:68` asks (`79de1ec`, unit `src/app/editor/toolbarItems.a11y.test.ts`; Q2,
+  (`src/app/editor/toolbarItems.ts:137`) now takes `openToolPopoverId` and sets `expanded` on the tool whose popover is
+  open (`:150-152`, `:201`), as `components.md:68` asks (`79de1ec`, unit `src/app/editor/toolbarItems.a11y.test.ts`; Q2,
   train 12).
 - (B14p, U1, Q2) The More menu's toggle rows (Presentation, Focus) were plain `menuitem`s. `ContextMenu` now renders an
   item with `checked` as `menuitemcheckbox` with `aria-checked` (`src/ui/overlays/ContextMenu.tsx:171-172`), and
@@ -1542,7 +1542,7 @@ the coordinator moves them to **Resolved**.
 - (B4, Q2; WCAG 2.5.3) The page indicator pill failed axe's `label-content-name-mismatch` whenever its zoom suffix
   showed: the visible text was "1 of 2 · 250%", the accessible name "1 of 2, page navigator". The name now starts with
   the visible text and includes the zoom (`editor.pageIndicatorZoomA11y`,
-  `'{current} of {total} · {zoom}%, page navigator'`, `src/ui/strings/en.ts:1098`, used at
+  `'{current} of {total} · {zoom}%, page navigator'`, `src/ui/strings/en.ts:1115`, used at
   `src/features/templates/ui/PageIndicatorPill.tsx:89`) (`3776c1f`, unit `PageIndicatorPill.a11y.test.tsx`, E2E
   `e2e/q2-a11y-audit.spec.ts`; Q2, train 12). The B3x axe exclude is still in place (see the (B4, B3x, tests) entry).
 - (B6, Q2) Crop mode did not exit when `edit.selectAll` (⌘A) set a selection or the active page changed, so the
@@ -1567,7 +1567,7 @@ the coordinator moves them to **Resolved**.
   against the toolbar surface in the active theme now get a `--border-control` ring (`#848A93` light, 3.39:1; `#747885`
   dark, 3.68:1) and the others keep the quiet ring; the add well uses `--border-control` too
   (`src/ui/toolbar/Toolbar.module.css:516-563`, `:370`; flags `data-low-contrast-light`/`-dark` from
-  `src/app/editor/toolbarItems.ts:209-212`, set at `src/ui/toolbar/ToolbarCapsule.tsx:199-200`) (`79de1ec`, `6cb2a79`,
+  `src/app/editor/toolbarItems.ts:221-224`, set at `src/ui/toolbar/ToolbarCapsule.tsx:199-200`) (`79de1ec`, `6cb2a79`,
   `ede438f`, `a918b77`, E2E `e2e/q2-a11y-audit.spec.ts`; Q2, train 12).
 - (D4a, Q2) Light `text.tertiary` on `bg.selected` was 4.43:1 on the active TagChip count.
   `.tagChipBtnActive .tagChipCount` now uses `--text-secondary`, 6.30:1 light and 8.28:1 dark
