@@ -1294,3 +1294,171 @@ Newest at the bottom. Each entry: date/time (EST), phase, what landed (commits),
   builds, claude-opus-5-5 reviews; its copy waits for Kavin), then C3 with C6; the HF4d follow-ups task, T13a, T13b, Q1
   follow-up 3 and the H1 follow-up when there is room; the dotted-stroke fixes after Kavin's trace and answers. Clean
   the merged, idle workspaces listed in `docs/STATUS.md` once nothing uses them.
+
+## CP-23 — 2026-12-10 (release 3: HF4c, HF7, HF8; merge train 13 built: C8, Q2c to Q2e, HF4e, HF4f, C4, C3)
+
+- **Release 3** (HF4c, HF7 and HF8; `2b08bdda` on `release`, pushed 2026-12-10 03:30:01, deployed 03:31:20, preview
+  `96a292c5`, live entry `assets/index-DeLztVMw.js`):
+  - Candidate `Kav-1n/release-hf6`: release 2 plus HF4c (`040deca8`, 01:45), HF4c's review doc (`52cd4b4a`), HF8
+    (`72bd569d`) and HF7 (`2b08bdda`, a `--no-ff` merge of `f09c09f4`, 02:41).
+  - Pre-RC ticket 203 passed (unit: 390 files, 5,067 tests; E2E: 389 passed, 54 skipped). Ticket 204: 416 passed and 2
+    load flakes on `chromium-landscape` at load 46, `b6-images:230` (5 of 5 alone; T14f) and `hf2-ink-sharpness:497` (3
+    of 3 alone; T14q).
+  - RC A (ticket 209) passed: 5,099 unit tests, shard 1 399 passed and 54 skipped, `check:deps`, and the audit with 0
+    production vulnerabilities. RC B (ticket 210): shard 2 378 passed and 75 skipped; shard 3 427 passed, 19 skipped and
+    1 failed, `b8-audio:597` on `webkit-slim` (the known fake-recorder failure that T12a fixes in train 12, not in
+    release 2's base; it passed alone in 14.6 s).
+  - After the deploy, `/`, `/about`, `/privacy` and `/terms` answered 200; bundle 193.8 KB gz library entry, 230.7 KB gz
+    editor chunk. Kavin got the retest steps for HF7, HF4c and HF8 at 03:32 through Elilarasi.
+  - Integration branch: `1a2874fc` merges release 3 (`en.ts` resolved as in `96feb899`), `f17f1797` cherry-picks HF8's
+    `ia.md` §8 row (`9b4a16b8`), `c44cfc6c` merges `Kav-1n/ipad-hotfix-7` at `d4818b2f` (check-changed passed: 407
+    files, 5,235 tests; pushed 03:41, `94a89e69..c44cfc6c`), and `8b45654a` adds the ADR-0006 amendments for HF4c and
+    HF7 (pushed 03:46).
+- **HF4c** (finger gestures and palm rejection that failed in notes but not on the Test Pad): fix round 1 (`e66ba015`:
+  `b72bfd0`'s stale-pen expiry reverted, `Kav-1n/ipad-hotfix-4d-solo` merged, the rank 6 tap made deterministic) →
+  claude-opus-5-5 re-check `ctx_0f32df8b1782` PASS (`8f7a7c02`, 02:04: 0 blockers, 0 majors, 1 minor, 6 nits; findings
+  15 to 18 and 20 → HF4e, 19 covered by the RC, 21 → T14b) → train 13 (`cf81d4ee`, review docs `d66ac32d`) and
+  release 3.
+- **HF7** (the Add new page card did nothing in the Home Screen app): claude-opus-5-5 `ctx_b64627920420` found the
+  cause, the router's touch guard, which prevents every `touchstart` in the viewport, so a finger tap on the card's
+  buttons got no click. Ruling A (coordinator, 01:47): a deliberate finger tap, in every One-finger drag mode, or a
+  Pencil tap presses the card's two buttons, the palm layers stay as they are, and each press adds exactly one page.
+  Phase 2 (`f6046daf`, `c8624e23`, note `f09c09f4`, 02:37): the engine presses canvas controls marked
+  `data-nen-canvas-control`. It merged into the candidate while the gemini-4-neon review `ctx_79c9750d6f90` ran: PASS
+  (`5a3daedc`, 03:05: 0 blockers, 0 majors, 2 minors, 1 nit; fixes `d4818b2f`). Open items in KNOWN_ISSUES "(Engine,
+  HF7)" (`362d0bdb`) → T14i; Kavin's answers to five questions only add retest detail.
+- **HF8** (the Contact size helper line, in Kavin's words): gemini-4-neon `ctx_26a800ac5ed3` (`6e18d7e4`: the line is
+  linked to the slider with `aria-describedby`) → claude-opus-5-5 review PASS (`35582227`, 02:17: 0 blockers, 0 majors,
+  1 minor, 1 nit; the minor, a retest step that named a Settings gear that does not exist, fixed in `508bcc60`; nit 2 →
+  T14e; an older finding: Q2's `893cdd8d` is not in release 3, and train 13 ships it) → train 13 (`96feb899`, with the
+  `ia.md` §8 row `9b4a16b8`) and release 3.
+- **Merge train 13** (`Kav-1n/train-13`, worktree `train13`, made 2026-12-10 00:25 from `a19b1beb`; tested head
+  `0ab1b166`, local, not pushed; V1, HF5's sweep, C2, C2b and release 2 were recorded at CP-22). Since CP-22:
+  - Q2c to Q2e (branch `Kav-1n/q2b-audit`): claude-opus-5-5 re-check `ctx_03fa2604a2ed` FIX NEEDED (`4c4709fb`, 02:16: a
+    major, an unclipped probe let sheet bodies scroll sideways at 320 pt; a minor; 4 nits) → Q2d by gemini-4-neon
+    `ctx_544159731d0b` (`ab248a08`, tests `b70cf907`, note `23a74114`; ticket 208; baselines 19 of 19 byte-clean) →
+    re-check `ctx_20930f1e053e` PASS (`aa46761f`, 03:14: 2 minors and 3 nits → T14j) → `90cf2321` (03:14) → Q2e by
+    gemini-4-neon `ctx_fa7b4b99bd5d` (`4482f148`: the `--shadow-edge-top` token for the compact InstallCoachMark's
+    sticky actions, which also clears the `noLiterals` failure) → re-check `ctx_ea9ad5e3ae26` PASS (`f7bb507e`; nit E1
+    fixed in `5a437d7c`) → `626b8ef6` (04:33).
+  - C8 (tool lock and Option-drag duplicate): re-check 3 FIX NEEDED (`e46b8b72`, 02:03) → fix round 4 (`2b3a344a`) →
+    re-check 4 FIX NEEDED (`eb188bc7`, 02:50; the editor limit became +2,600 B gz) → fix round 5 by gemini-4-neon
+    `ctx_a6f7a317425d` (`64c68829`) → re-check 5 FIX NEEDED (`9b75cb79`, 03:53: 4 minors, 2 nits), merged at that head
+    (`4b8e4c3b`, 03:55) with the ADR-0006 §5 `tool.toggleLock` row (`a2b087a1`, owner ruling 8) → fix round 6
+    `ctx_7d15bc74364f` (`ec20ddf0`; editor chunk +2,411 B gz) → `05be929d` (04:11) → claude-opus-5-5 re-check 6
+    `ctx_d41b081acd47` PASS (`435fbdde`, 04:37: 4 nits → T14c; notes `f1f159d1`).
+  - HF4e (19 hotfix follow-ups; gemini-4-neon `ctx_16c1e9739bb4`, `Kav-1n/ipad-hotfix-4e` from `96feb899`): four palm
+    and clock constants move into `INPUT_CONFIG` (`b85e0cf6`), and a chord cancel skips lifted held touches (`a22d4c4b`,
+    the one behaviour change); claude-opus-5-5 review `ctx_9d96f3c59757` PASS (`e142df24`, 04:00: 3 minors, 4 nits →
+    HF4f; `arrive()` → T14g) → `8d79b73b` (04:07), with the ADR-0006 amendments for HF7b and HF4e (`1864fdf5`).
+  - The per-task owner blocks (`d75cc221`, 04:18): empty `// region <ID>` blocks for the queued tasks in the seam files,
+    the More menu's bottom-slot scaffold and the `selection.sizeAndStyle` string; C4, C3 and C6 branched from it.
+  - HF4f (HF4e review follow-ups, by HF4e's builder): the follow-up tests, config JSDoc reasons and note fixes
+    (`7697372a`), and `settledTopPt` waits past the rollback ease and the viewport settle (`29267e42`; case 8 was a
+    test-timing artefact) → claude-opus-5-5 re-check `ctx_fc7f925271b1` PASS (`101f5e73`, 05:06: 1 minor, 1 nit → T14b)
+    → `e0c3ef22` (05:07).
+  - C4 (alignment guides; gemini-4-neon `ctx_6605e1b4a58b`, port 5935): done `d4a4988a` (05:35) → claude-opus-5-5 review
+    `ctx_eaf2a5c8adc9` FIX NEEDED (`aa17ba64`, 06:04: 3 majors, 4 minors, 3 nits) → fix round 1 `ctx_9df96408a5e0`
+    (`604379df`: `HitTestApi.strokeBounds`) → re-check `ctx_02b5458ee5f3` PASS (`7c71c8c4`, 07:01: 1 minor, 2 nits →
+    T14a; editor chunk +3,236 B gz) → `cd9e898a` (07:01); the ADR-0006 §10 row and IPAD_CHECKLIST S3-10 (C4) and S5-7
+    (C2, C2b) by `d0e45ddb`.
+  - C3 (ink-native arrows; claude-opus-5-5 `ctx_a56328fb73c1`, port 5936): done (code `d08828bd`, note `11c235e7`,
+    06:47; editor chunk +1.8 KB gz of its 3.0, the arrow chunk 3.9 KB gz) → gemini-4-neon review `ctx_18c987b5fbf6` PASS
+    (`506e3cfa`, 07:18: 1 nit) → `4a6b0168` (07:21) → gate ticket 235 (Vitest failed only `noLiterals`, as its base
+    predates Q2e; E2E stopped at 703 of 1,604 tests with 14 failures outside C3's code) → notes at `1de0af71`
+    (`0344dc0c`); IPAD_CHECKLIST S3-11 to S3-14 by `db0eb9f7`. Dashed arrows with solid heads land with C6 (T14m).
+  - Fixes for the gate's failures: the INK-5 and GEST-4 tests (`eaf812d1`) and 31 WebKit V1 shots re-baselined for C8's
+    Shapes lock pin and HF4a's ink outline (`ce462ef8`); the rest were load flakes (T14q).
+  - KNOWN_ISSUES: `3cba0837` (9 resolved, 29 amended, 26 added), `362d0bdb` (HF7), `53b149c4` (items 66, 70 to 77 and
+    79: HF4e, C8 re-check 6 and the two-finger hold undo, T14d), `27c8838e` (items 80 to 89: Q2c, Q2d and HF4f hand
+    checks), `e4f2b0bd` (the (B3) Auto-Fill entry notes that C6 moves to train 14), the ref sweep `07e5daf4` (681 refs,
+    107 moved) and the re-pin `0ab1b166` (13 refs moved back after the revert, and 3 refs that were stale before train
+    13 set by hand: `compose.ts` :413 and :399, `slots/index.tsx` :218, `en.ts` :1115).
+  - The strip of 40 empty per-task owner blocks (`157c6c5f`, 08:19, 10 files), checked only with ESLint and typecheck,
+    failed the final CI's coverage stage, where two tests guard the blocks by design; `c819b482` (08:48) reverts it, so
+    the `src` tree equals `0344dc0c` again. The blocks stay.
+  - The integration branch merged in twice: `ae3a692e` (`c44cfc6c`, 03:41) and `53047d58` (`8b45654a`, 03:46); the CP-22
+    docs came in as `e7c649e8`.
+- **Train 13 final CI: passed** (2026-12-10 10:01 UTC):
+  - Attempt 1 on `07e5daf4` (A ticket 239, port 5948; B ticket 240, port 5956; 5 shards): format, lint, typecheck and
+    tokens (320 of 320) passed; `test:coverage` failed 2 tests (5,624 passed), "keeps commented owner blocks in
+    AppServices, TestServices, and compose.ts seam lines" (`src/app/services/services.test.tsx`) and "includes all 19
+    amended empty per-task owner blocks in en.ts" (`src/ui/strings/strings.test.ts`); both halves stopped at about
+    08:47.
+  - Attempt 2 on `0ab1b166` (08:54 to 10:01; `ci-slot.sh` work stealing, so both queue slots claimed the 10 E2E shards
+    in turn; A on port 5948, B ticket 245 on port 5956) passed: format, lint, typecheck, tokens (320 of 320),
+    `test:coverage` (419 files; 5,626 passed, 2 expected fails, 3 skipped; 92.1 % lines, 80.99 % branches, 90.4 %
+    statements, 89.48 % functions; no threshold error), build, `check:dist`, `check:bundle` (library entry 195.6 KB gz,
+    editor chunk 243.7 KB gz, precache 10.05 MB in 391 files; budgets 200 KB, 250 KB and 12 MB), `build:e2e`, E2E (1,607
+    tests: 1,462 passed, 143 skipped by design and 2 load flakes), `check:deps` (597 packages) and the audit (0
+    production vulnerabilities).
+  - The two E2E failures passed 2 of 2 alone at 09:53, so they are load flakes (the CI ran at load 13 to 31 on 16 vCPU):
+    `e2e/hf3-hold-snap.spec.ts:516` [HF3-2] on `webkit-landscape`, new (the tip pulse was removed 607 ms after it was
+    added, against a 600 ms bound, as its 280 ms removal timer ran about 330 ms late), and
+    `e2e/d4d-contrast.spec.ts:541` on `webkit-portrait`, the known `[keymap] load failed` flake. KNOWN_ISSUES records
+    them in a new "(CI)" entry for train 13's final CI and in the (B14, tests) entry; if HF3-2 fails again, its bound
+    gets more room under load (T14q).
+  - Against release 3: library entry +1.8 KB gz (193.8 to 195.6), editor chunk +13.0 KB gz (230.7 to 243.7).
+  - An early E2E run (ticket 237, `0344dc0c`, `chromium-landscape` only) was stopped at 08:15 with 299 passed and 0
+    failed; its traces had reached 2.0 GB at about 100 MB a minute (T14r).
+- **C6 moves to train 14** (coordinator, 08:18): the builder could not finish fix round 1 by 09:15 (ETA 10:15), and a
+  re-check after it would have pushed train 13's CI to about 13:30. Fix round 1 is done (`c79a557f`, 09:20; code head
+  `70c4e2ba`; base still `d75cc221`): all five review findings fixed; `lineStyle.ts` stays in the editor chunk and
+  `dash.ts` loads only through `src/ink/dashKit.ts`, which `installs.ts` starts without waiting; strokes draw solid
+  until the kit loads (render only); thumbnails wait for the kit, and the export worker carries its own dash code;
+  `DASH_CONFIG` moved into the dash chunk, accepted as a spec change. Editor chunk +4,083 B gz on the final paired run
+  (median +4,109 B over seven base builds), ruled within the +4.0 KB cap at 09:22 as base-build jitter (a re-check
+  finding only above +4,160 B); the builder's bench: dashed p95 1.045×, dotted p95 0.903×. The gemini-4-neon re-check
+  `ctx_b6db66a54fdb` (task `task_bd04b7b09a3c`, `57bff8df..c79a557f`, port 5934) passed at 10:12 with no findings
+  (`ca8a127b`, `docs/notes/C6-review.md`): editor chunk +4,111 B gz over `d75cc221`, within the +4,160 B ceiling;
+  library entry -2 B; precache 10.07 MB in 392 files, with both dash chunks; bench dashed p50 0.859× and p95 0.869×,
+  dotted 0.729× and 0.741×; all 8 functional E2E specs pass; V1 differs only in C8's pin and HF4a's ink edges; a test
+  merge against `0ab1b166` (tree `311b1c49`) conflicts only in `docs/KNOWN_ISSUES.md` and the V1 welcome PNG, as
+  expected. C6 is ready for train 14 at `ca8a127b` and waits for Kavin's OK on its early-look sheet (sent to Elilarasi
+  at 10:04, `msg_efb0f2b9702e`). Merge notes and open items are in its `docs/TASKS.md` row.
+- **Decisions today that matter later:**
+  - Owner gate (Elilarasi for Kavin, 04:15; Kavin asleep from 04:15 to about 12:00 UTC): local train 13 merges are fine,
+    but nothing from train 13 goes to GitHub, Pages or `release` until Kavin OKs the before/after sheet for each
+    feature; a rejected feature is backed out with a revert commit on train 13 and the affected tests re-run; a deploy
+    needs its own OK.
+  - Elilarasi's OKs for Kavin (04:10): C8's pin v2 shots; C4's switch "Alignment guides" with "Snap selections to nearby
+    content and the page's margins and center while dragging"; C3 and C6 copy 1 to 7; "Size and style" for the More
+    menu's bottom group.
+  - Editor chunk caps (coordinator): C3's arrows load as a lazy kit (`src/ink/shapes/arrowKit.ts`, 06:02); C4 may
+    add +3.3 KB gz (06:08: 238.7 + 3.3 + 3.0 + 4.0 = 249.0 of 250 KB with C3 and C6); C6's dashes load as a lazy kit
+    (06:59), started from `installs.ts` (07:33); C6's +4,083 B meets its cap (09:22). The ADR-0007 lazy-kit amendment
+    waits for the C6 merge, so one amendment covers both kits.
+- **Process lessons:**
+  - After any `src` edit, run `scripts/check-changed.sh` (which runs `vitest related`), not only ESLint and `tsc`, and
+    also the tests that read files from disk, which `vitest related` misses (`noLiterals.test.ts`, `src/design`,
+    `services.test.tsx`, `strings.test.ts`; T14k): the owner-block strip was checked with ESLint and typecheck only, and
+    it failed the final CI's first attempt.
+  - Reviews and re-checks of a UI change run `e2e/v1-visual-baselines.spec.ts` on the WebKit projects: C8's reviews ran
+    neither V1 nor the INK-5 and GEST-4 tests, and those failed first in C3's gate.
+  - Never strip the per-task owner blocks, even empty ones: they are a tested design (`services.test.tsx` and
+    `strings.test.ts` guard them), and `157c6c5f` cost a CI attempt before `c819b482` reverted it.
+  - Shard long E2E runs and let both queue slots claim shards: an unsharded run keeps each worker's traces until it
+    exits.
+- **Doc edits at CP-23:** `docs/STATUS.md` rewritten, shorter (the per-train lists stay in `docs/CHECKPOINTS.md` and
+  `docs/TASKS.md`). `docs/TASKS.md`: HF4c, HF7 and HF8 merged with release 3; C8, Q2c, C4 and C3 in train 13; new rows
+  HF4e and HF4f; C6 moved to train 14 (re-check PASS, `ca8a127b`); T13a, T13b and Q1 follow-up 3 moved to train 14;
+  HF4b's constant is now `INPUT_CONFIG.palmLateMarginPt`; HF4d's follow-ups point to HF4e; V1 records `ce462ef8`; and a
+  new section, Train 14 follow-ups (CP-23), with T14a to T14r. KNOWN_ISSUES, ADR-0006, IPAD_CHECKLIST and `ia.md`
+  changed in train 13's own commits (above).
+- **Disk:** at 05:09 the regenerable output of `release-hf4`, `release-hf5` and `d4b-library` went (about 0.6 GB; 15,190
+  → 15,791 MiB free); at 07:17 (12 GB free) 282 MB came from 10 merged, idle workspaces (`h1-deploy`, `hf3`, `hf4a-ink`,
+  `hf4a-review`, `hf4b-gestures`, `hf4c-notes`, `hf6-trace`, `hf7-addpage`, `hf8-contact-hint`, `train12`). At 08:12
+  free space was 10.3 GiB, mostly Playwright traces from the early E2E run, and Elilarasi asked for the merged, idle
+  output to go; the coordinator stopped ticket 237 and deleted its copy (08:15), then cleaned `c3-arrows`,
+  `hf3/node_modules` and `q2-a11y` (08:17, 16 GB free). 14 GB free at 09:15, 15 GB at 09:44 and at 10:01.
+- **Live at CP-23** (states at 2026-12-10 ≈ 10:30 UTC): release 3 is live (`2b08bdda`) and in the integration branch
+  (`8b45654a`, equal to `origin`); Kavin's retest is pending. Train 13 (`0ab1b166`, local) is built, and its final CI
+  passed at 10:01 (2 load flakes, both passed alone). The owner sheets for C3, C4, C8 and Q2, with C6's as an early
+  look, went to Elilarasi at 10:04, and she queued them for Kavin, who answers after about 12:00. C6's re-check passed
+  at 10:12 (`ca8a127b`, no findings), so C6 is ready for train 14 and waits for Kavin's OK on its sheet. HF5 is done,
+  with its change held for Kavin's traces.
+- **Next:** Kavin's answers on the sheets (after about 12:00); on his OKs, merge train 13 into the integration branch
+  and push (forward only; a revert commit for any rejected feature first); deploy only on his separate OK; train 14: C6
+  (`ca8a127b`) once Kavin OKs its sheet, then T13a, T13b, Q1 follow-up 3, the H1 follow-up and T14a to T14r; HF5 and the
+  dotted-stroke fixes after Kavin's traces. Clean the merged, idle workspaces listed in `docs/STATUS.md` once nothing
+  uses them.

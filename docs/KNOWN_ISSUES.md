@@ -166,6 +166,12 @@ the coordinator moves them to **Resolved**.
   effect, which misses a change made before the effect runs). Follow-ups: give the update status a longer wait or stub
   `reg.update()` in SET-2; if SET-1 recurs, trace the radio click; read `onboarding.completed` with
   `useSyncExternalStore` in the gate and the overlay.
+- (CI) Train 13's final CI on `0ab1b166` (2026-12-10, load 13–31 on 16 vCPU, ten shards shared between the two
+  queue slots): two tests failed, then passed 2 of 2 alone. On webkit-landscape, [HF3-2]
+  (`e2e/hf3-hold-snap.spec.ts:516`, the highlighter case at `:543`) recorded the tip pulse removed 607 ms after it was
+  added, against a 600 ms bound (`:448`): the pulse's 280 ms removal timer (`src/engine/overlay/tipPulse.ts:126`) ran
+  about 330 ms late. On webkit-portrait, `e2e/d4d-contrast.spec.ts:541` failed on the `[keymap] load failed` error of
+  the (B14, tests) entry. If HF3-2 fails again, give its bound more room under load (test infra).
 - (B1b, post-v1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2). V1 left it out of scope
   (engine code, outside V1's paths) and carried it as post-v1 (`docs/notes/V1.md:296`).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
@@ -1212,9 +1218,9 @@ the coordinator moves them to **Resolved**.
   menu's choices, `:217-219`), which reads as if the actions were broken. UX follow-up: show the plain label outside the
   editor; any copy change needs the owner's OK.
 - (B14, tests) The keyboard-shortcut chunk (`appKeyboard-*.js`) can fail to load under heavy load (`vite:preloadError`):
-  `e2e/d4d-contrast.spec.ts:541` failed once on `webkit-landscape` in train-12 CI #2 with the `[keymap] load failed`
-  error of the (tests) WebKit reload entry and passed on re-run (and on `webkit-portrait` and `chromium-landscape` in
-  the same run). The trace is gone; probably the same cancelled load (unverified): the test opens `./#/` (`:565`), and
+  `e2e/d4d-contrast.spec.ts:541` failed with the `[keymap] load failed` error of the (tests) WebKit reload entry on
+  `webkit-landscape` in train-12 CI #2 and on `webkit-portrait` in train 13's final CI, and passed on re-run both
+  times. The traces are gone; probably the same cancelled load (unverified): the test opens `./#/` (`:565`), and
   `openNotebook`'s `page.goto('./')` (`e2e/support/editor.ts:30`) then replaces that document while its idle keymap load
   may still run. On a device the same error can follow an online fetch failure before the service worker has cached the
   chunk: the import resolves `undefined` (the (B14, U1) lazy chunk entry) and the false "updated in another tab" banner
