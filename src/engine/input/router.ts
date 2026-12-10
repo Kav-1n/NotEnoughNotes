@@ -1082,9 +1082,9 @@ export function createRouter(options: RouterOptions): Router {
               t: e.timeStamp,
               buttons: latest.buttons,
               pressure: latest.pressure,
-              tiltX: latest.tiltX,
-              tiltY: latest.tiltY,
-              twist: latest.twist,
+              tiltX: 0,
+              tiltY: 0,
+              twist: 0,
             },
           ],
         };

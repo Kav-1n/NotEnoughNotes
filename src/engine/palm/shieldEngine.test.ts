@@ -1249,7 +1249,12 @@ describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Fin
     const r = await rig({ oneFingerMode: 'draw', pageCount: 3 });
     const box = mountBox(r.container);
     const zoom0 = r.camera().zoom;
-    fireDomPointer(box, 'pointerdown', { pointerId: 1, clientX: 240, clientY: 400, timeStamp: r.t0 });
+    fireDomPointer(box, 'pointerdown', {
+      pointerId: 1,
+      clientX: 240,
+      clientY: 400,
+      timeStamp: r.t0,
+    });
     // Finger 1 stays still for 600 ms (past fingerDrawHandoverMs = 250 ms).
     r.at(600);
     fireDomPointer(box, 'pointerdown', {
@@ -1275,8 +1280,18 @@ describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Fin
       });
     }
     r.at(740);
-    fireDomPointer(box, 'pointerup', { pointerId: 1, clientX: 160, clientY: 400, timeStamp: r.t0 + 740 });
-    fireDomPointer(box, 'pointerup', { pointerId: 2, clientX: 440, clientY: 400, timeStamp: r.t0 + 741 });
+    fireDomPointer(box, 'pointerup', {
+      pointerId: 1,
+      clientX: 160,
+      clientY: 400,
+      timeStamp: r.t0 + 740,
+    });
+    fireDomPointer(box, 'pointerup', {
+      pointerId: 2,
+      clientX: 440,
+      clientY: 400,
+      timeStamp: r.t0 + 741,
+    });
     r.at(900);
     expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
     expect(r.strokes()).toBe(0);
@@ -1289,11 +1304,26 @@ describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Fin
     const zoom0 = r.camera().zoom;
     // Finger 1 lands at x=180, drifts to x=280 before finger 2 lands at x=340.
     // Spread at promotion = 340 - 280 = 60; spread at down point (m7) = 340 - 180 = 160.
-    fireDomPointer(box, 'pointerdown', { pointerId: 1, clientX: 180, clientY: 400, timeStamp: r.t0 });
+    fireDomPointer(box, 'pointerdown', {
+      pointerId: 1,
+      clientX: 180,
+      clientY: 400,
+      timeStamp: r.t0,
+    });
     r.at(10);
-    fireDomPointer(box, 'pointermove', { pointerId: 1, clientX: 280, clientY: 400, timeStamp: r.t0 + 10 });
+    fireDomPointer(box, 'pointermove', {
+      pointerId: 1,
+      clientX: 280,
+      clientY: 400,
+      timeStamp: r.t0 + 10,
+    });
     r.at(20);
-    fireDomPointer(box, 'pointerdown', { pointerId: 2, clientX: 340, clientY: 400, timeStamp: r.t0 + 20 });
+    fireDomPointer(box, 'pointerdown', {
+      pointerId: 2,
+      clientX: 340,
+      clientY: 400,
+      timeStamp: r.t0 + 20,
+    });
     // Release grazing buffer (20 + 50 = 70 ms), then spread finger 2 out to x=460 while finger 1 stays at x=280.
     // With promotion at latest (x=280): spread goes 60 -> 180 (~2.5x). Under m7 (x=180): 160 -> 280 (~1.6x).
     for (let i = 1; i <= 6; i += 1) {
@@ -1307,8 +1337,18 @@ describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Fin
       });
     }
     r.at(220);
-    fireDomPointer(box, 'pointerup', { pointerId: 1, clientX: 280, clientY: 400, timeStamp: r.t0 + 220 });
-    fireDomPointer(box, 'pointerup', { pointerId: 2, clientX: 460, clientY: 400, timeStamp: r.t0 + 221 });
+    fireDomPointer(box, 'pointerup', {
+      pointerId: 1,
+      clientX: 280,
+      clientY: 400,
+      timeStamp: r.t0 + 220,
+    });
+    fireDomPointer(box, 'pointerup', {
+      pointerId: 2,
+      clientX: 460,
+      clientY: 400,
+      timeStamp: r.t0 + 221,
+    });
     r.at(320);
     // With promotion at latest (x=280): pinch locks at spread 100 (x=380), zooms to 180 -> 1.80x.
     // Under m7 (down point x=180): pinch locks at spread 200, zooms to 280 -> 1.40x.
