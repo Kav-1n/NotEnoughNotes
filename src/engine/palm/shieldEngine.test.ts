@@ -925,6 +925,56 @@ describe('HF4c: grazing-buffer stagger corner case (Rank 6 / Finding 6)', () => 
     expect(r.events.filter((e) => e.kind === 'tap1').length).toBeGreaterThanOrEqual(1);
     await r.destroy();
   });
+
+  it('P3b: finger 1 tap (0-40 ms) fires at 75 ms when a second touch lands at 60 ms and rests to 300 ms', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(40);
+    r.touch('up', 1, 40, 62.5, { x: 260, y: 400 });
+    r.at(60);
+    r.touch('down', 2, 60, 62.5, { x: 360, y: 400 });
+    r.at(80);
+    // Finger 1's tap1 must have fired at 75 ms (not deferred past 110 ms and cleared by touch 2).
+    expect(r.events.filter((e) => e.kind === 'tap1').length).toBe(1);
+    r.at(300);
+    r.touch('up', 2, 300, 62.5, { x: 360, y: 400 });
+    r.at(400);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(false);
+    await r.destroy();
+  });
+
+  it('fires tap1 at lift (85 ms) when touch 2 lands at 76 ms (1 ms past multiFingerArrivalMs, catches m9c)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(76);
+    r.touch('down', 2, 76, 62.5, { x: 360, y: 400 });
+    r.at(85);
+    r.touch('up', 1, 85, 62.5, { x: 260, y: 400 });
+    r.at(90);
+    // Touch 2 landed at 76 ms (> 75 ms), so it cannot join; tap1 must fire immediately at 85 ms.
+    expect(r.events.filter((e) => e.kind === 'tap1').length).toBe(1);
+    r.at(200);
+    r.touch('up', 2, 200, 62.5, { x: 360, y: 400 });
+    await r.destroy();
+  });
+
+  it('fires tap1 at heldUntil + 1 (111 ms) after a held touch at 60 ms is rejected at 80 ms (catches m9d)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(60);
+    r.touch('down', 2, 60, 62.5, { x: 360, y: 400 });
+    r.at(70);
+    r.touch('up', 1, 70, 62.5, { x: 260, y: 400 });
+    r.at(80);
+    // Touch 2 grows into a palm and is rejected before its 110 ms grazing deadline.
+    r.touch('move', 2, 80, 104.2, { x: 360, y: 400 });
+    r.at(109);
+    expect(r.events.some((e) => e.kind === 'tap1')).toBe(false);
+    r.at(112);
+    expect(r.events.filter((e) => e.kind === 'tap1').length).toBe(1);
+    r.touch('up', 2, 120, 104.2, { x: 360, y: 400 });
+    await r.destroy();
+  });
 });
 
 describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {

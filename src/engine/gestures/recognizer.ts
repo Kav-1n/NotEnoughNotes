@@ -338,9 +338,13 @@ function fireTap(x: Ctx, at: number): void {
   const { d, env, config } = x;
   const tap = d.tap;
   if (tap === null) return;
-  // HF4c rank 6: if a second finger landed within `multiFingerArrivalMs` and is still in the grazing buffer,
-  // defer `tap1` until just after that group's deadline so a staggered 2-finger tap is not split into `tap1` x2.
-  const heldUntil = env.heldDeadlineWithin?.(tap.downT, config.multiFingerArrivalMs) ?? null;
+  // HF4c rank 6 (fix round 1 finding 5): defer `tap1` only for held touches that landed before finger 1's lift
+  // (only those can join the sequence), bounded by `multiFingerArrivalMs`.
+  const heldUntil =
+    env.heldDeadlineWithin?.(
+      tap.downT,
+      Math.min(config.multiFingerArrivalMs, tap.liftT - tap.downT),
+    ) ?? null;
   if (heldUntil !== null && at <= heldUntil) {
     d.tap = { ...tap, fireAt: heldUntil + 1 };
     return;
@@ -772,7 +776,8 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
         t - k.t0 <= config.tapMaxDurationMs &&
         drift(k) <= config.tapSlopPt
       ) {
-        const heldUntil = x.env.heldDeadlineWithin?.(k.t0, config.multiFingerArrivalMs) ?? null;
+        const heldUntil =
+          x.env.heldDeadlineWithin?.(k.t0, Math.min(config.multiFingerArrivalMs, t - k.t0)) ?? null;
         const fireAt =
           heldUntil !== null
             ? Math.max(k.t0 + config.multiFingerArrivalMs, heldUntil + 1)
