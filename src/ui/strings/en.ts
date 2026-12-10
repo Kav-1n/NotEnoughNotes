@@ -1115,6 +1115,11 @@ export const en = {
   'editor.pageIndicatorZoomA11y': '{current} of {total} · {zoom}%, page navigator',
   // endregion Q2
   // region C4
+  // src: docs/design/ia.md §8
+  'settings.smartGuidesLabel': 'Alignment guides',
+  // src: docs/design/ia.md §8
+  'settings.smartGuidesSub':
+    "Snap selections to nearby content and the page's margins and center while dragging",
   // endregion C4
 } as const;
 

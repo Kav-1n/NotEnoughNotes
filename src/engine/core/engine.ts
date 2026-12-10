@@ -991,6 +991,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       ...shared,
       items: deps.items,
       model,
+      haptic: (kind, at) => {
+        bridge.triggerCanvasHaptic(kind, at);
+      },
       excludeFromTiles: (id, ids) => exclusions.exclude(id, ids),
       setPointerInterceptor(fn) {
         interceptor = fn;

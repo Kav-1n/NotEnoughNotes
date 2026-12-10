@@ -404,6 +404,7 @@ export const DEVICE_KEY_SPECS = {
   // endregion B7
   // region C4
   // C4: selection.smartGuides (boolean, default true)
+  'selection.smartGuides': booleanSpec(true),
   // endregion C4
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 

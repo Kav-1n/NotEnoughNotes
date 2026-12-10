@@ -10,7 +10,9 @@ import type {
   ItemKindRegistry,
   PagesApi,
   PasteSource,
+  Point,
   SelectionApi,
+  SelectionGuide,
   SelectionInput,
   SelectionPreview,
   SelectionSnapshot,
@@ -39,6 +41,8 @@ export const DEFAULT_LASSO_FILTERS: LassoFilters = Object.freeze({
 
 export type SelectionPhase = SelectionSnapshot['phase'];
 
+const EMPTY_GUIDES: readonly SelectionGuide[] = Object.freeze([]);
+
 const EMPTY: SelectionSnapshot = Object.freeze({
   empty: true,
   pageId: null,
@@ -56,6 +60,8 @@ const EMPTY: SelectionSnapshot = Object.freeze({
   preview: null,
   shapeDraft: null,
   filtersActive: false,
+  guides: EMPTY_GUIDES,
+  guidesPageId: null,
 });
 
 /** The engine-internal side of the selection: everything the tools, claims and actions share. */
@@ -66,6 +72,7 @@ export interface SelectionController {
   setPreview(preview: SelectionPreview | null): void;
   preview(): SelectionPreview | null;
   setShapeDraft(draft: ShapeDraft | null): void;
+  setGuides(pageId: string | null, guides: readonly SelectionGuide[]): void;
   lassoActive(): boolean;
   setLassoActive(active: boolean): void;
   filters(): LassoFilters;
@@ -106,6 +113,30 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
+function sameGuides(
+  a: readonly SelectionGuide[] | undefined,
+  b: readonly SelectionGuide[] | undefined,
+): boolean {
+  const la = a ?? EMPTY_GUIDES;
+  const lb = b ?? EMPTY_GUIDES;
+  if (la.length !== lb.length) return false;
+  for (let i = 0; i < la.length; i += 1) {
+    const ga = la[i];
+    const gb = lb[i];
+    if (ga === undefined || gb === undefined) return false;
+    if (
+      ga.axis !== gb.axis ||
+      ga.at !== gb.at ||
+      ga.from !== gb.from ||
+      ga.to !== gb.to ||
+      ga.source !== gb.source
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createSelectionState(deps: SelectionStateDeps): SelectionController {
   const changed = createEmitter();
   const tapHandlers: ((tap: TapEvent) => boolean)[] = [];
@@ -114,6 +145,10 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
   let phase: SelectionPhase = 'idle';
   let preview: SelectionPreview | null = null;
   let shapeDraft: ShapeDraft | null = null;
+  let guides: readonly SelectionGuide[] = EMPTY_GUIDES;
+  let guidesPageId: string | null = null;
+  let lastSnapX: number | null = null;
+  let lastSnapY: number | null = null;
   let lassoActive = false;
   let filters = DEFAULT_LASSO_FILTERS;
   let snapshot: SelectionSnapshot = EMPTY;
@@ -206,9 +241,22 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       (filters.studyTape ?? true) // B3x: named exception 5
     );
     if (empty) {
-      return phase === EMPTY.phase && !filtersActive && preview === null && shapeDraft === null
+      return phase === EMPTY.phase &&
+        !filtersActive &&
+        preview === null &&
+        shapeDraft === null &&
+        guides.length === 0 &&
+        guidesPageId === null
         ? EMPTY
-        : Object.freeze({ ...EMPTY, phase, filtersActive, preview, shapeDraft });
+        : Object.freeze({
+            ...EMPTY,
+            phase,
+            filtersActive,
+            preview,
+            shapeDraft,
+            guides,
+            guidesPageId,
+          });
     }
     return Object.freeze({
       empty: false,
@@ -229,6 +277,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       preview,
       shapeDraft,
       filtersActive,
+
+      guides,
+      guidesPageId,
     });
   };
 
@@ -250,7 +301,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     sameIds(a.strokeIds, b.strokeIds) &&
     sameIds(a.itemIds, b.itemIds) &&
     sameIds(a.kinds, b.kinds) &&
-    JSON.stringify(a.bounds) === JSON.stringify(b.bounds);
+    JSON.stringify(a.bounds) === JSON.stringify(b.bounds) &&
+    a.guidesPageId === b.guidesPageId &&
+    sameGuides(a.guides, b.guides);
 
   const publish = (): void => {
     const next = compute();
@@ -276,10 +329,48 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     publish();
   };
 
+  const applyGuides = (nextPageId: string | null, nextGuides: readonly SelectionGuide[]): void => {
+    if (nextPageId === null || nextGuides.length === 0) {
+      lastSnapX = null;
+      lastSnapY = null;
+      if (guides.length === 0 && guidesPageId === null) return;
+      guides = EMPTY_GUIDES;
+      guidesPageId = null;
+      publish();
+      return;
+    }
+    const xGuide = nextGuides.find((g) => g.axis === 'x');
+    const yGuide = nextGuides.find((g) => g.axis === 'y');
+    const nextX = xGuide?.at ?? null;
+    const nextY = yGuide?.at ?? null;
+    const enteredX = nextX !== null && nextX !== lastSnapX;
+    const enteredY = nextY !== null && nextY !== lastSnapY;
+    lastSnapX = nextX;
+    lastSnapY = nextY;
+    if ((enteredX || enteredY) && bound?.haptic !== undefined) {
+      let pt: Point | null = null;
+      if (xGuide !== undefined && yGuide !== undefined) {
+        pt = { x: xGuide.at, y: yGuide.at };
+      } else if (xGuide !== undefined) {
+        pt = { x: xGuide.at, y: (xGuide.from + xGuide.to) / 2 };
+      } else if (yGuide !== undefined) {
+        pt = { x: (yGuide.from + yGuide.to) / 2, y: yGuide.at };
+      }
+      if (pt !== null) bound.haptic('alignment', pt);
+    }
+    guides = Object.freeze([...nextGuides]);
+    guidesPageId = nextPageId;
+    publish();
+  };
+
   const api: SelectionApi = {
     get: () => snapshot,
     set,
     clear: () => {
+      lastSnapX = null;
+      lastSnapY = null;
+      guides = EMPTY_GUIDES;
+      guidesPageId = null;
       set({ empty: true, pageId: null, strokeIds: [], itemIds: [] });
     },
     toMeta: () => ({
@@ -329,6 +420,9 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       bound === null
         ? Promise.reject(new Error('selection env is not bound'))
         : bound.renderSelection(ids, scale),
+    setExternalGuides: (pageId, next) => {
+      applyGuides(pageId, next);
+    },
   };
 
   const controller: SelectionController = {
@@ -349,6 +443,7 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       shapeDraft = next;
       publish();
     },
+    setGuides: applyGuides,
     preview: () => preview,
     lassoActive: () => lassoActive,
     setLassoActive: (active) => {

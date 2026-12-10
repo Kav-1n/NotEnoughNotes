@@ -9,6 +9,7 @@ import type { Hlc, ModelContext, NotebookHistory } from '@/model';
 import type { ActionRegistry } from '../actions/types';
 import type {
   CameraApi,
+  DeviceSettings,
   EngineStrings,
   EngineTopic,
   HistoryMeta,
@@ -16,6 +17,7 @@ import type {
   ItemKindRegistry,
   OverlayApi,
   PagesApi,
+  Point,
   PointerInterceptor,
   SelectionApi,
   ToolPointer,
@@ -49,6 +51,10 @@ export interface SelectionEnv {
   readonly clock: Clock;
   readonly strings: EngineStrings;
   readonly status: InstallStatus;
+  /** Per-device settings (C4: `smartGuides`); optional so fixtures need not supply it. */
+  readonly device?: DeviceSettings | undefined;
+  /** Canvas haptic pulse (C4: `'alignment'` at snapped page pt); optional and a no-op where unsupported. */
+  readonly haptic?: ((kind: 'alignment' | 'pathCompleted', at: Point) => void) | undefined;
   emit(topic: EngineTopic): void;
   /** Asked first for every pen/mouse down and every 1-finger touch the palm shield lets through (J3). */
   setPointerInterceptor(fn: PointerInterceptor): Unsubscribe;

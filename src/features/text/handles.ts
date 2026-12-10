@@ -1,5 +1,13 @@
 /** In-box handles (item 11, 04 §2.1): focused frame, move grip and two width pills; pointer drag or arm-then-tap. */
-import type { EngineExtensionContext } from '@/engine/types';
+import {
+  collectSnapCandidates,
+  snapBoxEdgeResize,
+  snapBoxMove,
+  snapThresholdPt,
+  type EngineExtensionContext,
+  type SelectionGuide,
+  type SnapCandidates,
+} from '@/engine';
 import type { ItemFrame, PageAccessor } from '@/model';
 import type { Point } from '@/lib/pure/geometry';
 import { t } from '@/ui/strings';
@@ -54,7 +62,8 @@ export interface HandlesOptions {
   readonly pageId: string;
   readonly itemId: string;
   readonly page: PageAccessor;
-  readonly ctx: Pick<EngineExtensionContext, 'camera' | 'pages' | 'announce'>;
+  readonly ctx: Pick<EngineExtensionContext, 'camera' | 'pages' | 'announce'> &
+    Partial<Pick<EngineExtensionContext, 'hit' | 'items' | 'device' | 'selection'>>;
   readonly readOnly: () => boolean;
   /** Fires whenever the armed handle changes (feeds `TextSnapshot.handleArmed`). */
   readonly onArmedChange?: (kind: HandleKind | null) => void;
@@ -159,12 +168,60 @@ export function createHandles(o: HandlesOptions): BoxHandles {
     return resizeFrame(start, kind, alongAxis(dxPx, dyPx, start.rot, zoom));
   };
 
+  const clearGuides = (): void => {
+    o.ctx.selection?.setExternalGuides?.(null, []);
+  };
+
+  const applySnapped = (
+    kind: HandleKind,
+    start: ItemFrame,
+    dxPx: number,
+    dyPx: number,
+    e: PointerEvent,
+    candidates: SnapCandidates | null,
+  ): { readonly frame: ItemFrame; readonly guides: readonly SelectionGuide[] } => {
+    const raw = apply(kind, start, dxPx, dyPx);
+    if (candidates === null || o.ctx.device?.smartGuides === false) {
+      return { frame: raw, guides: [] };
+    }
+    const suspended = kind === 'move' ? e.shiftKey : e.altKey;
+    if (suspended) return { frame: raw, guides: [] };
+    const thresholdPt = snapThresholdPt(o.ctx.camera.zoom());
+    if (kind === 'move') {
+      const snapped = snapBoxMove(
+        { x: raw.x, y: raw.y, w: raw.w, h: raw.h },
+        candidates,
+        thresholdPt,
+      );
+      return {
+        frame: { ...raw, x: snapped.box.x, y: snapped.box.y },
+        guides: snapped.guides,
+      };
+    }
+    if (start.rot === 0) {
+      const edge = kind === 'end' ? 'e' : 'w';
+      const snapped = snapBoxEdgeResize(
+        { x: raw.x, y: raw.y, w: raw.w, h: raw.h },
+        edge,
+        candidates,
+        thresholdPt,
+        MIN_BOX_WIDTH_PT,
+      );
+      return {
+        frame: { ...raw, x: snapped.box.x, w: snapped.box.w },
+        guides: snapped.guides,
+      };
+    }
+    return { frame: raw, guides: [] };
+  };
+
   for (const [kind, b] of buttons) {
     let drag: {
       readonly id: number;
       readonly x: number;
       readonly y: number;
       readonly start: ItemFrame;
+      readonly candidates: SnapCandidates | null;
       active: boolean;
       last: ItemFrame;
     } | null = null;
@@ -176,7 +233,26 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       e.preventDefault();
       e.stopPropagation();
       b.setPointerCapture(e.pointerId);
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start, active: false, last: start };
+      const candidates =
+        o.ctx.device?.smartGuides !== false && (kind === 'move' || start.rot === 0)
+          ? collectSnapCandidates({
+              pageId: o.pageId,
+              startBox: { x: start.x, y: start.y, w: start.w, h: start.h },
+              pages: o.ctx.pages,
+              hit: o.ctx.hit,
+              items: o.ctx.items,
+              excludeItemIds: [o.itemId],
+            })
+          : null;
+      drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        start,
+        candidates,
+        active: false,
+        last: start,
+      };
     };
     const move = (e: PointerEvent): void => {
       const d = drag;
@@ -186,7 +262,9 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       if (!d.active && Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       d.active = true;
       if (armed) setArmed(null);
-      d.last = apply(kind, d.start, dx, dy);
+      const step = applySnapped(kind, d.start, dx, dy, e, d.candidates);
+      d.last = step.frame;
+      o.ctx.selection?.setExternalGuides?.(o.pageId, step.guides);
       preview(d.last, kind !== 'move');
       e.preventDefault();
     };
@@ -194,6 +272,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       const d = drag;
       if (e.pointerId !== d?.id) return;
       drag = null;
+      clearGuides();
       if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
       if (d.active) commit(kind, d.last);
       else setArmed(armed === kind ? null : kind);
@@ -203,6 +282,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       const d = drag;
       if (e.pointerId !== d?.id) return;
       drag = null;
+      clearGuides();
       const rec = o.page.item(o.itemId);
       if (rec) preview(rec.frame, false);
     };
@@ -268,6 +348,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       return true;
     },
     destroy(): void {
+      clearGuides();
       wrap.remove();
     },
   };

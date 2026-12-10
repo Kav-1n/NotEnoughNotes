@@ -358,7 +358,8 @@ function PalmSliderRow({ slider }: { readonly slider: PalmSlider }): JSX.Element
 }
 
 /**
- * The Gestures pane body: Touch history and Canvas & pen gestures (synced), B13's Test Pad as `children`, then
+ * The Gestures pane body: Touch history (synced) and Canvas & pen gestures (synced gestures plus the per-device
+ * Alignment guides switch), B13's Test Pad as `children`, then
  * Advanced (Diagnostics HUD, `Show touch details`, the 8 per-device palm thresholds) and `Reset gestures to defaults`.
  * While the HUD shows, Q1's two device-only controls sit directly below its switch (Q1 §4; the HUD overlay itself
  * takes no input): the Stroke prediction switch and Export ink trace, which downloads the editor's last 60 s of
@@ -373,6 +374,7 @@ export function GestureSettingsSection({
   const { prefs, device } = services;
   const gestures = useGestureSettings(prefs.accessor);
   const hud = useDeviceSetting(device, 'diagnostics.hud');
+  const smartGuides = useDeviceSetting(device, 'selection.smartGuides');
   const hudForced = useSyncExternalStore(subscribeHudForced, isHudForced, isHudForced);
   const hudShown = hud || hudForced;
   const prediction = useDeviceSetting(device, 'diagnostics.prediction');
@@ -503,6 +505,15 @@ export function GestureSettingsSection({
             checked={tap4FocusOn(gestures)}
             onChange={(on) => {
               setTap4Focus(prefs.accessor, on);
+            }}
+          />
+          <SwitchRow
+            title={t('settings.smartGuidesLabel')}
+            sub={t('settings.smartGuidesSub')}
+            testId="c4-row-smart-guides"
+            checked={smartGuides}
+            onChange={(on) => {
+              void device.set('selection.smartGuides', on);
             }}
           />
         </div>
