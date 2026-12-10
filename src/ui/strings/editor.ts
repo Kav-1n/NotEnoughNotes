@@ -845,6 +845,12 @@ export const editorStrings = {
   // src: docs/design/ia.md §8
   'selection.sizeAndStyle': 'Size and style',
   // region C3
+  // src: docs/task-specs/C3.md §9
+  'selection.arrowheads': 'Arrowheads',
+  // src: docs/task-specs/C3.md §9
+  'selection.arrowStart': 'Start arrowhead',
+  // src: docs/task-specs/C3.md §9
+  'selection.arrowEnd': 'End arrowhead',
   // endregion C3
   // region C6
   // endregion C6

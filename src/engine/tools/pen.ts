@@ -281,6 +281,7 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           delayMs: gestures['snap.delayMs'],
           angleLock,
           // region C3
+          strokeWidth: style.width,
           // endregion C3
           reducedMotion: ctx.camera.reducedMotion,
           // Nit 18: do not snap when the raw stroke would split into multiple pieces.

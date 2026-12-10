@@ -261,6 +261,10 @@ export {
 export * from './scribble';
 
 // region C3
+// Ink-native arrows (C3). The kit is its own chunk (ruling 3): call sites read `arrowKit()`, which
+// stays `null` (no arrows, exactly as before C3) until `loadArrowKit()` resolves.
+export { arrowKit, loadArrowKit, type ArrowKit } from './shapes/arrowKit';
+export type { ArrowDirection, ArrowEndDirections, ArrowHeads, ArrowParts } from './shapes/arrow';
 // endregion C3
 
 // region C6

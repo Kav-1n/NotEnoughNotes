@@ -30,6 +30,7 @@ import {
   TOOL_ID_TO_CODE,
 } from './prefs';
 // region C3
+import { arrowKit } from '@/ink';
 // endregion C3
 
 export const SHAPE_ID = 'shape';
@@ -100,6 +101,21 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
     const { stroke: raw } = c.builder.finish(finishOptions(c.audioAtDown));
     let fit = recognizeShape(raw.samples);
     // region C3
+    // C3 item 5: a stroke drawn as an arrow commits as one, heads sized from its width; a
+    // one-segment shaft follows the shape angle lock. Off (as before C3) until the kit loads.
+    const kit = arrowKit();
+    const arrowFit = kit === null ? null : kit.detectArrow(raw.samples, raw.style.width);
+    if (kit !== null && arrowFit !== null) {
+      fit =
+        (ctx.settings.snapshot().shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock)
+          ? kit.lockArrowShaft(
+              arrowFit,
+              LOCK_ANGLES,
+              INPUT_CONFIG.angleLockToleranceDeg.value * DEG_TO_RAD,
+              raw.style.width,
+            )
+          : arrowFit;
+    }
     // endregion C3
     if (
       fit !== null &&

@@ -764,6 +764,9 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `selection.editShape` | `Edit shape` |
 | `selection.shapeEditFailed` | `Couldn't edit that shape` |
 | `selection.nodeLabel` | `Shape point {index}` |
+| `selection.arrowheads` | `Arrowheads` |
+| `selection.arrowStart` | `Start arrowhead` |
+| `selection.arrowEnd` | `End arrowhead` |
 | `selection.more` | `More selection actions` |
 | `selection.region` | `Selection` |
 | `selection.barLabel` | `Selection actions` |

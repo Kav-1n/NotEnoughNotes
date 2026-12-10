@@ -27,6 +27,7 @@ import { actionEnabled, useActionsVersion, useNaturalSize } from './hooks';
 import { placeBeside, type BarRect, type Size } from './placeSelectionBar';
 import styles from './SelectionActionBar.module.css';
 // region C3
+import { ArrowheadsRow, showArrowheads } from './ArrowheadsRow';
 // endregion C3
 // region C6
 // endregion C6
@@ -201,6 +202,9 @@ export function SelectionMoreMenu({
 
   const bottomRows: ReactNode[] = [];
   // region C3
+  if (showArrowheads(actions, snap)) {
+    bottomRows.push(<ArrowheadsRow key="c3.arrowheads" actions={actions} snap={snap} />);
+  }
   // endregion C3
   // region C6
   // endregion C6

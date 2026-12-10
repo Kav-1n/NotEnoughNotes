@@ -13,6 +13,13 @@ import { PAN_SLOP_PT } from './constants';
 import type { SelectionController } from './state';
 import type { SelectionEnv } from './index';
 // region C3
+import { arrowKit } from '@/ink';
+
+/** C3 item 6: an arrow's shaft (at least one head), else null; null until the kit loads. */
+function arrowShaft(fit: ShapeFit): ShapeFit | null {
+  const parts = arrowKit()?.parseArrow(fit) ?? null;
+  return parts !== null && (parts.heads.start || parts.heads.end) ? parts.shaft : null;
+}
 // endregion C3
 
 /** Visible node diameter in pt (the hit zone is 44 x 44 pt). */
@@ -50,6 +57,11 @@ function rectCorners(fit: ShapeFit): Point[] {
 /** The editable vertices in order (a rectangle yields its four corners). */
 export function shapeNodes(fit: ShapeFit): Point[] {
   // region C3
+  // An arrow's nodes are its shaft vertices: heads follow their tips, never edited on their own.
+  const shaft = arrowShaft(fit);
+  if (shaft !== null) {
+    return vertexList(shaft);
+  }
   // endregion C3
   if (fit.kind === SHAPE_KIND.ellipse) {
     return [];
@@ -89,6 +101,23 @@ export interface NodeMove {
 /** The fit with node `index` moved to `to`. Vertex shapes snap against the previous vertex (next, for the first). */
 export function moveNode(fit: ShapeFit, index: number, to: Point, snap = true): NodeMove | null {
   // region C3
+  const kit = arrowKit();
+  const shaft = arrowShaft(fit);
+  if (kit !== null && shaft !== null) {
+    const verts = vertexList(shaft);
+    if (!Number.isInteger(index) || index < 0 || index >= verts.length) {
+      return null;
+    }
+    const neighbour = verts[index > 0 ? index - 1 : 1];
+    let point = to;
+    let guide: NodeMove['guide'] = null;
+    if (snap && neighbour !== undefined) {
+      const s = snapEdge(neighbour, to);
+      point = s.point;
+      guide = s.snapped ? [neighbour, s.point] : null;
+    }
+    return { fit: kit.moveArrowVertex(fit, index, point), guide };
+  }
   // endregion C3
   if (fit.kind === SHAPE_KIND.rectangle) {
     const corners = rectCorners(fit);

@@ -179,6 +179,11 @@ const RUNTIME_EXPORTS = [
   'SCRIBBLE_TOOLS',
   'findScribbleEraseTargets',
   'isScribbleStroke',
+  // region C3
+  // Ink-native arrows (C3): the lazy arrow kit's loader and holder.
+  'arrowKit',
+  'loadArrowKit',
+  // endregion C3
 ] as const;
 
 describe('src/ink/index.ts', () => {
