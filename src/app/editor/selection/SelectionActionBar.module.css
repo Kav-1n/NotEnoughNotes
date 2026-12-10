@@ -243,6 +243,48 @@
   flex-direction: column;
 }
 
+/*
+ * C6b T14o: the More menu takes the whole room beside the bar, not the menus' shared 60vh cap, so its fullest form
+ * shows every row whenever that room allows. The scroll padding keeps a focused row clear of the edge fades.
+ */
+.menuAnchor > .moreMenu {
+  max-height: none;
+  min-height: 0;
+  scroll-padding-block: var(--space-6);
+}
+
+/*
+ * The edge fade over rows scrolled out of view (`data-fade`, as the swatches' D2.2). The menu is its own glass, so a
+ * mask would also fade its border and clip its shadow; instead a band of the menu's own surface colour sticks to each
+ * edge that hides rows, fading to clear. It passes taps through, and its negative margin cancels its height and the
+ * menu's 2 pt gap, so it adds no height. Opaque in every glass mode, including Increase Contrast.
+ */
+.menuAnchor > .moreMenu[data-fade='top']::before,
+.menuAnchor > .moreMenu[data-fade='both']::before,
+.menuAnchor > .moreMenu[data-fade='bottom']::after,
+.menuAnchor > .moreMenu[data-fade='both']::after {
+  content: '';
+  position: sticky;
+  z-index: 1;
+  flex: none;
+  height: var(--space-6);
+  pointer-events: none;
+}
+
+.menuAnchor > .moreMenu[data-fade='top']::before,
+.menuAnchor > .moreMenu[data-fade='both']::before {
+  top: 0;
+  margin-block-end: calc(-1 * (var(--space-6) + var(--space-0-5)));
+  background: linear-gradient(to bottom, var(--glass-bg), transparent);
+}
+
+.menuAnchor > .moreMenu[data-fade='bottom']::after,
+.menuAnchor > .moreMenu[data-fade='both']::after {
+  bottom: 0;
+  margin-block-start: calc(-1 * (var(--space-6) + var(--space-0-5)));
+  background: linear-gradient(to top, var(--glass-bg), transparent);
+}
+
 .steppers {
   display: flex;
   flex-direction: column;

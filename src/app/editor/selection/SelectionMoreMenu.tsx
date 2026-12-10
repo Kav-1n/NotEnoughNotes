@@ -7,8 +7,19 @@
  * writing hand. It never covers the bar: when it does not fit away from the box (a short landscape window), it stays
  * there while that room shows at least half of it, even if it would fit whole over the box, so the Size preview stays
  * visible, else it takes the roomier side; either way it is capped to the room on its side and scrolls (`placeBeside`).
+ * C6b T14o: it takes that whole room (not the menus' shared 60vh cap), so the fullest menu shows every row when the
+ * room allows; when it still scrolls, the edges hiding rows fade (`data-fade`) and the focused row clears the fade.
+ * C6b T14p: on a window too narrow for the bar, Save as Element and then Duplicate move to a first group here.
  */
-import { useState, type JSX, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type FocusEvent,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { SelectionSnapshot } from '@/engine';
 import type { ActionContext, ActionRegistry } from '@/engine/actions/types';
 import { SIZE_STEP_PCT } from '@/engine/selection/constants';
@@ -22,7 +33,13 @@ import {
 } from '@/ui/overlays';
 import { Stepper } from '@/ui/primitives';
 import { t } from '@/ui/strings';
-import { imagesOnly, sizeStepPercent } from './barModel';
+import {
+  BAR_OVERFLOW_ORDER,
+  imagesOnly,
+  sizeStepPercent,
+  verticalFade,
+  type BarOverflowId,
+} from './barModel';
 import { actionEnabled, useActionsVersion, useNaturalSize } from './hooks';
 import { placeBeside, type BarRect, type Size } from './placeSelectionBar';
 import styles from './SelectionActionBar.module.css';
@@ -75,11 +92,22 @@ function ownedRow(actions: MenuActions, id: string): ContextMenuItem[] {
   return row(actions, id, action.title, isIconName(action.icon) ? action.icon : 'layers');
 }
 
-/** The More menu's rows, empty groups left out. `onMoveToPage` opens the page picker. */
+/** The bar controls moved into More (T14p), with the bar's own labels, icons and actions. */
+function overflowRow(actions: MenuActions, id: BarOverflowId): ContextMenuItem[] {
+  return id === 'saveElement'
+    ? row(actions, 'selection.saveAsElement', t('selection.addToElements'), 'sticker')
+    : row(actions, 'edit.duplicate', t('selection.duplicate'), 'layers');
+}
+
+/**
+ * The More menu's rows, empty groups left out. `onMoveToPage` opens the page picker; `overflow` are the bar controls
+ * that did not fit the bar (T14p), listed first in their own group.
+ */
 export function moreMenuGroups(
   actions: MenuActions,
   snap: MenuSnap,
   onMoveToPage: () => void,
+  overflow: readonly BarOverflowId[] = [],
 ): ContextMenuGroup[] {
   const moveToPage: ContextMenuItem[] =
     actions.get('selection.moveToPage') === undefined
@@ -101,6 +129,12 @@ export function moreMenuGroups(
       ]
     : [];
   const groups: ContextMenuGroup[] = [
+    {
+      id: 'overflow',
+      items: BAR_OVERFLOW_ORDER.filter((id) => overflow.includes(id)).flatMap((id) =>
+        overflowRow(actions, id),
+      ),
+    },
     {
       id: 'move',
       items: [
@@ -133,11 +167,39 @@ export function moreMenuGroups(
 
 const noop = (): void => undefined;
 
-/** More has a row or a Stepper to show for this selection. */
-export function moreMenuHasContent(actions: MenuActions, snap: MenuSnap): boolean {
+/** More has a row or a Stepper to show for this selection, counting the bar controls moved into it (T14p). */
+export function moreMenuHasContent(
+  actions: MenuActions,
+  snap: MenuSnap,
+  overflow: readonly BarOverflowId[] = [],
+): boolean {
   return (
-    moreMenuGroups(actions, snap, noop).length > 0 || actions.get('selection.scale') !== undefined
+    moreMenuGroups(actions, snap, noop, overflow).length > 0 ||
+    actions.get('selection.scale') !== undefined
   );
+}
+
+/** The menu's scroll container: the ContextMenu root inside the positioned anchor. */
+function menuScroller(anchor: HTMLElement | null): HTMLElement | null {
+  const el = anchor?.firstElementChild;
+  return el instanceof HTMLElement ? el : null;
+}
+
+/** Marks the edges with rows scrolled out of view (`data-fade`), which the CSS fades (T14o). */
+function syncFade(scroller: HTMLElement): void {
+  const fade = verticalFade(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight);
+  if (scroller.dataset.fade !== fade) scroller.dataset.fade = fade;
+}
+
+/**
+ * Scrolls the focused row or control into view, clear of the edge fades: the scroller's `scroll-padding-block` keeps
+ * a fade's height free at each edge, and `nearest` scrolls no more than that (T14o). jsdom has no `scrollIntoView`.
+ */
+function revealFocused(event: FocusEvent<HTMLDivElement>): void {
+  const target: EventTarget = event.target;
+  if (target instanceof HTMLElement && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
 }
 
 export interface SelectionMoreMenuProps {
@@ -154,6 +216,8 @@ export interface SelectionMoreMenuProps {
   readonly rootRef: RefObject<HTMLDivElement | null>;
   readonly onClose: () => void;
   readonly onMoveToPage: () => void;
+  /** Bar controls that did not fit the bar (T14p), shown as the menu's first group. */
+  readonly overflow?: readonly BarOverflowId[];
 }
 
 export function SelectionMoreMenu({
@@ -167,13 +231,34 @@ export function SelectionMoreMenu({
   rootRef,
   onClose,
   onMoveToPage,
+  overflow = [],
 }: SelectionMoreMenuProps): JSX.Element {
   const { actions } = useServices();
   useActionsVersion(actions);
   const size = useNaturalSize(rootRef);
   const [sizePct, setSizePct] = useState(SIZE_START_PCT);
 
-  const groups = moreMenuGroups(actions, snap, onMoveToPage);
+  // Every render: the fade follows the rows and the room; scrolling and resizes update it in between.
+  useLayoutEffect(() => {
+    const scroller = menuScroller(rootRef.current);
+    if (scroller !== null) syncFade(scroller);
+  });
+  useEffect(() => {
+    const scroller = menuScroller(rootRef.current);
+    if (scroller === null) return undefined;
+    const sync = (): void => {
+      syncFade(scroller);
+    };
+    scroller.addEventListener('scroll', sync, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync);
+    observer?.observe(scroller);
+    return () => {
+      scroller.removeEventListener('scroll', sync);
+      observer?.disconnect();
+    };
+  }, [rootRef]);
+
+  const groups = moreMenuGroups(actions, snap, onMoveToPage, overflow);
   const showSize = actions.get('selection.scale') !== undefined;
   const sizeLabel = t('selection.size');
   const steppers: ReactNode = showSize ? (
@@ -237,6 +322,7 @@ export function SelectionMoreMenu({
       id={id}
       className={styles.menuAnchor}
       style={{ left: place.left, top: place.top, maxHeight: place.maxHeight }}
+      onFocus={revealFocused}
     >
       <ContextMenu
         open
@@ -245,6 +331,7 @@ export function SelectionMoreMenu({
         groups={groups}
         bottomSlot={bottomSlot}
         bottomSlotLabel={bottomSlotLabel}
+        className={styles.moreMenu}
       />
     </div>
   );
