@@ -258,7 +258,8 @@
  * The edge fade over rows scrolled out of view (`data-fade`, as the swatches' D2.2). The menu is its own glass, so a
  * mask would also fade its border and clip its shadow; instead a band of the menu's own surface colour sticks to each
  * edge that hides rows, fading to clear. It passes taps through, and its negative margin cancels its height and the
- * menu's 2 pt gap, so it adds no height. Opaque in every glass mode, including Increase Contrast.
+ * menu's 2 pt gap, so it adds no height. Opaque in every glass mode, including Increase Contrast. It sits one layer
+ * above the rows' positioned parts (the Line style segments, the Fill switch) inside the anchor's stacking context.
  */
 .menuAnchor > .moreMenu[data-fade='top']::before,
 .menuAnchor > .moreMenu[data-fade='both']::before,
@@ -266,7 +267,7 @@
 .menuAnchor > .moreMenu[data-fade='both']::after {
   content: '';
   position: sticky;
-  z-index: 1;
+  z-index: calc(var(--z-canvas) + 1);
   flex: none;
   height: var(--space-6);
   pointer-events: none;
