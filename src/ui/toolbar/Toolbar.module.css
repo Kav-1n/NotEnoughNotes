@@ -511,12 +511,16 @@
   color: var(--text-disabled);
 }
 
-/* Low-contrast idle swatches (< 3:1 against toolbar surface) get --border-control (>= 3:1); high-contrast swatches keep the quiet idle ring; add well always keeps --border-control (WCAG 1.4.11, Q2). */
+/* Low-contrast idle swatches (< 3:1 against toolbar surface) get --border-control (>= 3:1); high-contrast swatches keep the quiet idle ring; add well always keeps --border-control (WCAG 1.4.11, Q2). Low-contrast ink bars also get a 1px hairline border (Q2 review nit 15). */
 @media (prefers-color-scheme: light) {
   :where(:root:not([data-theme='dark']):not([data-contrast='more']))
     .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
     .presetFace[data-low-contrast-light='true'] {
     border-color: var(--border-control);
+  }
+
+  :where(:root:not([data-theme='dark'])) .presetFace[data-low-contrast-light='true'] .presetInkBar {
+    box-shadow: 0 0 0 1px var(--border-control);
   }
 }
 
@@ -524,6 +528,10 @@
   .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
   .presetFace[data-low-contrast-light='true'] {
   border-color: var(--border-control);
+}
+
+:where(:root[data-theme='light']) .presetFace[data-low-contrast-light='true'] .presetInkBar {
+  box-shadow: 0 0 0 1px var(--border-control);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -542,6 +550,10 @@
     .presetFace[data-low-contrast-dark='true'] {
     border-color: var(--border-control);
   }
+
+  :where(:root:not([data-theme='light'])) .presetFace[data-low-contrast-dark='true'] .presetInkBar {
+    box-shadow: 0 0 0 1px var(--border-control);
+  }
 }
 
 :where(:root[data-theme='dark']:not([data-contrast='more'])) .presetAddWell {
@@ -558,6 +570,10 @@
   .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
   .presetFace[data-low-contrast-dark='true'] {
   border-color: var(--border-control);
+}
+
+:where(:root[data-theme='dark']) .presetFace[data-low-contrast-dark='true'] .presetInkBar {
+  box-shadow: 0 0 0 1px var(--border-control);
 }
 
 @media (prefers-reduced-motion: reduce) {

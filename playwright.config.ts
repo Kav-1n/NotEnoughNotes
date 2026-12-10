@@ -39,6 +39,7 @@ const DEFAULT_TEST_IGNORE: string[] = [
   ...(process.env.D4_SHOTS?.trim() ? [] : ['**/d4-shots.spec.ts']),
   ...(process.env.NEN_SHEETS === '1' ? [] : ['**/u2-sheet.spec.ts']),
 ];
+const CHROMIUM_TEST_IGNORE: string[] = [...DEFAULT_TEST_IGNORE, '**/v1-visual-baselines.spec.ts'];
 const PERF_TESTS = '**/perf/**/*.perf.spec.ts';
 const PERF_USE = {
   viewport: { width: 1180, height: 820 },
@@ -76,7 +77,18 @@ export default defineConfig({
   timeout: 240_000,
   // Web-first assertions wait 15 s, not the 5 s default: on the shared server (load 40 to 55 on 8 vCPUs) opening a
   // notebook in WebKit alone took over 5 s (merge train 2, 2026-12-08). Speed budgets keep their own timed checks.
-  expect: { timeout: 15_000 },
+  // Linux-only WebKit baselines (no `{platform}` segment; macOS runs would compare against Linux PNGs).
+  snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}-{projectName}{ext}',
+  expect: {
+    timeout: 15_000,
+    toHaveScreenshot: {
+      animations: 'disabled',
+      caret: 'hide',
+      scale: 'css',
+      maxDiffPixels: 10,
+      threshold: 0.05,
+    },
+  },
   // Raised from 600_000 to avoid spurious timeouts on a heavily loaded shared machine (F8), then from 1_800_000:
   // the merged suite runs 538+ tests at 2 workers, about 3.2 s each under load (merge train 2, 2026-12-08). Then
   // from 3_600_000: train 6 reached 746 of 807 tests in 60 minutes at a load average near 45 (ticket 157). Then
@@ -127,7 +139,7 @@ export default defineConfig({
     },
     {
       name: 'chromium-landscape',
-      testIgnore: DEFAULT_TEST_IGNORE,
+      testIgnore: CHROMIUM_TEST_IGNORE,
       grepInvert: /@desktop|@perf|@layout-only|@slim-only|@1024-only|@split-only/,
       use: {
         browserName: 'chromium',
@@ -190,7 +202,7 @@ export default defineConfig({
     // @desktop pointer/keyboard project (1440x900, no touch, DPR 1)
     {
       name: 'chromium-desktop',
-      testIgnore: DEFAULT_TEST_IGNORE,
+      testIgnore: CHROMIUM_TEST_IGNORE,
       grep: /@desktop/,
       grepInvert: /@perf/,
       use: {

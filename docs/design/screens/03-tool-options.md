@@ -17,7 +17,7 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 ## 2. Per-Tool Popover Specifications
 
 ### 2.1 Pen Options (`INK-1`, `INK-2`, `INK-4`)
-1. **Pen Type (`SegmentedControl`, 3 segments):** **Ballpoint** (`pencil`), **Fountain** (`cg-fountain-pen`), **Fineliner** (`pen`). *(Note for USB-C Pencil without pressure: subtle info caption `"Velocity width active for USB-C Pencil"` appears automatically when `pressure === 0` is detected.)*
+1. **Pen Type (`SegmentedControl`, 4 segments):** **Ballpoint** (`ballpoint-pen`), **Fountain** (`fountain-pen`), **Fineliner** (`pen-tool`), **Pencil** (`pencil-line`, `B3x`). *(Note for USB-C Pencil without pressure: subtle info caption `"Velocity width active for USB-C Pencil"` appears automatically when `pressure === 0` is detected.)*
 2. **Ink Color Picker (`ColorPicker`):**
    - Segmented tabs (`role="tablist"`): **Curated** (12 D1 adaptive pens in a 6×2 grid of `44×44` swatch buttons with `26 pt` visual circles) · **Color-blind safe** (8 AA-tuned Okabe-Ito pens with plain human names; never labeled "Okabe-Ito" in UI chrome, `R8`) · **Custom** (saved custom swatches + OKLCH lightness/chroma square + hue rail + hex input `#7151B8` + `pipette` eyedropper).
    - **Selected cue:** `2 px` `border.accent` outer ring + auto-contrasted centered `check` icon (never color alone).
@@ -47,7 +47,7 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 
 ### 2.4 Lasso Options (`SEL-1`)
 - **Selection Mode:** Freeform (`lasso`) active description (*"Draw around ink, text, or images to transform or convert"*).
-- **Include in Selection (P1 Filter Toggles):** 4 `Switch` rows: **Handwriting**, **Typed Text**, **Images**, **Study Tape** (all On by default; when any toggle is Off, the toolbar Lasso icon switches to `lasso-select` with a tiny active dot so users never wonder why an object wasn't grabbed — directly solving the Goodnotes hidden-filter pain point from `R1 §6`!).
+- **Include in Selection (P1 Filter Toggles):** 4 `Switch` rows: **Handwriting**, **Typed Text**, **Images**, **Study Tape** (all On by default; when any toggle is Off, the toolbar Lasso icon swaps from `lasso` to `lasso-select` so users can immediately see a filter is active — directly solving the Goodnotes hidden-filter pain point from `R1 §6`!).
 
 ### 2.5 Shapes Options (`SHP-1`, `SHP-2`)
 - **Hold to Snap with Any Pen** `Switch` (default On).
@@ -57,6 +57,10 @@ Tapping an **unselected** tool selects it immediately (zero popover, instant wri
 
 ### 2.6 Text Tool Defaults (`TXT-1`)
 - Sets default style for newly created text boxes: **Font Family** (`Inter`, `Newsreader`, `JetBrains Mono`, `Patrick Hand`), **Default Size** `Stepper` (`12–36 pt`, default `17 pt`), **Default Color** swatch row, and **Auto-width vs Fixed-width** toggle.
+
+### 2.7 Study Tape Options (`INK-7`, `B3x`)
+- Opened when tapping the active Study Tape tool (`tool.select:tape`, `study-tape` custom glyph, reached from More → Tools).
+- Displays a concise usage hint (`editor.tapeOptionsHint`), covered-color swatch picker (`ColorPicker`), stroke width picker (`WidthPicker`), and a hairline-separated action row with **`Reveal all tape`** (`eye`) and **`Hide all tape`** (`eye-off`) `≥ 44 pt` buttons. Study Tape strokes can also be included/excluded via the **Study Tape** switch in Lasso Options (§2.4).
 
 ---
 

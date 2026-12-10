@@ -92,6 +92,10 @@ Items that overflow from the toolbar (per [`toolbar-rows.json`](../toolbar-rows.
 - **Share (`editor.moreGroupShare`):** Overflowing `share` (`Share & export`) plus persistent `view.presentToggle` (Present).
 - **Help (`editor.moreGroupHelp`):** Persistent `help.shortcuts` (`Gestures & shortcuts`).
 
+### 3.6 Zoom Box Docked Pane & Target Frame (`INK-8`, `B3x`)
+- Toggled from More → Tools → **Zoom box** (`zoomBox.toggle`, `zoom-window` custom glyph). Docks an elevated full-width pane (`ZoomBoxPane`, `bg.surfaceElevated`, `1px` `border.subtle` bottom divider) with an interactive page overview (`height: 112 px` at `≥ 507 pt`, `64 px` at `compact` `≤ 506 pt` / short viewports) and a `2px` `border.accent` **target frame** (with subtle surface contrast halo; transparent fill under Reduced Transparency).
+- Controls strip (`≥ 44×44 pt` targets): frame back/advance/previous-line/new-line buttons (`Return` advances to next line), magnification stepper, **Auto-advance** `Switch`, and Close. While Zoom Box is open, the bottom-corner Recordings pill hides cleanly.
+
 ---
 
 ## 4. PDF Pages & Expandable Right Margin (`PDF-1`, `PDF-3`, `PAGE-5`)

@@ -35,7 +35,7 @@ interface PresetToolMeta {
 const PRESET_TOOL_META: Readonly<Record<string, PresetToolMeta>> = Object.freeze({
   ballpoint: { icon: 'ballpoint-pen', nameKey: 'editor.toolBallpoint' },
   fountain: { icon: 'fountain-pen', nameKey: 'editor.toolFountain' },
-  fineliner: { icon: 'pen', nameKey: 'editor.toolFineliner' },
+  fineliner: { icon: 'pen-tool', nameKey: 'editor.toolFineliner' },
   highlighter: { icon: 'highlighter', nameKey: 'editor.toolHighlighter' },
   // region B3x
   pencil: { icon: 'pencil-line', nameKey: 'editor.toolPencil' },
@@ -46,6 +46,7 @@ const PRESET_TOOL_META: Readonly<Record<string, PresetToolMeta>> = Object.freeze
 export function penTypeIcon(penType: string): IconName {
   if (penType === 'fountain') return 'fountain-pen';
   if (penType === 'ballpoint') return 'ballpoint-pen';
+  if (penType === 'fineliner') return 'pen-tool';
   if (penType === 'pencil') return 'pencil-line';
   return 'pen';
 }

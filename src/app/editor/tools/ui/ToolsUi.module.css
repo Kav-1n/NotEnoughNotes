@@ -14,6 +14,7 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+  container-type: inline-size;
 }
 
 .sectionTitle {
@@ -88,20 +89,69 @@
   gap: var(--space-2);
 }
 
-/* B3x: 4-segment pen type at 320 pt fits with >= 44 pt targets (icon-only with accessible names) */
+/* V1 item 11: stack icon above label so all 4 pen-type labels stay visible without clipping at 1180 and 320 */
+.penTypeControl {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.penTypeControl button {
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: var(--size-touch-min);
+  padding-block: var(--space-1-5);
+  padding-inline: var(--space-1);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-lh);
+}
+
+/* V1 item 11: keep Curated / Color-blind safe / Custom tabs unclipped down to 320 pt (pen & Study Tape popovers) */
+.colorTabStrip {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.colorTabStrip button {
+  padding-inline: var(--space-2);
+}
+
 @media (max-width: 380px) {
-  .penTypeCompact button {
-    min-width: 44px;
-    padding-inline: var(--space-1);
+  .colorTabStrip button {
+    padding-inline: var(--space-1-5);
+    font-size: var(--text-caption-size);
+    line-height: var(--text-caption-lh);
+  }
+}
+
+/* V1 fix round 3 (R1): .section inherits 17px body font; 13.75em (233.75px at 100%) stays single-row at 100% (238px/14.0em at 320, 286px/16.82em at 1180) and stacks from 120% at 320 / 125% at 1180 before row overflow */
+@container (max-width: 13.75em) {
+  .penTypeControl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .penTypeCompact button > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .penTypeControl button {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: break-word;
+  }
+
+  .colorTabStrip {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .colorTabStrip button {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    padding-block: var(--space-1-5);
+    padding-inline: var(--space-2);
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: break-word;
   }
 }
 

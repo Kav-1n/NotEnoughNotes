@@ -63,9 +63,9 @@ export function parseIaStringTable(iaMarkdown: string): Map<string, string> {
 
 /**
  * Regions temporarily exempt from bidirectional `ia.md` §8 presence (still checked for `// src:`).
- * Phase B of V1 folds `Q2`'s keys into `ia.md` §8 and empties this list.
+ * Empty: all regions including Q2 are folded into `docs/design/ia.md` §8.
  */
-export const UNFOLDED_REGIONS: readonly string[] = ['Q2'];
+export const UNFOLDED_REGIONS: readonly string[] = [];
 
 export function checkCatalogParity(
   iaTable: ReadonlyMap<string, string>,
@@ -251,7 +251,8 @@ describe('src/ui/strings — catalog parity & owner blocks', () => {
       '  "editor.leaked": "Must not inherit unclosed Q2 region from en.ts",',
       '} as const;',
     ].join('\n');
-    const errors = checkCatalogParity(miniIa, badCatalog, [badEnSource, badEditorSource]);
+    const errors = checkCatalogParity(miniIa, badCatalog, [badEnSource, badEditorSource], ['Q2']);
+    expect(UNFOLDED_REGIONS).toEqual([]);
     expect(errors.some((e) => e.includes('Text mismatch'))).toBe(true);
     expect(errors.some((e) => e.includes('Missing ia.md §8 key'))).toBe(true);
     expect(

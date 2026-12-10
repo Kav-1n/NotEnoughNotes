@@ -1108,7 +1108,7 @@ export const en = {
   // endregion Q1
 
   // region Q2
-  // src: docs/task-specs/Q2.md §3.4 (WCAG 2.5.3 label-in-name when PageIndicatorPill shows a zoom suffix)
+  // src: docs/design/ia.md §8
   'editor.pageIndicatorZoomA11y': '{current} of {total} · {zoom}%, page navigator',
   // endregion Q2
 } as const;

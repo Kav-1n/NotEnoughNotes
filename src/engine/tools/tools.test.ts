@@ -771,9 +771,10 @@ describe('B3 engine tools', () => {
     }
   });
 
-  it('preset.apply:N shows the stored preset tool icon, pencil-line for a Pencil preset (G1 nit 7)', async () => {
+  it('preset.apply:N shows the stored preset tool icon, pencil-line for Pencil and pen-tool for Fineliner (G1 nit 7, V1 issue 6)', async () => {
     const rig = await createRig();
     try {
+      expect(rig.actions.get('tool.select:fineliner')?.icon).toBe('pen-tool');
       expect(rig.actions.get('preset.apply:1')?.icon).toBe('pen');
       rig.prefs.setPreset('preset-a', {
         tool: TOOL.pencil,
@@ -787,8 +788,14 @@ describe('B3 engine tools', () => {
         width: 3,
         stabiliser: 0,
       });
-      const icons = [1, 2].map((n) => rig.actions.get(`preset.apply:${String(n)}`)?.icon);
-      expect(icons.sort()).toEqual(['fountain-pen', 'pencil-line']);
+      rig.prefs.setPreset('preset-c', {
+        tool: TOOL.fineliner,
+        color: '#191820FF',
+        width: 1.5,
+        stabiliser: 0,
+      });
+      const icons = [1, 2, 3].map((n) => rig.actions.get(`preset.apply:${String(n)}`)?.icon);
+      expect(icons.sort()).toEqual(['fountain-pen', 'pen-tool', 'pencil-line']);
     } finally {
       rig.destroy();
     }

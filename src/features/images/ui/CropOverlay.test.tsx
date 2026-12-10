@@ -139,6 +139,18 @@ describe('CropOverlay', () => {
     expect(calls.commit).toHaveBeenCalledOnce();
   });
 
+  it('KI :266: crop stepper buttons render Lucide minus and plus glyphs with Shrink/Expand crop labels', () => {
+    setup();
+    const shrinkBtn = screen.getByRole('button', { name: 'Shrink crop' });
+    const expandBtn = screen.getByRole('button', { name: 'Expand crop' });
+    const shrinkSvg = shrinkBtn.querySelector('svg');
+    const expandSvg = expandBtn.querySelector('svg');
+    expect(shrinkSvg?.classList.contains('lucide-minus')).toBe(true);
+    expect(expandSvg?.classList.contains('lucide-plus')).toBe(true);
+    expect(shrinkSvg?.querySelector('circle')).toBeNull();
+    expect(expandSvg?.querySelector('circle')).toBeNull();
+  });
+
   it('Escape cancels and Enter commits; both are ignored when an overlay is open or the key was handled', () => {
     const { calls } = setup();
     fireEvent.keyDown(document.body, { key: 'Enter' });

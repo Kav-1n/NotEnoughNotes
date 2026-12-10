@@ -17,26 +17,6 @@
   align-items: flex-start;
 }
 
-@media (max-width: 599px) {
-  .container {
-    top: auto;
-    bottom: 8px;
-    inset-inline-end: 8px;
-    max-width: calc(100vw - 16px);
-    flex-direction: column-reverse;
-  }
-
-  .containerLeft {
-    inset-inline-end: auto;
-    inset-inline-start: 8px;
-    align-items: flex-start;
-  }
-
-  .panel {
-    max-height: calc(100dvh - 180px);
-  }
-}
-
 .bar {
   display: flex;
   align-items: center;
@@ -151,4 +131,42 @@
   color: var(--status-success);
   font-size: var(--text-caption-size);
   font-weight: var(--font-weight-medium);
+}
+
+@media (max-width: 599px) {
+  .container {
+    top: 100px;
+    bottom: auto;
+    inset-inline-end: 20px;
+    max-width: calc(100vw - 40px);
+    flex-direction: column;
+  }
+
+  .containerLeft {
+    inset-inline-end: auto;
+    inset-inline-start: 20px;
+    align-items: flex-start;
+  }
+
+  .bar {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    max-width: 100%;
+  }
+
+  .progressPill {
+    padding-inline: var(--space-2);
+    font-size: var(--text-footnote-size);
+    white-space: nowrap;
+  }
+
+  .bar > button {
+    padding-inline: var(--space-2);
+    font-size: var(--text-footnote-size);
+    white-space: nowrap;
+  }
+
+  .panel {
+    max-height: calc(100dvh - 180px);
+  }
 }
