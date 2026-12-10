@@ -543,7 +543,8 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     const inkMod = await import('@/ink');
     // region C6
     // A dashed or dotted stroke needs the dash kit (C6 split): without it the cover is not cached (`sawPending`).
-    await inkMod.loadDashKit();
+    // A dashed or dotted arrow also needs the arrow kit for its solid heads (C6b T14m), on the same terms.
+    await Promise.all([inkMod.loadDashKit(), inkMod.loadArrowKit()]);
     // endregion C6
     if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) return null;
 
@@ -753,6 +754,13 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                 const kit =
                   inkMod.lineStyleOf(decoded.stroke) === 'solid' ? undefined : inkMod.dashKit();
                 if (kit === null) renderState.sawPending = true;
+                // Without the arrow kit a dashed or dotted arrow's heads draw dashed (C6b T14m).
+                if (
+                  kit !== undefined &&
+                  inkMod.needsArrowKit(decoded.stroke) &&
+                  inkMod.arrowKit() === null
+                )
+                  renderState.sawPending = true;
                 const outline = kit
                   ? kit.styledOutline(decoded.stroke)
                   : inkMod.outlineStroke(decoded.stroke);

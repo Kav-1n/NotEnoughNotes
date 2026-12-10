@@ -7,7 +7,8 @@
  * each corner (`shapeVertices`), an ellipse whole periods round its perimeter. Every contour is wound the same way,
  * so overlaps (a scaled-down pattern on a tiny shape, a dash that crosses itself) fill under the nonzero rule. A
  * dashed stroke no longer than its first dash is all ink and draws its solid outline, so a dashed tap is the solid
- * dot (`allInk`). Hit tests keep the solid outline; pieces of a precise erase restart the pattern.
+ * dot (`allInk`). Hit tests keep the solid outline; pieces of a precise erase restart the pattern. A dashed or dotted
+ * arrow draws each head whole, as one contour (`styledOutline`, C6b T14m).
  *
  * This geometry loads in its own chunk: at runtime only `dashKit.ts` imports it (C6 split); the light line style
  * helpers live in `lineStyle.ts` and are re-exported here for callers that load this file directly (the E2E support).
@@ -21,8 +22,11 @@ import {
   vertexBounds,
   type Outline,
 } from './outline';
+import { needsArrowKit } from './dashHeads';
 import { lineStyleOf } from './lineStyle';
 import { shapeVertices } from './shapes';
+// The arrow kit's loader only (light); the arrow geometry stays in its own chunk (C3 ruling 3, C6b T14m).
+import { arrowKit } from './shapes/arrowKit';
 import { SHAPE_KIND, type StrokeData } from './types';
 
 export { isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
@@ -187,21 +191,8 @@ export function shapeMarks(
     return marks;
   }
   const closed = kind !== SHAPE_KIND.line && kind !== SHAPE_KIND.polyline;
-  const edges: number[] = [];
-  let fitLength = 0;
-  for (let i = 1; i < vertices.length; i++) {
-    const p = vertices[i - 1];
-    const q = vertices[i];
-    const e = p !== undefined && q !== undefined ? Math.hypot(q.x - p.x, q.y - p.y) : 0;
-    edges.push(e);
-    fitLength += e;
-  }
-  const m = edges.length;
-  // The spine follows the fit up to the position grid: map fit arc length onto the spine's.
-  const kappa = fitLength > 0 ? length / fitLength : 0;
-  const corner: number[] = [0];
-  for (let i = 0; i < m; i++) corner.push((corner[i] ?? 0) + (edges[i] ?? 0) * kappa);
-  corner[m] = length;
+  const corner = vertexArcs(vertices, length).spine;
+  const m = corner.length - 1;
   if (dotted) {
     for (let i = 0; i < m; i++) {
       const c0 = corner[i] ?? 0;
@@ -253,6 +244,58 @@ export function shapeMarks(
     }
   }
   return marks;
+}
+
+/** Cumulative arc length at each vertex of a fit: along the fit itself, and along a spine `length` pt long. */
+interface VertexArcs {
+  readonly fit: readonly number[];
+  readonly spine: readonly number[];
+}
+
+/**
+ * The vertices' arc lengths along the fit and on the spine, the corners `shapeMarks` cuts at. The spine follows the
+ * fit up to the position grid, so fit arc length maps onto the spine's by one scale; the last vertex is the spine's
+ * end. `fit` sums the edges as `arrowHeadRanges` does, so a head's ends land exactly on these corners.
+ */
+function vertexArcs(
+  vertices: readonly { readonly x: number; readonly y: number }[],
+  length: number,
+): VertexArcs {
+  const edges: number[] = [];
+  const fit: number[] = [0];
+  for (let i = 1; i < vertices.length; i++) {
+    const p = vertices[i - 1];
+    const q = vertices[i];
+    const e = p !== undefined && q !== undefined ? Math.hypot(q.x - p.x, q.y - p.y) : 0;
+    edges.push(e);
+    fit.push((fit[i - 1] ?? 0) + e);
+  }
+  const m = edges.length;
+  const fitLength = fit[m] ?? 0;
+  const kappa = fitLength > 0 ? length / fitLength : 0;
+  const spine: number[] = [0];
+  for (let i = 0; i < m; i++) spine.push((spine[i] ?? 0) + (edges[i] ?? 0) * kappa);
+  spine[m] = length;
+  return { fit, spine };
+}
+
+/**
+ * Arc length `v` along the fit, on the spine: linear between vertices and exact at each vertex, clamped to the
+ * spine's ends. NaN stays NaN (`withSolid` drops it).
+ */
+function fitToSpine(v: number, arcs: VertexArcs): number {
+  const { fit, spine } = arcs;
+  const last = fit.length - 1;
+  if (Number.isNaN(v) || last < 1) return v;
+  if (v <= 0) return spine[0] ?? 0;
+  if (v >= (fit[last] ?? 0)) return spine[last] ?? 0;
+  let i = 0;
+  while (i < last - 1 && (fit[i + 1] ?? 0) <= v) i++;
+  const f0 = fit[i] ?? 0;
+  const f1 = fit[i + 1] ?? f0;
+  const s0 = spine[i] ?? 0;
+  const s1 = spine[i + 1] ?? s0;
+  return f1 > f0 ? s0 + ((v - f0) * (s1 - s0)) / (f1 - f0) : s0;
 }
 
 /** Merges whole `solid` spans into the marks: dashes they meet join them, dots inside them go. */
@@ -398,7 +441,12 @@ function disc(out: OutlineBuffer, x: number, y: number, r: number): void {
   }
 }
 
-/** Pushes the outer arc of a join at (cx, cy) from unit normal (ax, ay) to (bx, by), radius r. */
+/**
+ * Pushes the outer arc of a join at (cx, cy) from unit normal (ax, ay) to (bx, by), radius r. An exact fold (`b` is
+ * `-a`, as at an arrow's barb end, whose centreline turns straight back) turns round the front, through the incoming
+ * direction (`a` is its left normal): both sides of a fold are outer, and `atan2(+0, -1)` would go round the back
+ * and cut a notch into the cap (C6b).
+ */
 function arc(
   out: OutlineBuffer,
   cx: number,
@@ -409,7 +457,9 @@ function arc(
   bx: number,
   by: number,
 ): void {
-  const phi = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+  const sin = ax * by - ay * bx;
+  const cos = ax * bx + ay * by;
+  const phi = sin === 0 && cos < 0 ? -Math.PI : Math.atan2(sin, cos);
   const k = Math.max(1, Math.ceil((Math.abs(phi) * CAP_SEGMENTS) / Math.PI));
   const c = Math.cos(phi / k);
   const s = Math.sin(phi / k);
@@ -562,20 +612,41 @@ function allInk(lengths: DashLengths, dotted: boolean, length: number): boolean 
   return !dotted && length <= lengths.dash;
 }
 
-/** The marks of a stroke: its fit's pattern when it has a valid fit, else the freehand pattern. */
-function strokeMarks(stroke: StrokeData, dotted: boolean, length: number): DashMark[] {
+/**
+ * The marks of a stroke: its fit's pattern when it has a valid fit, else the freehand pattern; `solid` spans (along
+ * the fit when there is one, else along the spine) merge in whole.
+ */
+function strokeMarks(
+  stroke: StrokeData,
+  dotted: boolean,
+  length: number,
+  solid?: readonly (readonly [number, number])[],
+): DashMark[] {
   const lengths = dashLengths(stroke.style.width);
   const fit = stroke.shape;
   if (fit !== undefined) {
     const vs = shapeVertices(fit);
-    if (vs.length >= 2) return shapeMarks(lengths, dotted, length, fit.kind, vs);
+    if (vs.length >= 2) {
+      const marks = shapeMarks(lengths, dotted, length, fit.kind, vs);
+      if (solid === undefined) return marks;
+      const arcs = vertexArcs(vs, length);
+      return withSolid(
+        marks,
+        solid.map(([a, b]) => [fitToSpine(a, arcs), fitToSpine(b, arcs)] as const),
+      );
+    }
   }
-  return freehandMarks(lengths, dotted, length);
+  const marks = freehandMarks(lengths, dotted, length);
+  return solid === undefined ? marks : withSolid(marks, solid);
 }
 
 /** Options of `dashOutline`. */
 export interface DashOptions {
-  /** Arc-length spans `[start, end]` (pt along the spine) that draw whole (C3's arrow heads). */
+  /**
+   * Arc-length spans `[start, end]` that draw whole (C3's arrow heads, `arrowHeadRanges`): pt along the stroke's fit
+   * (`shapeVertices(stroke.shape)`) when it has one, mapped onto the spine at the pattern's corners, else pt along
+   * the spine.
+   */
   readonly solid?: readonly (readonly [number, number])[];
 }
 
@@ -599,17 +670,24 @@ export function dashOutline(stroke: StrokeData, options?: DashOptions): Outline 
   if (allInk(dashLengths(stroke.style.width), style === 'dotted', length)) {
     return outlineStroke(stroke);
   }
-  let marks = strokeMarks(stroke, style === 'dotted', length);
-  if (options?.solid !== undefined) marks = withSolid(marks, options.solid);
+  const marks = strokeMarks(stroke, style === 'dotted', length, options?.solid);
   const out = new OutlineBuffer();
   let from = 0;
   for (const mark of marks) from = emitMark(sp, sp.n, length, mark, from, out);
   return { points: out.points.slice(0, out.length), contours: Uint32Array.from(out.contours) };
 }
 
-/** The outline a stroke draws with: `dashOutline` for a dashed or dotted stroke, else `outlineStroke`. */
+/**
+ * The outline a stroke draws with: `dashOutline` for a dashed or dotted stroke, else `outlineStroke`. A dashed or
+ * dotted arrow draws its heads whole (C6b T14m): one contour per head, from the arrow kit's `arrowHeadRanges`. Until
+ * the arrow kit loads (`arrowKit()` is null) its heads draw dashed; see `dashHeads.ts` for who waits and who redraws.
+ */
 export function styledOutline(stroke: StrokeData): Outline {
-  return lineStyleOf(stroke) === 'solid' ? outlineStroke(stroke) : dashOutline(stroke);
+  if (lineStyleOf(stroke) === 'solid') return outlineStroke(stroke);
+  const fit = stroke.shape;
+  const heads =
+    fit !== undefined && needsArrowKit(stroke) ? (arrowKit()?.arrowHeadRanges(fit) ?? []) : [];
+  return dashOutline(stroke, heads.length > 0 ? { solid: heads } : undefined);
 }
 
 /** The kept points of a live core (`InkCore`): positions and cumulative arc length of the first `K`. */

@@ -273,4 +273,6 @@ export { isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineSt
 // The dash geometry is its own chunk (C6 split): read it through `dashKit()` once `loadDashKit()` has resolved.
 export { dashKit, loadDashKit, type DashKit } from './dashKit';
 export type { DashOptions, DashStream } from './dash';
+// A dashed or dotted polyline draws its arrow heads whole once the arrow kit has loaded (C6b T14m).
+export { needsArrowKit } from './dashHeads';
 // endregion C6

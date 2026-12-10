@@ -1,6 +1,7 @@
 /**
  * Dashed and dotted lines (C6 items 6 and 7): line style keys, the pattern lengths, freehand and per-edge patterns,
- * the outline (one contour per mark, half-widths from the spine) and its properties.
+ * the outline (one contour per mark, half-widths from the spine) and its properties; a dashed or dotted arrow's heads
+ * draw whole (C6b T14m).
  */
 import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +22,8 @@ import { isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineSt
 import { outlineBounds, outlineStroke, type Outline } from './outline';
 import type { PointerReading } from './sample';
 import { shapeSamples, shapeVertices } from './shapes';
+import { arrowHeadRanges, withArrowheads, type ArrowHeads } from './shapes/arrow';
+import { arrowKit, loadArrowKit } from './shapes/arrowKit';
 import { bakeTransform } from './transform';
 import {
   SHAPE_KIND,
@@ -698,6 +701,204 @@ describe('solid spans', () => {
     const solid = dashOutline(s, { solid: [[10, 40]] });
     expect(solid.contours.length).toBeLessThan(plain.contours.length);
     expect(contoursOf(solid)[0]).toEqual(contoursOf(plain)[0]);
+  });
+});
+
+/** The nonzero winding number of outline `o` at (px, py): 0 is outside the ink. */
+function winding(o: Outline, px: number, py: number): number {
+  let total = 0;
+  for (let c = 0; c < o.contours.length; c++) {
+    const start = o.contours[c] ?? 0;
+    const end = c + 1 < o.contours.length ? (o.contours[c + 1] ?? 0) : o.points.length / 2;
+    for (let i = start; i < end; i++) {
+      const j = i + 1 < end ? i + 1 : start;
+      const x0 = o.points[2 * i] ?? 0;
+      const y0 = o.points[2 * i + 1] ?? 0;
+      const x1 = o.points[2 * j] ?? 0;
+      const y1 = o.points[2 * j + 1] ?? 0;
+      const side = (x1 - x0) * (py - y0) - (px - x0) * (y1 - y0);
+      if (y0 <= py) {
+        if (y1 > py && side > 0) total++;
+      } else if (y1 <= py && side < 0) total--;
+    }
+  }
+  return total;
+}
+
+const BOTH: ArrowHeads = { start: true, end: true };
+const ARROW_SHAFTS: readonly (readonly [string, ShapeFit])[] = [
+  ['horizontal', { kind: SHAPE_KIND.line, params: [160, 480, 420, 480] }],
+  ['diagonal', { kind: SHAPE_KIND.line, params: [100, 100, 300, 260] }],
+  ['vertical', { kind: SHAPE_KIND.line, params: [200, 100, 200, 400] }],
+  ['bent', { kind: SHAPE_KIND.polyline, params: [100, 400, 250, 300, 420, 360] }],
+];
+
+/** A snapped arrow along `shaft` with `heads`, drawn `ls` with `tool` at `width` (as the editor commits one). */
+function arrowStroke(
+  shaft: ShapeFit,
+  heads: ArrowHeads,
+  ls: LineStyle,
+  tool: ToolCode = TOOL.ballpoint,
+  width = 2.5,
+): StrokeData {
+  return shapeStroke(
+    withArrowheads(shaft, heads, width),
+    tool,
+    withLineStyle(style({ width }), ls),
+  );
+}
+
+/** The fit of a snapped stroke (fails the test without one). */
+function fitOf(s: StrokeData): ShapeFit {
+  const fit = s.shape;
+  if (fit === undefined) throw new Error('no fit');
+  return fit;
+}
+
+describe('a dashed or dotted arrow draws its heads whole (C6b T14m)', () => {
+  beforeAll(async () => {
+    expect(await loadArrowKit()).not.toBeNull();
+    expect(arrowKit()).not.toBeNull();
+  });
+
+  it('fills each head to its barb ends, round them and past its tip', () => {
+    for (const [name, shaft] of ARROW_SHAFTS) {
+      for (const ls of ['dashed', 'dotted'] as const) {
+        const s = arrowStroke(shaft, BOTH, ls);
+        const o = styledOutline(s);
+        const vs = shapeVertices(fitOf(s));
+        const r = dashSpine(s).r[0] ?? 0;
+        expect(r, name).toBeGreaterThan(0.5);
+        const m = vs.length;
+        // The start head is vertices 0..4 (tip, barb end, tip, barb end, tip); the end head the last five.
+        for (const [barb, tip] of [
+          [1, 0],
+          [3, 0],
+          [m - 4, m - 1],
+          [m - 2, m - 1],
+        ] as const) {
+          const b = vs[barb];
+          const t = vs[tip];
+          expect(b && t, `${name} ${ls}`).toBeTruthy();
+          if (b === undefined || t === undefined) continue;
+          const len = Math.hypot(b.x - t.x, b.y - t.y);
+          const dx = (b.x - t.x) / len;
+          const dy = (b.y - t.y) / len;
+          const at = `${name} ${ls} barb ${String(barb)}`;
+          // Past the barb end lies its round cap (an exact fold: C6b's arc fix keeps it whole).
+          expect(winding(o, b.x + 0.5 * r * dx, b.y + 0.5 * r * dy), `${at} beyond`).not.toBe(0);
+          expect(winding(o, b.x - 0.5 * r * dx, b.y - 0.5 * r * dy), `${at} end`).not.toBe(0);
+          expect(winding(o, (b.x + t.x) / 2, (b.y + t.y) / 2), `${at} middle`).not.toBe(0);
+          expect(winding(o, t.x - 0.5 * r * dx, t.y - 0.5 * r * dy), `${at} tip`).not.toBe(0);
+        }
+      }
+    }
+  });
+
+  it('draws one contour per head and keeps every other dash and dot of dashOutline', () => {
+    const key = (c: Float64Array): string => Array.from(c).join(',');
+    for (const [heads, count] of [
+      [{ start: true, end: false }, 1],
+      [{ start: false, end: true }, 1],
+      [BOTH, 2],
+    ] as const) {
+      for (const ls of ['dashed', 'dotted'] as const) {
+        const s = arrowStroke(ARROW_SHAFTS[0]?.[1] ?? LINE_FIT, heads, ls);
+        const plain = contoursOf(dashOutline(s));
+        const styled = contoursOf(styledOutline(s));
+        const plainKeys = new Set(plain.map(key));
+        const fresh = styled.filter((c) => !plainKeys.has(key(c)));
+        const at = `${JSON.stringify(heads)} ${ls}`;
+        expect(fresh, at).toHaveLength(count);
+        expect(styled.length, at).toBeLessThan(plain.length);
+        // The kept contours are dashOutline's, bit for bit and in order.
+        const kept = styled.filter((c) => plainKeys.has(key(c))).map(key);
+        const order = plain.map(key).filter((k) => kept.includes(k));
+        expect(kept, at).toEqual(order);
+        // Each new contour is a whole head: it reaches both barb ends.
+        const vs = shapeVertices(fitOf(s));
+        const m = vs.length;
+        const barbs = [
+          ...(heads.start ? [[vs[1], vs[3]]] : []),
+          ...(heads.end ? [[vs[m - 4], vs[m - 2]]] : []),
+        ];
+        barbs.forEach((pair, i) => {
+          const c = fresh[i] ?? new Float64Array();
+          const [lo, hi] = xRange(c);
+          for (const v of pair) {
+            expect(v?.x ?? Number.NaN, at).toBeGreaterThan(lo);
+            expect(v?.x ?? Number.NaN, at).toBeLessThan(hi);
+          }
+        });
+      }
+    }
+  });
+
+  it('ends each head exactly on its corners: the dots there go and no dot is left on a head', () => {
+    for (const [name, shaft] of ARROW_SHAFTS) {
+      for (const width of [1, 2.5, 6]) {
+        const s = arrowStroke(shaft, BOTH, 'dotted', TOOL.fineliner, width);
+        const fit = fitOf(s);
+        const vs = shapeVertices(fit);
+        const sp = dashSpine(s);
+        const length = sp.s[sp.n - 1] ?? 0;
+        const dots = shapeMarks(dashLengths(width), true, length, SHAPE_KIND.polyline, vs);
+        const cs = corners(vs, length);
+        const m = vs.length - 1;
+        // The head spans on the spine: corners 0..4 and m-4..m (the fit's are arrowHeadRanges').
+        expect(arrowHeadRanges(fit)).toHaveLength(2);
+        const spans = [
+          [cs[0] ?? 0, cs[4] ?? 0],
+          [cs[m - 4] ?? 0, cs[m] ?? 0],
+        ] as const;
+        const eps = 1e-6;
+        const gone = dots.filter((d) => spans.some(([a, b]) => d.a >= a - eps && d.a <= b + eps));
+        // Dots sit on every corner, so a head that stopped short of a corner would leave its dot.
+        expect(gone.length, name).toBeGreaterThanOrEqual(10);
+        expect(styledOutline(s).contours.length, `${name} ${String(width)}`).toBe(
+          dots.length - gone.length + 2,
+        );
+      }
+    }
+  });
+
+  it('a line, a polyline without heads, a solid arrow and a fountain arrow draw as before', () => {
+    const line = shapeStroke(
+      LINE_FIT,
+      TOOL.fineliner,
+      withLineStyle(style({ width: 2 }), 'dashed'),
+    );
+    expect(styledOutline(line)).toEqual(dashOutline(line));
+    const bare = ARROW_SHAFTS[3]?.[1] ?? LINE_FIT;
+    for (const ls of ['dashed', 'dotted'] as const) {
+      const noHeads = arrowStroke(bare, { start: false, end: false }, ls);
+      expect(fitOf(noHeads).kind).toBe(SHAPE_KIND.polyline);
+      expect(arrowHeadRanges(fitOf(noHeads))).toEqual([]);
+      expect(styledOutline(noHeads)).toEqual(dashOutline(noHeads));
+    }
+    const solid = arrowStroke(bare, BOTH, 'solid');
+    expect(styledOutline(solid)).toEqual(outlineStroke(solid));
+    const fountain = arrowStroke(bare, BOTH, 'dashed', TOOL.fountain);
+    expect(styledOutline(fountain)).toEqual(outlineStroke(fountain));
+  });
+
+  it('keeps the line style bits and the fit in the saved bytes; only the drawing changes', () => {
+    for (const ls of ['dashed', 'dotted'] as const) {
+      const s = arrowStroke(ARROW_SHAFTS[1]?.[1] ?? LINE_FIT, BOTH, ls);
+      const bytes = encodeStroke(s);
+      const back = decodeStroke(bytes);
+      expect(back.ok).toBe(true);
+      if (!back.ok) continue;
+      expect(lineStyleOf(back.stroke)).toBe(ls);
+      expect(back.stroke.shape).toEqual(s.shape);
+      expect(back.stroke.shape?.kind).toBe(SHAPE_KIND.polyline);
+      expect(encodeStroke(back.stroke)).toEqual(bytes);
+      expect(styledOutline(back.stroke)).toEqual(styledOutline(s));
+      // The same arrow drawn solid saves the same number of bytes: the style is bits, not a new format.
+      expect(
+        encodeStroke(arrowStroke(ARROW_SHAFTS[1]?.[1] ?? LINE_FIT, BOTH, 'solid')).length,
+      ).toBe(bytes.length);
+    }
   });
 });
 

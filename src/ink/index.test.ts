@@ -16,6 +16,7 @@ const RUNTIME_EXPORTS = [
   'withLineStyle',
   'dashKit',
   'loadDashKit',
+  'needsArrowKit',
   // endregion C6
   // Geometry.
   'IDENTITY',

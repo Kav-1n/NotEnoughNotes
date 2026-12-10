@@ -36,6 +36,10 @@ import {
 } from '@/ink';
 import { paperTokensFor } from './paper';
 // endregion C6
+// region C6b
+// Test data only: the arrow fits come from the real arrow module; the renderers read the kit through `arrowKit()`.
+import { withArrowheads } from '@/ink/shapes/arrow';
+// endregion C6b
 
 function makeStrokeBytes(x1: number): Uint8Array {
   return encodeStroke({
@@ -1404,3 +1408,135 @@ describe('[C6 items 3 and 6, B4] thumbnails draw shape fills and dashed or dotte
   });
 });
 // endregion C6
+
+// region C6b
+/** A dashed or dotted ballpoint arrow with both heads along y = `y`, snapped as the shape tools write it. */
+function c6bArrow(look: LineStyle, y: number, ms: number): StrokeData {
+  const shaft: ShapeFit = { kind: SHAPE_KIND.line, params: [80, y, 360, y] };
+  const raw = c6Styled(look, TOOL.ballpoint, '#191820FF', y, ms);
+  const s = shapeSamples(withArrowheads(shaft, { start: true, end: true }, raw.style.width), raw);
+  if (s === null) throw new Error('no arrow samples');
+  return s;
+}
+
+describe('[C6b T14m] thumbnails draw whole heads on dashed and dotted arrows', () => {
+  it('worker: loads the arrow kit itself for a dashed or dotted arrow and draws each head whole', async () => {
+    vi.resetModules();
+    const origOffscreen = globalThis.OffscreenCanvas;
+    const contexts: C6Context[] = [];
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+      c6FakeOffscreen(contexts);
+    try {
+      // A fresh module graph, so neither kit has loaded: the worker has to load both itself.
+      const [workerMod, inkMod] = await Promise.all([import('./worker'), import('@/ink')]);
+      expect(inkMod.arrowKit()).toBeNull();
+      const input = [c6bArrow('dashed', 200, 10), c6bArrow('dotted', 400, 20)];
+      await workerMod.handleThumbWorkerRequest({
+        page: { size: DEFAULT_PAGE_SIZE, paper: 'white', template: null },
+        thumbWidthPx: 280,
+        strokes: input.map((s) => encodeStroke(s)),
+        imageItems: [],
+        domItems: [],
+      });
+      const kit = inkMod.dashKit();
+      expect(kit).not.toBeNull();
+      expect(inkMod.arrowKit()).not.toBeNull();
+      if (kit === null) return;
+      const page = contexts[0];
+      if (page === undefined) throw new Error('no thumbnail canvas');
+      const pens = c6Draws(page).filter((d) => d.kind === 'fill');
+      const stored = input.map(c6Stored);
+      expect(pens.map((d) => d.moves)).toEqual(stored.map((s) => c6Moves(kit.styledOutline(s))));
+      for (const [i, s] of stored.entries()) {
+        expect(pens[i]?.moves).toBeLessThan(c6Moves(kit.dashOutline(s)));
+      }
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+    }
+  });
+
+  it('when the arrow kit cannot load: the worker fails a dashed arrow page, renders a dashed line, and the main thread caches no dashed-head copy', async () => {
+    vi.resetModules();
+    vi.doMock('@/ink/shapes/arrow', () => {
+      throw new Error('offline');
+    });
+    const origOffscreen = globalThis.OffscreenCanvas;
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = c6FakeOffscreen([]);
+    let dispose: (() => Promise<void>) | null = null;
+    try {
+      // A fresh module graph: the dash kit loads, the arrow kit's import fails as an offline chunk request does.
+      const [workerMod, thumbsMod, inkMod, servicesMod, modelMod] = await Promise.all([
+        import('./worker'),
+        import('./thumbnails'),
+        import('@/ink'),
+        import('@/test/services'),
+        import('@/model'),
+      ]);
+      const arrowBytes = encodeStroke(c6bArrow('dashed', 200, 10));
+      const lineBytes = encodeStroke(c6Styled('dashed', TOOL.fineliner, '#191820FF', 420, 40));
+      const request = (bytes: Uint8Array) => ({
+        page: { size: DEFAULT_PAGE_SIZE, paper: 'white', template: { kind: 'lined' } },
+        thumbWidthPx: 280,
+        strokes: [bytes],
+        imageItems: [],
+        domItems: [],
+      });
+      await expect(workerMod.handleThumbWorkerRequest(request(arrowBytes))).rejects.toThrow(
+        'Arrow kit unavailable',
+      );
+      await expect(workerMod.handleThumbWorkerRequest(request(lineBytes))).resolves.toMatchObject({
+        widthPx: 280,
+      });
+      expect(inkMod.dashKit()).not.toBeNull();
+      expect(inkMod.arrowKit()).toBeNull();
+
+      const { services, frames } = await servicesMod.createTestServices();
+      dispose = () => services.dispose();
+      const arrowPage = makePageEntry('p-c6b-offline-arrow');
+      const linePage = makePageEntry('p-c6b-offline-line');
+      for (const [page, bytes] of [
+        [arrowPage, arrowBytes],
+        [linePage, lineBytes],
+      ] as const) {
+        const docId = modelMod.pageDocId(page.id);
+        const doc = await services.docStore.open(docId);
+        const acc = modelMod.pageOf(doc, services.model);
+        acc.ensureMeta({ pageId: page.id, notebookId: 'nb-c6b' }, 'local');
+        acc.setStroke('s1', bytes, 'local');
+        await services.docStore.flush();
+        services.docStore.release(docId);
+      }
+      const service = thumbsMod.createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+      service.requestPage(arrowPage);
+      service.requestPage(linePage);
+      for (let i = 0; i < 40 && service.get(linePage.id) === null; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      for (let i = 0; i < 6; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      // The dashed line renders and is cached; the arrow page is not cached with dashed heads.
+      expect(service.get(linePage.id)).not.toBeNull();
+      expect(service.get(arrowPage.id)).toBeNull();
+      expect(inkMod.arrowKit()).toBeNull();
+      service.destroy();
+    } finally {
+      vi.doUnmock('@/ink/shapes/arrow');
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await dispose?.();
+    }
+  });
+});
+// endregion C6b
