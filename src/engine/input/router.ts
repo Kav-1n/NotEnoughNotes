@@ -405,8 +405,11 @@ export function createRouter(options: RouterOptions): Router {
     }
   }
 
+  /** Backward jump larger than this re-anchors the event clock so one early stamp cannot hold it ahead forever. */
+  const EVENT_CLOCK_REANCHOR_MS = 10_000;
+
   function noteEventClock(eventT: number): void {
-    if (eventT >= lastEventT) {
+    if (eventT >= lastEventT || eventT < lastEventT - EVENT_CLOCK_REANCHOR_MS) {
       lastEventT = eventT;
       lastEventWallT = host.now();
     }

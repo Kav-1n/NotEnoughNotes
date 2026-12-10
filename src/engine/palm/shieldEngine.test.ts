@@ -1052,6 +1052,88 @@ describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
     expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
     await r.destroy();
   });
+
+  it('re-anchors after a 10-minute early timestamp so a later staggered 2-finger tap still fires undo2 (Finding 11)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    // One touch lifts with an out-of-order stamp 10 minutes ahead.
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(20);
+    r.touch('up', 1, 20 + TEN_MIN_MS, 62.5, { x: 260, y: 400 });
+    // 4 s later, normal stamps resume: rank 6 staggered 2-finger tap must fire undo2 (not tap1 x2).
+    r.at(4000);
+    r.touch('down', 2, 4000, 62.5, { x: 260, y: 400 });
+    r.at(4060);
+    r.touch('down', 3, 4060, 62.5, { x: 340, y: 400 });
+    r.at(4085);
+    r.touch('up', 2, 4085, 62.5, { x: 260, y: 400 });
+    r.at(4120);
+    r.touch('up', 3, 4120, 62.5, { x: 340, y: 400 });
+    r.at(4300);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
+    await r.destroy();
+  });
+
+  it('re-anchors after a 10-minute early timestamp before pen down + endAll/hidden-visible (Finding 11)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(20);
+    r.touch('up', 1, 20 + TEN_MIN_MS, 62.5, { x: 260, y: 400 });
+    // Pen down at 1 s (normal stamp re-anchors clock), then blur / hidden / visible.
+    r.at(1000);
+    r.pen('down', 1000, { x: 200, y: 240 });
+    r.router.endAll();
+    r.bridge.emitVisibility('hidden');
+    r.bridge.emitVisibility('visible');
+    // At 3 s (well past 300 ms pen lockout), a scroll must work with no lockout palm.
+    r.at(3000);
+    const top0 = r.camera().topPt;
+    r.touch('down', 2, 3000, 62.5, { x: 300, y: 550 });
+    r.at(3060);
+    r.touch('move', 2, 3060, 62.5, { x: 300, y: 530 });
+    r.at(3090);
+    r.touch('move', 2, 3090, 62.5, { x: 300, y: 360 });
+    r.at(3160);
+    r.touch('up', 2, 3160, 62.5, { x: 300, y: 360 });
+    r.at(3300);
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 40);
+    expect(r.palms()).toEqual([]);
+    await r.destroy();
+  });
+
+  it('keeps staggered 2-finger tap undo2 working when event stamps are 10 minutes behind performance.now() (catches m10d)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.jump(TEN_MIN_MS);
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(TEN_MIN_MS + 60);
+    r.touch('down', 2, 60, 62.5, { x: 340, y: 400 });
+    r.at(TEN_MIN_MS + 85);
+    r.touch('up', 1, 85, 62.5, { x: 260, y: 400 });
+    r.at(TEN_MIN_MS + 120);
+    r.touch('up', 2, 120, 62.5, { x: 340, y: 400 });
+    r.at(TEN_MIN_MS + 250);
+    expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
+    expect(r.events.some((e) => e.kind === 'tap1')).toBe(false);
+    await r.destroy();
+  });
+
+  it('handles late palm reclassification and rollback cleanly when event stamps are 10 minutes behind performance.now() (Finding 12)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    r.jump(TEN_MIN_MS);
+    const top0 = r.camera().topPt;
+    r.touch('down', 1, 0, 52.1, { x: 300, y: 550 });
+    r.at(TEN_MIN_MS + 60);
+    r.touch('move', 1, 60, 62.5, { x: 300, y: 530 });
+    r.at(TEN_MIN_MS + 75);
+    r.touch('move', 1, 75, 62.5, { x: 300, y: 410 });
+    expect(r.camera().topPt).toBeGreaterThan(top0 + 20);
+    r.at(TEN_MIN_MS + 90);
+    r.touch('move', 1, 90, 104.2, { x: 300, y: 380 });
+    r.at(TEN_MIN_MS + 300);
+    expect(r.palms()).toEqual([{ reason: 'size', pointerId: 1 }]);
+    expect(r.camera().topPt).toBeCloseTo(top0, 1);
+    expect(r.router.liveTokens).toBe(0);
+    await r.destroy();
+  });
 });
 
 describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Finding 4)', () => {

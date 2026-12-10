@@ -195,8 +195,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   let lastEventT = Number.NEGATIVE_INFINITY;
   let lastEventWallT = 0;
 
+  /** Backward jump larger than this re-anchors the event clock so one early stamp cannot hold it ahead forever. */
+  const EVENT_CLOCK_REANCHOR_MS = 10_000;
+
   function noteEventClock(eventT: number): void {
-    if (eventT >= lastEventT) {
+    if (eventT >= lastEventT || eventT < lastEventT - EVENT_CLOCK_REANCHOR_MS) {
       lastEventT = eventT;
       lastEventWallT = deps.now();
     }
@@ -273,6 +276,9 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   }
 
   function scheduleGroup(g: Group, cfg: GestureConfig): TimerCancel {
+    // Intentionally subtracts handling time `deps.now()` (clamped to `[0, grazingMs]`): a touch handled L ms
+    // after its event stamp waits `grazingMs - L` (or 0 once L >= grazingMs) so stalls never add another full
+    // buffer on top, while stamps ahead of `performance.now()` never wait past `grazingMs` (HF4c finding 13).
     return scheduleClockTimer(
       deps.clock,
       Math.min(cfg.grazingMs, Math.max(0, g.deadline - deps.now())),
