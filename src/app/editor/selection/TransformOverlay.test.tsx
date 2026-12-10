@@ -272,4 +272,53 @@ describe('TransformOverlay read-only (ruling 8)', () => {
     expect(handleRects(container)).toHaveLength(0);
     expect(all(container, 'circle')).toHaveLength(0);
   });
+
+  it('draws C4 alignment guides with a selection and also when nothing is selected (focused B5 box)', () => {
+    const guides = [
+      { axis: 'x' as const, at: 300, from: 0, to: 800, source: 'page' as const },
+      { axis: 'y' as const, at: 400, from: 0, to: 600, source: 'page' as const },
+    ];
+    const fake = createFakeEngine({
+      selection: inkSelection({ guides, guidesPageId: 'p1' }),
+    });
+    const { container } = render(<TransformOverlay engine={fake.engine} />);
+    const lines = all(container, 'line[data-guide-axis]');
+    expect(lines).toHaveLength(2);
+    expect(lines.map((l) => l.getAttribute('data-guide-axis'))).toEqual(['x', 'y']);
+    const firstLine = lines[0];
+    if (firstLine === undefined) throw new Error('missing first guide line');
+    expect(hasClass(firstLine, 'guide')).toBe(true);
+    expect([
+      num(firstLine, 'x1'),
+      num(firstLine, 'y1'),
+      num(firstLine, 'x2'),
+      num(firstLine, 'y2'),
+    ]).toEqual([300, 0, 300, 800]);
+
+    // Empty selection (e.g. focused B5 text box) still renders guides via guidesPageId
+    act(() => {
+      fake.set('selection', {
+        ...fake.engine.getSnapshot('selection'),
+        empty: true,
+        pageId: null,
+        strokeIds: [],
+        itemIds: [],
+        bounds: null,
+        guides,
+        guidesPageId: 'p1',
+      });
+    });
+    expect(container.querySelector('polygon')).toBeNull();
+    expect(all(container, 'line[data-guide-axis]')).toHaveLength(2);
+
+    // Clearing guides with empty selection returns null
+    act(() => {
+      fake.set('selection', {
+        ...fake.engine.getSnapshot('selection'),
+        guides: [],
+        guidesPageId: null,
+      });
+    });
+    expect(container.firstElementChild).toBeNull();
+  });
 });

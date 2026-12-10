@@ -156,4 +156,92 @@ describe('handles pointer', () => {
     s.handles.destroy();
     expect(s.host.querySelector('[data-handle]')).toBeNull();
   });
+
+  it('snaps move grip and rot===0 width pills via setExternalGuides, skips rotated pills and Arrow nudges (C4)', () => {
+    const host = document.createElement('div');
+    const root = document.createElement('div');
+    host.append(root);
+    document.body.append(host);
+    let frame: ItemFrame = { x: 100, y: 100, w: 200, h: 40, rot: 0 };
+    const setExternalGuides = vi.fn();
+    const page = {
+      item: () => ({ frame }),
+      items: () => [],
+      isDeleted: () => false,
+      updateItem: (_id: string, patch: { frame: ItemFrame }) => {
+        frame = patch.frame;
+      },
+    };
+    const handles = createHandles({
+      host,
+      root,
+      pageId: 'p',
+      itemId: 'i',
+      page: page as never,
+      ctx: {
+        camera: { zoom: () => 1 } as never,
+        pages: {
+          edit: (_p: string, _l: string, fn: (p: typeof page) => void) => {
+            fn(page);
+            return { value: undefined };
+          },
+          pageAt: (pt: { x: number; y: number }) => ({ pageId: 'p', at: pt }),
+          record: () => ({ id: 'p', size: { w: 600, h: 800 }, template: { kind: 'blank' } }),
+          page: () => page,
+        } as never,
+        announce: vi.fn(),
+        device: { smartGuides: true } as never,
+        selection: { setExternalGuides } as never,
+      },
+      readOnly: () => false,
+      escape: vi.fn(),
+    });
+    const btn = (kind: string): HTMLButtonElement => {
+      const el = host.querySelector<HTMLButtonElement>(`[data-handle="${kind}"]`);
+      if (!el) throw new Error(`missing handle ${kind}`);
+      return el;
+    };
+
+    // Move grip: start centre = (200, 120); drag by (+98, +282) -> raw centre (298, 402) snaps to page centre (300, 400)
+    const moveBtn = btn('move');
+    capturing(moveBtn);
+    moveBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    moveBtn.dispatchEvent(ptr('pointermove', { clientX: 98, clientY: 282 }));
+    expect(setExternalGuides).toHaveBeenLastCalledWith('p', [
+      expect.objectContaining({ axis: 'x', at: 300 }),
+      expect.objectContaining({ axis: 'y', at: 400 }),
+    ]);
+    moveBtn.dispatchEvent(ptr('pointerup', { clientX: 98, clientY: 282 }));
+    expect(frame.x).toBe(200);
+    expect(frame.y).toBe(380);
+    expect(setExternalGuides).toHaveBeenLastCalledWith(null, []);
+
+    // End width pill at rot===0: frame is x=200, w=200 (right=400). Drag right to 574 (within 5 pt of 600-24=576) -> snaps to 576 (w=376)
+    const endBtn = btn('end');
+    capturing(endBtn);
+    endBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    endBtn.dispatchEvent(ptr('pointermove', { clientX: 174, clientY: 0 }));
+    expect(setExternalGuides).toHaveBeenLastCalledWith('p', [
+      expect.objectContaining({ axis: 'x', at: 576 }),
+    ]);
+    endBtn.dispatchEvent(ptr('pointerup', { clientX: 174, clientY: 0 }));
+    expect(frame.w).toBe(376);
+
+    // Arrow move never snaps (even when 2 pt away from a margin/centre)
+    frame = { x: 202, y: 380, w: 200, h: 40, rot: 0 };
+    moveBtn.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }),
+    );
+    expect(frame.x).toBe(194);
+
+    // Rotated width pill (rot !== 0) never snaps
+    frame = { x: 200, y: 380, w: 200, h: 40, rot: 0.2 };
+    setExternalGuides.mockClear();
+    endBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    endBtn.dispatchEvent(ptr('pointermove', { clientX: 174, clientY: 0 }));
+    expect(setExternalGuides).toHaveBeenLastCalledWith('p', []);
+    endBtn.dispatchEvent(ptr('pointerup', { clientX: 174, clientY: 0 }));
+
+    handles.destroy();
+  });
 });

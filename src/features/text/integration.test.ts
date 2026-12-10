@@ -2256,4 +2256,86 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       h.off();
     }
   });
+
+  it('[SEL-2] C4: focused text grip and rot===0 width pill snap through selection guides while Arrow moves do not', async () => {
+    const h = await boot();
+    try {
+      await h.controller.insertAt({ x: 100, y: 100 });
+      const editing = h.controller.editing();
+      if (editing === null) throw new Error('expected active text edit');
+      const { pageId, itemId } = editing;
+      const rec = h.s.page;
+      const pageW = rec.size.w;
+      const zoom = h.engine.getSnapshot('viewport').zoom || 1;
+
+      const moveBtn = h.s.deps.container.querySelector<HTMLButtonElement>('[data-handle="move"]');
+      const endBtn = h.s.deps.container.querySelector<HTMLButtonElement>('[data-handle="end"]');
+      if (moveBtn === null || endBtn === null) throw new Error('expected text handles');
+      const capture = (el: HTMLElement): void => {
+        el.setPointerCapture = vi.fn();
+        el.hasPointerCapture = vi.fn(() => true);
+        el.releasePointerCapture = vi.fn();
+      };
+      capture(moveBtn);
+      capture(endBtn);
+
+      const ptr = (type: string, init: Record<string, unknown>): Event => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(ev, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          button: 0,
+          ...init,
+        });
+        return ev;
+      };
+
+      const rt = engineRuntime(h.engine);
+      const startFrame = rt?.pages.page(pageId)?.item(itemId)?.frame;
+      if (startFrame === undefined) throw new Error('expected start frame');
+      const moveDeltaPt = 24 - startFrame.x + 2; // raw x = 26 -> snaps to left margin 24
+
+      // Move grip near left margin (24 pt)
+      moveBtn.dispatchEvent(ptr('pointerdown', { clientX: 200, clientY: 200 }));
+      moveBtn.dispatchEvent(
+        ptr('pointermove', { clientX: 200 + moveDeltaPt * zoom, clientY: 200 }),
+      );
+      const midSnap = h.engine.getSnapshot('selection');
+      expect(midSnap.empty).toBe(true);
+      expect(midSnap.guidesPageId).toBe(pageId);
+      expect(midSnap.guides?.some((g) => g.axis === 'x' && g.at === 24)).toBe(true);
+      moveBtn.dispatchEvent(ptr('pointerup', { clientX: 200 + moveDeltaPt * zoom, clientY: 200 }));
+      expect(h.engine.getSnapshot('selection').guides).toEqual([]);
+      const afterMove = rt?.pages.page(pageId)?.item(itemId)?.frame;
+      if (afterMove === undefined) throw new Error('expected frame after move');
+      expect(afterMove.x).toBe(24);
+
+      // End width pill (rot===0): snap right edge to page centre (pageW / 2)
+      const startW = afterMove.w;
+      const targetRight = pageW / 2;
+      const deltaPt = targetRight - (24 + startW) - 2; // 2 pt shy of centre -> snaps to targetRight
+      endBtn.dispatchEvent(ptr('pointerdown', { clientX: 200, clientY: 200 }));
+      endBtn.dispatchEvent(ptr('pointermove', { clientX: 200 + deltaPt * zoom, clientY: 200 }));
+      expect(
+        h.engine
+          .getSnapshot('selection')
+          .guides?.some((g) => g.axis === 'x' && g.at === targetRight),
+      ).toBe(true);
+      endBtn.dispatchEvent(ptr('pointerup', { clientX: 200 + deltaPt * zoom, clientY: 200 }));
+      const afterResize = rt?.pages.page(pageId)?.item(itemId)?.frame;
+      if (afterResize === undefined) throw new Error('expected frame after resize');
+      expect(afterResize.x + afterResize.w).toBeCloseTo(targetRight, 6);
+
+      // Arrow move does not snap: nudge left 8 pt from x=24 -> x=16 (not snapped back to 24)
+      moveBtn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }),
+      );
+      const afterArrow = rt?.pages.page(pageId)?.item(itemId)?.frame;
+      expect(afterArrow?.x).toBe(16);
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
 });
