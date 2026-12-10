@@ -14,8 +14,11 @@ the coordinator moves them to **Resolved**.
 - (B1p) A crafted stroke record below the decode caps can take about 0.75 s to outline (bounded; re-check
   `c80d767`). Short-circuiting the `windowEnd` and spent loops could halve it with identical output. Grain
   appearance on a Retina iPad and the hardware time budgets are unverified until B3x and Q1.
-- (B3s) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
-  confirms on a real iPad (unverified).
+- (B3s, C2b) WebKit `ClipboardItem` PNG write inside a user gesture is unverified on iPadOS; B3s records the result, Q1
+  confirms on a real iPad (unverified). Since C2b, Copy waits up to 3 s for the text fonts (`FLAT_FONT_WAIT_MS`,
+  `src/features/text/flat.ts:17`); the clipboard write still starts inside the tap (`docs/notes/C2b.md:13-14`,
+  `:132-134`; WebKit E2E `e2e/c2b-text-canvas.spec.ts:842`), but whether iPadOS keeps the gesture through that wait is
+  unverified.
 - (B3s) Two engine constants repeat `INPUT_CONFIG` values as literals: `SNAP_TOLERANCE_DEG = 5` in
   `src/engine/selection/shapeEdit.ts` and `TAP_TOLERANCE_PT = 8` in `src/engine/selection/constants.ts` (same values
   today). Import them from `INPUT_CONFIG` (B3s re-check nit R1).
@@ -25,9 +28,8 @@ the coordinator moves them to **Resolved**.
   leaves the focus order), the Stepper's value change is silent, and the vertex handle `<title>` is hidden.
 - (B3s) In landscape (1180 × 820) the selection More menu is capped above the bar, so its Size Stepper needs a scroll:
   put Size first in More, or let More widen into two columns. A capped popup also sits flush under the top tool pill; an
-  8 pt gap needs a ruling because it moves the bar's flip point (V1 or D4).
-- (B3s) Share as image and Convert to Text in the selection More menu render once B7 (`selection.shareImage`,
-  `renderSelection`) and B10 register their actions.
+  8 pt gap needs a coordinator ruling because it moves the bar's flip point (V1 carried it untouched,
+  `docs/notes/V1.md:293`).
 - (B3s, Q1) The 1,000-stroke transform misses its budget on the server: bake and encode take 38.04 ms p50 and 59.51 ms
   p95 (node, Q1's queued run at load 32.8) against a 20 ms budget, and 27.5 to 54.4 ms in dev runs depending on load. Q1
   follow-up 2's queued run (train 12) measured 30.64 ms p50 and 35.79 ms p95 at load 18.2, still over 20 ms. The browser
@@ -63,10 +65,12 @@ the coordinator moves them to **Resolved**.
 - (U1) WebKit `click` `pointerType`/`detail` (review fix F6) is unverified on real iPadOS Safari and the PWA (H1).
 - (U1) The real `inert` focus fix-up and the Settings invoker focus return are covered in jsdom and Chromium only;
   B13 adds the WebKit E2E.
-- (B2w) Device settings remove the row when the user selects the current default. That choice follows any later
-  default change (V1).
-- (B2w) Explicit exports and exports from the current route can include trashed notebooks. The last-opened
-  fallback skips them (V1).
+- (B2w) Device settings remove the row when the user selects the current default. That choice follows any later default
+  change. Kept by Coordinator Ruling R2 (the ADR-0003 §1 behaviour and the D7 recovery path stand), so V1 did not change
+  it (`docs/notes/V1.md:295`).
+- (B2w) Explicit exports and exports from the current route can include trashed notebooks. The last-opened fallback
+  skips them. Kept by Coordinator Ruling R2 (the ADR-0003 §1 behaviour and the D7 recovery path stand), so V1 did not
+  change it (`docs/notes/V1.md:295`).
 - (B3x) A Study Tape toggle and a move of the same strip made at the same time on two devices resolve
   last-writer-wins on the whole stroke record (ADR-0003 §2 map semantics), so the strip keeps only one of the two
   changes. Accepted as B3x's concurrency limit (X4; `B3x.md` item 4).
@@ -154,14 +158,15 @@ the coordinator moves them to **Resolved**.
   did not become `dark` within 15 s (`:135`), and [SET-2] (`:340`) kept Check for updates disabled with an empty status
   for 10 s (`:349`) while `reg.update()` (`pwaEvents.checkForUpdate`) waited, probably behind the new service worker's
   precache install. SET-2 also timed out on chromium-landscape at load 72.6 in Q1's re-check and passed on a rerun. On
-  chromium-landscape, [ONB-1]'s keyboard run (`e2e/b13/onboarding.spec.ts:356`) reached the Welcome notebook through
-  Help → Reopen Welcome, but the overlay did not show within 15 s (`:394`), and the trace records no request for the
+  chromium-landscape, [ONB-1]'s keyboard run (`e2e/b13/onboarding.spec.ts:490`) reached the Welcome notebook through
+  Help → Reopen Welcome, but the overlay did not show within 15 s (`:528`), and the trace records no request for the
   overlay's lazy chunk after the test's reload, so the gate (`src/app/onboarding/install.ts:122-145`) most likely
   rendered nothing. Cause not found (unverified: the gate and the overlay subscribe to `onboarding.completed` in an
   effect, which misses a change made before the effect runs). Follow-ups: give the update status a longer wait or stub
   `reg.update()` in SET-2; if SET-1 recurs, trace the radio click; read `onboarding.completed` with
   `useSyncExternalStore` in the gate and the overlay.
-- (V1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2).
+- (B1b, post-v1) Undo and redo do not briefly highlight the changed bounds (B1b-fix ruling 6.2). V1 left it out of scope
+  (engine code, outside V1's paths) and carried it as post-v1 (`docs/notes/V1.md:296`).
 - (Q3) The pinch unlock's A, A, B, B order (B1b Decision 9) and the B1b-fix ruling 7 token changes have no
   dedicated test.
 - (P1) The catalogue guards (`scripts/catalogue-guards.test.ts`) read literal keys only: a `tPlural` key passed through
@@ -173,8 +178,6 @@ the coordinator moves them to **Resolved**.
   Remove the exports and import them by path once B4 and U2 have merged (P1 slice A).
 - (B3s, D4c) The compact lasso-options sheet shows Close (the Sheet default) where `03-tool-options.md` asks for a
   44 pt Done button; `e2e/b3s-lasso-options.spec.ts` accepts both (`TODO(D4c)`).
-- (B3, D4c) The lasso tool swaps its icon to `lasso-select` when a filter is off but shows no "tiny active dot"
-  (`03-tool-options.md:50`). D4c or V1 decides whether the icon swap is enough (lasso E2E review nit 4).
 - (T1, Q3) `LocalStore.tx` retries an `UnknownError` by itself within about 6.25 s after `clearFaults()`, so the
   `toPass` blocks at `e2e/b2w-boot.spec.ts:410`, `e2e/pwa-shell.spec.ts:475`, LIB-5 (`e2e/library-core.spec.ts:68`)
   and `e2e/editor-core.spec.ts:29` pass even if the Retry click does nothing. Q3 makes them prove that Retry ran (T1
@@ -218,18 +221,17 @@ the coordinator moves them to **Resolved**.
 - (B4, H1) Unverified without an iPad: drag and drop in iPadOS Safari (rulings 12 and C1; all tests use synthetic
   events), the OffscreenCanvas thumbnail worker, memory with 100 pages, the JPEG fill, lane task timings under
   JavaScriptCore, and remote freshness of thumbnails after a sync.
-- (B4, B3x, tests) The full-page axe runs in `e2e/b3x-ink-extras.spec.ts` still exclude the page indicator pill
-  (`[data-testid="page-indicator-wrap"]`, `:852`, `:858`; stale comment `:849-850`), although Q2 fixed its name (see the
-  Resolved WCAG 2.5.3 entry). Remove the exclude and the comment once a run shows the pill passes there.
+- (B4, B3x, HF6, tests) The full-page axe runs in `e2e/b3x-ink-extras.spec.ts` still exclude the page indicator pill
+  (`[data-testid="page-indicator-wrap"]`, `:894`, `:900`; stale comment `:891-892`), although Q2 fixed its name (see the
+  Resolved WCAG 2.5.3 entry). Remove the exclude and the comment once a run shows the pill passes there. HF6's
+  `e2e/hf6-trace-export.spec.ts:154-155` runs axe before the pinch for the same fixed mismatch
+  (`docs/notes/HF6.md:144-147`, `:215-217`); drop that ordering and its comment then.
 - (B6, Q1) The remaining `[IMG-1]`/`[IMG-2]` E2E rows (B6 ruling 9): proportional corner scale vs free edge resize,
   the rotate handle, ink and highlighter above an image, dark-paper non-inversion, reduced transparency through CDP
   where supported, and a combined over-4096 px plus EXIF orientation-6 fixture. Unit tests and the re-check's live
   probe P6 cover the behaviour (B6 re-check follow-up 1).
 - (B6, Q3) `src/features/images/integration.test.ts:539-548` does not drive `kind.render` or assert that
   `requestBlob` was called, and `renderPageToCanvas` has no direct image-below-ink test (follow-up 3).
-- (B6, V1) The crop Shrink and Expand steppers use `zoom-out`/`zoom-in`; add Lucide `minus` (and `plus` if missing) to
-  the shared catalogue with an `iconography.md` §2.3 row and switch `CropOverlay.tsx:489,497` (follow-up 4; icon swaps
-  are V1's, per the Q2 note).
 - (B6) Nits: a duplicate `max-inline-size` in `Images.module.css:142` (line 152 supersedes it); `ImagesDeps.store`,
   `docStore` and `model` are unused but kept for the Deliverable 1 seam (follow-ups 5 and 6).
 - (B6, B7) B7 adds the cropped-image PDF export E2E row (B7 spec: whichever merges second). B6's `requestBlob` is
@@ -295,20 +297,21 @@ the coordinator moves them to **Resolved**.
 - (G1, D4c) Dark theme: the Obsidian ink dot (`rgb(25, 24, 32)`) on the focus puck is almost invisible on dark glass;
   give the dot a light ring there. On the active Pen tile it reads better since D4c's solid active tile (`5ffab00`,
   train 11) (G1 wiring check, observation 1; D4c review).
-- (G1, D4c) At 320 pt the Pen options segmented controls are cramped: "Ballpoint" touches the Fountain glyph (at 1180 pt
-  too, where "Ballpoi" overlaps the Fountain glyph; D4c review), and "Curated | Color-blind safe | Custom" run together.
-  The B3 overflow and axe tests still pass. Since D4c the custom colour popover's hex row wraps at 320 and 1180 pt
-  ("Save custom color" moves to a second row), one more 52 px row in a popover that already scrolls (G1 wiring check,
-  observation 2; D4c review, re-check 1).
+- (G1, D4c) Since D4c the custom colour popover's hex row wraps at 320 and 1180 pt ("Save custom color" moves to a
+  second row; `.hexRow`, `src/app/editor/tools/ui/ToolsUi.module.css:181-188`; row at
+  `src/app/editor/tools/ui/ColorPicker.tsx:471-506`), one more 52 px row in a popover that already scrolls (G1 wiring
+  check, observation 2; D4c review, re-check 1); not measured again after V1. V1 fixed the cramped segments ("Ballpoint"
+  against the Fountain glyph, and "Curated | Color-blind safe | Custom" running together): they stack at 13.75 em or
+  narrower (`e2e/v1-layout.spec.ts:264-373`; `cc7298b`, `169f1eb`, `77533de`).
 - (G1, B13) The `pencil-only` icon role (Lucide `PointerOff`) has no rendering call site yet. A library-side
   Settings row needs it in `CORE_ICON_MAP`; the catalogue guard test will flag that (G1 wiring check, nit 3).
 - (G1) `scripts/icon-sheet.ts` still reads the now empty `PROPOSED_DIR` (`:13`, `:409`; it falls back to
   `withdrawn/` and `glyphs/`). Harmless; drop it at the next sheet change (G1 wiring check, nit 4).
 - (G1, Q1) Two icon behaviours work in the browser but have no unit pin: `tool.select:ballpoint` shows `ballpoint-pen`,
-  and `RadialOverlay` feeds the live pen type (`toolsUi.test.tsx:909` passes `penType` as a prop; its title also claims
-  `view.focusToggle`, which `:720` asserts instead) (G1 wiring re-check, nit 5 and info 2). A third, the live
+  and `RadialOverlay` feeds the live pen type (`toolsUi.test.tsx:1104` passes `penType` as a prop; its title also claims
+  `view.focusToggle`, which `:915` asserts instead) (G1 wiring re-check, nit 5 and info 2). A third, the live
   `preset.apply:N` icon following the preset's tool (an empty slot reports `pen`), has had a unit pin since `9da838e`
-  (`src/engine/tools/tools.test.ts:754`).
+  (`src/engine/tools/tools.test.ts:774`).
 - (G1) The line references in `docs/notes/G1.md:123-124` drifted with the train 6 and U2 merges (for example
   `EditorScreen.tsx:211` is gone; the preset icon now lives in `tools/presets.ts:35`) (G1 wiring re-check, nit 6).
 - (U2, D4c) At 320 pt the More bottom sheet shows its 23 rows in an inner scroll area of about 5 rows (Focus mode is
@@ -330,9 +333,10 @@ the coordinator moves them to **Resolved**.
   resume through `blockingSchema` (`src/sync/engine/records.ts:165`), but `syncHoldsDoc` (`src/storage/blobGc.ts:207`)
   still sees a problem and keeps that notebook's unreferenced blobs, and `resetSyncState` keeps the field. Clear it
   once the build reads that schema.
-- (B11, V1, B9) Two devices with post-delete edits each make a "Recovered <title>" copy (B11-fix ruling 2: a
-  duplicate beats a loss). Put the device name in the second copy's title. Concurrent blob re-uploads after a
-  recovery race can leave duplicate blob files on Drive; they are harmless (deduped by `sha`).
+- (B11, B9, post-v1) Two devices with post-delete edits each make a "Recovered <title>" copy (B11-fix ruling 2: a
+  duplicate beats a loss). Put the device name in the second copy's title. Concurrent blob re-uploads after a recovery
+  race can leave duplicate blob files on Drive; they are harmless (deduped by `sha`). Out of V1's scope (sync code,
+  `docs/notes/V1.md:298`).
 - (B11) `src/sync/engine/factory.ts` (2,041 lines) holds the cycle and leadership code: split it into `cycle.ts` and
   `leader.ts` with no behaviour change (B11 deviation 1; B11-fix ruling 14, nit 13).
 - (B11, Q3) Setup race: two devices that set up sync at once can each create a root, or folders under one root.
@@ -344,8 +348,9 @@ the coordinator moves them to **Resolved**.
   (`src/sync/engine/folders.ts:246-255`), so a planned folder id that Drive burned (created, then deleted) is not
   replaced the way uploads and the device file now are (B11-fix ruling 14). A spurious `sync.folderDeleted` may
   follow (inferred from code, unverified).
-- (B11, V1) A failed unload-stash recovery shows `error` with `sync.failing` (B11-fix ruling 16), whose Retry cannot
-  help in that session; only a reload retries. Add a problem code whose action is Reload.
+- (B11, post-v1) A failed unload-stash recovery shows `error` with `sync.failing` (B11-fix ruling 16), whose Retry
+  cannot help in that session; only a reload retries. Add a problem code whose action is Reload (out of V1's scope, sync
+  code, `docs/notes/V1.md:299`).
 - (B11) Pencil contact is per tab: a follower tab's contact does not pause the leader tab's Drive work (B11-fix
   ruling 17 waits on the leader tab's own scheduler).
 - (B11, B2) `yieldPurgeSlice` (`src/storage/purge.ts`) and `yieldGcSlice` (`src/storage/blobGc.ts`) wait for a
@@ -379,8 +384,9 @@ the coordinator moves them to **Resolved**.
   `prompt=none` renewal in the Home Screen app, the redirect return to a worker-controlled page, and the missing
   permission (S8) path live. Protocol and sign-off table ready in `docs/DEPLOY.md` §4–§5 and `docs/IPAD_CHECKLIST.md`
   Session 7 (`S7-1`).
-- (V1, B11w) S15 sign-out announces the S7 key `sync.announceMergeCancelled` (`src/app/sync/ui/controls.ts:60-64`,
-  `:94-99`). The copy is right; V1 may split the key (B11w-fix ruling 5).
+- (B11w) S15 sign-out announces the S7 key `sync.announceMergeCancelled` (`src/app/sync/ui/controls.ts:60-64`,
+  `:94-99`). The copy is right; a later strings pass may split the key (B11w-fix ruling 5; V1 carried it,
+  `docs/notes/V1.md:300`).
 - (CI, B11) Load flake in `src/sync/engine/purge.test.ts:652` ("3 devices, Drive trash expired: two holders, one
   with a stale view, keep every stroke everywhere", seed 4106, prefix `purge-void-three`): it failed once in the
   sync-train Vitest run (b had pulled a's purge before the restore) and passed 3 of 3 solo runs. Likely cause
@@ -476,13 +482,14 @@ the coordinator moves them to **Resolved**.
 - (B3x) Nits from the re-check: `src/engine/tools/eraser.ts` splits its hit loop (an `eligibleIds` loop plus a second
   loop) outside the B3x region (n3); a tap on the overview with no pointerdown seen still moves the frame (n4); the
   `isTopBand` heuristic in the toolbar-inset measure (`ZoomBoxPane.tsx:188-240`) assumes a top toolbar band (n5).
-- (B3x, V1) At 320 pt the Zoom Box pane is 343 px tall, 42 % of the window; V1's layout should revisit it (n8).
+- (B3x) At 320 pt the Zoom Box pane takes a large share of the window: it measured 343 px, 42 % (n8), before V1 cut the
+  compact overview from 84 to 64 px and tightened its padding (`src/app/editor/inkExtras/ZoomBoxPane.module.css:98-118`;
+  `54c580d`), about 24 px less by the CSS, so about 319 px or 39 % (not measured again). Going further means hiding
+  controls (`docs/notes/V1.md:301`).
 - (B3x, U1) The Zoom Box measures the toolbar in the DOM to keep clear of it (B3x-fix ruling 11); a CSS variable
   published by the toolbar should replace the measure.
 - (B3x, B12) Bare Enter fires a keymap action even while a widget has focus (Space already does not); B3x guards its
   own action (B3x-fix ruling 4). Offered to B12's owner as a general keymap rule.
-- (B3x, G1, V1) The look-alike pen-type segments in the Pen options wait for V1 (B3x review nit 25); any new glyph
-  needs Kavin's real-size sheet first.
 - (B3x, P1) Lazy-load the Zoom Box (≈ 6 KB gz) and `TapeOptionsPanel` (≈ 0.5 KB gz) on first use; B3x grew the editor
   chunk from 160.6 to 170.4 KB gz.
 - (B3x, H1) Unverified without an iPad: real Pencil pressure, tilt, hover and palm; the 120 Hz feel and the grain look;
@@ -498,11 +505,6 @@ the coordinator moves them to **Resolved**.
   half of the 303 samples are ink (n11), and replace `if (dBox && pBox)` with not-null expects (n12).
 - (B3x, engine) `ViewportSnapshot` (`src/engine/types.ts:493-497`) has no `xPt`, so the Zoom Box Close check compares 4
   of the 5 camera fields; expose `xPt`, then compare it (re-check 2 n9).
-- (B13, B4, V1) At 320 to about 466 pt the closed Welcome overlay covers B4's page indicator on the Welcome notebook:
-  none of it can be tapped at 320 pt and 30 % at 375 pt until Skip or completion, and 2.4.11 is met only by an 8 pt
-  sliver (re-check m1, `src/app/onboarding/WelcomeOverlay.module.css:20-28`). Fix: lift the compact overlay above the
-  indicator row or move it to the top at compact widths, and add the indicator to the E2E box check
-  (`e2e/b13/onboarding.spec.ts:110-158`), with a left-hand (`.containerLeft`) case (m7).
 - (B13, P1) The onboarding `install` chunk loads on every boot and statically imports
   `@/ui/strings/registerEditor` (`src/app/onboarding/install.ts:5`), so the editor catalogue (9.3 KB gz) is parsed after
   first paint even in a Library-only session (re-check m3). Load it with the first tip, or where the tip renders.
@@ -519,13 +521,10 @@ the coordinator moves them to **Resolved**.
 - (B13) A rejected Help "Reopen Welcome" is unhandled and not announced: `src/app/settings/sections/Help.tsx:25` uses
   `void reopenWelcome(…).finally(…)`. Add a `catch` that announces the failure, as the Sync handlers do (m5).
 - (B13) Test gaps: the parity buttons' negative paths (a failed `history.undo` for ex2, the ex3 and ex4 negatives, and
-  "ex5 done only if the zoom rose"); the re-checker's mutant at `WelcomeOverlay.tsx:387` survives (m6).
-- (B13, V1) At 320×820 the toolbar capsule covers the Welcome masthead title: the seed's top reserve
-  (`src/app/onboarding/welcomeLayout.ts`) does not scale with the fit zoom (m8). At 320 pt the open overlay panel also
-  overlaps the toolbar until a canvas tap collapses it (n4).
+  "ex5 done only if the zoom rose"); the re-checker's mutant at `WelcomeOverlay.tsx:395` survives (m6).
 - (B13) Two tabs that tap "Reopen Welcome" at the same moment can create two Welcome copies: the single flight is per
   tab and the tracking key is last-writer-wins, so one copy goes untracked. Nothing is lost (m10, from code reading).
-- (B13) The ex5 pinch keeps its start zoom for 400 ms after both fingers lift (`WelcomeOverlay.tsx:335-343`, a WebKit
+- (B13) The ex5 pinch keeps its start zoom for 400 ms after both fingers lift (`WelcomeOverlay.tsx:343-351`, a WebKit
   grace added in the fix round) where ruling 4 says "before both fingers lift"; a re-fit that raises the zoom inside
   that window could tick ex5. Accepted as a deviation (m11).
 - (B13, B9) The Welcome notebook shows a fixed display date; take it from the install time instead.
@@ -584,9 +583,11 @@ the coordinator moves them to **Resolved**.
 - (B3s, B3x) ADR-0006 §10 (Settings ownership) has no row for the lasso filters, which live in the device keys
   `selection.lassoFilters` (B3s) and `tape.lassoFilter` (B3x, the Study Tape switch); add the row at the next docs
   pass (C-picks docs report).
-- (Engine) `renderSelection` (`src/engine/core/engine.ts`) always renders the light tone, so the selection drag
-  preview (`transform.ts`) and the PNG that Copy writes to the system clipboard (`clipboard.ts`) may show light-paper
-  colours on dark paper (unverified; C-picks docs report).
+- (Engine, C2b) On dark paper the selection drag preview shows ink and typed text in light-paper colours until the drop:
+  `renderSelection` (`src/engine/core/engine.ts:877`) always renders the light tone, and the preview
+  (`src/engine/selection/transform.ts`) draws from it (`docs/notes/C2b.md:298`, follow-up at `:325`). The PNG that Copy
+  and Share as image write is light on purpose (C2 ruling 4, `docs/task-specs/C2.md:296-300`; C2b decision 2,
+  `docs/notes/C2b.md:129-131`).
 - (B11v) A malformed `versions` row blocks local blob GC deletion while its notebook is live, or when its key is not a
   version key (V2, by design; the GC report sets `deletionBlocked`). Once its notebook is validly purged, GC ignores
   it, and the purge's row delete or the boot prune removes it (B11v fix round 1).
@@ -610,7 +611,9 @@ the coordinator moves them to **Resolved**.
   heading and Close at the top (`e2e/q2-a11y-audit.spec.ts:826-879`), and at 200 % Tab and the wheel reach its actions
   (touch scrolling not tested; Q2b review, B4, and its re-check); the docked-banner figures above predate Q2b and were
   not measured again. At 150 % nothing shows that the card scrolls ("Don't show again" is out of view under
-  "Remind later"): fix in progress as Q2c (train 13) (Q2b re-check, R2).
+  "Remind later"): fix in progress as Q2c (train 13) (Q2b re-check, R2). The coach mark can also show over an open
+  Version history sheet in the editor (V1 review; a product follow-up; whether it takes taps there is unverified); V1's
+  baselines set `pwa.installDismissed` to keep it away (`e2e/v1-visual-baselines.spec.ts:526-531`).
 - (B13, B11w) On a new iPad the first run seeds and opens the Welcome notebook, so the Library is never empty and
   B11w's empty-state "Restore from Google Drive" action (`src/app/library/index.tsx`) never shows. Restore still
   works through the sidebar's Turn on sync. Follow-up (UI, Opus or Neon): offer Restore while the Library holds only
@@ -775,15 +778,17 @@ the coordinator moves them to **Resolved**.
   `9f1ca45` allows such cancelled loads (a JS chunk, or Google's token request as in train 9's CI) in "the hour runs
   out" only. Follow-up: start no lazy load while the page is hidden (wait for `visible`), in the search client or in
   `scheduler.quiet()`.
-- (RC2 CI, tests) The same navigation-cancelled load failed `e2e/b2w-boot.spec.ts:116` [SYNC-1] once on webkit-portrait
-  in the RC2 CI (release-hf2 cbad769, 2026-12-09): `page.reload()` cancelled the thumbnail worker's script
-  (`thumbs-*.js`; `new Worker` in `src/app/compose.ts:291-292`, started by `getWorker()` in
+- (RC2 CI, release 2 RC, tests) The same navigation-cancelled load failed `e2e/b2w-boot.spec.ts:116` [SYNC-1] once on
+  webkit-portrait in the RC2 CI (release-hf2 cbad769, 2026-12-09): `page.reload()` cancelled the thumbnail worker's
+  script (`thumbs-*.js`; `new Worker` in `src/app/compose.ts:291-292`, started by `getWorker()` in
   `src/features/templates/thumbnails.ts:414-445` from a scheduler wait that runs at once when the page hides,
   `src/lib/scheduler/index.ts:88-98`). WebKit logged "Cannot load … due to access control checks.", which Playwright
   reports as a page error; the test's own snapshot check passed, so no data was lost. First failure in about 60 CI runs
-  (load average near 30); it passed on re-run. Fix with the same follow-up (start no lazy load or worker while the page
-  is hidden), or allow the cancelled worker load in the reload tests as `e2e/b11w-sync-status.spec.ts:213-214` does.
-  Harmless to the user.
+  (load average near 30); it passed on re-run. The same error failed `e2e/s1-security.spec.ts:1022` [SEC-7] once on
+  webkit-portrait in release 2's RC (release-hf5 `4323cc3`, 2026-12-10, load about 21), most likely when the test's
+  probe navigation (`:1084-1085`) cancelled the load; a direct re-run passed 3 of 3 (`--repeat-each=3`, `--workers=1`).
+  Fix with the same follow-up (start no lazy load or worker while the page is hidden), or allow the cancelled worker
+  load in the reload and navigation tests as `e2e/b11w-sync-status.spec.ts:213-214` does. Harmless to the user.
 - (T9a, tests) Optional: a global `actionTimeout` in `playwright.config.ts`, so that a control covered by a banner fails
   fast in every spec instead of at the test timeout (test #350 waited 12 min). A global change, so T9a only flagged it
   (T9a note, P4).
@@ -865,19 +870,14 @@ the coordinator moves them to **Resolved**.
   moves the fake clock 500 ms per quiet round, so slow real-time work during sign-in can push it past the 60 s bound
   (cause unverified). Seen once at load average 70 in T11c's `check-changed`; the file passed 3 of 3 runs alone.
   Follow-up: count rounds instead of fake time, or loosen the bound (T11c note, follow-up 9).
-- (D4c, Q2) The custom colour square shows a neutral bottom row and a saturated right edge, but a tap picks chroma
-  `u × 0.28` at the bottom (for hue 30 it shows rgb(18, 15, 15) and picks #2C0100) and a pale colour at the top right
-  (#FFD0C7 where the square shows a saturated colour): `handleSquarePointer`
-  (`src/app/editor/tools/ui/ColorPicker.tsx:134-143`) does not pick from the plane the gradient draws (`:321`). The
-  top-right mismatch is older than D4c. Fix (TSX): draw the plane on a canvas from the same `oklch → hex` function the
-  tap uses, or change the pick model to the gradient's plane; a ColorPicker follow-up for D4d or Q2 (D4c review, issue
-  10).
-- (D4c, V1) The [TOOL-1] reduced-transparency check in `e2e/d4c-editor.spec.ts` reads the capsule's `background-color`,
-  which cannot tell RT on from off while `--glass-rt-bg` equals `--glass-bg` (`#fcfcfc` light, `#202025` dark;
-  `src/design/tokens.css:105`, `:109`, `:400`, `:404`, `:478`, `:482`) and `--glass-backdrop` is already `none`, so a
-  broken RT switch would still pass. Fix: also assert a property RT changes (for example `--glass-rt-border` on the
-  island), or wait until V1 gives RT its own values (Q2's token proposal: `#F4F5F7` light, `#18181D` dark) (D4c review,
-  issue 13).
+- (D4c, tests) The [TOOL-1] reduced-transparency check in `e2e/d4c-editor.spec.ts` reads the capsule's
+  `background-color`, which cannot tell RT on from off while `--glass-rt-bg` equals `--glass-bg` (`#fcfcfc` light,
+  `#202025` dark; `src/design/tokens.css:105`, `:109`, `:400`, `:404`, `:478`, `:482`) and `--glass-backdrop` is already
+  `none`, so a broken RT switch would still pass. Fix: also assert a property RT changes (for example
+  `--glass-rt-border` on the island), or wait for the owner's decision on Q2's RT token proposal (`#F4F5F7` light,
+  `#18181D` dark, `docs/notes/Q2.md:236-238`), which V1 left pending; V1's [A11Y-1] RT baselines
+  (`e2e/v1-visual-baselines.spec.ts:799-860`) may catch a broken RT switch in their paper sheet and Zoom Box shots
+  (unverified; not mutant-tested), but not on the capsule (D4c review, issue 13).
 - (Q1, Engine) The Diagnostics HUD shows "Open page docs" in red above 13 (`alert: pageDocs > PAGE_DOC_WINDOW`,
   `src/app/editor/hud/DiagnosticsHud.tsx:178`; `PAGE_DOC_WINDOW = 2 * OPEN_PAGES + 1`,
   `src/app/editor/hud/limits.ts:11`), so 14 with two pages on screen looks like an alarm, though the P-MEM ruling
@@ -888,10 +888,10 @@ the coordinator moves them to **Resolved**.
   issue 7). Q1 follow-up 2's queued run (train 12, load 16) reads the same maxima, 13 with one page visible and 14 with
   two, and no excess at rest; while moving, up to 2 docs were over visible + 12, in 4 of its 738 samples (Q1 note,
   follow-up 2).
-- (Q1, V1) HUD labels wrap: "Frame time p50 / p95 / max" (`hud.frameTime`, `src/ui/strings/editor.ts:806`) takes three
-  lines at 320 and 507 pt and two at 1024 to 1366 pt (V1 may want a shorter label), and the Pen value can break between
-  a name and its number ("azimuth" / "327°"), which no-break spaces in B12's catalog text would fix (Q1 review, nit 4;
-  Q1 note, open issues 4 and 5).
+- (Q1) HUD labels wrap: "Frame time p50 / p95 / max" (`hud.frameTime`, `src/ui/strings/editor.ts:806`) takes three lines
+  at 320 and 507 pt and two at 1024 to 1366 pt (V1 left the label as is; a later strings pass may shorten it), and the
+  Pen value can break between a name and its number ("azimuth" / "327°"), which no-break spaces in B12's catalog text
+  would fix (Q1 review, nit 4; Q1 note, open issues 4 and 5).
 - (B13, D4d) In dark Settings the Gesture Test Pad shows a white rectangle:
   `src/app/settings/GestureTestPad.module.css:33` sets `--bg-surface`, but the scratch `Engine`
   (`createScratchNotebook`, `src/app/keyboard/testPad.ts:266`) paints its default white paper over it, with clipped dark
@@ -981,16 +981,25 @@ the coordinator moves them to **Resolved**.
   loops found no such pocket, so it is not a practical defect (B7f review, 12(d)).
 - (B7f, tests) The per-pen `PDF-2` guards in `src/features/export/pdf/budget.test.ts` are measurements: a deliberate
   change to the pens, the centreline fit or the PDF writer that moves a pen by more than 10 % fails them, so re-measure
-  and update `measured` in `CASES` and say why in that task's note (as B7g did, train 12: `CASES` at
-  `budget.test.ts:290-340`). Their margins are thin where a change touches only a few of a pen's strokes: B7f's M9a and
-  centreline mutants failed the wavy highlighter swipes and the 2 pt fineliner by only 2.3 to 3.2 % (B7f note, fix round
-  1, open issues 1 and 2; not re-run on B7g's values), and a revert of B7g's refit fails the fineliner 1.5 pt row by
-  0.7 B per stroke and no highlighter row (see the (B7g, tests) entry on a revert of the refit).
+  and update `measured` in `CASES` and say why in that task's note (as B7g did in train 12, and release 2 did after HF4a
+  in `acf1600a`, merged by `3509c3dc`: `CASES` at `budget.test.ts:295-345`). Their margins are thin where a change
+  touches only a few of a pen's strokes: B7f's M9a and centreline mutants failed the wavy highlighter swipes and the
+  2 pt fineliner by only 2.3 to 3.2 % (B7f note, fix round 1, open issues 1 and 2; not re-run on B7g's values), and a
+  revert of B7g's refit fails the fineliner 1.5 pt row by 0.7 B per stroke and no highlighter row (see the (B7g, tests)
+  entry on a revert of the refit).
 - (B7g, tests) The per-pen guards in `src/features/export/pdf/budget.test.ts` barely see a revert of the outline refit:
   the fineliner 1.5 pt row catches it by 0.7 B per stroke (135.7 against a guard of 135), and the highlighter rows
   cannot, because their strokes are mostly stroked centrelines (90 % for the fineliner 1.5 pt, 94–100 % for the
   highlighter). Q1's two mix rows, the word-corpus ratios in `refit.test.ts` and the dash tests catch it widely (mutants
   M0, M8) (B7g note, open issue 3; B7g review, 9(g)).
+- (HF4a, B7g, tests) HF4a's outline change left little headroom in the PDF size guards. After release 2's re-measure
+  (`acf1600a`, merged by `3509c3dc`) the variable mix measures 500.5 B against a guard of 520
+  (`src/features/export/pdf/budget.test.ts:441`, `:469`, comment at `:425-429`) and the uniform mix 319.2 B against 360
+  (`:450`; growth at `:276-281`). The refit's share of the B7f writer's bytes rose to 0.727 for ballpoint (was 0.646),
+  0.697 for fountain (0.593) and 0.716 for the pencil body (0.652), with bounds now at 0.75, 0.72 and 0.74
+  (`src/features/export/pdf/refit.test.ts:622-631`, re-measured in `8b5b50b0`). A few more changes of this size will
+  fail these guards. Follow-ups: the B7 owner checks whether the refit can write HF4a's round caps at sharp reversals
+  more cheaply, and Q1's P-PDF size-variable bench is re-run (not re-run since HF4a).
 - (B7g, tests) Mutant M15 survives: removing the shared-point check from the neighbour-pair shortcut in the fitter's
   coverage check (`src/features/export/pdf/fit.ts:1073-1087`, check at `:1082`) changes no output on any shape tried.
   The check runs both ways, so a piece wrongly accepted in one direction is refused in the other unless another piece
@@ -1006,16 +1015,23 @@ the coordinator moves them to **Resolved**.
   points; the corners where the straight sides of 16 pt fallback strokes meet the caps were checked in shots only. The
   unused 0.3 pt reserve would save about 10 % more bytes at a deviation of at most 0.32 pt, and taking it means changing
   the tolerance pin in `refit.test.ts` (B7g note, open issues 4, 5 and 7 to 9).
-- (HF1, H1) Palm contact size not yet calibrated on a device. The 80 pt cutoff (64–112) is derived from WebKit's source
-  (width = 2 × `UITouch.majorRadius`) and developer reports of `majorRadius` steps; it has not been measured on an iPad.
-  A user who moved the Contact size slider before HF1 now has 64 pt, which can reject large flat fingers. Next: read the
-  HUD touch details on an iPad (finger, flat finger, palm, hand edge) and tune the default (H1).
+- (HF1, HF4b, H1) Palm contact size is not yet calibrated on a device. The default is 88 pt (64–112,
+  `src/engine/input/config.ts:28`): a touch is a palm if it lands above it, grows past 100 pt (+12) within 150 ms or
+  past 109 pt (+21) later (`src/engine/palm/shield.ts:154-168`, `:449-453`, `:481`, `:516-545`). The numbers come from
+  WebKit's source and a model of about 10.42 pt steps (`docs/notes/HF4b.md:17-19`, `:81-84`), not from iPad
+  measurements. Legacy pre-HF1 values (32–56 pt) are dropped on load, so the default applies
+  (`src/app/services/device/store.ts:70-109`). Since HF4d these limits are strict only in Draw mode or within 1.5 s of a
+  Pencil event; elsewhere a flat finger or hand up to 112 pt may scroll or zoom (see the (HF4d) resting-hand entry).
+  Kavin's retest of release 2 (`4323cc3`, 2026-12-10) found scrolling and pinching smooth and the palm tests clean, and
+  HF6's trace records each touch's width and height (`docs/notes/HF6.md:174`, `:179`). Next: read the HUD touch details
+  on an iPad (finger, flat finger, palm, hand edge) and tune the default (H1).
 - (HF1, B6) Crop handles ignore the Contact size setting: `isPalmContact`
   (`src/features/images/ui/CropOverlay.tsx:42-48`) compares a touch against the static default
-  `INPUT_CONFIG.contactSizePt.value` (80 pt), while the palm shield (`src/engine/palm/shield.ts:365`, `:383`) and the
+  `INPUT_CONFIG.contactSizePt.value` (88 pt), while the palm shield (`src/engine/palm/shield.ts:451`, `:518`) and the
   Zoom Box (`src/app/editor/inkExtras/ZoomBoxPane.tsx:455`) follow the user's `palm.contactSizePt`. It matters only once
-  the slider moves from 80. Fix: read `clampConfig('contactSizePt', services.device.get('palm.contactSizePt'))` there
+  the slider moves from 88. Fix: read `clampConfig('contactSizePt', services.device.get('palm.contactSizePt'))` there
   and add a `CropOverlay.test.tsx` case at iPad sizes (41.7 pt passes, 104.2 pt is rejected) (HF1 review, finding 1).
+  HF4d's relaxed limits must not apply there: a relaxed touch may only move the page (`docs/notes/HF4d.md:5-23`).
 - (T12b) Five progress and result strings are plural on `{total}` and rendered with `t()`, so a total of 1 reads wrong:
   `settings.backupImportPartial` (`src/ui/strings/en.ts:972-973`, rendered at `src/app/sync/versions/backupJobs.ts:353`
   and `:368`: "Imported 0 of 1 notebooks…"), `settings.hwrRecognizing` (`en.ts:331`,
@@ -1057,58 +1073,32 @@ the coordinator moves them to **Resolved**.
   "Privacy policy" row under Settings → About (`src/app/settings/sections/About.tsx`) that opens `/privacy`; Kavin needs
   to OK the copy (H2 note, recommended follow-ups).
 - (tests) Synthetic finger contacts default to 22 × 22 CSS px (`resolveContacts`, `e2e/support/fingers.ts:45-46`), well
-  under a real iPad fingertip (about 41.7 to 62.5 pt; `IPAD_FINGERTIP_PT` at `:21`, step values unverified). Only HF1's
-  two guards pass the real size (`e2e/b13/settings.spec.ts:357-358`, `e2e/gestures-touch.spec.ts:510-511`), and the palm
-  test's 68 × 84 contact (`gestures-touch.spec.ts:630`) clears the 80 pt cutoff by only 4 pt. Proposed: make the real
-  size the default in a later test task.
+  under a real iPad fingertip (about 41.7 to 62.5 pt; `IPAD_FINGERTIP_PT` at `:21`, step values unverified). Real sizes
+  are used only where a test sets them: HF1's two guards (`e2e/b13/settings.spec.ts:357-358`,
+  `e2e/gestures-touch.spec.ts:510-511`), HF4b's size cases (`e2e/gestures-touch.spec.ts:545-834`), the palm tap after a
+  pen line (96 × 104.2, `:924`) and `e2e/hf4d-pen-window.spec.ts`. `palmContact` defaults to 115 × 125
+  (`e2e/support/fingers.ts:487-488`), above the 112 pt relaxed cap. Proposed: make the real size the default in a later
+  test task.
 - (B3, H1) The caption "Velocity width active for USB-C Pencil" (`toolOptions.usbcPressure`,
-  `src/app/editor/tools/ui/ToolOptionsPopover.tsx:169-171`) turns on, and stays on, once any coalesced pen sample on
-  pointer-down or pointer-move reads `pressure === 0` (`checkUsbcPressure`, `src/engine/tools/pen.ts:178-186`, called at
-  `:192` and `:268`; `markUsbcPressureSeen`, `src/engine/tools/settings.ts:246-250`, an in-memory flag that nothing
-  resets). It changes the caption only: widths follow each stroke's `pressureSource`, which simulates pressure only when
-  the first 3 readings are all 0 with a button down (`src/ink/sample.ts:132-148`). Whether a Pencil 2 or Pro ever
-  reports 0 there is unverified; if so, the caption shows wrongly.
-- (B13, Q1) The editor has no Settings entry (toolbar, More menu `EXTRA_MORE` at `src/app/editor/toolbarItems.ts:53-87`,
-  ⌘/ overlay). From a note, Gestures → Advanced (HUD, Export ink trace) opens only through the sync popover's
-  "Sync settings" (`src/app/sync/ui/SyncPanel.tsx:198-212`; hidden while sync is off) or by typing `#/settings/gestures`
-  in Safari's address bar, which the Home Screen app does not have. Opened from the library, Export ink trace saves an
-  empty trace (`src/app/editor/hud/traceExport.ts:46-49`). An entry needs the owner's OK on the copy.
-- (Engine, H1) Kavin (2026-12-09, iPad Air 5, iPadOS 26.6.1, Pencil 2, Safari tab) sees some Apple Pencil strokes look
-  dotted; the tool is not stated, and his ink trace is awaited. An emulation with the real ink code ranks three
-  candidates (ranking provisional until Kavin's ink trace): (1) beading from tiny backtracks: on slow strokes
-  (2.5–10 pt/s), tremor loops smaller than the half-width turn by less than 90° per sample, so the outline adds no round
-  cap (`src/ink/freehand/outline.ts:205-234`), its two edges swap sides and cancel under the nonzero fill, and the
-  stroke becomes beads on thin necks; raising the stabiliser (default 0, `src/ink/stabilizer.ts:28-34`,
-  `src/engine/tools/toolsState.ts:41-64`) makes it worse; (2) if he used the Pencil tool, its grain at light pressure:
-  holes may sit only within about 0.3 pt of the centre line (`capsuleRadius`, `src/ink/pencil.ts:377-383`), and 70–75 %
-  of those cells become holes (coverage `:28-30`, `:95-99`; hole tests `:634`, `:787`), a chain of white specks down the
-  middle; (3) broken contacts: each fragment of a skipping Pencil is its own round-ended stroke, and a cancel within
-  `cancelShortMs` (80 ms) drops it (`src/engine/input/config.ts:30`, `src/engine/input/router.ts:456-475`). Sub-pixel
-  widths and raw 240 Hz sample blobs rank low. Fix directions: keep no two points closer than 0.5× the half-width before
-  the outline, tune the grain constants (allowed under v1 before H1 deploys, `docs/IPAD_CHECKLIST.md:239-242`), stitch
-  fragments, and do not raise the default stabiliser; an outline change needs a coordinator decision (v2, or v1 before
-  H1 deploys). The HF2 review's O1 lead is ruled out: it was the draw-and-hold snap, which draws solid strokes (see the
-  (B3, HF2) draw-and-hold snap entry). H1 checks the dotted strokes in `docs/IPAD_CHECKLIST.md` S3-9.
+  `src/app/editor/tools/ui/ToolOptionsPopover.tsx`) turns on, and stays on, once any coalesced pen sample on
+  pointer-down or pointer-move reads `pressure === 0` (`checkUsbcPressure`, `src/engine/tools/pen.ts:224-232`, called at
+  `:238` and `:317`; `markUsbcPressureSeen`, `src/engine/tools/settings.ts`, an in-memory flag that nothing resets). It
+  changes the caption only: widths follow each stroke's `pressureSource`, which simulates pressure only when the first 3
+  readings are all 0 with a button down (`src/ink/sample.ts:132-148`). Whether a Pencil 2 or Pro ever reports 0 there is
+  unverified; if so, the caption shows wrongly.
+- (B13, Q1, HF6) The editor has no Settings entry (toolbar, More menu `EXTRA_MORE` in `src/app/editor/toolbarItems.ts`,
+  ⌘/ overlay). Since HF6 the More menu ends with Export ink trace while the HUD shows
+  (`src/app/editor/hud/traceExportRow.ts:20-34`), but the HUD is switched on in Settings → Gestures → Advanced, which a
+  note reaches only through the sync popover's "Sync settings" (`src/app/sync/ui/SyncPanel.tsx:198-212`; hidden while
+  sync is off) or by typing `#/settings/gestures` in Safari's address bar, which the Home Screen app does not have.
+  Opened from the library, Export ink trace saves an empty trace (`src/app/editor/hud/traceExport.ts:46-49`). An entry
+  needs the owner's OK on the copy.
 - (B8, HF2) The audio replay overlay is not snapped like the tiles: it redraws matched strokes at zoom × dpr from the
   unsnapped page origin (`camera.toClient`, `src/features/audio/replay.ts:551`; `setTransform`, `:618`), so it can sit
   up to 0.5 device px off the snapped tiles, and strokes can look doubled or soft during replay and shift when it ends.
   Older than HF2. Fix: add the page's snap offset (`pageSnapOffsetPx`, `src/engine/render/tiles.ts:27`) to the origin,
   as `toSnappedViewport` does (`src/engine/core/engine.ts:184-195`), or expose that helper (HF2 review, F6; HF2 note,
   open issues).
-- (B3, HF2) The draw-and-hold shape snap can replace handwriting unnoticed. It fires when the pen rests within 4 pt for
-  450 ms (`snapDriftPt`, `src/engine/input/config.ts:69`; `snap.delayMs`, `src/model/prefs.ts:71`; timer at
-  `src/engine/tools/drawHold.ts:436-479`), such as a pause before lifting or inside a letter, on any stroke whose box
-  diagonal is 6 pt or more (`src/ink/shapes/config.ts:22`); HF2's O1 model found that the recognizer turns most single
-  letters (l, v, w, z, o, c, u, s) into a line, polyline or ellipse (unverified on a device). Further movement only
-  reshapes the shape (`src/engine/tools/pen.ts:269-275`), and the only cue is a 120 ms morph under the hand (no haptic
-  on the web, `src/platform/web.ts:420-422`), so the change shows at lift: a plausible part of Kavin's
-  "ink changes when I lift". The highlighter's "Hold to snap straight line" (on by default) works the same way. To test,
-  Kavin can turn off "Draw & hold shape snap" and that option. Kavin chose to snap only shapes bigger than handwriting,
-  plus a pulse at the pen tip; HF3 is building it. Found as the HF2 review's F1 and O1, where the snap fired during the
-  test's wet screenshot: `28bfa3d` turns both snaps off in `e2e/hf2-ink-sharpness.spec.ts` and fails the test if one
-  fires (`:474-478`; CI ticket 140, 32 of 32 passed). `e2e/b3x-ink-extras.spec.ts:315-368` still holds the Pencil with
-  the snap on, so a main-thread stall of 450 ms or more can snap the stroke before the lift and fail its check that the
-  committed ink matches the wet ink; that race is part of HF3 (HF2 note, O1 test race fix).
 - (Engine, HF2) The highlighter on dark paper changes colour when the Pencil lifts: the wet layer applies `screen` at α
   0.42 on its own transparent canvas (`src/engine/wet/wetLayer.ts:137-142`; `HIGHLIGHTER_COMPOSITE`,
   `src/ink/color.ts:83-87`), where `screen` acts as plain alpha, while the tiles apply it against the paper
@@ -1142,7 +1132,9 @@ the coordinator moves them to **Resolved**.
   re-check adds the "System setting" selects and the pane titles ("Ges…") at 200 %. At 320 and 375 pt, even at 100 %
   text, the Settings detail header ends its title in an ellipsis ("General & ap…" at 320 pt, "General & appeara…" at
   375 pt): `.detailTitle` does not wrap (`src/app/settings/Settings.module.css:132-142`). Q2's review accepted the
-  ellipsis (`docs/notes/Q2-review.md:1052`, `:1056-1057`).
+  ellipsis (`docs/notes/Q2-review.md:1052`, `:1056-1057`). V1's slim Settings baselines
+  (`settings-general-{light,dark}-webkit-slim.png`, 320×800) show "General & ap…", so a fix must shoot them again (V1
+  review, nit 9).
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
   (`src/features/text/ui/TextToolOptions.tsx:38`), shown in the editor and in Settings → Toolbar & presets
@@ -1227,7 +1219,7 @@ the coordinator moves them to **Resolved**.
   "Slot 6" label wraps to two lines (`q2-a11y/.shots/Q2b-fix/seg-320-toolbar-100-light.png`); in the Q2b re-check's shot
   the rows sit about 28 pt further left, so Slot 6 ends at the card's edge (x 40.2–299.2 in a card at 20–300) and the
   "Slot N" labels are cut off at the left ("ot 2"). At 150 % the buttons' right ends are cut off. Each slot row puts the
-  label and the button at either end (`.rowBetween`, `src/app/editor/tools/ui/ToolsUi.module.css:190-196`; rows at
+  label and the button at either end (`.rowBetween`, `src/app/editor/tools/ui/ToolsUi.module.css:240-246`; rows at
   `src/app/editor/tools/settings/index.tsx:381-393`), and `Button` neither wraps nor shrinks (`white-space: nowrap`,
   `flex-shrink: 0`, `src/ui/primitives/Button.module.css:19-20`). Older than Q2b (the re-check found head and base the
   same); a layout follow-up.
@@ -1252,8 +1244,8 @@ the coordinator moves them to **Resolved**.
   `vite:preloadError` handler cannot do the retry, since the event carries only the error.
 - (B12, HF5) Slow scribbles do not erase (Kavin's report). Scribble to erase needs three alternating sharp reversals
   within 700 ms (`scribbleWindowMs`, `src/engine/input/config.ts:79`; checked at `src/ink/scribble.ts:417`), which is
-  two passes of about 350 ms, so a slower scribble over ink stays ink (shading). HF5 (`Kav-1n/ipad-hotfix-5`, `1862521`,
-  not in train 12) swept longer windows and held the change, as no window is safe: each longer one also lets zigzag
+  two passes of about 350 ms, so a slower scribble over ink stays ink (shading). HF5 (`1862521`, merged in train 13 as
+  `4fd97df3`) swept longer windows and held the change, as no window is safe: each longer one also lets zigzag
   handwriting such as `www`, `vvv` and `MMM` erase the ink it is written over at speeds that are safe today (in its
   corpus, 11 new erases at 750 ms and 94 at 1,500 ms; hatching inside an open circle from 900 ms), and a false erase
   loses writing, which is worse than a missed erase. The same corpus found false erases at today's 700 ms: narrow
@@ -1261,8 +1253,140 @@ the coordinator moves them to **Resolved**.
   and so does fast hatching inside an open circle (3 of 420); one Undo restores the ink, and ADR-0006 §4 asks for zero.
   Next: Kavin's two recordings from the HF6 trace export (three slow scribbles within one minute; `www vvv MMM` written
   over a word), then a re-run of the corpus with them. Workaround: the eraser tool, or a faster scribble (passes of
-  about a quarter second). HF5's test-only corpus lands in train 13 (HF5 note on `Kav-1n/ipad-hotfix-5`: outcome, open
-  issues 1 and 2).
+  about a quarter second). HF5's corpus is in the tree as a test (`src/test/ink/scribbleSpeedCorpus.ts`,
+  `src/engine/gestures/scribbleSpeedCorpus.test.ts`, with an on-demand report at `:826`; `docs/notes/HF5.md:6-35`, open
+  issues 1 and 2 at `:253-259`). It did not sweep a stabiliser above 0 or, for draw-and-hold, a zoom above 1, and short
+  slow legs (12 pt at 500 ms per pass or slower) fail `MIN_LEG_STRAIGHTNESS` at any window (`:260-264`).
+- (HF4d) A resting hand can leave a small scroll. Outside the 1.5 s pen window in Scroll (or Nothing) mode, a hand
+  contact up to 112 pt can scroll or zoom the page (never ink, tap, hold, undo or move a selection); it may grow to
+  124 pt within 150 ms and to 133 pt later. If it starts moving the page more than 0.75 s before Apple Pencil touches
+  down or hovers, it becomes a palm when the Pencil arrives, but the page is not moved back. In Draw mode, or within
+  1.5 s of a Pencil event, the strict limits apply (88 pt by default), so Draw mode avoids it. In release 2 (`4323cc3`)
+  and train 13 (`src/engine/palm/shield.ts:355-363`, `:395-417`, `:449-453`, `:481`, `:516-521` and
+  `src/engine/gestures/recognizer.ts:735-738`; `src/engine/input/config.ts:28`, `:31`, `:39`; `docs/notes/HF4d.md:5-23`;
+  ADR-0006 §2, `docs/adr/0006-input-gestures-platform-bridge.md:126-134`). Kavin's release 2 retest (2026-12-10) found
+  scrolling and pinching smooth and the palm tests clean. No test covers the case where the page stays put, or the
+  133 pt late cap (HF4d review, finding 4, `docs/notes/HF4d-review.md:64-74`).
+- (B5, HF4d review) While a text box handle is armed, a quick touch (under 0.5 s and 10 px) places the box even when it
+  is a resting hand: armed placement listens to raw pointer events and skips palm rejection (`onPointerDown` and
+  `consumeTap` in `src/features/text/controller.ts`, with `PLACE_SLOP_PX` and `PLACE_MAX_MS`;
+  `src/features/text/handles.ts:258-268`). Older than HF4d, which changed nothing here; in release 2 and train 13. Fix:
+  route armed placement through the palm verdict (HF4d review, finding 11, `docs/notes/HF4d-review.md:120-124`).
+- (tests, HF4d review) Three HF4d test gaps (minors 2, 3 and 14, `docs/notes/HF4d-review.md:39-48`, `:50-62`,
+  `:253-274`): no test pins the router's guard that cancels a relaxed touch's interceptor claim
+  (`src/engine/input/router.ts:660-667`; mutant T1 survives); HF4b's keep-a-finger tests now run in the relaxed regime,
+  so they no longer catch their mutants (`src/engine/palm/shield.test.ts:268`, `:310`, `:365` and
+  `src/engine/palm/shieldEngine.test.ts:591`, `:651`), and the 109 pt cap rests on `shield.test.ts:356` alone (mutant
+  B1); and case 9 of the real-size E2E sends its 104.2 pt move about 140 ms after down, only 10 ms inside the 150 ms
+  early window (`e2e/gestures-touch.spec.ts:826-828`). Fixes: a shieldEngine test with a 104.2 pt tap outside the pen
+  window, a pen down before the keep-a-finger cases, and `waitBeforeMs: 30` on case 9's step (`:828`). Nits 7, 12 and 13
+  name three weaker tests (`docs/notes/HF4d-review.md:96-101`, `:235-251`). The review ran its mutants before HF4c,
+  which added palm tests, and they have not been re-run since.
+- (HF4a, H1) What HF4a's outline fix leaves (release 2 and train 13): stem beads and Fountain blobs
+  (`docs/notes/HF4a.md:511-515`), notches of 3 to 12 device px in 31 of 8,640 cases (`:488-501`), and 6 of 1,440
+  Fountain cases that pinch to 36–48 % (HF4a review, findings 3 and 4, `docs/notes/HF4a-review.md:46-59`). Two earlier
+  candidates are unchanged: the Pencil tool's grain (`capsuleRadius`, `src/ink/pencil.ts:377-383`) and broken contacts
+  (`cancelShortMs`, 80 ms, `src/engine/input/config.ts:32`; `src/engine/input/router.ts:475-494`). Kavin's release 2
+  retest saw no cuts. If dots come back: tune the grain constants (allowed under v1, `docs/IPAD_CHECKLIST.md:239-242`),
+  stitch fragments, and keep the default stabiliser at 0. H1 checks S3-9.
+- (HF4a) Cached thumbnails keep the old outline: library covers
+  (`src/features/templates/ui/LibraryCoverThumbnail.tsx:30`, `:39`) and page navigator cards
+  (`src/features/templates/ui/PageNavigator.tsx:136`) of pages not edited since release 2 (`4323cc3`) can still show the
+  pre-HF4a cuts at 280 px (`src/features/templates/thumbnails.ts:35`). The cache key is `THUMB_RENDERER_VERSION`, still
+  1 (`:34`), plus the page's inputs (`:154-170`), and a match keeps the stored image (`:969-990`), so HF4a's change does
+  not reach them. `docs/notes/HF4a.md:328` says nothing cached survives a reload, which is wrong for these; ADR-0002
+  notes it (`docs/adr/0002-app-architecture-and-ink-engine.md:234-235`). Workaround: edit the page (a new thumbnail
+  follows after at least 1 s, `src/features/templates/thumbnails.ts:36`). Fix: bump the version to 2 (HF4a review,
+  finding 6).
+- (tests, HF4a review) HF4a's tests do not prove the fix: the E2E `e2e/hf4a-ink-necks.spec.ts` also passes on `68f6943`,
+  so a fail-first check needs Kavin's trace, and mutants M2 (`src/ink/core.ts:744-747`) and M3
+  (`src/ink/core.ts:464-496`) survive `src/test/ink/necks.test.ts` (HF4a review, findings 1 and 2,
+  `docs/notes/HF4a-review.md:26-44`).
+- (HF4b) Dropping a legacy Contact size value can lose another tab's save: the load deletes pre-HF1 `palm.contactSizePt`
+  rows (32–56 pt) without reading them again in the same transaction (`src/app/services/device/store.ts:70`, `:96-109`),
+  so a value another tab saved in between is deleted and the setting falls back to 88 pt. Very rare: it needs a second
+  tab to save the setting at that moment. Fix: re-read the row in the read-write transaction before deleting it (HF4b
+  re-check, R3, `docs/notes/HF4b-review.md:416`).
+- (HF3) Since HF3 the hold snap ignores small shapes: a circle under about 60 px (11 mm) or a small checkbox stays as
+  drawn (`src/engine/tools/holdGate.ts:17-57`; `docs/notes/HF3.md:303-305`, `:329-330`). Use the Shapes tool for them.
+- (B13, HF3) Welcome exercise 4 does not match HF3's snap: the seeded text says "Draw a rough circle and pause briefly"
+  (`src/app/onboarding/strings.ts:28`, frozen at `:20-31`), while the card says "big circle"
+  (`src/ui/strings/en.ts:263-265`). The seeded text also runs to 352.9 pt against its frame of 292–340 pt
+  (`src/app/onboarding/welcomeLayout.ts:48`), 6.9 pt into the drawing zone at 346 (`:49`; `docs/notes/HF3.md:418-425`;
+  WebKit on Linux, iPad unverified). Fix: a Welcome v2 seed (`docs/notes/HF3.md:464-470`), and the mockup
+  (`docs/design/mockups/onboarding.html:382`, `:387`), which still shows the v1 wording.
+- (B13, HF3 review) At 200 % text the Welcome card's open panel runs past the bottom of the window (to 869 at 820 high,
+  to 1229 at 1180 high), and at 320 pt it scrolls sideways (332 against 302 px) (`docs/notes/HF3.md:414-416`). Older
+  than HF3 and measured before V1; V1's panel cap applies only below 600 px
+  (`src/app/onboarding/WelcomeOverlay.module.css:169-171`).
+- (HF6) Export ink trace has limits: at 1180×820 its row is the last item of a More menu that scrolls
+  (`docs/notes/HF6.md:218-219`), and it shows no toast when done (`:223`); the trace keeps at most 60 s or 16,384
+  events, which are lost on reload, on leaving the note or when the HUD is turned off (`:209-211`), and it records no
+  router or palm decisions (`:220-222`).
+- (V1 review) Reduce transparency does not change the floating glass: `--glass-rt-bg` equals `--glass-bg` (`#fcfcfc`
+  light, `#202025` dark; `src/design/tokens.css:105`, `:109`, `:400`, `:404`, `:478`, `:482`) and `--glass-backdrop` is
+  already `none`, so the RT rules (`:619-630`, `:632-639`) change only `--border-glass`, the inner highlight and the
+  scrim, and the resting editor looks the same with RT on or off (0 px differ in the V1 review's probe). Q2's token
+  proposal, RT glass of `#F4F5F7` light and `#18181D` dark (`docs/notes/Q2.md:236-238`, repeated with contrast ratios in
+  V1's Phase B note), has the V1 review's support and waits for the owner's design approval. If it is adopted, the
+  low-contrast preset ring (`lowContrastLight` in `src/app/editor/toolbarItems.ts`) must measure each ink against the
+  capsule background of the active mode (default, RT or high contrast), and V1's RT baselines
+  (`a11y-rt-{paper-sheet,zoom-box}-{light,dark}`, `e2e/v1-visual-baselines.spec.ts:799-860`) are shot again after it
+  lands. The test side is the [TOOL-1] reduced-transparency check entry.
+- (V1 review) On a focused text box, the two width pills (the side resize handles) cover the first and last letters:
+  each pill is centred on the box edge (`.pillStart`, `.pillEnd`, `src/features/text/text.module.css:188-206`; a
+  10×28 pt pill in a 44 pt target, both in screen points), and the text starts at the box edge (`.root` has no padding,
+  `:2-13`), so in V1's `text-format-bar-light` baseline the pills sit over the "F" and the "s" of
+  "Fourier Transform Notes". Pre-existing (V1 review, nit 5).
+- (V1 review) The colour square in the custom colour panel takes pointer input only: it is a `div` with `role="group"`,
+  pointer handlers and no `tabIndex` (`src/app/editor/tools/ui/ColorPicker.tsx:439-457`), so it cannot be focused, and
+  the keyboard path to a custom colour is the hue slider (`:459-469`) and the hex field (`:472-490`). Pre-existing (V1
+  review, nit 7).
+- (V1 review) At 1180×820 the Pen options popover scrolls (V1's two `tool-options-pen` baselines): `.popover` caps its
+  height at 60 % of the viewport (`min(60vh, …)`, `src/ui/overlays/Overlays.module.css:117`), 492 px at 820 px high, and
+  the Pen panel is taller. Pre-existing (V1 review, nit 12).
+- (V1) At 102–117 % text the pen-type segments in the Pen options sheet stack early at 320 pt: the stacking threshold (a
+  13.75 em container query) grows with the text size, while `.section` stays 238 px wide
+  (`src/app/editor/tools/ui/ToolsUi.module.css:127-128`). Accepted on purpose in V1's re-check (S1, `8e4b539f`); a
+  `@media (max-width: 380px)` rule is the option if it matters.
+- (V1, tests) Some of V1's visual baselines encode known defects: `text-format-bar-light` (the width pills), the slim
+  `settings-general` shots (the cut-off title), the landscape `tool-options-pen` shots (the scrolling popover) and the
+  `a11y-rt-*` shots (the RT glass); see the entries above. They mask the audio regions
+  (`e2e/v1-visual-baselines.spec.ts:746-760`), exist for Linux WebKit only (`playwright.config.ts:80-81`) and must be
+  shot again after a Playwright, WebKit or font update. Gaps: nothing asserts that the Pen swatches are above the fold
+  at 320×800 with 100 % text (`docs/notes/V1-review.md:1335`), and the Highlighter and Shapes popovers are checked only
+  at 100 % text and only where the toolbar shows their button (`e2e/v1-layout.spec.ts:332-369`).
+- (C2, C2b) Drag start and Copy render the whole page: `renderSelection` (`src/engine/core/engine.ts:877`) draws the
+  full page at 2x and encodes it synchronously, about 150 ms per drag start or Copy on WebKit (C2 review, minor 1,
+  deferred; `docs/notes/C2b.md:299-300`). A side over 2,048 pt falls back to 1x (`src/features/export/session.ts:189`;
+  `docs/notes/C2.md:694-699`); whether Copy's 2x render can fail silently is unverified. Follow-up: render only the
+  selection's rectangle, and draw the drag preview without the PNG round trip (`docs/notes/C2b.md:321-324`).
+- (B7, C2) In SVG and PDF output, typed text sits about 13 pt lower than on the page, from B7's `placeRun` and `drawRun`
+  (`docs/notes/C2.md:706-711`; `docs/notes/C2b.md:166-168`, follow-up 3 at `:326`).
+- (C2b) In flat renders (Copy, Share as image), checkbox outlines use `#767676` (`src/features/text/flat.ts:20`,
+  `:136-146`), darker than WebKit-GTK's native box on screen (`docs/notes/C2b.md:291-292`). Follow-up: an app-drawn
+  checkbox, so that screen and image match (`:327`).
+- (tests, C2b review) Mutant M5 (`src/engine/render/renderPage.ts:86`) survives
+  `src/engine/render/renderPage.test.ts:179-208`: its fake `dom` kind has no draw spy and no `itemEnv`. Test-only: live
+  tiles draw no text (C2b review, minor 1, `docs/notes/C2b-review.md:21-24`).
+- (B3s, C2b) A system `pointercancel` during a selection drag commits the move instead of cancelling it (older B3s
+  behaviour; C2b open issue 10, `docs/notes/C2b.md:307-308`).
+- (B6) Undoing an image insert announces "Undid image.insert": `src/features/images/ingest.ts:248` passes the history
+  label `'image.insert'` into `'editor.undoAnnounce'` (`src/ui/strings/editor.ts:136`) through
+  `src/engine/history/engineHistory.ts:157`. Found in C8's re-check 2 (R6, an aside; `docs/notes/C8-review.md:522` at
+  `db9faddc`); older than C8. Fix: give each history entry a display label.
+- (HF4c) If iPadOS cancels one touch while touches that landed with it are still in the grazing buffer (`grazingMs`,
+  50 ms by default), the whole buffered group is dropped: a pinch begun with a third contact that iPadOS cancels does
+  not zoom until the fingers lift and land again (HF4c review finding 6).
+- (B4, HF7) In the Home Screen app, tapping the "Add new page" card at the end of a note does nothing (no flash, no
+  page), while in a Safari tab it works; the other Add page entry points work (`AddPageEndCard`,
+  `src/features/templates/ui/AddPageEndCard.tsx:48-53`; reported 2026-12-10 on release 2, `4323cc3`). HF7 traced it to
+  the router's touch guard, which cancels the `touchstart` of a finger tap in the viewport, so a finger tap on either of
+  the card's buttons gets no click (`src/engine/input/router.ts:1204-1219`; HF7 phase 1, reported in CP-22; HF7's note
+  is not written yet). Why a Safari tab behaves differently is not explained yet. Workaround: Add page in the toolbar or
+  in the page navigator. Fix planned (HF7, ruling A, for release 3): a deliberate finger tap, in every One-finger drag
+  mode, or a Pencil tap presses the card's buttons, each press of Add new page adds exactly one page, and palm rejection
+  stays as it is.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -1270,6 +1394,56 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B3, D4c, V1) The lasso showed no "tiny active dot" when a selection filter was off, and D4c or V1 had to decide
+  whether the icon swap was enough (lasso E2E review nit 4). V1 kept the swap as the cue: the toolbar shows
+  `lasso-select` while a filter is off (`src/engine/selection/extension.ts:97`; `icon = 'lasso-select'` in
+  `src/app/editor/toolbarItems.ts`), and the spec asks only for that swap (`docs/design/screens/03-tool-options.md:50`;
+  `docs/notes/V1.md:297`) (`8ad568e`; V1, train 13).
+- (B6, V1) The crop Shrink and Expand steppers used `zoom-out`/`zoom-in`. They now use Lucide `minus` and `plus`
+  (`src/features/images/ui/CropOverlay.tsx:489`, `:497`); `minus` is in the shared catalogue
+  (`src/ui/icons/editorIcons.ts:102`) with a row in `docs/design/iconography.md:109`, and
+  `src/features/images/ui/CropOverlay.test.tsx:142` pins the icons (follow-up 4; `0662eb4`, `f070be6`; V1, train 13).
+- (B3x, G1, V1) The pen-type segments in the Pen options looked alike (B3x review nit 25). After Kavin approved the
+  real-size sheet (`5bf7cc2`), Fineliner uses the `pen-tool` glyph (`icon: 'pen-tool'` in
+  `src/app/editor/tools/ui/ToolOptionsPopover.tsx` and `src/engine/tools/index.ts`;
+  `src/app/editor/tools/presets.ts:38`), pinned by `src/engine/tools/tools.test.ts:777` (`docs/notes/V1.md:302`)
+  (`1490444`; V1, train 13).
+- (B13, B4, V1) At 320 to about 466 pt the closed Welcome overlay covered B4's page indicator on the Welcome notebook
+  (re-check m1). Below 600 px it now sits at the top (`src/app/onboarding/WelcomeOverlay.module.css:136-149`, the
+  left-hand `.containerLeft` at `:145-149`), and [ONB-1] checks that the closed overlay misses the page indicator at
+  1180×820, 820×1180, 375×820 and 320×820 (`e2e/b13/onboarding.spec.ts:124-163`), with a left-hand case at `:252-281`
+  (m7) (`b720ad4`; V1, train 13).
+- (B13, V1) At 320×820 the toolbar capsule covered the Welcome masthead title (m8), and the open overlay panel
+  overlapped the toolbar until a canvas tap collapsed it (n4). Below 600 px the canvas now starts lower while the
+  Welcome overlay shows (`src/app/editor/EditorScreen.module.css:26-37`, through `data-welcome-overlay` from
+  `src/app/onboarding/WelcomeOverlay.tsx:157-163`), the open panel is capped
+  (`src/app/onboarding/WelcomeOverlay.module.css:169-171`), and `e2e/b13/onboarding.spec.ts:204-246` checks both
+  (`1295b57`, `8ad568e`, `b720ad4`; V1, train 13).
+- (D4c, Q2, V1) A tap on the custom colour square picked colours the square did not show (#2C0100 from the near-black
+  bottom row at hue 30, and #FFD0C7 at the top right, where the square showed a saturated colour). A tap now samples the
+  same gradients the square draws (`src/app/editor/tools/ui/ColorPicker.tsx:102-128`, drawn at `:444`, handler
+  `:256-266`), pinned at four points (`src/app/editor/tools/toolsUi.test.tsx:468`) (D4c review, issue 10; `bab9f78`,
+  `169f1eb`, `77533de`; V1, train 13).
+- (B3, HF2, HF3) The draw-and-hold shape snap could replace handwriting unnoticed: it fired after a 450 ms pause on any
+  stroke with a box diagonal of 6 pt or more, and HF2's model turned most single letters into shapes. It now snaps only
+  shapes bigger than handwriting: a line of at least 64 px, a polyline of up to 3 segments of at least 64 px each, a
+  closed shape of at least 60×34 px, and for the highlighter a chord ratio of at least 0.9 with a deviation of at most
+  4 px or 6 % (`src/engine/tools/holdGate.ts:17-57`, checked at `src/engine/tools/drawHold.ts:451-453`). Where there is
+  no haptic, a ring pulses at the pen tip (`src/engine/overlay/tipPulse.ts:15-23`: 280 ms, 16 to 52 px, a fixed 36 px
+  under reduced motion; `src/engine/core/engine.ts:586-590`). In HF3's corpus none of 3,792 held handwriting runs snaps
+  (3,572 did before; `docs/notes/HF3.md:18-19`), the b3x snap race is closed (`e2e/b3x-ink-extras.spec.ts:344-347`,
+  `:397-399`), and `e2e/hf3-hold-snap.spec.ts:480-559` tests the gate. Kavin's release 2 retest on his iPad (2026-12-10)
+  found the snap OK (`f0353741`; HF3, release 1).
+- (Engine, H1, HF4a) Kavin (2026-12-09, iPad Air 5, iPadOS 26.6.1, Pencil 2, Safari tab) saw dotted Apple Pencil
+  strokes: thin paper-coloured cuts where tremor turned by less than 90° per sample and the outline's two edges crossed.
+  HF4a corrected the v1 outline in place (Changes 9–13; `src/ink/freehand/outline.ts:53-70`, `:237-241`;
+  `docs/notes/HF4a.md:49-60`; `docs/adr/0002-app-architecture-and-ink-engine.md:232-237`), so old strokes redraw without
+  cuts, except in cached thumbnails (see the (HF4a) thumbnails entry). Kavin's retest of release 2 (`4323cc3`) on
+  2026-12-10 found the cuts gone; what is left is in the (HF4a, H1) entry (`797c124`, `92dca9b`; HF4a, release 2).
+- (B3s, B10, C2) Share as image and Convert to Text in the selection More menu waited for B7 and B10 to register their
+  actions. Convert to Text works since B10 (`src/features/recognition/extension.ts:31-36`), and since C2 registered
+  `selection.shareImage` (`src/features/pdf/extension.ts:364-369`), Share as image shares the selection as one PNG, SVG
+  or PDF (`0a33fe78`; C2, train 13).
 - (U1, Q2, H1) `OverlayHost` returns focus to `document.activeElement` as it was when the overlay opened, but iPadOS
   Safari does not focus a tapped `<button>`, so focus could land on `<body>` after an outside tap or Escape. An explicit
   `returnFocusTo` now comes first, `<body>` and elements inside the overlay are skipped, and the fallback is the last
