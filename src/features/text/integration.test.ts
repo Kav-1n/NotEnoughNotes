@@ -17,8 +17,9 @@ import {
   createStrokeFilterRegistry,
   createToolRegistry,
 } from '@/engine/registries';
-import type { EngineDeps, ItemEnv } from '@/engine/types';
+import type { EngineDeps, ItemEnv, OverlayApi } from '@/engine/types';
 import { createEngine, engineRuntime } from '@/engine/core/engine';
+import { registerTouchVerdicts, type TouchVerdict } from '@/engine/gestures/touchVerdicts';
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createTextTool } from './tool';
@@ -205,6 +206,7 @@ async function setup() {
     frames,
     bridge,
     announce,
+    clock,
     setEdge(next: typeof edge) {
       edge = next;
       deviceChanged.emit();
@@ -215,6 +217,12 @@ async function setup() {
 async function boot() {
   const s = await setup();
   const registerText = vi.fn();
+  // The overlay every extension gets, captured for tests that register touch verdicts on it (T14h).
+  let overlay: OverlayApi | null = null;
+  s.deps.extensions.register('t14h.overlay', (ctx) => {
+    overlay = ctx.overlay;
+    return { destroy: () => undefined };
+  });
   const off = install({
     items: s.deps.items,
     tools: s.deps.tools,
@@ -234,7 +242,18 @@ async function boot() {
       s.frames.step();
     }
   };
-  return { s, engine, controller, off, registerText, settle };
+  return {
+    s,
+    engine,
+    controller,
+    off,
+    registerText,
+    settle,
+    overlay: (): OverlayApi => {
+      if (overlay === null) throw new Error('no overlay');
+      return overlay;
+    },
+  };
 }
 
 describe('text feature integration', () => {
@@ -839,6 +858,161 @@ describe('B5 fix round: remote delete, unmount, invalid, touch', () => {
     expect(frameOf(env, id)).toEqual(before);
     expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBe('move');
   });
+
+  /** Feeds the engine's router (the palm shield first) a raw contact, as its viewport listener would (T14h). */
+  const feed = (
+    h: Boot,
+    kind: 'down' | 'up' | 'hover',
+    o: {
+      pointerType: 'touch' | 'pen';
+      id: number;
+      x: number;
+      y: number;
+      ms: number;
+      size?: number;
+    },
+  ): void => {
+    const router = engineRuntime(h.engine)?.router();
+    if (!router) throw new Error('no router');
+    const lifted = kind !== 'down';
+    const sample = {
+      x: o.x,
+      y: o.y,
+      t: h.s.clock.monotonic() + o.ms,
+      buttons: lifted ? 0 : 1,
+      pressure: lifted ? 0 : 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      twist: 0,
+    };
+    router.inject({
+      ...sample,
+      kind,
+      pointerType: o.pointerType,
+      pointerId: o.id,
+      button: 0,
+      width: o.size ?? 10,
+      height: o.size ?? 10,
+      shiftKey: false,
+      altKey: false,
+      samples: [sample],
+      predicted: [],
+    });
+  };
+  /** The document listener sees the touch's down before the shield does, as on a device. */
+  const touchDown = (h: Boot, id: number, size: number): void => {
+    ptr('pointerdown', document.body, { pointerType: 'touch', id, x: 400, y: 500 });
+    feed(h, 'down', { pointerType: 'touch', id, x: 400, y: 500, ms: 0, size });
+  };
+  /** The touch lifts: the document listener sees the up first, unless the router's window fallback routed it. */
+  const touchUp = (h: Boot, id: number, shieldFirst = false): void => {
+    if (shieldFirst) feed(h, 'up', { pointerType: 'touch', id, x: 401, y: 500, ms: 40 });
+    ptr('pointerup', document.body, { pointerType: 'touch', id, x: 401, y: 500 });
+    if (!shieldFirst) feed(h, 'up', { pointerType: 'touch', id, x: 401, y: 500, ms: 40 });
+  };
+  const expectStillArmed = (
+    h: Boot,
+    env: ItemEnv,
+    id: string,
+    before: { x: number; y: number },
+  ) => {
+    expect(frameOf(env, id)).toEqual(before);
+    expect(document.querySelector('[data-handle="move"]')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBe('move');
+  };
+
+  for (const shieldFirst of [false, true]) {
+    it(`[TXT-1][GEST-1] T14h: a palm-sized touch never places the box and the handle stays armed (shield sees the up ${shieldFirst ? 'first' : 'last'})`, async () => {
+      const { h, env } = await withEnv();
+      const id = itemId(h);
+      const before = frameOf(env, id);
+      arm();
+      touchDown(h, 11, 125);
+      touchUp(h, 11, shieldFirst);
+      await h.settle();
+      expectStillArmed(h, env, id, before);
+      // Once the palm is gone, a finger tap the shield accepts places it as before, and one Undo puts it back.
+      touchDown(h, 12, 30);
+      touchUp(h, 12, shieldFirst);
+      await h.settle();
+      expect(frameOf(env, id)).not.toEqual(before);
+      expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBeNull();
+      h.engine.history.undo();
+      await h.settle();
+      expect(frameOf(env, id)).toEqual(before);
+    });
+  }
+
+  it('[TXT-1][GEST-1] T14h: a finger the shield makes a palm mid-tap (the Pencil hovers in) never places the box', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const before = frameOf(env, id);
+    arm();
+    touchDown(h, 21, 30);
+    // A hover reaches only the shield: the document listener never hears of it.
+    feed(h, 'hover', { pointerType: 'pen', id: 99, x: 600, y: 300, ms: 20 });
+    touchUp(h, 21);
+    await h.settle();
+    expectStillArmed(h, env, id, before);
+  });
+
+  it('[TXT-1][GEST-1] T14h: a relaxed touch (scroll and pan only, never a tap) never places the box', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const before = frameOf(env, id);
+    arm();
+    // 93.8 pt survives only under the relaxed limits outside the pen window (HF4d).
+    touchDown(h, 31, 93.8);
+    touchUp(h, 31);
+    await h.settle();
+    expectStillArmed(h, env, id, before);
+  });
+
+  it('[TXT-1][GEST-1] T14h: a verdict that turns palm between the down and the up still blocks the placement', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const before = frameOf(env, id);
+    const verdicts = new Map<number, TouchVerdict>();
+    // Stands in for the shield on this engine's overlay (one source per overlay) for the rest of the test.
+    const off = registerTouchVerdicts(h.overlay(), (pointerId) => verdicts.get(pointerId) ?? null);
+    arm();
+    for (const [pointerId, verdict] of [
+      [41, 'palm'],
+      [42, 'relaxed'],
+    ] as const) {
+      verdicts.set(pointerId, 'finger');
+      ptr('pointerdown', document.body, { pointerType: 'touch', id: pointerId, x: 400, y: 500 });
+      verdicts.set(pointerId, verdict);
+      ptr('pointerup', document.body, { pointerType: 'touch', id: pointerId, x: 401, y: 500 });
+      await h.settle();
+      expectStillArmed(h, env, id, before);
+    }
+    verdicts.set(43, 'finger');
+    ptr('pointerdown', document.body, { pointerType: 'touch', id: 43, x: 400, y: 500 });
+    ptr('pointerup', document.body, { pointerType: 'touch', id: 43, x: 401, y: 500 });
+    await h.settle();
+    expect(frameOf(env, id)).not.toEqual(before);
+    off();
+  });
+
+  for (const pointerType of ['pen', 'mouse'] as const) {
+    it(`[TXT-1][GEST-1] T14h: a ${pointerType} tap places the box without asking for a touch verdict`, async () => {
+      const { h, env } = await withEnv();
+      const id = itemId(h);
+      const before = frameOf(env, id);
+      const source = vi.fn((): TouchVerdict => 'palm');
+      const off = registerTouchVerdicts(h.overlay(), source);
+      arm();
+      ptr('pointerdown', document.body, { pointerType, id: 51, x: 400, y: 500 });
+      ptr('pointerup', document.body, { pointerType, id: 51, x: 401, y: 500 });
+      await h.settle();
+      expect(frameOf(env, id)).not.toEqual(before);
+      expect(source).not.toHaveBeenCalled();
+      off();
+    });
+  }
 
   it("ruling 5: 'invalid' content stops editing without stamping", async () => {
     const { h, env } = await withEnv();

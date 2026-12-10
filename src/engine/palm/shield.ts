@@ -18,7 +18,8 @@
  *    a group left empty stops its timer (B12-fix ruling 1).
  * 4. **Pen arrival** — a pen-down or hover makes every touch still down a palm; camera pan/zoom of a claim whose
  *    touches started less than `penArrivalMs` ago is rolled back (eased over `penArrivalRollbackEaseMs` after a hover,
- *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion).
+ *    instant on pen-down so a live stroke never runs under a moving camera, instant under reduced motion). A held
+ *    touch that already lifted loses its buffered tap and is reported, but is no palm on the glass (T14g).
  * 5–6. **`pointercancel`** (`cancelShortMs`, `cornerPt`) — the router's `endByCancel` applies them to every tool
  *    contact, 1-finger draw strokes included (`E2`). A touch cancelled while still held never reaches a tool, an
  *    interceptor or the recogniser: it leaves its group and is dropped at once (`PalmHooks.discard`), with no `palm`
@@ -34,6 +35,12 @@
  * Each accepted touch also records, at its raw down, whether another layer owned its tap then (`tapOwned`; B5's armed
  * text-box handle through `../gestures/tapOwners.ts`). The recogniser reads it at its first down, which for a held
  * touch comes after the raw up that let the owner go.
+ *
+ * Layers that read raw pointer events themselves (B5's armed text-box placement listens in the document's capture
+ * phase) ask what the shield made of a touch through `touchVerdict` (`../gestures/touchVerdicts.ts`, T14h): `'palm'`
+ * once it was reported as a palm for any reason since its down, `'relaxed'` when it survived only under the relaxed
+ * limits, `'finger'` otherwise. The verdict outlives the touch's up until the next touch lands, because such a layer
+ * sees the up before the shield does (or after it, when the router's window fallback routes an up off the viewport).
  */
 import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import type { Unsubscribe } from '@/lib/emitter';
@@ -50,6 +57,13 @@ import type { CameraState } from '../types';
 
 /** Why a touch became a palm (the `detail.reason` of the `palm` gesture event). */
 export type PalmReason = 'size' | 'lockout' | 'pen' | 'edge';
+
+/**
+ * What the shield made of a touch since its down (T14h): `'palm'` once it was reported as a palm (any `PalmReason`,
+ * the trailing rule, a chord cancel or `rejectRelaxed` included), `'relaxed'` when it survived only under the relaxed
+ * limits outside the pen window (scroll, pan and pinch only, never a tap; HF4d), `'finger'` otherwise.
+ */
+export type TouchVerdict = 'palm' | 'relaxed' | 'finger';
 
 export interface PalmCamera {
   state(): CameraState;
@@ -105,6 +119,12 @@ export interface PalmShieldControl extends PalmShield {
   isRelaxed(id: number): boolean;
   /** A relaxed touch would have been claimed by an interceptor/tool: treat it as a `'size'` palm (HF4d). */
   rejectRelaxed(id: number): void;
+  /**
+   * What the shield made of touch `id` since its down (`TouchVerdict`), `null` for a touch it never saw (T14h). It is
+   * readable from the down until the next touch lands after the up, so a layer that reads raw pointer events gets it
+   * on its own up, before or after the shield's.
+   */
+  touchVerdict(id: number): TouchVerdict | null;
   /** Every contact ended without its events (blur, hidden page): forget them. */
   reset(): void;
   destroy(): void;
@@ -183,6 +203,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   const touches = new Map<number, Touch>();
   /** Touches already reclassified (their later moves stay rejected until they lift). */
   const palms = new Set<number>();
+  /**
+   * The verdict of every touch still down or still tracked in `touches`, and of every touch that ended since the last
+   * touch down (T14h).
+   */
+  const seen = new Map<number, TouchVerdict>();
   const pens = new Set<number>();
   let lastPenT = Number.NEGATIVE_INFINITY;
   let lastPenPoint: Point | null = null;
@@ -356,9 +381,21 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     }
   }
 
+  /** Raises touch `id`'s verdict: `'palm'` wins over `'relaxed'`, which wins over `'finger'`. */
+  function mark(id: number, verdict: Exclude<TouchVerdict, 'finger'>): void {
+    const s = seen.get(id);
+    if (s !== undefined && s !== 'palm') seen.set(id, verdict);
+  }
+
+  /** Reports touch `id` as a palm (every `onPalm` goes through here, so its verdict is `'palm'` from now on). */
+  function report(reason: PalmReason, id: number): void {
+    mark(id, 'palm');
+    deps.onPalm(reason, id);
+  }
+
   function reject(id: number, reason: PalmReason): PalmVerdict {
     palms.add(id);
-    deps.onPalm(reason, id);
+    report(reason, id);
     return 'reject';
   }
 
@@ -368,7 +405,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (claim.ids.size === 0) claim = null;
   }
 
-  /** The pen touched down or hovers (rule 4): every touch still down becomes a palm. */
+  /**
+   * The pen touched down or hovers (rule 4): every touch still down becomes a palm. A held touch that already lifted
+   * is rejected too (its buffered tap is dropped and reported), but it is not a palm on the glass, so it never feeds
+   * the trailing rule or outlives its up in `palms` (T14g, as HF4e item 17 did for the chord cancel).
+   */
   function arrive(t: number, eased: boolean): void {
     if (touches.size === 0) return;
     const cfg = deps.config();
@@ -377,7 +418,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     const made: number[] = [];
     for (const k of [...touches.values()]) {
       touches.delete(k.id);
-      palms.add(k.id);
+      if (!k.ended) palms.add(k.id);
       made.push(k.id);
       if (k.state === 'held') {
         dropFromGroup(k.id);
@@ -390,7 +431,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     // Every touch of the claim was down, so the claim is over.
     claim = null;
     if (undo && c !== null) rollback(c, eased);
-    for (const id of made) deps.onPalm('pen', id);
+    for (const id of made) report('pen', id);
   }
 
   function seePen(e: PalmContactEvent): void {
@@ -421,6 +462,13 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     palms.delete(id);
     dropFromGroup(id);
     forgetClaimId(id);
+    // Touches that ended before this one landed are forgotten: neither tracked (a lifted held touch stays in `touches`
+    // until its group goes, as a chord cancel or a pen arrival may still drop it) nor a palm still down. This one starts
+    // over (a reused id included).
+    for (const other of seen.keys()) {
+      if (!touches.has(other) && !palms.has(other)) seen.delete(other);
+    }
+    seen.set(id, 'finger');
     if (inEdgeBand(e.client.x, cfg)) return reject(id, 'edge');
     if (penDownAt(e.t) || e.t - lastPenT < cfg.penLockoutMs) return reject(id, 'lockout');
     const outsideWindow = canRelax(e.t, cfg);
@@ -443,7 +491,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
             dropFromGroup(k.id);
             if (hooks?.discard !== undefined) hooks.discard(k.id);
             else hooks?.reject(k.id);
-            deps.onPalm('size', k.id);
+            report('size', k.id);
           }
         }
       }
@@ -456,6 +504,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       return reject(id, 'size');
     }
     const relaxed = outsideWindow && size > strictLimit;
+    if (relaxed) mark(id, 'relaxed');
     // A new finger: a size rollback still easing is finished so it never fights a new pan.
     finishEase();
     // Asked now: the owner may let go on the raw up, before a held down reaches the recogniser (B5-fix ruling 3).
@@ -501,6 +550,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (size <= maxLimit) {
       if (k.state !== 'live' || hooks?.isClaimed?.(id) !== true) {
         k.relaxed = true;
+        mark(id, 'relaxed');
         return 'pass';
       }
       // A touch growing past strict limits while in a tool/interceptor claim is reclassified as a palm (HF4d).
@@ -652,13 +702,17 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       touches.delete(id);
       forgetClaimId(id);
       if (k !== undefined && !k.ended) palms.add(id);
-      deps.onPalm('size', id);
+      report('size', id);
+    },
+    touchVerdict(id) {
+      return seen.get(id) ?? null;
     },
     reset() {
       cancelGroups();
       finishEase();
       touches.clear();
       palms.clear();
+      // `seen` stays: a layer may still read these contacts' verdicts until the next touch lands.
       claim = null;
       lastSizeRejectT = Number.NEGATIVE_INFINITY;
       if (pens.size > 0) {
@@ -673,6 +727,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       hooks = null;
       touches.clear();
       palms.clear();
+      seen.clear();
       pens.clear();
       claim = null;
       lastSizeRejectT = Number.NEGATIVE_INFINITY;

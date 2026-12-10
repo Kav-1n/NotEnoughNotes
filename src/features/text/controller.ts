@@ -1,6 +1,7 @@
 /** Editing controller (item 6): one live box at a time, stop triggers, empty-box discard, burst ownership. */
 import type { XmlFragment } from 'yjs';
 import type { ActionContext } from '@/engine/actions/types';
+import { touchVerdict } from '@/engine/gestures/touchVerdicts';
 import type { EngineExtensionContext } from '@/engine/types';
 import type { Point, Rect, Unsubscribe } from '@/lib/pure/geometry';
 import { pageDocId } from '@/model/docId';
@@ -520,6 +521,12 @@ export function createController(
     if (p?.id !== e.pointerId) return;
     placing = null;
     if (!session) return;
+    // A touch the palm shield judged a palm at any point since its down (size, lockout, edge, pen arrival, the
+    // trailing rule, a chord cancel) or let through only as a relaxed touch never places or resizes the box, and the
+    // handle stays armed (T14h). Asked on the up: this listener runs before the shield sees the down, and the shield
+    // may judge the touch after it. A touch the shield never saw (no verdict) places as before.
+    const verdict = e.pointerType === 'touch' ? touchVerdict(ctx.overlay, e.pointerId) : null;
+    if (verdict === 'palm' || verdict === 'relaxed') return;
     const clean =
       Math.hypot(e.clientX - p.x, e.clientY - p.y) < PLACE_SLOP_PX &&
       e.timeStamp - p.t < PLACE_MAX_MS;

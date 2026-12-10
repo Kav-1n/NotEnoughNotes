@@ -942,6 +942,77 @@ describe('[GEST-1] palm shield: rule 4, pen arrival', () => {
   });
 });
 
+describe('[GEST-1] palm shield: rule 4 and a held touch that already lifted (T14g)', () => {
+  it.each(['down', 'hover'] as const)(
+    'a finger that lifted before a pen %s is dropped but is no palm afterwards: a later finger is judged on its own',
+    (arrival) => {
+      const r = rig();
+      // Finger 1 taps and lifts after 20 ms, while it is still held in the grazing buffer.
+      expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+      r.clock.advance(20);
+      r.touch('up', 1, { size: 41.7 });
+      // The pen arrives 10 ms later, inside finger 1's window: its buffered tap is dropped and reported.
+      r.clock.advance(10);
+      r.pen(arrival);
+      expect(r.hooks.reject).toHaveBeenCalledWith(1);
+      expect(r.palms).toEqual([['pen', 1]]);
+      if (arrival === 'down') r.pen('up');
+      // 400 ms later (past the lockout, inside the pen window) a palm lands and lifts after 10 ms.
+      r.clock.advance(400);
+      expect(r.touch('down', 2, { size: 104.2 })).toBe('reject');
+      r.clock.advance(10);
+      r.touch('up', 2, { size: 104.2 });
+      // Finger 3 lands 30 ms after the palm (inside multiFingerArrivalMs) with no palm on the glass: it is held and
+      // let through, never rejected by the trailing rule.
+      r.clock.advance(20);
+      expect(r.touch('down', 3, { size: 41.7 })).toBe('hold');
+      r.clock.advance(50);
+      expect(r.hooks.releaseAll).toHaveBeenLastCalledWith([3]);
+      expect(r.hooks.releaseAll).not.toHaveBeenCalledWith([1]);
+      expect(r.palms).toEqual([
+        ['pen', 1],
+        ['size', 2],
+      ]);
+    },
+  );
+
+  it('a held touch and a live touch still down both become palms and feed the trailing rule until they lift', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 41.7 });
+    expect(r.touch('down', 2, { size: 41.7 })).toBe('hold');
+    r.pen('down');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.hooks.reject).toHaveBeenCalledWith(2);
+    expect(r.palms).toEqual([
+      ['pen', 1],
+      ['pen', 2],
+    ]);
+    // Both stay palms while they are down.
+    expect(r.touch('move', 1, { size: 41.7 })).toBe('reject');
+    expect(r.touch('move', 2, { size: 41.7 })).toBe('reject');
+    r.pen('up');
+    r.clock.advance(400);
+    expect(r.touch('down', 3, { size: 104.2 })).toBe('reject');
+    r.clock.advance(10);
+    r.touch('up', 3, { size: 104.2 });
+    // Palm 3 lifted, but touches 1 and 2 are still on the glass: a finger 20 ms after palm 3 is a palm too.
+    r.clock.advance(10);
+    expect(r.touch('down', 4, { size: 41.7 })).toBe('reject');
+    r.touch('up', 4);
+    r.touch('up', 1);
+    r.touch('up', 2);
+    // Every palm lifted: a finger 10 ms after the last trailing reject is judged on its own.
+    r.clock.advance(10);
+    expect(r.touch('down', 5, { size: 41.7 })).toBe('hold');
+    expect(r.palms).toEqual([
+      ['pen', 1],
+      ['pen', 2],
+      ['size', 3],
+      ['size', 4],
+    ]);
+  });
+});
+
 describe('[GEST-1] palm shield: rule 7, Safari-tab edge guard', () => {
   it.each([
     [24, 'reject'],
@@ -1058,6 +1129,184 @@ describe('[GEST-1][TXT-1] palm shield: tap owners (B5-fix ruling 3)', () => {
     expect(r.shield.tapOwned(1)).toBe(true);
     r.shield.reset();
     expect(r.shield.tapOwned(1)).toBe(false);
+  });
+});
+
+/** Touch `id`'s verdict is `'palm'` while it is down and still after its up (T14h). */
+function expectPalmThroughUp(r: ReturnType<typeof rig>, id: number) {
+  expect(r.shield.touchVerdict(id)).toBe('palm');
+  r.touch('up', id);
+  expect(r.shield.touchVerdict(id)).toBe('palm');
+}
+
+describe('[GEST-1][TXT-1] palm shield: touch verdicts for layers that read raw pointer events (T14h)', () => {
+  it('answers null for a touch it never saw, a mouse and a pen', () => {
+    const r = rig();
+    expect(r.shield.touchVerdict(1)).toBeNull();
+    r.mouse('down');
+    r.mouse('up');
+    r.pen('down');
+    r.pen('up');
+    expect(r.shield.touchVerdict(7)).toBeNull();
+    expect(r.shield.touchVerdict(99)).toBeNull();
+  });
+
+  it('keeps a finger verdict from its down past its up and its release, until the next touch lands', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    expect(r.shield.touchVerdict(1)).toBe('finger');
+    r.clock.advance(30);
+    r.touch('up', 1, { size: 41.7 });
+    r.clock.advance(100);
+    expect(r.hooks.releaseAll).toHaveBeenCalledWith([1]);
+    expect(r.shield.touchVerdict(1)).toBe('finger');
+    liveTouch(r, 2, { size: 41.7 });
+    expect(r.shield.touchVerdict(1)).toBeNull();
+    // A touch still down is never forgotten when another lands.
+    r.clock.advance(200);
+    expect(r.touch('down', 3, { size: 41.7 })).toBe('hold');
+    expect(r.shield.touchVerdict(2)).toBe('finger');
+    expect(r.shield.touchVerdict(3)).toBe('finger');
+  });
+
+  it('answers palm for a touch rejected at its down (size, lockout, edge, the trailing rule), also after its up', () => {
+    const size = rig();
+    expect(size.touch('down', 1, { size: 125 })).toBe('reject');
+    size.clock.advance(20);
+    // The trailing rule: a finger within multiFingerArrivalMs of a palm still down.
+    expect(size.touch('down', 2, { size: 41.7 })).toBe('reject');
+    expect(size.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+    ]);
+    expectPalmThroughUp(size, 1);
+    expectPalmThroughUp(size, 2);
+    const lockout = rig();
+    lockout.pen('down');
+    expect(lockout.touch('down', 3)).toBe('reject');
+    expect(lockout.palms).toEqual([['lockout', 3]]);
+    expectPalmThroughUp(lockout, 3);
+    const edge = rig({ standalone: false });
+    expect(edge.touch('down', 4, { x: 10 })).toBe('reject');
+    expect(edge.palms).toEqual([['edge', 4]]);
+    expectPalmThroughUp(edge, 4);
+  });
+
+  it('answers palm for a touch made a palm after its down (growth, pen arrival, rejectRelaxed), also after its up', () => {
+    // Growth: a live finger that flattens past the late cap.
+    const growth = rig();
+    liveTouch(growth, 1, { size: 41.7 });
+    growth.clock.advance(200);
+    expect(growth.touch('move', 1, { size: 134 })).toBe('reject');
+    expectPalmThroughUp(growth, 1);
+    // Pen arrival mid-tap: the pen hovers over a held finger, or touches down beside a live one.
+    const hover = rig();
+    expect(hover.touch('down', 2, { size: 41.7 })).toBe('hold');
+    hover.clock.advance(20);
+    expect(hover.shield.touchVerdict(2)).toBe('finger');
+    hover.pen('hover');
+    expect(hover.palms).toEqual([['pen', 2]]);
+    expectPalmThroughUp(hover, 2);
+    const down = rig();
+    liveTouch(down, 3, { size: 41.7 });
+    down.pen('down');
+    expect(down.palms).toEqual([['pen', 3]]);
+    expectPalmThroughUp(down, 3);
+    // rejectRelaxed: a relaxed touch an interceptor or a tool would have claimed.
+    const relaxed = rig();
+    expect(relaxed.touch('down', 4, { size: 93.8 })).toBe('hold');
+    relaxed.shield.rejectRelaxed(4);
+    expect(relaxed.palms).toEqual([['size', 4]]);
+    expectPalmThroughUp(relaxed, 4);
+  });
+
+  it('answers palm for held fingers a palm cancels within multiFingerArrivalMs, lifted or still down', () => {
+    const r = rig();
+    openPenWindow(r);
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    expect(r.touch('down', 2, { size: 41.7 })).toBe('hold');
+    r.clock.advance(20);
+    r.touch('up', 2, { size: 41.7 });
+    r.clock.advance(10);
+    expect(r.touch('down', 3, { size: 104.2 })).toBe('reject');
+    expect(r.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+      ['size', 3],
+    ]);
+    // The lifted finger is still held when the palm lands, so its verdict is kept and raised.
+    expect(r.shield.touchVerdict(2)).toBe('palm');
+    expectPalmThroughUp(r, 1);
+    expectPalmThroughUp(r, 3);
+  });
+
+  it('keeps the verdict of a lifted finger the buffer still holds when another touch lands', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    r.clock.advance(10);
+    r.touch('up', 1, { size: 41.7 });
+    r.clock.advance(10);
+    expect(r.touch('down', 2, { size: 41.7 })).toBe('hold');
+    expect(r.shield.touchVerdict(1)).toBe('finger');
+    // The pen arrives before the buffer lets them through: both are dropped and reported.
+    r.clock.advance(10);
+    r.pen('hover');
+    expect(r.palms).toEqual([
+      ['pen', 1],
+      ['pen', 2],
+    ]);
+    expect(r.shield.touchVerdict(1)).toBe('palm');
+    expectPalmThroughUp(r, 2);
+  });
+
+  it('answers relaxed for a touch that survived only under the relaxed limits, until it is made a palm', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 93.8 })).toBe('hold');
+    expect(r.shield.touchVerdict(1)).toBe('relaxed');
+    r.clock.advance(30);
+    r.touch('up', 1, { size: 93.8 });
+    expect(r.shield.touchVerdict(1)).toBe('relaxed');
+    r.clock.advance(100);
+    // A strict finger growing past 100 pt within 150 ms outside the pen window becomes relaxed on the move.
+    liveTouch(r, 2, { size: 72.9 });
+    expect(r.shield.touchVerdict(2)).toBe('finger');
+    r.clock.advance(40);
+    expect(r.touch('move', 2, { size: 104.2 })).toBe('pass');
+    expect(r.shield.touchVerdict(2)).toBe('relaxed');
+    r.shield.rejectRelaxed(2);
+    expectPalmThroughUp(r, 2);
+    // Inside the pen window the strict limits apply: the same size is a palm, never relaxed.
+    const strict = rig();
+    openPenWindow(strict);
+    expect(strict.touch('down', 3, { size: 93.8 })).toBe('reject');
+    expect(strict.shield.touchVerdict(3)).toBe('palm');
+  });
+
+  it('judges a reused id afresh, and keeps verdicts through reset until the next touch lands', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 125 })).toBe('reject');
+    r.touch('up', 1);
+    r.clock.advance(200);
+    expect(r.touch('down', 1, { size: 41.7 })).toBe('hold');
+    expect(r.shield.touchVerdict(1)).toBe('finger');
+    r.clock.advance(100);
+    expect(r.touch('down', 2, { size: 125 })).toBe('reject');
+    r.shield.reset();
+    expect(r.shield.touchVerdict(1)).toBe('finger');
+    expect(r.shield.touchVerdict(2)).toBe('palm');
+    r.clock.advance(100);
+    expect(r.touch('down', 3, { size: 41.7 })).toBe('hold');
+    expect(r.shield.touchVerdict(1)).toBeNull();
+    expect(r.shield.touchVerdict(2)).toBeNull();
+  });
+
+  it('forgets every verdict when destroyed', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 125 })).toBe('reject');
+    r.shield.destroy();
+    expect(r.shield.touchVerdict(1)).toBeNull();
+    r.touch('down', 2);
+    expect(r.shield.touchVerdict(2)).toBeNull();
   });
 });
 
