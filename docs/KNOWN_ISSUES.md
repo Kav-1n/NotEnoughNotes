@@ -1378,15 +1378,14 @@ the coordinator moves them to **Resolved**.
 - (HF4c) If iPadOS cancels one touch while touches that landed with it are still in the grazing buffer (`grazingMs`,
   50 ms by default), the whole buffered group is dropped: a pinch begun with a third contact that iPadOS cancels does
   not zoom until the fingers lift and land again (HF4c review finding 6).
-- (B4, HF7) In the Home Screen app, tapping the "Add new page" card at the end of a note does nothing (no flash, no
-  page), while in a Safari tab it works; the other Add page entry points work (`AddPageEndCard`,
-  `src/features/templates/ui/AddPageEndCard.tsx:48-53`; reported 2026-12-10 on release 2, `4323cc3`). HF7 traced it to
-  the router's touch guard, which cancels the `touchstart` of a finger tap in the viewport, so a finger tap on either of
-  the card's buttons gets no click (`src/engine/input/router.ts:1204-1219`; HF7 phase 1, reported in CP-22; HF7's note
-  is not written yet). Why a Safari tab behaves differently is not explained yet. Workaround: Add page in the toolbar or
-  in the page navigator. Fix planned (HF7, ruling A, for release 3): a deliberate finger tap, in every One-finger drag
-  mode, or a Pencil tap presses the card's buttons, each press of Add new page adds exactly one page, and palm rejection
-  stays as it is.
+- (Engine, HF7) Left open by HF7 (release 3; `docs/notes/HF7.md:238-245`): an engine press on a canvas control shows no
+  pressed state (`:active` does not apply after a prevented `touchstart`); a VoiceOver double-tap on the card should
+  arrive as a click with no contact before it, which the click filter passes (unverified on a device; Kavin's retest
+  step 9 at `:263`); and links and checkboxes inside a text box being edited were not tested. Any later button inside
+  the canvas must carry `data-nen-canvas-control` (`src/engine/input/canvasControls.ts:18-19`), or a finger or Pencil
+  tap will not press it; one placed over a page also needs a `controlAt` guard before the `claimTool` at
+  `src/engine/gestures/recognizer.ts:570-579`, or, with One-finger drag set to Draw, a finger on it draws instead of
+  pressing it (`docs/notes/HF7.md:269-271`; HF7 review finding 3).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -1394,6 +1393,18 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B4, HF7) In the Home Screen app, tapping the "Add new page" card at the end of a note did nothing (no flash, no
+  page), while it worked in Kavin's Safari tab (reported 2026-12-10 on release 2, `4323cc3`). The router prevents every
+  `touchstart` in the viewport outside a focused text box (`src/engine/input/router.ts:1280-1295`), so a finger tap on
+  the card's two buttons, which sit in `.column-footer` inside the viewport, got no click. Both buttons now carry
+  `data-nen-canvas-control` (`src/features/templates/ui/AddPageEndCard.tsx:48-65`), and the engine presses such a
+  control itself (`src/engine/input/canvasControls.ts`): a finger tap shorter than the long-press time (450 ms) in any
+  One-finger drag mode (`src/engine/gestures/recognizer.ts:371-378`) and a Pencil tap
+  (`src/engine/input/router.ts:785-803`) click it once, and a platform click that follows a touch or Pencil contact on
+  it within 700 ms is dropped (`:1343-1351`), so each press adds one page. Drags and pinches from the card and palm
+  rejection are unchanged; `e2e/hf7-add-page-card.spec.ts` checks these cases (9 tests; 7 fail on the pre-HF7 base
+  `e66ba015`). Why the Safari tab worked is still unexplained (unverified; `docs/notes/HF7.md:51-55`). Kavin's retest on
+  his iPad (Home Screen app and Safari tab) is pending (`:247-263`) (`f6046daf`, `c8624e23`; HF7, release 3).
 - (B3, D4c, V1) The lasso showed no "tiny active dot" when a selection filter was off, and D4c or V1 had to decide
   whether the icon swap was enough (lasso E2E review nit 4). V1 kept the swap as the cue: the toolbar shows
   `lasso-select` while a filter is off (`src/engine/selection/extension.ts:97`; `icon = 'lasso-select'` in
