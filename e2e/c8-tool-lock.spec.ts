@@ -1,6 +1,6 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, strokeCount } from './support/editor.ts';
-import { fingerDrag } from './support/fingers.ts';
+import { fingerDrag, fingerPinch } from './support/fingers.ts';
 import { expectImageCount, insertViaPicker, makeImage } from './support/images.ts';
 import { setColorScheme } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
@@ -388,29 +388,66 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
   expect(await strokeCount(page)).toBe(0);
 
   // 2) Unlocked + finger stroke on paper -> returns to ballpoint, 1 box, 0 strokes
+  const liveBox = page.locator('.text-layer [contenteditable="true"]');
   await selectTextTool(page);
   await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(page.locator('.text-layer [contenteditable="true"]')).toBeVisible();
+  await expect(liveBox).toBeVisible();
+  await expect(liveBox).toBeFocused();
   await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 80, y: 40 }, { steps: 8 });
   await expect.poll(() => activeToolId(page)).toBe('ballpoint');
-  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect(liveBox).toHaveCount(0);
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
   expect(await strokeCount(page)).toBe(0);
 
-  // 3) Locked + finger tap & finger stroke on paper -> Text stays, 1 box, 0 strokes
-  await invokeAction(page, 'tool.toggleLock', { toolId: 'text' });
+  // 3) R14: Unlocked + two-finger pinch & two-finger pan -> keeps Text, 1 box, 0 strokes
+  await selectTextTool(page);
   await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(page.locator('.text-layer [contenteditable="true"]')).toBeVisible();
-  await page.touchscreen.tap(vp.x + 420, vp.y + 420);
-  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect(liveBox).toBeVisible();
+  await expect(liveBox).toBeFocused();
+  await fingerPinch(viewport, {
+    center: { x: 420, y: 420 },
+    startDistance: 120,
+    endDistance: 200,
+    steps: 6,
+  });
+  await expect(liveBox).toHaveCount(0);
   await expect.poll(() => activeToolId(page)).toBe('text');
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
   expect(await strokeCount(page)).toBe(0);
 
   await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(page.locator('.text-layer [contenteditable="true"]')).toBeVisible();
+  await expect(liveBox).toBeVisible();
+  await expect(liveBox).toBeFocused();
+  await fingerDrag(
+    viewport,
+    [
+      { x: 380, y: 420 },
+      { x: 460, y: 420 },
+    ],
+    { x: 0, y: -120 },
+    { steps: 6 },
+  );
+  await expect(liveBox).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  expect(await strokeCount(page)).toBe(0);
+
+  // 4) Locked + finger tap & finger stroke on paper -> Text stays, 1 box, 0 strokes
+  await invokeAction(page, 'tool.toggleLock', { toolId: 'text' });
+  await page.mouse.click(vp.x + 190, vp.y + 230);
+  await expect(liveBox).toBeVisible();
+  await expect(liveBox).toBeFocused();
+  await page.touchscreen.tap(vp.x + 420, vp.y + 420);
+  await expect(liveBox).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  expect(await strokeCount(page)).toBe(0);
+
+  await page.mouse.click(vp.x + 190, vp.y + 230);
+  await expect(liveBox).toBeVisible();
+  await expect(liveBox).toBeFocused();
   await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 80, y: 40 }, { steps: 8 });
-  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect(liveBox).toHaveCount(0);
   await expect.poll(() => activeToolId(page)).toBe('text');
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
   expect(await strokeCount(page)).toBe(0);

@@ -1582,9 +1582,51 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       });
       expect(h.controller.editing()).toBeNull();
       expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
 
-      // 6) R12: touch pointerdown -> pointercancel -> blur 50 ms later keeps Text (kills MCX)
-      nowMs = 6_000;
+  it('R12: pointercancel stamps touch window (kills MCX) and visibilitychange hidden clears lost touches', async () => {
+    const h = await boot();
+    try {
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      let nowMs = 6_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      let isHidden = false;
+      vi.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
+      const realCreate = liveEditorModule.createLiveEditor;
+      let blurCb: (() => void) | null = null;
+      vi.spyOn(liveEditorModule, 'createLiveEditor').mockImplementation((o) => {
+        blurCb = () => {
+          o.callbacks.blur();
+        };
+        return realCreate(o);
+      });
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+        queueMicrotask(() => {
+          cb(0);
+        });
+        return 1;
+      });
+      const flushRaf = async (): Promise<void> => {
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      const viewport = document.createElement('div');
+      viewport.className = 'viewport';
+      document.body.append(viewport);
+
+      // 1) pointercancel stamps touch window -> blur 50 ms later keeps Text
       await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
       await h.controller.insertAt({ x: 220, y: 220 });
       expect(h.controller.editing()).not.toBeNull();
@@ -1613,7 +1655,7 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       expect(h.controller.editing()).toBeNull();
       expect(h.engine.getSnapshot('tool').activeId).toBe('text');
 
-      // 7) R12: lost touch pointerup cleared on visibilitychange (page hidden) -> later blur returns to ballpoint
+      // 2) Lost touch pointerup cleared on visibilitychange (page hidden) -> later blur returns to ballpoint
       nowMs = 7_000;
       await h.controller.insertAt({ x: 240, y: 240 });
       expect(h.controller.editing()).not.toBeNull();
@@ -1626,8 +1668,7 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
           button: 0,
         }),
       );
-      let isHidden = true;
-      vi.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
+      isHidden = true;
       document.dispatchEvent(new Event('visibilitychange'));
       isHidden = false;
       nowMs = 7_300;
@@ -1636,10 +1677,52 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       await flushRaf();
       expect(h.controller.editing()).toBeNull();
       expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+    } finally {
+      await h.engine.destroy();
+      h.off();
+    }
+  });
 
-      // 8) R11: oneFingerMode === 'draw' -> touch down + blur to body returns to ballpoint
-      nowMs = 8_000;
-      (h.s.deps.device as { oneFingerMode: 'scroll' | 'draw' | 'none' }).oneFingerMode = 'draw';
+  it('R11/R14/R15: Draw mode 1-touch returns on up, 2-touch cancels return, locked stays; Nothing mode keeps Text on touch blur and returns on tap', async () => {
+    const h = await boot();
+    try {
+      h.s.deps.tools.register('ballpoint', () => ({
+        onPointerDown: () => undefined,
+        onPointerMove: () => undefined,
+        onPointerUp: () => undefined,
+        onPointerCancel: () => undefined,
+        cursor: () => ({ css: 'crosshair' }),
+        deactivate: () => undefined,
+      }));
+      let nowMs = 8_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const realCreate = liveEditorModule.createLiveEditor;
+      let blurCb: (() => void) | null = null;
+      vi.spyOn(liveEditorModule, 'createLiveEditor').mockImplementation((o) => {
+        blurCb = () => {
+          o.callbacks.blur();
+        };
+        return realCreate(o);
+      });
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+        queueMicrotask(() => {
+          cb(0);
+        });
+        return 1;
+      });
+      const flushRaf = async (): Promise<void> => {
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      const viewport = document.createElement('div');
+      viewport.className = 'viewport';
+      document.body.append(viewport);
+      const device = h.s.deps.device as { oneFingerMode: 'scroll' | 'draw' | 'nothing' };
+
+      // 1) Draw, unlocked: 1 touch down -> blur -> flush rAF -> up returns to ballpoint
+      device.oneFingerMode = 'draw';
       await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
       await h.controller.insertAt({ x: 260, y: 260 });
       expect(h.controller.editing()).not.toBeNull();
@@ -1656,7 +1739,6 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       (blurCb as (() => void) | null)?.();
       await flushRaf();
       expect(h.controller.editing()).toBeNull();
-      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
       viewport.dispatchEvent(
         new PointerEvent('pointerup', {
           bubbles: true,
@@ -1666,6 +1748,139 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
           button: 0,
         }),
       );
+      await flushRaf();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 2) R14: Draw, unlocked: 1 touch down -> blur -> flush rAF -> 2nd touch down -> both up keeps Text
+      nowMs = 9_000;
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 280, y: 280 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 79,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: false,
+          pointerId: 80,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 79,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: false,
+          pointerId: 80,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      await flushRaf();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+
+      // 3) R15: Nothing mode ('nothing'): touch blur keeps Text (kills MR11b); gesture tap returns to ballpoint
+      nowMs = 10_000;
+      device.oneFingerMode = 'nothing';
+      await h.controller.insertAt({ x: 300, y: 300 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 81,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 81,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+
+      await h.controller.insertAt({ x: 320, y: 320 });
+      expect(h.controller.editing()).not.toBeNull();
+      await h.s.deps.actions.invoke('text.insertAt', {
+        screen: 'editor',
+        source: 'gesture',
+        point: { x: 440, y: 440 },
+      });
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 4) R14: Draw, locked: 1 touch down -> blur -> up keeps Text
+      nowMs = 11_000;
+      device.oneFingerMode = 'draw';
+      const origSnap = h.engine.getSnapshot.bind(h.engine);
+      vi.spyOn(h.engine, 'getSnapshot').mockImplementation(
+        (topic: Parameters<typeof origSnap>[0]) => {
+          if (topic === 'toolSettings') {
+            return {
+              ...origSnap('toolSettings'),
+              toolLocks: { eraser: false, text: true, shape: true, elements: false },
+            };
+          }
+          return origSnap(topic);
+        },
+      );
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 340, y: 340 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 82,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 82,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
     } finally {
       await h.engine.destroy();
       h.off();

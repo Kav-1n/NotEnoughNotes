@@ -128,7 +128,11 @@ export function createController(
   let endedEdit = false;
   let pendingReturnPointerId: number | null = null;
   const touchPointers = new Set<number>();
+  const drawTouchPointers = new Set<number>();
+  let drawMultiTouch = false;
+  let pendingDrawReturn = false;
   let lastTouchUpMs = -Infinity;
+  let lastDrawMultiTouchUpMs = -Infinity;
   const locked = new Map<string, () => void>();
   const keyOf = (p: string, i: string): string => `${p}/${i}`;
   const doc = (): Document => document;
@@ -373,6 +377,10 @@ export function createController(
         },
         blur: () => {
           const touchBlur = touchPointers.size > 0 || _now() - lastTouchUpMs < TOUCH_BLUR_WINDOW_MS;
+          const drawTouchDown = drawTouchPointers.size > 0;
+          const drawRecentMulti =
+            ctx.device.oneFingerMode === 'draw' &&
+            (drawMultiTouch || _now() - lastDrawMultiTouchUpMs < TOUCH_BLUR_WINDOW_MS);
           requestAnimationFrame(() => {
             if (session !== s) return;
             const active = doc().activeElement;
@@ -385,7 +393,15 @@ export function createController(
                 active === doc().documentElement ||
                 active.id === 'nen-main' ||
                 active.closest('.viewport') !== null;
-              stopEditing('focus', false, touchBlur || !focusToPaper || insideChrome(active));
+              if (drawTouchDown || drawRecentMulti) {
+                stopEditing('focus', false, true);
+                if (!drawMultiTouch && !drawRecentMulti && focusToPaper && !insideChrome(active)) {
+                  if (drawTouchPointers.size === 0) returnIfUnlocked();
+                  else pendingDrawReturn = true;
+                }
+              } else {
+                stopEditing('focus', false, touchBlur || !focusToPaper || insideChrome(active));
+              }
             }
           });
         },
@@ -427,8 +443,20 @@ export function createController(
     readonly t: number;
   } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch' && ctx.device.oneFingerMode !== 'draw') {
-      touchPointers.add(e.pointerId);
+    if (e.pointerType === 'touch') {
+      if (ctx.device.oneFingerMode === 'draw') {
+        if (drawTouchPointers.size === 0) {
+          drawMultiTouch = false;
+          pendingDrawReturn = false;
+        }
+        drawTouchPointers.add(e.pointerId);
+        if (drawTouchPointers.size >= 2) {
+          drawMultiTouch = true;
+          pendingDrawReturn = false;
+        }
+      } else {
+        touchPointers.add(e.pointerId);
+      }
     }
     if (!session) return;
     if (session.handles?.armed()) {
@@ -460,8 +488,23 @@ export function createController(
     pendingReturnPointerId = e.pointerId;
     stopEditing('pointer', false, true);
   };
+  const finishDrawTouch = (pointerId: number): void => {
+    if (drawTouchPointers.delete(pointerId) && drawTouchPointers.size === 0) {
+      if (drawMultiTouch) {
+        lastDrawMultiTouchUpMs = _now();
+        drawMultiTouch = false;
+      }
+      if (pendingDrawReturn) {
+        pendingDrawReturn = false;
+        queueMicrotask(returnIfUnlocked);
+      }
+    }
+  };
   const onPointerUp = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch' && touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
+    if (e.pointerType === 'touch') {
+      if (touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
+      finishDrawTouch(e.pointerId);
+    }
     if (pendingReturnPointerId === e.pointerId) {
       pendingReturnPointerId = null;
       queueMicrotask(returnIfUnlocked);
@@ -476,16 +519,25 @@ export function createController(
     if (clean) session.handles?.consumeTap(e);
   };
   const onPointerCancel = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch' && touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
+    if (e.pointerType === 'touch') {
+      if (touchPointers.delete(e.pointerId)) lastTouchUpMs = _now();
+      finishDrawTouch(e.pointerId);
+    }
     if (pendingReturnPointerId === e.pointerId) {
       pendingReturnPointerId = null;
       queueMicrotask(returnIfUnlocked);
     }
     if (placing?.id === e.pointerId) placing = null;
   };
+  const clearTouches = (): void => {
+    touchPointers.clear();
+    drawTouchPointers.clear();
+    drawMultiTouch = false;
+    pendingDrawReturn = false;
+  };
   const onVisibility = (): void => {
     session?.burst.end();
-    if (doc().hidden) touchPointers.clear();
+    if (doc().hidden) clearTouches();
   };
   doc().addEventListener('pointerdown', onPointerDown, true);
   doc().addEventListener('pointerup', onPointerUp, true);
@@ -497,6 +549,7 @@ export function createController(
     if (ctx.engine.getSnapshot('tool').activeId !== 'text') {
       endedEdit = false;
       pendingReturnPointerId = null;
+      pendingDrawReturn = false;
       stopEditing('tool');
     }
   });
@@ -643,7 +696,7 @@ export function createController(
       window.removeEventListener('pagehide', onVisibility);
       offTool();
       offStatus();
-      touchPointers.clear();
+      clearTouches();
     },
   };
 }
