@@ -7,8 +7,9 @@
 | Branch | `Kav-1n/c8-tool-lock`, `d57f646..9a5f022` (one commit, 36 files, +1476/−34) |
 | Judged against | `docs/task-specs/C8.md` (rulings 1-8 at :264-290 win over the body), `docs/notes/C8.md`, `AGENTS.md`, and the coordinator's path grants and owner decisions in the dispatch |
 
-> Fix round 1 (`206ae808`) was re-checked on 2026-12-10: see "Re-check (fad9bd7..206ae808)" at the end. The verdict
-> below is the original review of `9a5f022` and is left unchanged.
+> Fix round 1 (`206ae808`) was re-checked on 2026-12-10: see "Re-check (fad9bd7..206ae808)" at the end. Fix round 2
+> (`92754630`) was re-checked the same day: see "Re-check 2 (4e53a5f2..92754630)" at the very end. The verdict below is
+> the original review of `9a5f022` and is left unchanged.
 
 ## Verdict
 
@@ -634,3 +635,238 @@ Result: 6 caught and 9 survived. Of the survivors, 2 are near-equivalent and 7 a
   - `recheck-menu-eraser-320x800-light.png`;
   - `recheck-menu-text-checked-1180-light.png`;
   - `recheck-menu-text-dock-{left,right}-{1180x820,820x1180}-light.png` (4).
+
+## Re-check 2 (4e53a5f2..92754630)
+
+| | |
+|---|---|
+| Reviewer | Opus, Orca worker (task `task_84e1daf121cd`, dispatch `ctx_2e45618482d9`). Review only: no code changed. |
+| Date | 2026-12-10 (UTC) |
+| Range | `4e53a5f2..92754630`: one commit, "fix(text): C8 fix round 2 (Ruling 10 finger return, R1-R8)", 7 files, +387/−11. The product change is about 20 lines in `src/features/text/controller.ts` and `extension.ts`; the rest is tests and the note. |
+| Judged against | The coordinator's amended ruling 10 and fix instructions in the dispatch (summarised below), and my R1-R8 above. |
+
+**Amended ruling 10, as the dispatch gives it**
+- A finger never ends an edit at pointerdown, so a finger scroll or pinch while editing keeps the edit.
+- A completed finger tap on empty paper while editing (recognizer tap, then `text.insertAt` with source `gesture`) ends
+  the edit. With Text unlocked, the tool returns to the previous one and no box is placed. With Text locked, a new box
+  is placed and Text stays.
+- A finger tap on an existing box edits it. The canvas menu's *Insert text box* (source `menu`) still inserts. A finger
+  tap with no edit in progress places a box.
+- Only `src/features/text` may change. `recognizer.ts` and the router stay as they are (HF4c is changing `fireTap`).
+
+### Re-check 2 verdict
+
+**FIX NEEDED: 0 blocker, 1 major, 0 minor, 1 nit.**
+
+What works:
+- Every tap case of the amended ruling works on chromium-landscape and webkit-landscape with Playwright touch taps.
+  The order is right: the editor blurs, then `text.insertAt` runs while the edit is still live.
+- A pinch keeps the edit on both engines.
+- R1 to R8 are done as instructed: R6 is kept, and R8's guards are kept for a reason I confirmed.
+- The new tests catch MB1, MB2, MP, MS and MG, plus three new mutants of the round-2 branch. The new R2 E2E catches MB1
+  on both engines.
+- No assertion was removed or weakened. The webkit-portrait skip gives a true reason. The editor chunk is +2,125 B,
+  under the +2,355 B limit.
+
+What is left:
+- **R9 (major):** a one-finger scroll while editing ends the edit. With Text unlocked (the default), it also switches
+  to the previous pen. The ruling says a scroll keeps the edit, and the note says so twice. The tool switch comes from
+  C8 (fix round 1). The end of the edit comes from B5.
+- **R10 (nit):** the note's Fix round 2 section has stale line numbers and one wrong count.
+
+### The amended ruling, case by case
+
+I used my probe `c8r3-probe.spec.ts` (not shipped) on head `92754630`. Both engines gave the same results.
+
+| Case | Input | Result on chromium-landscape and webkit-landscape |
+|---|---|---|
+| Finger tap with no edit in progress | `touchscreen.tap` | A box is placed and edited. ✓ |
+| Finger tap on empty paper while editing, Text unlocked, previous tool Fountain | `touchscreen.tap` | The edit ends, the tool is Fountain, and there is still 1 box. The next finger tap adds nothing. ✓ |
+| The same tap with Text locked (`tool.toggleLock`) | `touchscreen.tap` | A second box is placed and edited, and Text stays. Typing "Gamma" goes into the new box. ✓ |
+| Finger tap on another, existing box while editing | `touchscreen.tap` | That box is edited, Text stays, and no box is added. ✓ |
+| Finger long-press on paper while editing, then *Insert text box* | `fingerHold`, then `tap()` on the item | The menu opens and Text stays. `text.insertAt` with source `menu` places a second box, which is edited, and typing works. ✓ |
+| Pencil tap outside while editing | pen `PointerEvent`s | The tool returns to Fountain and no box is placed. ✓ |
+| Pinch while editing | `fingerPinch`; on Chromium also a real two-finger pinch through CDP | The edit is kept, Text stays and the zoom changes. ✓ |
+| One-finger scroll while editing | `fingerDrag`; on Chromium also a real one-finger drag through CDP | **The edit ends and the tool becomes Ballpoint** (R9). ✗ |
+
+On WebKit the scroll was tested only with the synthetic drag, because Playwright has no touch drag on WebKit.
+
+**Order of blur and `text.insertAt`**
+- On both engines every finger tap on paper logged the same order: `blur()` on the editor, then `focusout`, then
+  `text.insertAt` with source `gesture`. At that point the editor was still in the DOM and Text was active.
+- The recognizer's `blurText` effect calls `focusedTextBox()?.blur()` (`src/engine/gestures/index.ts:278-279`).
+  `runAction` invokes the tap action with source `gesture` (`:170-174`).
+- The editor's blur callback defers its work to `requestAnimationFrame` (`controller.ts:370-386`). So `insertAt` still
+  sees the session and ends it with `stopEditing('pointer')`. When the callback runs, it finds `session !== s` and
+  does nothing.
+- Neither engine sent a native focus change or a mouse event before the tap.
+- If a native blur ever did come first, the result would be the same. Unlocked, the blur returns the tool first, and
+  the tap then places nothing. Locked, Text stays and the tap places a box.
+
+### R9 (major): a one-finger scroll while editing switches to the pen
+
+**Where**
+- `src/engine/gestures/recognizer.ts:665`: when a one-finger scroll starts, the recognizer runs
+  `if (!d.owned && x.env.textEditing()) x.effects.push({ kind: 'blurText' })`. Its comment cites ADR-0006 §3: "a
+  focused text box blurs first". This line is unchanged since `d57f646`.
+- `src/features/text/controller.ts:370-386`: the blur callback finds focus on `<body>` and counts that as paper. It
+  then calls `stopEditing('focus', false, false)`, which returns the tool when Text is unlocked. This path came with
+  fix round 1, and round 2 did not change it.
+- `docs/notes/C8.md:179` (the N4 row) and `:234` (the Ruling 10 row) both say a finger scroll keeps the edit.
+
+**Evidence**
+
+I used two probes:
+- E: `fingerDrag`, 220 pt up from (640, 560).
+- H: real touch through CDP `Input.dispatchTouchEvent`, 12 moves 16 ms apart.
+
+| Build | One-finger scroll while editing | Pinch while editing |
+|---|---|---|
+| `d57f646` (base), chromium | The edit ends and **Text stays** (E and H). | The edit is kept. |
+| `92754630`, chromium | The edit ends and **the tool becomes Ballpoint** (E and H). | The edit is kept. |
+| `92754630`, webkit | The edit ends and **the tool becomes Ballpoint** (E). | The edit is kept. |
+
+The head log for H, the real touch, reads: touch `pointerdown` at 1,138 ms, `blur()` at 1,193, `focusout`, then
+`tool.previous` at 1,201. The `pointerup` comes only at 1,781 ms, so the tool switches while the finger is still on
+the glass. The page scrolled in every run.
+
+So the end of the edit comes from B5, by design (ADR-0006 §3). The tool switch comes from C8. It was already in
+`4e53a5f2`, and I missed it in re-check 1.
+
+**Why it matters:** on an iPad, a user types, scrolls with a finger to read on, and taps to go on writing. With Text
+unlocked, the default, that scroll now switches to Ballpoint. The tap then does nothing, and the user has to pick Text
+again. This happens on every scroll during an edit.
+
+**Fix**
+1. In `src/features/text` (allowed): do not return the tool when the blur comes from a touch gesture. Here is a sketch
+   I built in a /tmp copy (not committed):
+   ```ts
+   const touchPointers = new Set<number>();
+   // first line of onPointerDown:
+   if (e.pointerType === 'touch') touchPointers.add(e.pointerId);
+   // first line of onPointerUp and of onPointerCancel:
+   touchPointers.delete(e.pointerId);
+   // in the blur callback, before requestAnimationFrame:
+   const touchHeld = touchPointers.size > 0;
+   // inside the rAF:
+   stopEditing('focus', false, touchHeld || !focusToPaper || insideChrome(active));
+   ```
+   - With the sketch, the real CDP scroll (H) ends the edit and Text stays, as on `d57f646`. Every tap case above and
+     the pinch give the same results as before, on both engines.
+   - Playwright's `fingerDrag` still switches the tool. It sends the down, all the moves and the up within about
+     2 ms, so the blur arrives after the up.
+   - So an E2E test needs the real CDP touch of probe H (Chromium only). The alternative is a looser condition, such as
+     "a touch is down or went up less than 100 ms ago". The tap paths are safe either way, because `insertAt` or
+     `startEditing` ends the session before the callback runs.
+   - Cost: +66 B gzip on the editor chunk (234,154 B, +2,191 B over `d57f646`). That is still 164 B under the limit.
+2. Keeping the edit through a scroll, as the ruling says, needs the recognizer to stop pushing `blurText` when a
+   scroll starts. That is outside the allowed files, goes against ADR-0006 §3, and touches HF4c's file. The coordinator
+   has to choose:
+   - change the recognizer later; or
+   - amend the ruling to "a finger scroll ends the edit (B5) but keeps Text".
+3. Either way:
+   - correct the N4 and Ruling 10 rows;
+   - add a unit test: touch `pointerdown`, blur to `<body>` and flush rAF; the edit ends and Text stays;
+   - add an E2E test: a one-finger scroll while editing, expecting the tool to stay `text`.
+
+### Status of R1-R8
+
+| ID | Status | Evidence |
+|---|---|---|
+| R1 | **Done**, apart from the scroll claim | Owner step 1 (`C8.md:148`) now says a finger tap outside returns to Pen, and that a Pencil tap does too. Both are true on both engines. The N4 row (`:179`) is right for taps, but its scroll claim is wrong (R9). |
+| R2 | **Done** | The unit test `integration.test.ts:1339-1402` drives the real blur callback. Focus on a toolbar button keeps Text, and focus on `<body>` returns. It catches MB1 (`:1387`) and MB2 (`:1397`). The E2E (`c8-tool-lock.spec.ts:324-339`) uses `textBtn.tap()`, with no `if (textBtnVisible)`. On an MB1 build it fails at `:337` on chromium-landscape and webkit-landscape ("Expected: text, Received: ballpoint"). MB3 still survives; see the aside. |
+| R3 | **Done** | `makeOptionEnv` gains `currentId` and `setCurrentPage`, with a page-switch case and a cleared-selection case. `selection.test.ts:580` catches MP and `:611` catches MS. |
+| R4 | **Done** | The test is `overlays.test.tsx:1032-1055`. It catches MG at `:1053`. |
+| R5 | **Done** | The N5 row (`C8.md:180`) states that, with Shapes unlocked, a Pencil tap commits a dot and returns. |
+| R6 | **Kept, as ruled** | "Couldn't paste" is unchanged. |
+| R7 | **Done** | The F5 row gives 5.73:1 and 10.1:1. The F8 row lists the closed gaps. For N4, see R9. |
+| R8 | **Guards kept, rightly** | The three mocks (`selection.actions.test.ts:83`, `selection.more.test.ts:70`, `styleBits.test.ts:202`) omit `currentId` and are cast `as unknown as SelectionEnv`. Dropping both guards fails 13 tests in those files (8, 3 and 2). The note says 6 (R10). Keeping the guards follows the instruction. A cleaner later step is to add `currentId` to the three mocks and drop the guards; no behaviour would change. |
+
+### R10 (nit): stale references in the note's Fix round 2 section
+
+- Mutant table: it says the E2E catches MB1 at `c8-tool-lock.spec.ts:356`. That line is inside the `@layout` test; the
+  R2 assertion that fails is at `:337`. `controller.ts:380` is now `:383`, and `integration.test.ts:1385` is now
+  `:1387`.
+- R2 row: `c8-tool-lock.spec.ts:325-340` is now `:324-339`, and `integration.test.ts:1340-1402` is now `:1339-1402`.
+- Ruling 10 row: the finger early return is at `controller.ts:440`. Line `:442` is the chrome check.
+- R8 row: it says 6 tests failed. I count 13.
+
+### Other checks
+
+- **Assertions:** round 2 removes one test line: `makeOptionEnv`'s one-line `return`, which is now a multi-line
+  `return` with more fields. Every other test change is an addition. No `expect` was removed or loosened.
+- **webkit-portrait skip** (`c8-tool-lock.spec.ts:328`): the reason is true.
+  - At 820×1180 the writing toolbar holds pen, highlighter, eraser, lasso, shapes, previous tool, preset 1, undo and
+    redo, and Text is inside More. At 1180 wide the Text button is shown.
+  - chromium-desktop has no touch and runs only `@desktop` tests, so no other project skips this test unnoticed.
+  - Portrait has no E2E for a finger tap on Text inside More while editing. The unit test covers focus on chrome in
+    general.
+- **The b5 flake** (`b5-text.spec.ts:324`, "[TXT-2] the caret stays above a simulated soft keyboard"): I could not show
+  that it is older than C8, and nothing ties it to C8.
+  - The file is unchanged since `a0ea34f1`, which is before `d57f646`. I found no earlier report of it in `docs/`.
+  - The test places its box with a mouse click while no edit is in progress, so the round-2 branch does not run. It
+    then types and resizes the viewport. If the resize ever blurred the editor, `d57f646` would end the edit in the
+    same way; the C8 return changes only the tool, which the test does not read.
+  - I ran it once on webkit-landscape at head and once at `d57f646`. Both passed (3.6 s and 3.7 s). A repeat loop must
+    go through the heavy queue, which was full (2 running, 2 waiting).
+
+### Aside: MB3 survives
+
+Dropping `|| insideChrome(active)` from the blur callback survives every unit test. In the app it is most likely
+equivalent. The toolbars, menus and dialogs live outside `.viewport` (`src/engine/core/dom.ts:16`), so `focusToPaper`
+is already false for them **(unverified for every overlay)**. Keeping the term as a guard and dropping it are both fine.
+
+### Re-check 2 bundle
+
+| Build | Editor chunk (B gz) | Library (B gz) |
+|---|---|---|
+| `d57f646` (base) | 231,963 | 198,904 |
+| `206ae808` (round 1) | 234,102 (+2,139) | 199,001 (+97) |
+| **`92754630`** | **234,088 (+2,125)** | **199,000 (+96)** |
+| `92754630` plus the R9 sketch | 234,154 (+2,191) | 199,003 (+99) |
+
+- I measured with the `check-bundle.ts` method: after `vite build`, the gzip size (level 9) of the editor chunk's
+  static imports, minus the library's.
+- The limit is +2,355 B, so 230 B are left (164 B with the sketch).
+- The builder reports 234,067 (+2,104) and 198,987 (+83). As in re-check 1, the gap of about 20 B comes from the method.
+
+### Re-check 2 commands and results
+
+All runs used /tmp copies (`git archive` plus `cp -al node_modules`), with `nice -n 10`, `E2E_PORT=5934` and at most 2
+workers. I made no queued run, because the queue was full.
+
+| Run | Result |
+|---|---|
+| `npm run build:e2e` and `vite build`, head | both exit 0 |
+| Probe, chromium-landscape, head | 9 passed |
+| Probe, webkit-landscape, head | 8 passed, 1 skipped (H is Chromium only) |
+| Probe P, webkit-portrait, head | 1 passed (the Text button is in More) |
+| Probes E, F and H, chromium-landscape, `d57f646` | 3 passed (scroll: Text stays) |
+| `e2e/c8-tool-lock.spec.ts`, chromium-landscape, head | 6 passed (18.6 s) |
+| `e2e/c8-tool-lock.spec.ts`, webkit-landscape and webkit-portrait, head | 11 passed, 1 skipped (R2 on portrait) (40.7 s) |
+| MB1 build: `c8-tool-lock.spec.ts --grep "R2:\|Ruling 10"`, chromium-landscape and webkit-landscape | R2 fails on both at `:337`; Ruling 10 passes |
+| R9 sketch build: probes A-H, chromium-landscape and webkit-landscape | 15 passed, 1 skipped; results as in R9 |
+| `e2e/b5-text.spec.ts:324`, webkit-landscape, head and `d57f646` | 1 passed each |
+| Vitest mutants | see below |
+
+### Re-check 2 mutants
+
+I ran Vitest with `--maxWorkers=2` on `integration.test.ts`, `selection.test.ts` and `overlays.test.tsx`. After each
+mutant I restored the source and checked it with `cmp`.
+
+| Mutant | Change | Result |
+|---|---|---|
+| MB1 | the blur always returns | caught (`integration.test.ts:1387`; E2E `c8-tool-lock.spec.ts:337` on both engines) |
+| MB2 | the blur never returns | caught (`integration.test.ts:1397`) |
+| MB3 | the blur ignores `insideChrome` | survived (most likely equivalent; see the aside) |
+| MP | ignore `pageChanged` | caught (`selection.test.ts:580`) |
+| MS | ignore `selectionCleared` | caught (`selection.test.ts:611`) |
+| MG | the check icon is not drawn | caught (`overlays.test.tsx:1053`) |
+| MR10a | the round-2 branch ignores the lock | caught (`integration.test.ts:1329`) |
+| MR10b | the round-2 branch ignores the source | caught (`integration.test.ts:1295`, the menu insert while editing) |
+| MR10c | no round-2 branch | caught (`integration.test.ts:1275`) |
+| R8 | drop both `typeof` guards | 13 tests fail in the three mock files, which confirms the note's reason |
+
+Result: of the 9 behaviour mutants, 8 are caught. The ninth, MB3, is most likely equivalent.
+
+Cleanup: I removed my /tmp copies and logs (`/tmp/c8r3-*`) and deleted nothing else.
