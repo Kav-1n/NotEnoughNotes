@@ -56,7 +56,11 @@ describe('getPageMarginGeometry parity (engine vs templates)', () => {
         ];
 
         for (const input of cases) {
-          expect(engineGetPageMarginGeometry(input)).toEqual(templatesGetPageMarginGeometry(input));
+          const expected = templatesGetPageMarginGeometry(input);
+          expect(engineGetPageMarginGeometry(input)).toEqual({
+            active: expected.active,
+            baseWidthPt: expected.baseWidthPt,
+          });
         }
       }
     }

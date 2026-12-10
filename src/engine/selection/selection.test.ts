@@ -623,6 +623,8 @@ describe('[SEL-2] C4 alignment guides in selection transforms', () => {
     const haptic = vi.fn();
     let nextId = 1;
     let hlcCounter = 1;
+    let runs = 0;
+    const strokesInRect = vi.fn((): string[] => [...strokes.keys()]);
     const page = {
       strokeIds: () => [...strokes.keys()],
       stroke: (id: string) => strokes.get(id) ?? null,
@@ -658,9 +660,10 @@ describe('[SEL-2] C4 alignment guides in selection transforms', () => {
         record: () => ({ id: 'p', size: { w: 600, h: 800 }, template: { kind: 'blank' } }),
         notebook: () => ({ registerAsset: vi.fn() }),
         subscribe: () => () => undefined,
-        edit: (_id: string, _label: string, fn: (p: PageAccessor) => unknown) => ({
-          value: fn(page),
-        }),
+        edit: (_id: string, _label: string, fn: (p: PageAccessor) => unknown) => {
+          runs += 1;
+          return { value: fn(page) };
+        },
         itemEnv: () => ({ notebookId: 'nb-1' }),
         bounds: () => ({ x: 0, y: 0, w: 600, h: 800 }),
       },
@@ -689,7 +692,7 @@ describe('[SEL-2] C4 alignment guides in selection transforms', () => {
             : undefined,
       },
       hit: {
-        strokesInRect: (): string[] => [...strokes.keys()],
+        strokesInRect,
         stroke: (_p: string, id: string) => {
           const b = strokes.get(id);
           const r = b ? decodeStroke(b) : null;
@@ -710,7 +713,7 @@ describe('[SEL-2] C4 alignment guides in selection transforms', () => {
       excludeFromTiles: () => () => undefined,
       renderSelection: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })),
     } as unknown as SelectionEnv;
-    return { env, items, haptic };
+    return { env, items, haptic, runs: () => runs, strokesInRect };
   }
 
   const ptr = (
@@ -770,8 +773,9 @@ describe('[SEL-2] C4 alignment guides in selection transforms', () => {
     expect(must(items.get('i1')).frame.x).toBe(250);
     expect(must(items.get('i1')).frame.y).toBe(380);
 
-    // Cancel clears guides
+    // Cancel clears guides (move past PAN_SLOP_PT first so guides activate)
     const c2 = startTransformClaim(env, ctrl, 'move', ptr(300, 400), 'Move');
+    c2.onPointerMove(ptr(330, 400));
     c2.onPointerMove(ptr(302, 402));
     expect(sel.get().guides?.length).toBeGreaterThan(0);
     c2.onPointerCancel(ptr(302, 402), 'palm');
@@ -779,10 +783,94 @@ describe('[SEL-2] C4 alignment guides in selection transforms', () => {
 
     // Escape (cancelActive) clears guides
     const c3 = startTransformClaim(env, ctrl, 'move', ptr(300, 400), 'Move');
+    c3.onPointerMove(ptr(330, 400));
     c3.onPointerMove(ptr(302, 402));
     expect(sel.get().guides?.length).toBeGreaterThan(0);
     expect(ctrl.cancelActive()).toBe(true);
     expect(sel.get().guides).toEqual([]);
+  });
+
+  it('does not snap, commit, publish guides, or fire haptic on taps or sub-slop jitter (finding 1)', () => {
+    const { env, items, haptic, runs, strokesInRect } = makeGuideEnv();
+    // 1) Selection tap 3 pt off page centre (300, 400): centre is (297, 397)
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 247, y: 377, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+
+    const tap = startTransformClaim(env, ctrl, 'move', ptr(297, 397), 'Move');
+    tap.onPointerUp(ptr(297, 397));
+    expect(must(items.get('i1')).frame).toEqual({ x: 247, y: 377, w: 100, h: 40, rot: 0 });
+    expect(runs()).toBe(0);
+    expect(sel.get().guides).toEqual([]);
+    expect(haptic).not.toHaveBeenCalled();
+    expect(strokesInRect).not.toHaveBeenCalled();
+
+    // 2) Corner-handle tap 3 pt off page centre (x=297 vs 300)
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 197, h: 100, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    ctrl.refresh();
+    const cornerTap = startTransformClaim(env, ctrl, 'se', ptr(297, 200), 'Resize');
+    cornerTap.onPointerUp(ptr(297, 200));
+    expect(must(items.get('i1')).frame).toEqual({ x: 100, y: 100, w: 197, h: 100, rot: 0 });
+    expect(runs()).toBe(0);
+    expect(sel.get().guides).toEqual([]);
+    expect(haptic).not.toHaveBeenCalled();
+
+    // 3) Sub-slop jitter (0.5 pt < PAN_SLOP_PT) publishes no guides and no haptic
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 247, y: 377, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    ctrl.refresh();
+    const jitter = startTransformClaim(env, ctrl, 'move', ptr(297, 397), 'Move');
+    jitter.onPointerMove(ptr(297.5, 397));
+    expect(sel.get().guides).toEqual([]);
+    expect(haptic).not.toHaveBeenCalled();
+    jitter.onPointerCancel(ptr(297.5, 397), 'palm');
+  });
+
+  it('publishes once per snapped pointermove and passes the snapped pointer point to haptic (findings 5 & 6)', () => {
+    const { env, items, haptic } = makeGuideEnv();
+    // 100x40 item at (100, 100): centre = (150, 120). Drag horizontally near page centre x=300 (y stays 120, away from y=400).
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+
+    let emits = 0;
+    const off = sel.subscribe(() => {
+      emits += 1;
+    });
+    const claim = startTransformClaim(env, ctrl, 'move', ptr(150, 120), 'Move');
+    emits = 0;
+    // Move to (298, 120) -> snaps x to 300 (dx=+150, dy=0); snapped pointer point is (300, 120), NOT page midpoint (300, 400)
+    claim.onPointerMove(ptr(298, 120));
+    expect(emits).toBe(1);
+    expect(haptic).toHaveBeenCalledTimes(1);
+    expect(haptic).toHaveBeenCalledWith('alignment', { x: 300, y: 120 });
+
+    emits = 0;
+    claim.onPointerMove(ptr(299, 125));
+    expect(emits).toBe(1);
+    claim.onPointerCancel(ptr(299, 125), 'palm');
+    off();
   });
 
   it('does not throw or snap when env.haptic is omitted or smartGuides is false', () => {

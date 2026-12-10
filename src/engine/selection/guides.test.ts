@@ -3,14 +3,7 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  encodeStroke,
-  INK_ALGORITHM_VERSION,
-  SHAPE_KIND,
-  TOOL,
-  type ShapeFit,
-  type StrokeData,
-} from '@/ink';
+import { INK_ALGORITHM_VERSION, SHAPE_KIND, TOOL, type ShapeFit, type StrokeData } from '@/ink';
 import type { Rect } from '@/lib/pure/geometry';
 import type { HitTestApi, ItemKindRegistry, PagesApi } from '../types';
 import {
@@ -19,6 +12,7 @@ import {
   MAX_SNAP_CANDIDATE_BOXES,
   mergeStrokeClusters,
   PAGE_MARGIN_PT,
+  rotatedFrameBounds,
   SNAP_SEARCH_RADIUS_PT,
   snapBoxCornerResize,
   snapBoxEdgeResize,
@@ -28,14 +22,8 @@ import {
   type SnapLine,
 } from './guides';
 
-function makeStrokeBytes(
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  shape?: ShapeFit,
-): Uint8Array {
-  const stroke: StrokeData = {
+function makeStroke(x0: number, y0: number, x1: number, y1: number, shape?: ShapeFit): StrokeData {
+  return {
     tool: TOOL.ballpoint,
     style: { color: '#1B1B1FFF', width: 2, stabiliser: 0, dashed: false, nibAngle: 'auto' },
     algorithmVersion: INK_ALGORITHM_VERSION,
@@ -49,7 +37,6 @@ function makeStrokeBytes(
     },
     ...(shape !== undefined ? { shape } : {}),
   };
-  return encodeStroke(stroke);
 }
 
 const arbRect = fc.record({
@@ -250,22 +237,22 @@ describe('mergeStrokeClusters and collectSnapCandidates', () => {
   });
 
   it('collects page margins, centres, expanded margin divider, items, clusters, shapes, and caps at 48 boxes', () => {
-    const strokes = new Map<string, Uint8Array>();
+    const strokes = new Map<string, StrokeData>();
     // Selected stroke (should be excluded on normal move)
-    strokes.set('sel', makeStrokeBytes(100, 100, 140, 140));
+    strokes.set('sel', makeStroke(100, 100, 140, 140));
     // Two nearby strokes within 8 pt -> merge into 1 cluster
-    strokes.set('s1', makeStrokeBytes(200, 100, 220, 120));
-    strokes.set('s2', makeStrokeBytes(225, 100, 240, 120));
+    strokes.set('s1', makeStroke(200, 100, 220, 120));
+    strokes.set('s2', makeStroke(225, 100, 240, 120));
     // A recognised shape right next to s2 -> stays its own box
     strokes.set(
       'shape1',
-      makeStrokeBytes(242, 100, 262, 120, { kind: SHAPE_KIND.line, params: [242, 100, 262, 120] }),
+      makeStroke(242, 100, 262, 120, { kind: SHAPE_KIND.line, params: [242, 100, 262, 120] }),
     );
     // 60 more distant strokes spaced 30 pt apart -> tests 48-box cap
     for (let i = 0; i < 60; i += 1) {
       const x = 10 + i * 30;
       const y = 300 + i * 30;
-      strokes.set(`extra-${String(i)}`, makeStrokeBytes(x, y, x + 10, y + 10));
+      strokes.set(`extra-${String(i)}`, makeStroke(x, y, x + 10, y + 10));
     }
 
     const strokesInRect = vi.fn(() => [...strokes.keys()]);
@@ -280,7 +267,6 @@ describe('mergeStrokeClusters and collectSnapCandidates', () => {
       }),
       page: () =>
         ({
-          stroke: (id: string) => strokes.get(id) ?? null,
           items: () => [
             { id: 'item-live', kind: 'text', frame: { x: 50, y: 50, w: 80, h: 30, rot: 0 } },
             { id: 'item-sel', kind: 'text', frame: { x: 100, y: 100, w: 40, h: 40, rot: 0 } },
@@ -290,7 +276,10 @@ describe('mergeStrokeClusters and collectSnapCandidates', () => {
         }) as never,
     } as unknown as PagesApi;
 
-    const hit = { strokesInRect } as unknown as HitTestApi;
+    const hit = {
+      strokesInRect,
+      stroke: (_p: string, id: string) => strokes.get(id) ?? null,
+    } as unknown as HitTestApi;
     const items = {
       get: (kind: string) =>
         kind === 'text'
@@ -350,5 +339,56 @@ describe('mergeStrokeClusters and collectSnapCandidates', () => {
       true,
     );
     expect(CLUSTER_MERGE_GAP_PT).toBe(8);
+  });
+
+  it('uses HitTestApi.strokeBounds when provided without decoding or reading page bytes (finding 2)', () => {
+    const cachedRect: Rect = { x: 310, y: 220, w: 40, h: 20 };
+    const pageStrokeSpy = vi.fn(() => null);
+    const strokeBoundsSpy = vi.fn(() => cachedRect);
+    const pages: PagesApi = {
+      record: () => ({
+        id: 'p1',
+        order: 0,
+        size: { w: 600, h: 800 },
+        template: { kind: 'blank' },
+        pdfPage: null,
+        createdAt: { ms: 0, counter: 0 },
+      }),
+      page: () =>
+        ({
+          stroke: pageStrokeSpy,
+          items: () => [],
+          isDeleted: () => false,
+        }) as never,
+    } as unknown as PagesApi;
+    // Deliberately put different coordinates in samples so only the cached rect matches x=310
+    const s = makeStroke(10, 10, 20, 20);
+    const hit = {
+      strokesInRect: () => ['s-cached'],
+      stroke: () => s,
+      strokeBounds: strokeBoundsSpy,
+    } as unknown as HitTestApi;
+
+    const cands = collectSnapCandidates({
+      pageId: 'p1',
+      startBox: { x: 100, y: 100, w: 40, h: 40 },
+      pages,
+      hit,
+    });
+    expect(strokeBoundsSpy).toHaveBeenCalledWith('p1', 's-cached');
+    expect(pageStrokeSpy).not.toHaveBeenCalled();
+    expect(cands.x.some((l) => l.source === 'stroke' && l.at === 310)).toBe(true);
+    expect(cands.x.some((l) => l.source === 'stroke' && l.at === 350)).toBe(true);
+  });
+
+  it('computes exact axis-aligned bounds for rotated frames (finding 7)', () => {
+    const f = { x: 100, y: 100, w: 100, h: 40, rot: Math.PI / 6 };
+    const b = rotatedFrameBounds(f);
+    const expectedW = Math.cos(Math.PI / 6) * 100 + Math.sin(Math.PI / 6) * 40;
+    const expectedH = Math.sin(Math.PI / 6) * 100 + Math.cos(Math.PI / 6) * 40;
+    expect(b.w).toBeCloseTo(expectedW, 9);
+    expect(b.h).toBeCloseTo(expectedH, 9);
+    expect(b.x + b.w / 2).toBeCloseTo(150, 9);
+    expect(b.y + b.h / 2).toBeCloseTo(120, 9);
   });
 });

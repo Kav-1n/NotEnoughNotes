@@ -157,6 +157,8 @@ test('[SEL-2][SET-1] alignment guides appear mid-drag, snap on lift, suspend wit
 
   await expect(guidesX).toHaveCount(1);
   await expect(guidesY).toHaveCount(1);
+  const guideXClient = Number(await guidesX.first().getAttribute('x1'));
+  const guideYClient = Number(await guidesY.first().getAttribute('y1'));
   await expectNoAxeViolations(page);
 
   if (captureShots) {
@@ -186,12 +188,16 @@ test('[SEL-2][SET-1] alignment guides appear mid-drag, snap on lift, suspend wit
     });
   }
 
-  // Lift -> guides clear and snapped bounds land at A's x and C's y
+  // Lift -> guides clear and lifted selection lands on the exact vertical & horizontal guides (finding 8)
   await dispatchPenEvent(viewport, 'pointerup', { x: 232, y: 418 });
   await expect(guidesX).toHaveCount(0);
   await expect(guidesY).toHaveCount(0);
   const snappedBounds = (await selectionSnapshot(page)).bounds;
   if (snappedBounds === null) throw new Error('expected snapped bounds');
+  const polyBox = await page.locator('svg polygon').first().boundingBox();
+  if (polyBox === null) throw new Error('expected selection polygon box');
+  expect(Math.abs(polyBox.x + polyBox.width / 2 - guideXClient)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(polyBox.y + polyBox.height / 2 - guideYClient)).toBeLessThanOrEqual(1.5);
 
   // 2. Shift suspends snapping during drag (move +3 px shy of snap, then +30 px right for the touch drag)
   await dispatchPenEvent(viewport, 'pointerdown', { x: 230, y: 420 }, { pointerId: 72 });

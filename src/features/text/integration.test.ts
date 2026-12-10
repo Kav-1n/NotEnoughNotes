@@ -2333,6 +2333,28 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       );
       const afterArrow = rt?.pages.page(pageId)?.item(itemId)?.frame;
       expect(afterArrow?.x).toBe(16);
+
+      // Finding 7: rotated text box (rot = Math.PI / 6) snaps its axis-aligned bounds to the left margin (24 pt)
+      const rot = Math.PI / 6;
+      const rotStart = { x: 120, y: 120, w: 120, h: 40, rot };
+      rt?.pages.edit(pageId, 'test.rotate', (p) => {
+        p.updateItem(itemId, { frame: rotStart });
+      });
+      const aabbW = Math.cos(rot) * rotStart.w + Math.sin(rot) * rotStart.h;
+      const aabbLeft = rotStart.x + (rotStart.w - aabbW) / 2;
+      const rotDeltaX = 24 - aabbLeft + 2; // raw visible left = 26 -> snaps to 24
+      moveBtn.dispatchEvent(ptr('pointerdown', { clientX: 200, clientY: 200 }));
+      moveBtn.dispatchEvent(ptr('pointermove', { clientX: 200 + rotDeltaX * zoom, clientY: 200 }));
+      expect(
+        h.engine.getSnapshot('selection').guides?.some((g) => g.axis === 'x' && g.at === 24),
+      ).toBe(true);
+      moveBtn.dispatchEvent(ptr('pointerup', { clientX: 200 + rotDeltaX * zoom, clientY: 200 }));
+      const afterRotMove = rt?.pages.page(pageId)?.item(itemId)?.frame;
+      if (afterRotMove === undefined) throw new Error('expected rotated frame after move');
+      const landedAabbLeft =
+        afterRotMove.x +
+        (afterRotMove.w - (Math.cos(rot) * afterRotMove.w + Math.sin(rot) * afterRotMove.h)) / 2;
+      expect(landedAabbLeft).toBeCloseTo(24, 6);
     } finally {
       await h.engine.destroy();
       h.off();

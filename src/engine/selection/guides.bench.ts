@@ -6,7 +6,7 @@
  */
 // eslint-disable-next-line nen/import-boundaries -- a Vitest benchmark (`vitest bench` only), never shipped
 import { describe, expect, test } from 'vitest';
-import { encodeStroke, INK_ALGORITHM_VERSION, TOOL, type StrokeData } from '@/ink';
+import { INK_ALGORITHM_VERSION, TOOL, type StrokeData } from '@/ink';
 import { intersects, type Rect } from '@/lib/pure/geometry';
 import type { HitTestApi, ItemKindRegistry, PagesApi } from '../types';
 import {
@@ -18,9 +18,11 @@ import {
 
 const RUN = { time: 500, warmupTime: 100 } as const;
 const STROKE_COUNT = 3_000;
+const SAMPLES_PER_STROKE = 60;
 const PAGE_W = 595;
 const PAGE_H = 842;
 const MOVE_BUDGET_MS = 4;
+const COLLECT_P99_BUDGET_MS = 8;
 
 function buildFixture(): {
   readonly pages: PagesApi;
@@ -29,30 +31,33 @@ function buildFixture(): {
   readonly startBox: Rect;
   readonly candidates: SnapCandidates;
 } {
-  const strokes = new Map<string, Uint8Array>();
   const decoded = new Map<string, StrokeData>();
   const rects = new Map<string, Rect>();
-  // 3,000 strokes laid out across a dense A4 page (60 rows × 50 strokes)
+  // 3,000 realistic 60-sample handwriting strokes laid out across a dense A4 page (60 rows × 50 strokes)
   for (let i = 0; i < STROKE_COUNT; i += 1) {
     const col = i % 50;
     const row = Math.floor(i / 50);
     const x0 = 28 + col * 10.5;
     const y0 = 28 + row * 13;
+    const xs = new Float64Array(SAMPLES_PER_STROKE);
+    const ys = new Float64Array(SAMPLES_PER_STROKE);
+    const ts = new Float64Array(SAMPLES_PER_STROKE);
+    const ps = new Float64Array(SAMPLES_PER_STROKE);
+    for (let k = 0; k < SAMPLES_PER_STROKE; k += 1) {
+      xs[k] = x0 + (k / (SAMPLES_PER_STROKE - 1)) * 6;
+      ys[k] = y0 + Math.sin(k / 6) * 2.5 + 2.5;
+      ts[k] = k * 4;
+      ps[k] = 0.5;
+    }
     const stroke: StrokeData = {
       tool: TOOL.ballpoint,
       style: { color: '#1B1B1FFF', width: 2, stabiliser: 0, dashed: false, nibAngle: 'auto' },
       algorithmVersion: INK_ALGORITHM_VERSION,
       createdAt: { ms: 1_700_000_000_000 + i, counter: 0 },
       pressureMode: 'measured',
-      samples: {
-        x: new Float64Array([x0, x0 + 6]),
-        y: new Float64Array([y0, y0 + 5]),
-        t: new Float64Array([0, 8]),
-        pressure: new Float64Array([0.5, 0.5]),
-      },
+      samples: { x: xs, y: ys, t: ts, pressure: ps },
     };
     const id = `s-${String(i)}`;
-    strokes.set(id, encodeStroke(stroke));
     decoded.set(id, stroke);
     rects.set(id, { x: x0 - 1, y: y0 - 1, w: 8, h: 7 });
   }
@@ -67,7 +72,6 @@ function buildFixture(): {
       createdAt: { ms: 0, counter: 0 },
     }),
     page: () => ({
-      stroke: (id: string) => strokes.get(id) ?? null,
       items: () => [],
       isDeleted: () => false,
     }),
@@ -82,6 +86,7 @@ function buildFixture(): {
       return out;
     },
     stroke: (_pageId: string, id: string) => decoded.get(id) ?? null,
+    strokeBounds: (_pageId: string, id: string) => rects.get(id) ?? null,
   } as unknown as HitTestApi;
 
   const items = { get: () => undefined } as unknown as ItemKindRegistry;
@@ -97,22 +102,25 @@ function buildFixture(): {
   return { pages, hit, items, startBox, candidates };
 }
 
-describe('C4 alignment guides — 3,000-stroke page', () => {
-  test('collectSnapCandidates (pointerdown) and snapBoxMove / snapBoxCornerResize (pointermove)', async ({
+describe('C4 alignment guides — 3,000-stroke (60-sample) page with cached strokeBounds', () => {
+  test('collectSnapCandidates (once per drag) and snapBoxMove / snapBoxCornerResize (per pointermove)', async ({
     bench,
   }) => {
     const fixture = buildFixture();
 
-    const collectRes = await bench('collectSnapCandidates (3,000-stroke page)', () => {
-      collectSnapCandidates({
-        pageId: 'p1',
-        startBox: fixture.startBox,
-        pages: fixture.pages,
-        hit: fixture.hit,
-        items: fixture.items,
-        excludeStrokeIds: ['s-0'],
-      });
-    }).run(RUN);
+    const collectRes = await bench(
+      'collectSnapCandidates (3,000 × 60-sample, cached bounds)',
+      () => {
+        collectSnapCandidates({
+          pageId: 'p1',
+          startBox: fixture.startBox,
+          pages: fixture.pages,
+          hit: fixture.hit,
+          items: fixture.items,
+          excludeStrokeIds: ['s-0'],
+        });
+      },
+    ).run(RUN);
 
     const moveRes = await bench('snapBoxMove (per pointermove)', () => {
       snapBoxMove({ x: 258, y: 398, w: 80, h: 40 }, fixture.candidates, 5);
@@ -123,11 +131,12 @@ describe('C4 alignment guides — 3,000-stroke page', () => {
     }).run(RUN);
 
     console.info(
-      `[bench] C4 3,000-stroke page: collectSnapCandidates mean=${collectRes.latency.mean.toFixed(3)} ms p99=${collectRes.latency.p99.toFixed(3)} ms; ` +
+      `[bench] C4 3,000-stroke (60-sample, cached bounds): collectSnapCandidates mean=${collectRes.latency.mean.toFixed(3)} ms p99=${collectRes.latency.p99.toFixed(3)} ms; ` +
         `snapBoxMove mean=${moveRes.latency.mean.toFixed(4)} ms p99=${moveRes.latency.p99.toFixed(4)} ms; ` +
         `snapBoxCornerResize mean=${resizeRes.latency.mean.toFixed(4)} ms p99=${resizeRes.latency.p99.toFixed(4)} ms`,
     );
 
+    expect(collectRes.latency.p99).toBeLessThan(COLLECT_P99_BUDGET_MS);
     expect(moveRes.latency.p99).toBeLessThan(MOVE_BUDGET_MS);
     expect(resizeRes.latency.p99).toBeLessThan(MOVE_BUDGET_MS);
   });
