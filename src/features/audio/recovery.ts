@@ -234,11 +234,9 @@ export async function runAudioBootRecovery(
             // `startMs` uses the default identity (hash AND startMs).
             ...(startMsDerived
               ? {
-                  isSameSegment: (seg: RecordingSegment, idx: number, sha: string) => {
-                    if (seg.blob !== sha || claimedPositions.has(idx)) return false;
-                    claimedPositions.add(idx);
-                    return true;
-                  },
+                  // Pure predicate: the position is claimed once, after the seal (below).
+                  isSameSegment: (seg: RecordingSegment, idx: number, sha: string) =>
+                    seg.blob === sha && !claimedPositions.has(idx),
                 }
               : {}),
             afterBlobPut: () => {
