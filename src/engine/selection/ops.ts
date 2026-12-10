@@ -368,8 +368,7 @@ function arrowTarget(env: SelectionEnv, ctrl: SelectionController): ArrowTarget 
     sel.pageId === null ||
     sel.strokeIds.length !== 1 ||
     sel.itemIds.length !== 0 ||
-    strokeId === undefined ||
-    env.status.readOnly()
+    strokeId === undefined
   ) {
     return null;
   }
@@ -382,8 +381,9 @@ function arrowTarget(env: SelectionEnv, ctrl: SelectionController): ArrowTarget 
 }
 
 /**
- * C3 item 9: the heads of the one selected pen line, polyline or arrow on a writable page (both
- * false for a plain line or polyline), else null: the arrowhead toggles' enabled and checked state.
+ * C3 item 9: the heads of the one selected pen line, polyline or arrow (both false for a plain
+ * line or polyline), else null: the arrowhead toggles' checked state, and with a writable page
+ * their enabled state. A read-only page still reports its heads, so the toggles show them.
  */
 export function selectedArrowheads(
   env: SelectionEnv,
@@ -406,7 +406,7 @@ export function setArrowhead(
   on: boolean,
   label: string,
 ): boolean {
-  const target = arrowTarget(env, ctrl);
+  const target = env.status.readOnly() ? null : arrowTarget(env, ctrl);
   if (target === null || target.parts.heads[end] === on) {
     return false;
   }

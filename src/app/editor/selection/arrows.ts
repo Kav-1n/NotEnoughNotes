@@ -20,18 +20,18 @@ export const createArrowsExtension: EngineExtensionFactory = (ctx): EngineExtens
   if (ctrl === undefined || env === null) {
     return { destroy: () => undefined };
   }
-  const heads = (): ReturnType<typeof selectedArrowheads> =>
-    ctx.history.busy ? null : selectedArrowheads(env, ctrl);
+  const heads = (): ReturnType<typeof selectedArrowheads> => selectedArrowheads(env, ctrl);
+  const writable = (): boolean => !env.status.readOnly() && !ctx.history.busy;
   const toggle = (id: string, end: 'start' | 'end', label: string): Action =>
     Object.freeze({
       id,
       group: 'edit',
       title: label,
-      enabled: () => heads() !== null,
+      enabled: () => writable() && heads() !== null,
       checked: () => heads()?.[end] === true,
       run: () => {
         const now = heads();
-        if (now !== null) {
+        if (now !== null && writable()) {
           setArrowhead(env, ctrl, end, !now[end], label);
         }
       },
