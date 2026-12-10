@@ -1058,8 +1058,24 @@ export function createRouter(options: RouterOptions): Router {
       for (const [id, latest] of [...editableTouches]) {
         editableTouches.delete(id);
         editableIds.delete(id);
-        host.tap?.(latest);
-        handle(latest, false);
+        const promoted: RawPointerEvent = {
+          ...latest,
+          t: e.timeStamp,
+          samples: [
+            {
+              x: latest.x,
+              y: latest.y,
+              t: e.timeStamp,
+              buttons: latest.buttons,
+              pressure: latest.pressure,
+              tiltX: latest.tiltX,
+              tiltY: latest.tiltY,
+              twist: latest.twist,
+            },
+          ],
+        };
+        host.tap?.(promoted);
+        handle(promoted, false);
       }
       syncWindowListeners();
     }

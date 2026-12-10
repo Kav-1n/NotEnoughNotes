@@ -242,6 +242,8 @@ async function rig(options: RigOptions = {}) {
     announce,
     downs,
     events,
+    container,
+    t0,
     /** Moves the engine clock to `ms` after `t0`, firing the shield's and recogniser's due timers on the way. */
     at(ms: number): void {
       const target = t0 + ms;
@@ -1048,6 +1050,131 @@ describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
     r.touch('up', 3, TEN_MIN_MS + 742, 62.5, { x: 340, y: 400 });
     r.at(900);
     expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
+    await r.destroy();
+  });
+});
+
+describe('HF4c: focused text box promotion time and latest samples (Rank 4 / Finding 4)', () => {
+  function fireDomPointer(
+    target: Element,
+    type: string,
+    opts: {
+      pointerId: number;
+      clientX: number;
+      clientY: number;
+      timeStamp: number;
+      width?: number;
+      height?: number;
+    },
+  ): void {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(e, {
+      pointerId: { value: opts.pointerId },
+      pointerType: { value: 'touch' },
+      isPrimary: { value: false },
+      button: { value: 0 },
+      buttons: { value: type === 'pointerup' || type === 'pointercancel' ? 0 : 1 },
+      clientX: { value: opts.clientX },
+      clientY: { value: opts.clientY },
+      width: { value: opts.width ?? 20 },
+      height: { value: opts.height ?? 20 },
+      pressure: { value: type === 'pointerup' || type === 'pointercancel' ? 0 : 0.5 },
+      tiltX: { value: 0 },
+      tiltY: { value: 0 },
+      twist: { value: 0 },
+      shiftKey: { value: false },
+      altKey: { value: false },
+      timeStamp: { value: opts.timeStamp },
+    });
+    target.dispatchEvent(e);
+  }
+
+  function mountBox(container: HTMLElement): HTMLElement {
+    const viewport = container.querySelector<HTMLElement>('.viewport') ?? container;
+    let layer = viewport.querySelector<HTMLElement>('.text-layer');
+    if (layer === null) {
+      layer = document.createElement('div');
+      layer.className = 'text-layer';
+      viewport.append(layer);
+    }
+    const box = document.createElement('div');
+    box.setAttribute('contenteditable', 'true');
+    box.tabIndex = 0;
+    layer.append(box);
+    box.focus();
+    return box;
+  }
+
+  it('a finger held still for 600 ms in a focused box in Draw mode pinches with no stroke', async () => {
+    const r = await rig({ oneFingerMode: 'draw', pageCount: 3 });
+    const box = mountBox(r.container);
+    const zoom0 = r.camera().zoom;
+    fireDomPointer(box, 'pointerdown', { pointerId: 1, clientX: 240, clientY: 400, timeStamp: r.t0 });
+    // Finger 1 stays still for 600 ms (past fingerDrawHandoverMs = 250 ms).
+    r.at(600);
+    fireDomPointer(box, 'pointerdown', {
+      pointerId: 2,
+      clientX: 360,
+      clientY: 400,
+      timeStamp: r.t0 + 600,
+    });
+    for (let i = 1; i <= 5; i += 1) {
+      const ms = 600 + i * 20;
+      r.at(ms);
+      fireDomPointer(box, 'pointermove', {
+        pointerId: 1,
+        clientX: 240 - i * 16,
+        clientY: 400,
+        timeStamp: r.t0 + ms,
+      });
+      fireDomPointer(box, 'pointermove', {
+        pointerId: 2,
+        clientX: 360 + i * 16,
+        clientY: 400,
+        timeStamp: r.t0 + ms + 1,
+      });
+    }
+    r.at(740);
+    fireDomPointer(box, 'pointerup', { pointerId: 1, clientX: 160, clientY: 400, timeStamp: r.t0 + 740 });
+    fireDomPointer(box, 'pointerup', { pointerId: 2, clientX: 440, clientY: 400, timeStamp: r.t0 + 741 });
+    r.at(900);
+    expect(r.camera().zoom).toBeGreaterThan(zoom0 * 1.15);
+    expect(r.strokes()).toBe(0);
+    await r.destroy();
+  });
+
+  it('zoom factor of a pre-moved finger 1 matches final spread / spread at promotion (catches mutant m7)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', pageCount: 3 });
+    const box = mountBox(r.container);
+    const zoom0 = r.camera().zoom;
+    // Finger 1 lands at x=180, drifts to x=280 before finger 2 lands at x=340.
+    // Spread at promotion = 340 - 280 = 60; spread at down point (m7) = 340 - 180 = 160.
+    fireDomPointer(box, 'pointerdown', { pointerId: 1, clientX: 180, clientY: 400, timeStamp: r.t0 });
+    r.at(10);
+    fireDomPointer(box, 'pointermove', { pointerId: 1, clientX: 280, clientY: 400, timeStamp: r.t0 + 10 });
+    r.at(20);
+    fireDomPointer(box, 'pointerdown', { pointerId: 2, clientX: 340, clientY: 400, timeStamp: r.t0 + 20 });
+    // Release grazing buffer (20 + 50 = 70 ms), then spread finger 2 out to x=460 while finger 1 stays at x=280.
+    // With promotion at latest (x=280): spread goes 60 -> 180 (~2.5x). Under m7 (x=180): 160 -> 280 (~1.6x).
+    for (let i = 1; i <= 6; i += 1) {
+      const ms = 75 + i * 20;
+      r.at(ms);
+      fireDomPointer(box, 'pointermove', {
+        pointerId: 2,
+        clientX: 340 + i * 20,
+        clientY: 400,
+        timeStamp: r.t0 + ms,
+      });
+    }
+    r.at(220);
+    fireDomPointer(box, 'pointerup', { pointerId: 1, clientX: 280, clientY: 400, timeStamp: r.t0 + 220 });
+    fireDomPointer(box, 'pointerup', { pointerId: 2, clientX: 460, clientY: 400, timeStamp: r.t0 + 221 });
+    r.at(320);
+    // With promotion at latest (x=280): pinch locks at spread 100 (x=380), zooms to 180 -> 1.80x.
+    // Under m7 (down point x=180): pinch locks at spread 200, zooms to 280 -> 1.40x.
+    const factor = r.camera().zoom / zoom0;
+    expect(factor).toBeGreaterThan(1.65);
+    expect(factor).toBeLessThan(1.95);
     await r.destroy();
   });
 });
