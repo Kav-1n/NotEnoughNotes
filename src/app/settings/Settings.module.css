@@ -155,6 +155,7 @@
 
 /* Compact / medium (< 744 pt) single-column navigation stack */
 .stackShell {
+  container-type: inline-size;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -177,6 +178,21 @@
   padding-inline: var(--size-edge-band);
   border-block-end: 1px solid var(--border-subtle);
   background: var(--bg-app);
+}
+
+@container (max-width: 16em) {
+  .stackHeader {
+    flex-wrap: wrap;
+  }
+
+  .stackHeader .detailTitle {
+    order: 3;
+    flex: 1 0 100%;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
 }
 
 .stackBody {
@@ -358,6 +374,7 @@
 
 .selectInput {
   min-height: 44px;
+  max-width: 100%;
   padding-block: var(--space-2);
   padding-inline: var(--space-3);
   border-radius: var(--radius-md);

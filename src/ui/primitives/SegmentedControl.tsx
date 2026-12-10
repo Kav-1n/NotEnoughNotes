@@ -1,10 +1,12 @@
 import {
+  Fragment,
   useCallback,
   useLayoutEffect,
   useRef,
   useState,
   type JSX,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import { Icon, type IconName } from '@/ui/icons';
 import styles from './Forms.module.css';
@@ -63,6 +65,23 @@ function innerContentWidth(el: HTMLElement): number {
   return Math.max(0, el.clientWidth - padL - padR);
 }
 
+/**
+ * Inserts zero-width `<wbr />` break opportunities at camelCase word boundaries (2+ lowercase letters
+ * followed by an uppercase + lowercase letter, e.g. "NotEnoughNotes" -> "Not<wbr/>Enough<wbr/>Notes")
+ * so narrow stacked segments wrap between words rather than mid-word, while keeping `textContent`
+ * and accessible names identical.
+ */
+function renderLabelWithWbr(text: string): ReactNode {
+  const parts = text.split(/(?<=[a-z]{2})(?=[A-Z][a-z])/);
+  if (parts.length <= 1) return text;
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -73,6 +92,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>): JSX.Element {
   const groupRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLSpanElement | null>(null);
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [stacked, setStacked] = useState(false);
   const itemRole = roleMode === 'tablist' ? 'tab' : 'radio';
@@ -116,7 +136,7 @@ export function SegmentedControl<T extends string>({
   useLayoutEffect(() => {
     remeasure();
     const group = groupRef.current;
-    const probe = measureRef.current;
+    const sentinel = sentinelRef.current;
     const container = group ? findMeasureContainer(group) : null;
 
     let ro: ResizeObserver | null = null;
@@ -125,7 +145,9 @@ export function SegmentedControl<T extends string>({
         remeasure();
       });
       if (container) ro.observe(container);
-      if (probe) ro.observe(probe);
+      // Observe the unpinned sentinel (not `probe`, which `remeasure()` mutates) so text-size,
+      // font, and label changes trigger a re-measure without ResizeObserver loop errors (Q2d D1).
+      if (sentinel) ro.observe(sentinel);
       if (group && group !== container) ro.observe(group);
     }
 
@@ -181,6 +203,9 @@ export function SegmentedControl<T extends string>({
             </span>
           ))}
         </div>
+        <span ref={sentinelRef} className={styles.segMeasureSentinel}>
+          {options.map((opt) => opt.label).join(' ')}
+        </span>
       </div>
       {options.map((opt, idx) => {
         const selected = opt.value === value;
@@ -209,7 +234,7 @@ export function SegmentedControl<T extends string>({
             }}
           >
             {opt.icon ? <Icon name={opt.icon} size="sm" /> : null}
-            <span>{opt.label}</span>
+            <span>{stacked ? renderLabelWithWbr(opt.label) : opt.label}</span>
           </button>
         );
       })}

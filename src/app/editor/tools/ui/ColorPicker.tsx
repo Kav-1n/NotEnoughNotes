@@ -497,6 +497,7 @@ export function ColorPicker({
             )}
             <Button
               variant="secondary"
+              className={styles.hexSaveBtn}
               onClick={() => {
                 onAddCustomColor(currentHex6);
               }}

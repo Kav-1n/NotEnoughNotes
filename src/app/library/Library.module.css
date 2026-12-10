@@ -2,6 +2,8 @@
   display: flex;
   min-height: 100dvh;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg-app);
   color: var(--text-primary);
 }

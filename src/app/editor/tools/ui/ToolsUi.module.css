@@ -33,7 +33,8 @@
 .swatchGrid {
   display: grid;
   grid-template-columns: repeat(6, 44px);
-  gap: var(--space-1);
+  row-gap: var(--space-1);
+  column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1));
   justify-content: center;
   width: 100%;
 }
@@ -201,8 +202,17 @@
   font-size: var(--text-footnote-size);
 }
 
+.hexSaveBtn {
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+  text-align: center;
+  padding-block: var(--space-1-5);
+}
+
 .quickRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -239,10 +249,19 @@
 
 .rowBetween {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   min-height: 44px;
+}
+
+.rowBetween > button {
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+  text-align: center;
+  padding-block: var(--space-1-5);
 }
 
 .rowLabel {
