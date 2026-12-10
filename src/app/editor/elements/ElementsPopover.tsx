@@ -681,7 +681,10 @@ export function ElementsPopover({
           </Button>
         </div>
       </div>
-      <div className={styles.body} data-testid="elements-body">
+      <div
+        className={elements.length === 0 ? styles.bodyEmpty : styles.body}
+        data-testid="elements-body"
+      >
         {elements.length === 0 ? (
           <EmptyState
             icon="sticker"
@@ -736,7 +739,11 @@ export function ElementsPopover({
                         const triggerEl = ev.currentTarget;
                         const dialogEl = triggerEl.closest<HTMLElement>('[role="dialog"]');
                         const portalTarget =
-                          dialogEl?.getAttribute('aria-modal') === 'true' ? dialogEl : null;
+                          dialogEl?.getAttribute('aria-modal') === 'true'
+                            ? dialogEl
+                            : triggerEl.closest<HTMLElement>(
+                                '[role="region"], main, aside, nav, header, footer',
+                              );
                         const initial = computeCardMenuPosition(
                           anchor,
                           { width: 256, height: 240 },

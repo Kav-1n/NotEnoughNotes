@@ -36,6 +36,15 @@ export type SyncSlotRenderer = (
 
 const MENU_DRIFT_PT = 10;
 
+const TOOL_TILE_SLOTS: ReadonlySet<string> = new Set([
+  'pen',
+  'highlighter',
+  'eraser',
+  'lasso',
+  'shapes',
+  'text',
+]);
+
 export interface ToolbarItemButtonProps {
   readonly item: ToolbarItem;
   readonly onActivate: (id: string, anchorRect: AnchorRect) => void;
@@ -183,7 +192,13 @@ export function ToolbarItemButton({
         onKeyDown={handleKeyDown}
         onClick={handleClick}
       >
-        <span className={styles.presetFace} data-preset-face="true" aria-hidden="true">
+        <span
+          className={styles.presetFace}
+          data-preset-face="true"
+          data-low-contrast-light={item.lowContrastLight ? 'true' : undefined}
+          data-low-contrast-dark={item.lowContrastDark ? 'true' : undefined}
+          aria-hidden="true"
+        >
           <Icon name={item.icon} size="sm" />
           {item.inkColor ? (
             <span
@@ -209,7 +224,7 @@ export function ToolbarItemButton({
       icon={item.icon}
       label={item.label}
       selected={item.pressed}
-      tile={item.id.startsWith('tool.select:')}
+      tile={TOOL_TILE_SLOTS.has(item.slot)}
       expanded={item.expanded}
       hasPopover={item.hasPopover}
       disabled={item.disabled}

@@ -42,7 +42,7 @@
 Follows [`ia.md §4.1`](../ia.md#41-google-drive-sync-status-contract-adr-0004-14-d2f-r1) (`off | syncing | synced | offline | reconnect | error`, precedence **`error > reconnect > offline > syncing > synced`**):
 - **"Saved"** = committed on this iPad; **"Backed up"** = confirmed on Google Drive. Never mix these two words.
 - **Editor placement by width class (exact rows in [`toolbar-rows.json`](../toolbar-rows.json)):**
-  - `off`: no chip anywhere in the editor (Settings → Sync shows `"Sync is off"` + **`Turn on sync`**).
+  - `off`: no chip anywhere in the editor (Library sidebar footer renders the **`Turn on sync`** (`sync.turnOn`) row; Settings → Sync shows `"Sync is off"` (`sync.off`) + **`Turn on sync`**).
   - `≥ 1366 pt`: full text + icon chip (`"Synced"`, `"Syncing…"`, `"Offline"`, `"Reconnect Google Drive"`, `"Sync needs attention"`).
   - `912–1365 pt`: short text + icon chip (`"Synced"`, `"Syncing…"`, `"Offline"`, `"Reconnect"` with `aria-label="Reconnect, Google Drive"`, `"Sync issue"` with `aria-label="Sync issue, sync needs attention, sync details"`).
   - `507–911 pt`: `44×44` icon-only status button with a distinct icon shape per state (`cloud-check`, `refresh-cw`, `cloud-off`, `cloud-exclamation-point`, `triangle-exclamation-point`) and accessible name starting with the state text (`"Synced, sync details"`, `"Reconnect Google Drive"`).
@@ -78,7 +78,7 @@ All system states use plain language (zero developer badges, zero error codes, z
 4. **Sync needs attention (`R1`)** — ADR-0004 §14 error state (folder trashed/deleted, Drive full, update needed, >30 min failure).
 5. **Offline (`R1`)** — `"Offline · 4 changes saved on this iPad"` + **`View pending`**.
 6. **Syncing (`R1`)** — `"Syncing…"` (plain language: *"Backing up 3 notebooks to Google Drive."*).
-7. **Per-notebook badges (`R2c`)** — Read-only newer schema (`"Update NotEnoughNotes to edit this notebook"`), newer sync format (`"Update NotEnoughNotes to sync this notebook"`), and quarantined file (plain explanation that nothing was lost + **`Retry now`**).
+7. **Per-notebook & library read-only badges (`R2c`)** — Read-only newer schema (per-notebook `"Update NotEnoughNotes to edit this notebook"`, `state.readOnlyBanner`; library-level `"Update NotEnoughNotes to edit your library"`, `library.readOnlyLibrary`), newer sync format (`"Update NotEnoughNotes to sync this notebook"`), and quarantined file (`"Nothing on this iPad was lost. NotEnoughNotes will retry automatically."`, `sync.quarantinedBody` + **`Retry now`**).
 8. **Another tab updated (`R2e`)** — persistent banner `"NotEnoughNotes was updated in another tab"` + **`Reload`**.
 9. **Update available (idle-only, `APP-1`)** — `"Update ready"` + **`Reload`** / **`Later`**.
 10. **Resume recording (`R2f`)** — non-modal `"Recording paused when you left the app"` / `"Everything up to that point is saved."` + **`Resume recording`** / **`Dismiss`**.

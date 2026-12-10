@@ -37,7 +37,7 @@
 - **Touch History Gestures:**
   - **2-Finger Tap Undo:** `Single` *(default)* · `Double` · `Off`
   - **3-Finger Tap Redo:** `Single` *(default)* · `Double` · `Off`
-  - **Hold to Repeat Undo/Redo:** `Slider` (`Off` / `300 ms – 1500 ms`, default `600 ms`)
+  - **Hold to Repeat Undo/Redo:** Toggle + `Slider` (`400 ms – 1200 ms`, step `50 ms`, default `600 ms`; matches `ADR-0006 §5` and `GESTURE_RANGES['hold.delayMs']`)
 - **Canvas & Pen Gestures:**
   - **1-Finger Long-Press:** `Context menu` *(default)* · `Radial palette` · `Off`
   - **Scribble-to-Erase (`Switch`):** Default On
@@ -50,7 +50,9 @@
 
 ### 2.4 Toolbar & Presets (`#/settings/toolbar`, `TOOL-2`)
 - **Default Dock Position (`SegmentedControl`):** `Top` · `Bottom` · `Left` · `Right`.
-- **Visible Toolbar Tools:** Reorderable list (`↑` / `↓` buttons + drag handles) with visibility `Switch` per tool (including optional pinned **Radial Palette** trigger).
+- **Focus Puck Corner (`SegmentedControl`, device setting `toolbar.puckCorner`):** `Automatic` (non-writing bottom corner) · `Top left` · `Top right` · `Bottom left` · `Bottom right`.
+- **Visible Toolbar Tools:** Reorderable list (`↑` / `↓` buttons + drag handles) with visibility `Switch` per tool (Radial Palette has no pinned toolbar button; it opens via gesture, More → Open radial palette, Focus puck long-press, or `R`).
+- **Radial Palette (6 Slots):** Six configurable slot rows (Slots 1–6), each opening a choice menu of default and registered tool/preset/history actions, plus **`Reset to defaults`**.
 - **Favorite presets:** List of saved tool, color, width, and pen smoothing presets with Rename, Reorder (`↑`/`↓`), and Delete.
 
 ### 2.5 Sync & Storage (`#/settings/sync`, `SET-2`, `SYNC-2`, `SYNC-3`, `SYNC-5`, `R1`, `R2i`, `R8`)

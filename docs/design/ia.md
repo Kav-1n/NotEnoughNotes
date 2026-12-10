@@ -249,12 +249,11 @@ Every state pairs a distinct icon + semantic color + clear plain-language copy (
 
 ---
 
-## 8. String Table (Complete Source for `src/ui/strings/en.ts`)
+## 8. String Table (Complete Source for `src/ui/strings/en.ts` and `src/ui/strings/editor.ts`)
 
-> Amended 2026-12-08 (B10 R7): B10 changes `search.hwrOptInPrompt`, `settings.hwrPrivacyNote` and
-> `settings.hwrDownload` to take `{size}`, the model manifest's download total in whole MB (≈ 83 MB). Until then these
-> rows keep today's text: `src/ui/strings/strings.test.ts` checks this table against `en.ts` verbatim, so B10 edits
-> the rows and `en.ts` in the same commit.
+> Amended 2026-12-08 (B10 R7): `search.hwrOptInPrompt`, `settings.hwrPrivacyNote`, and `settings.hwrDownload` take
+> `{size}`, the model manifest's download total in whole MB (≈ 83 MB). `src/ui/strings/strings.test.ts` checks this
+> table bidirectionally against `en.ts` and `editor.ts` verbatim.
 
 > Amended 2026-12-09 (HF3): the seeded Welcome note keeps the v1 Exercise 4 wording until a Welcome v2 seed
 > (ADR-0003 §1; frozen `onboarding.seedV1Ex4*` strings in `src/app/onboarding/strings.ts`); the
@@ -266,9 +265,21 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 |---|---|
 | `brand.name` | `NotEnoughNotes` |
 | `brand.subtitle` | `Made by Kav1n` |
+| `splash.openingA11y` | `Opening NotEnoughNotes` |
+| `splash.openingLibrary` | `Opening library…` |
 | `a11y.skipToNotebooks` | `Skip to notebooks` |
 | `a11y.skipToPage` | `Skip to page` |
 | `a11y.notifications` | `Notifications` |
+| `a11y.skipToContent` | `Skip to content` |
+| `a11y.libraryNav` | `Library navigation` |
+| `a11y.notebooksMain` | `Notebooks` |
+| `a11y.documentControls` | `Document controls` |
+| `a11y.notebookCanvas` | `Notebook canvas` |
+| `a11y.clearSearch` | `Clear search` |
+| `a11y.stepperDecrease` | `Decrease` |
+| `a11y.stepperIncrease` | `Increase` |
+| `a11y.loading` | `Loading…` |
+| `a11y.menuControls` | `Additional options` |
 | `nav.allNotebooks` | `All notebooks` |
 | `nav.starred` | `Starred` |
 | `nav.recent` | `Recent` |
@@ -278,7 +289,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `nav.settings` | `Settings` |
 | `nav.backToLibrary` | `Back to Library` |
 | `nav.backToAllNotebooks` | `All notebooks` |
-| `library.searchPlaceholder` | `Search notebooks, handwriting, PDFs…` |
+| `library.searchPlaceholder` | `Notes, ink, PDFs…` |
 | `library.newButton` | `New` |
 | `library.newNotebook` | `New notebook` |
 | `library.quickNote` | `Quick note` |
@@ -334,6 +345,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.emptyTrash` | `Empty Trash` |
 | `library.emptyTrashConfirmTitle` | `Empty Trash permanently?` |
 | `library.emptyTrashConfirmBody` | `This removes {count} items from this iPad and moves their Google Drive files to Google Drive's trash for 30 more days.` |
+| `library.emptyTrashConfirmBodyOne` | `This removes 1 item from this iPad and moves its Google Drive files to Google Drive's trash for 30 more days.` |
 | `library.badgeReadOnly` | `Update to edit` |
 | `library.badgeSyncUpdate` | `Update to sync` |
 | `library.badgeQuarantined` | `Sync issue` |
@@ -345,6 +357,107 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `library.recoveredKeep` | `Keep` |
 | `library.moreMenu` | `Library options` |
 | `library.helpGestures` | `Gestures & shortcuts` |
+| `library.emptyShellBody` | `Your notebooks live on this iPad.` |
+| `library.quickNoteTitle` | `Quick note – {date}` |
+| `library.optionsFor` | `Options for {title}` |
+| `library.star` | `Star` |
+| `library.unstar` | `Unstar` |
+| `library.pageCount` | `{count} pages` |
+| `library.pageCountOne` | `1 page` |
+| `library.notebookCount` | `{count} notebooks` |
+| `library.notebookCountOne` | `1 notebook` |
+| `library.trashDaysLeftOne` | `1 day left` |
+| `library.trashLessThanDay` | `Less than a day left` |
+| `library.sortAsc` | `Ascending` |
+| `library.sortDesc` | `Descending` |
+| `library.newFolderTitle` | `New folder` |
+| `library.folderNameLabel` | `Folder name` |
+| `library.folderNamePlaceholder` | `Folder name` |
+| `library.createFolder` | `Create folder` |
+| `library.moveToRoot` | `All notebooks` |
+| `library.duplicateSuffix` | `{title} copy` |
+| `library.coverPage1` | `Show Page 1 Preview` |
+| `library.openSidebar` | `Open sidebar` |
+| `library.closeSidebar` | `Close sidebar` |
+| `library.navLabel` | `Library navigation` |
+| `library.mainLabel` | `Notebooks` |
+| `library.breadcrumbLabel` | `Folder path` |
+| `library.removeTagFilter` | `Clear tag filter` |
+| `library.deleteNowA11y` | `Delete now, {title}` |
+| `library.restoreA11y` | `Restore {title}` |
+| `library.coverLavender` | `Lavender` |
+| `library.coverObsidian` | `Obsidian` |
+| `library.coverTeal` | `Deep Teal` |
+| `library.coverIvory` | `Warm Ivory` |
+| `library.coverForest` | `Forest Green` |
+| `library.coverCrimson` | `Crimson` |
+| `library.emptyStarredTitle` | `No starred notebooks` |
+| `library.emptyStarredBody` | `Star a notebook from its options to find it here.` |
+| `library.emptyRecentTitle` | `No recent notebooks` |
+| `library.emptyRecentBody` | `Notebooks you open on this iPad appear here.` |
+| `library.emptyTagTitle` | `No notebooks with this tag` |
+| `library.emptyTagBody` | `Add this tag to a notebook to find it here.` |
+| `library.deleteFolderBodyOne` | `The folder and its notebook can be restored for 30 days.` |
+| `library.deleteFolderBodyEmpty` | `The folder can be restored for 30 days.` |
+| `library.searchResults` | `{count} results` |
+| `library.searchResultOne` | `1 result` |
+| `library.sortLabel` | `Sort` |
+| `library.untitled` | `Untitled` |
+| `library.operationFailed` | `Couldn’t complete the library action. Try again.` |
+| `library.pageMeta` | `{pages} · {edited}` |
+| `library.extraTags` | `+{count}` |
+| `library.readOnlyLibrary` | `Update NotEnoughNotes to edit your library` |
+| `library.moveFolder` | `Move folder {folder}` |
+| `library.searchLabel` | `Search notebooks` |
+| `library.removeTag` | `#{tag}, remove tag` |
+| `library.emptyFolderNoImport` | `Start a fresh notebook to begin writing.` |
+| `library.viewGroupLabel` | `View` |
+| `library.actionsGroupLabel` | `Actions` |
+| `library.smartViewsHeading` | `Smart Views` |
+| `library.newSmartView` | `New smart view` |
+| `library.editSmartView` | `Edit filter` |
+| `library.editSmartViewEllipsis` | `Edit filter…` |
+| `library.renameSmartViewTitle` | `Rename smart view` |
+| `library.renameSmartViewEllipsis` | `Rename…` |
+| `library.deleteSmartViewTitle` | `Delete smart view?` |
+| `library.deleteSmartViewEllipsis` | `Delete…` |
+| `library.deleteSmartViewBody` | `"{name}" will be deleted. Notebooks matching this Smart View will not be deleted.` |
+| `library.smartViewMenuA11y` | `Smart view options for {name}` |
+| `library.smartViewMissingTitle` | `Smart view not found` |
+| `library.smartViewMissingBody` | `This smart view may have been deleted on another device.` |
+| `library.smartViewDeletedTag` | `Deleted tag` |
+| `library.smartViewNameLabel` | `Name` |
+| `library.smartViewNamePlaceholder` | `e.g. Exam Prep` |
+| `library.smartViewTagsLabel` | `Tags` |
+| `library.smartViewTagModeLabel` | `Tag match` |
+| `library.smartViewTagModeAny` | `Any` |
+| `library.smartViewTagModeAll` | `All` |
+| `library.smartViewNoTagsHint` | `Create a tag on any notebook to filter by #tags.` |
+| `library.smartViewStarredLabel` | `Starred` |
+| `library.smartViewStarredAny` | `Any` |
+| `library.smartViewStarredOnly` | `Starred only` |
+| `library.smartViewUnstarredOnly` | `Unstarred only` |
+| `library.smartViewDateFieldLabel` | `Date` |
+| `library.smartViewDateAny` | `Any time` |
+| `library.smartViewDateEdited` | `Last edited` |
+| `library.smartViewDateCreated` | `Created` |
+| `library.smartViewDatePresetLabel` | `Range` |
+| `library.smartViewDateToday` | `Today` |
+| `library.smartViewDateLast7d` | `Last 7 days` |
+| `library.smartViewDateLast30d` | `Last 30 days` |
+| `library.smartViewDateCustom` | `Custom` |
+| `library.smartViewDateFrom` | `From` |
+| `library.smartViewDateTo` | `To` |
+| `library.smartViewDateRangeError` | `Start date must be on or before end date.` |
+| `library.smartViewMatchCountOne` | `1 notebook matches` |
+| `library.smartViewMatchCount` | `{count} notebooks match` |
+| `library.smartViewPredicateRequired` | `Choose at least one filter condition to save.` |
+| `library.emptySmartViewTitle` | `No matching notebooks` |
+| `library.emptySmartViewBody` | `No notebooks match this Smart View filter right now.` |
+| `library.undoCreateSmartView` | `Create smart view` |
+| `library.undoUpdateSmartView` | `Update smart view` |
+| `library.undoRenameSmartView` | `Rename smart view` |
+| `library.undoDeleteSmartView` | `Delete smart view` |
 | `newNotebook.title` | `New notebook` |
 | `newNotebook.nameLabel` | `Title` |
 | `newNotebook.namePlaceholder` | `Organic Chemistry Notes` |
@@ -370,6 +483,20 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `pageSize.a4` | `A4` |
 | `pageSize.letter` | `Letter` |
 | `pageSize.widescreen` | `16:9` |
+| `pageSize.a5` | `A5` |
+| `pageSize.square` | `Square` |
+| `pageSize.custom` | `Custom…` |
+| `pageSize.pdfOriginal` | `PDF original ({w} × {h} pt)` |
+| `pageSize.widthLabel` | `Width` |
+| `pageSize.heightLabel` | `Height` |
+| `pageSize.unitLabel` | `Unit` |
+| `pageSize.unitMm` | `mm` |
+| `pageSize.unitIn` | `in` |
+| `pageSize.unitPt` | `pt` |
+| `pageSize.invalidDimension` | `Enter a width and height between 1 in (72 pt) and 40 in (2880 pt).` |
+| `pageSize.orientationLabel` | `Orientation` |
+| `pageSize.portrait` | `Portrait` |
+| `pageSize.landscape` | `Landscape` |
 | `editor.toolsLabel` | `Writing tools` |
 | `editor.toolPen` | `Pen` |
 | `editor.toolBallpoint` | `Ballpoint` |
@@ -411,6 +538,110 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `editor.backToPage` | `Back to page {page}` |
 | `editor.addPageEndCard` | `Add new page` |
 | `editor.chooseTemplate` | `Choose template…` |
+| `editor.notFound` | `Notebook not found` |
+| `editor.toggleEraser` | `Toggle eraser` |
+| `editor.toolOptions` | `Tool options` |
+| `editor.colorPalette` | `Color palette` |
+| `editor.applyPreset` | `Apply preset {n}` |
+| `editor.nextPreset` | `Next preset or color` |
+| `editor.widthDecrease` | `Decrease stroke width` |
+| `editor.widthIncrease` | `Increase stroke width` |
+| `editor.radialClose` | `Close radial palette` |
+| `editor.puckCorner` | `Focus puck corner` |
+| `editor.puckCornerAuto` | `Automatic` |
+| `editor.puckCornerTopLeft` | `Top left` |
+| `editor.puckCornerTopRight` | `Top right` |
+| `editor.puckCornerBottomLeft` | `Bottom left` |
+| `editor.puckCornerBottomRight` | `Bottom right` |
+| `editor.contextMenu` | `Canvas menu` |
+| `editor.insertTextBox` | `Insert text box` |
+| `editor.insertImage` | `Insert image` |
+| `editor.moreWithStatus` | `More options, {status}` |
+| `editor.moreGroupHelp` | `Help` |
+| `editor.zoomOut` | `Zoom out` |
+| `editor.zoomIn` | `Zoom in` |
+| `editor.focusPuckMenu` | `Focus mode actions` |
+| `editor.utilityActions` | `Document actions` |
+| `editor.zoom100` | `Actual size` |
+| `editor.pageNext` | `Next page` |
+| `editor.pagePrev` | `Previous page` |
+| `editor.pageLabel` | `Page {current} of {total}` |
+| `editor.canvasLabel` | `Notebook canvas` |
+| `editor.controlsLabel` | `Document controls` |
+| `editor.undoAnnounce` | `Undid {label}` |
+| `editor.redoAnnounce` | `Redid {label}` |
+| `editor.historyTyping` | `typing` |
+| `editor.opening` | `Opening notebook…` |
+| `editor.closedTrashed` | `Notebook moved to Trash` |
+| `editor.closedPurged` | `Notebook permanently deleted` |
+| `editor.pageUnavailableAnnounce` | `This page isn't ready. Your writing was not recorded.` |
+| `editor.pageUnavailableTitle` | `This page can't be written on yet` |
+| `editor.pageUnavailableBody` | `Nothing you write here is saved. Scroll away and back, or reopen the notebook.` |
+| `editor.pageInkLabel` | `Handwriting` |
+| `editor.strokeLabel` | `stroke` |
+| `editor.actionNone` | `None` |
+| `editor.laserPointer` | `Laser pointer` |
+| `editor.present` | `Present` |
+| `editor.exitPresentation` | `Exit presentation` |
+| `editor.presentationOn` | `Presentation mode on. Toolbar hidden.` |
+| `editor.presentationOff` | `Presentation mode off.` |
+| `editor.undoRepeatHud` | `Undo ×{count}` |
+| `editor.redoRepeatHud` | `Redo ×{count}` |
+| `editor.panHold` | `Hold to pan page` |
+| `editor.scribbleEraseLabel` | `scribble erase` |
+| `editor.toolPencil` | `Pencil` |
+| `editor.toolTape` | `Study Tape` |
+| `editor.tapeToggle` | `Reveal or hide tape` |
+| `editor.tapeRevealAll` | `Reveal all tape` |
+| `editor.tapeHideAll` | `Hide all tape` |
+| `editor.tapeRevealed` | `Tape revealed` |
+| `editor.tapeHidden` | `Tape hidden` |
+| `editor.tapeOptionsHint` | `Tap a strip to reveal or hide it.` |
+| `editor.zoomBox` | `Zoom box` |
+| `editor.zoomBoxClose` | `Close zoom box` |
+| `editor.zoomBoxNewLine` | `New line` |
+| `editor.zoomBoxPreviousLine` | `Previous line` |
+| `editor.zoomBoxBack` | `Move frame left` |
+| `editor.zoomBoxAdvance` | `Move frame right` |
+| `editor.zoomBoxMagnification` | `Magnification` |
+| `editor.zoomBoxAutoAdvance` | `Auto-advance` |
+| `editor.zoomBoxFrame` | `Writing frame` |
+| `editor.elements` | `Elements` |
+| `hud.toggleTitle` | `Show or hide diagnostics HUD` |
+| `hud.title` | `Diagnostics` |
+| `hud.frameRate` | `Frame rate` |
+| `hud.moves` | `Pointer moves` |
+| `hud.coalesced` | `Coalesced per move` |
+| `hud.predicted` | `Predicted per move` |
+| `hud.moveTime` | `Move time p95 / max` |
+| `hud.wetTime` | `Wet ink p95` |
+| `hud.tiles` | `Tile memory` |
+| `hud.pen` | `Pen` |
+| `hud.noPen` | `No pen input yet` |
+| `hud.hzValue` | `{value} Hz` |
+| `hud.msPair` | `{p95} / {max} ms` |
+| `hud.mbValue` | `{value} MB` |
+| `hud.penPose` | `pressure {pressure} · altitude {altitude}° · azimuth {azimuth}° · twist {twist}°` |
+| `hud.contactSize` | `{w} × {h} pt` |
+| `hud.touchDetails` | `Touch details` |
+| `hud.touchRow` | `{type} {id} · {claim} · {size} · {duration} ms` |
+| `hud.lastGesture` | `Last gesture: {gesture}` |
+| `hud.claimPalm` | `palm` |
+| `hud.claimPen` | `pen` |
+| `hud.claimDraw` | `draw` |
+| `hud.claimScroll` | `scroll` |
+| `hud.claimNothing` | `ignored` |
+| `hud.claimGesture` | `gesture` |
+| `hud.cadence` | `Display cadence` |
+| `hud.frameTime` | `Frame time p50 / p95 / max` |
+| `hud.msTriple` | `{p50} / {p95} / {max} ms` |
+| `hud.overBudget` | `Frames over 20 ms` |
+| `hud.ofLimit` | `{value} / {limit}` |
+| `hud.prediction` | `Prediction` |
+| `hud.predictOn` | `on ({samples}/{ms} ms)` |
+| `hud.predictOff` | `off` |
+| `hud.pageDocs` | `Open page docs` |
+| `hud.penTilt` | `tilt X {x}° · Y {y}°` |
 | `toolOptions.penTitle` | `Pen options` |
 | `toolOptions.curatedColors` | `Curated` |
 | `toolOptions.colorBlindSafe` | `Color-blind safe` |
@@ -430,6 +661,78 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `toolOptions.eraserAutoDeselect` | `Return to previous tool after lifting` |
 | `toolOptions.highlighterStraight` | `Hold to snap straight line` |
 | `toolOptions.lassoFilterTitle` | `Include in selection` |
+| `toolOptions.clearPage` | `Clear page` |
+| `toolOptions.highlighterTitle` | `Highlighter options` |
+| `toolOptions.eraserTitle` | `Eraser options` |
+| `toolOptions.shapesTitle` | `Shapes options` |
+| `toolOptions.penType` | `Pen type` |
+| `toolOptions.nibAuto` | `Auto (tilt/barrel roll)` |
+| `toolOptions.eraserSize` | `Eraser size` |
+| `toolOptions.usbcPressure` | `Velocity width active for USB-C Pencil` |
+| `toolOptions.drawsBehindInk` | `Draws behind ink` |
+| `toolOptions.hexLabel` | `Hex color` |
+| `toolOptions.pipette` | `Pick color from page` |
+| `toolOptions.shapeHoldSnap` | `Hold to snap with any pen` |
+| `toolOptions.shapeAngleLock` | `Snap angle lock` |
+| `toolOptions.clearPageConfirmTitle` | `Clear this page?` |
+| `toolOptions.clearPageConfirmBody` | `Removes all strokes and items from this page. You can undo this.` |
+| `toolOptions.widthValue` | `{value} points` |
+| `toolOptions.presetLabel` | `Preset {n}` |
+| `toolOptions.presetUpdate` | `Update from current` |
+| `toolOptions.presetRename` | `Rename` |
+| `toolOptions.presetRemove` | `Remove` |
+| `toolOptions.eraseLabel` | `Erase` |
+| `toolOptions.shapeLabel` | `Shape` |
+| `toolOptions.moveUp` | `Move up` |
+| `toolOptions.moveDown` | `Move down` |
+| `toolOptions.addCustomColor` | `Save custom color` |
+| `toolOptions.colorSquare` | `Lightness and chroma` |
+| `toolOptions.colorHue` | `Hue` |
+| `toolOptions.strokePreview` | `Stroke preview` |
+| `toolOptions.lassoTitle` | `Lasso` |
+| `toolOptions.lassoDescription` | `Draw around ink, text, or images to transform or convert` |
+| `toolOptions.lassoHandwriting` | `Handwriting` |
+| `toolOptions.lassoTypedText` | `Typed text` |
+| `toolOptions.lassoImages` | `Images` |
+| `toolOptions.textFont` | `Font Family` |
+| `toolOptions.textSize` | `Default Size` |
+| `toolOptions.textColor` | `Default Color` |
+| `toolOptions.textWidthMode` | `Width` |
+| `toolOptions.textAutoWidth` | `Auto-width` |
+| `toolOptions.textFixedWidth` | `Fixed-width` |
+| `toolOptions.presetAdd` | `Save current pen as preset` |
+| `toolOptions.presetAddHighlighter` | `Save current highlighter as preset` |
+| `toolOptions.presetAriaLabel` | `{name}: {pen}, {color}, {width}` |
+| `toolOptions.presetMoreDetail` | `{pen} · {width}` |
+| `toolOptions.presetCustomColor` | `custom color` |
+| `toolOptions.presetSavedAnnounce` | `Saved as preset {n}` |
+| `toolOptions.presetDuplicateAnnounce` | `Already saved as preset {n}` |
+| `color.obsidian` | `Obsidian` |
+| `color.graphite` | `Graphite` |
+| `color.lavender` | `Lavender` |
+| `color.indigo` | `Royal Indigo` |
+| `color.cobalt` | `Cobalt Blue` |
+| `color.teal` | `Deep Teal` |
+| `color.forest` | `Forest Green` |
+| `color.ochre` | `Warm Ochre` |
+| `color.sienna` | `Burnt Sienna` |
+| `color.crimson` | `Crimson` |
+| `color.plum` | `Berry Plum` |
+| `color.espresso` | `Espresso` |
+| `color.black` | `OI Black` |
+| `color.orange` | `OI Orange` |
+| `color.skyBlue` | `OI Sky Blue` |
+| `color.bluishGreen` | `OI Bluish Green` |
+| `color.yellow` | `OI Ochre Yellow` |
+| `color.blue` | `OI Deep Blue` |
+| `color.vermilion` | `OI Vermilion` |
+| `color.reddishPurple` | `OI Reddish Purple` |
+| `color.highlighterYellow` | `Sunbeam Yellow` |
+| `color.highlighterLavender` | `Lavender Glow` |
+| `color.mint` | `Mint Leaf` |
+| `color.sky` | `Sky Mist` |
+| `color.peach` | `Peach Coral` |
+| `color.rose` | `Rose Quartz` |
 | `selection.cut` | `Cut` |
 | `selection.copy` | `Copy` |
 | `selection.duplicate` | `Duplicate` |
@@ -440,7 +743,83 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `selection.delete` | `Delete` |
 | `selection.crop` | `Crop image` |
 | `selection.resetCrop` | `Reset crop` |
+| `selection.paste` | `Paste` |
+| `selection.selectAll` | `Select all` |
+| `selection.cancel` | `Cancel selection gesture` |
+| `selection.clear` | `Clear selection` |
+| `selection.select` | `Select` |
+| `selection.nudge` | `Nudge` |
+| `selection.moveHere` | `Move here` |
+| `selection.rotateLeft` | `Rotate left 90°` |
+| `selection.rotateRight` | `Rotate right 90°` |
+| `selection.size` | `Size` |
+| `selection.sizeValue` | `{value}%` |
+| `selection.widthValue` | `{value} pt` |
+| `selection.editShape` | `Edit shape` |
+| `selection.shapeEditFailed` | `Couldn't edit that shape` |
+| `selection.nodeLabel` | `Shape point {index}` |
+| `selection.more` | `More selection actions` |
+| `selection.region` | `Selection` |
+| `selection.barLabel` | `Selection actions` |
+| `selection.convertToTextLabel` | `Text` |
+| `selection.moveToPageTitle` | `Move to page` |
+| `selection.page` | `Page` |
+| `selection.moveToPageConfirm` | `Move` |
+| `selection.degrees` | `{value}°` |
+| `selection.cleared` | `Selection cleared` |
+| `selection.moveHerePrompt` | `Tap where the selection should go` |
+| `selection.pasteSkipped` | `Some items could not be pasted into this notebook` |
+| `selection.pasteFailed` | `Couldn't paste` |
+| `selection.nothingToPaste` | `Nothing to paste` |
+| `selection.vertexPrompt` | `Tap where the point should go` |
+| `selection.bringForward` | `Bring forward` |
+| `selection.sendBackward` | `Send backward` |
+| `selection.cropShrink` | `Shrink crop` |
+| `selection.cropExpand` | `Expand crop` |
+| `selection.filterStudyTape` | `Study Tape` |
+| `selection.addToElements` | `Add to Elements` |
 | `text.formatDone` | `Done` |
+| `text.formatBar` | `Text formatting` |
+| `text.bold` | `Bold` |
+| `text.italic` | `Italic` |
+| `text.underline` | `Underline` |
+| `text.strike` | `Strikethrough` |
+| `text.blockStyle` | `Text style` |
+| `text.heading1` | `Heading 1` |
+| `text.heading2` | `Heading 2` |
+| `text.heading3` | `Heading 3` |
+| `text.body` | `Body` |
+| `text.listBullet` | `Bulleted list` |
+| `text.listNumbered` | `Numbered list` |
+| `text.listCheck` | `Checklist` |
+| `text.face` | `Font` |
+| `text.faceInter` | `Inter` |
+| `text.faceNewsreader` | `Newsreader` |
+| `text.faceMono` | `JetBrains Mono` |
+| `text.faceHand` | `Patrick Hand` |
+| `text.size` | `Text size` |
+| `text.sizeDecrease` | `Smaller text` |
+| `text.sizeIncrease` | `Larger text` |
+| `text.color` | `Text colour` |
+| `text.insertBox` | `Insert text box` |
+| `text.linkOpen` | `Open link` |
+| `text.linkPrompt` | `Open this link?` |
+| `text.moveHandle` | `Move text box` |
+| `text.resizeStart` | `Resize text box from the left` |
+| `text.resizeEnd` | `Resize text box from the right` |
+| `text.handleArmed` | `Handle selected. Tap where to place it.` |
+| `text.deletedElsewhere` | `This text box was deleted on another device.` |
+| `text.cannotEdit` | `This text box was made by a newer version and can't be edited here.` |
+| `image.insertedAnnounce` | `Image inserted` |
+| `image.croppedAnnounce` | `Image cropped` |
+| `image.cropHandleNW` | `Crop handle, top left` |
+| `image.cropHandleN` | `Crop handle, top` |
+| `image.cropHandleNE` | `Crop handle, top right` |
+| `image.cropHandleE` | `Crop handle, right` |
+| `image.cropHandleSE` | `Crop handle, bottom right` |
+| `image.cropHandleS` | `Crop handle, bottom` |
+| `image.cropHandleSW` | `Crop handle, bottom left` |
+| `image.cropHandleW` | `Crop handle, left` |
 | `pages.title` | `Page navigator` |
 | `pages.openNavigator` | `Open navigator` |
 | `pages.change` | `Change…` |
@@ -459,6 +838,59 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `pages.applyCurrent` | `This page` |
 | `pages.applyAll` | `All pages` |
 | `pages.applyDefault` | `New page default` |
+| `pages.tabCustom` | `Custom` |
+| `pages.customTemplateMissingFallback` | `Custom template was unavailable. Using Lined paper instead.` |
+| `pages.insertPdf` | `Insert PDF…` |
+| `pages.applyScopeLabel` | `Apply to` |
+| `pages.paperCaption` | `Ink adapts automatically on dark paper without changing your saved strokes. Imported PDFs keep their printed colors.` |
+| `pages.tabProcedural` | `Built-in` |
+| `pages.spacingLabel` | `Line spacing` |
+| `pages.spacingNarrow` | `Narrow (28 pt)` |
+| `pages.spacingCollege` | `College (34 pt)` |
+| `pages.spacingWide` | `Wide (42 pt)` |
+| `pages.showMarginLine` | `Margin line` |
+| `pages.lineColorLabel` | `Line contrast` |
+| `pages.lineColorDefault` | `Default` |
+| `pages.lineColorSubtle` | `Subtle` |
+| `pages.lineColorStrong` | `Strong` |
+| `pages.marginRight50Hint` | `Adds 50% blank annotation space to the right of this page or PDF slide.` |
+| `pages.marginShrinkTitle` | `Turn off expanded right margin?` |
+| `pages.marginShrinkConfirm` | `Turn off margin` |
+| `pages.importCustomTemplate` | `Import image or PDF page` |
+| `pages.customTemplateNameLabel` | `Template name` |
+| `pages.deleteCustomTemplate` | `Remove template` |
+| `pages.customTemplateTooLarge` | `Choose an image 20 MB or smaller.` |
+| `pages.customTemplateInvalidType` | `Choose a PNG, JPEG, WebP, GIF, or HEIC image.` |
+| `pages.emptyCustomTemplates` | `No custom templates saved on this iPad yet.` |
+| `pages.expandGrid` | `Expand to grid view` |
+| `pages.collapseGrid` | `Back to drawer` |
+| `pages.closeNavigator` | `Close page navigator` |
+| `pages.goToPage` | `Go to page…` |
+| `pages.goToPageInputLabel` | `Page number (1–{total})` |
+| `pages.goToPageCta` | `Go` |
+| `pages.actionsForPage` | `Actions for page {page}` |
+| `pages.activeBadge` | `Current` |
+| `pages.movedBefore` | `Moved page {from} before page {to}` |
+| `pages.movedAfter` | `Moved page {from} after page {to}` |
+| `pages.jumpedToPage` | `Jumped to page {page}` |
+| `pages.jumpedToOutline` | `Jumped to page {page}: {title}` |
+| `pages.reorderPage` | `Reorder page` |
+| `pages.duplicateFailed` | `Couldn't duplicate page. Try again.` |
+| `pages.bookmarkLabelTitle` | `Bookmark label` |
+| `pages.bookmarkLabelPlaceholder` | `Add a short label…` |
+| `pages.bookmarkRowNamed` | `{page} · {label}` |
+| `pages.emptyBookmarksTitle` | `No bookmarked pages` |
+| `pages.emptyBookmarksBody` | `Bookmark important pages from the page menu to jump back quickly.` |
+| `pages.emptyOutlinesTitle` | `No outline entries` |
+| `pages.emptyOutlinesBody` | `Outlines appear here when a PDF includes a table of contents.` |
+| `pages.selectHint` | `Select pages to duplicate, export, or delete` |
+| `pages.cardLabelBookmarked` | `{page}, bookmarked` |
+| `pages.cardLabelBookmarkedNamed` | `{page}, bookmarked: {label}` |
+| `pages.defaultUpdated` | `New pages in this notebook will use {template} on {paper}.` |
+| `pages.customTemplateRemoved` | `Removed custom template “{name}”.` |
+| `pages.pageSizeShrinkTitle` | `Shrink page size?` |
+| `pages.pageSizeShrinkBody` | `Content outside the smaller page size will be hidden until you enlarge the page again.` |
+| `pages.pageSizeShrinkConfirm` | `Resize anyway` |
 | `audio.recording` | `Recording` |
 | `audio.linkingInk` | `Your writing is linked to this audio` |
 | `audio.paused` | `Paused` |
@@ -474,6 +906,57 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `audio.reloadedBannerTitle` | `Recording stopped when NotEnoughNotes reloaded` |
 | `audio.reloadedBannerBody` | `Everything recorded before that is saved.` |
 | `audio.micPermissionDenied` | `Microphone is blocked for this site. In Safari, tap aA → Website Settings → Microphone → Allow.` |
+| `audio.recordings` | `Recordings` |
+| `audio.controlsLabel` | `Audio recording controls` |
+| `audio.playerLabel` | `Audio playback controls` |
+| `audio.defaultTitle` | `Recording {index}` |
+| `audio.pause` | `Pause` |
+| `audio.resume` | `Resume` |
+| `audio.play` | `Play` |
+| `audio.speedLabel` | `{rate}×, playback speed` |
+| `audio.scrubberLabel` | `Playback position` |
+| `audio.renameRecording` | `Rename recording` |
+| `audio.deleteRecording` | `Delete recording` |
+| `audio.deleteConfirmTitle` | `Delete "{title}"?` |
+| `audio.deleteConfirmBody` | `Moves to Trash for 30 days. Ink stays on the page.` |
+| `audio.startedAnnounce` | `Recording started` |
+| `audio.pausedAnnounce` | `Recording paused` |
+| `audio.stoppedAnnounce` | `Recording stopped` |
+| `audio.resumedAnnounce` | `Recording resumed` |
+| `audio.playbackPausedAnnounce` | `Playback paused` |
+| `audio.notSavingCaption` | `Not saving` |
+| `audio.saveWarningQuota` | `Storage is full — audio not saving. Free up space on this iPad.` |
+| `audio.saveWarningError` | `Cannot save audio — retrying` |
+| `audio.pendingCapToast` | `Stopped after 30 minutes of unsaved audio. Earlier audio was kept.` |
+| `audio.partialSaveErrorToast` | `Saved {duration} of {title} — latest audio could not be saved.` |
+| `audio.saveErrorToast` | `Could not save this recording. Check the microphone and try again.` |
+| `audio.nothingRecordedToast` | `Nothing was recorded. Check the microphone and try again.` |
+| `audio.micBlockedTitle` | `Microphone access is blocked` |
+| `audio.howToFix` | `How to fix` |
+| `audio.micHelpTitle` | `Allow microphone access` |
+| `audio.micHelpSafariHeading` | `In Safari` |
+| `audio.micHelpSafariStep1` | `Tap aA (Page Settings) in the address bar.` |
+| `audio.micHelpSafariStep2` | `Tap Website Settings → Microphone → Allow, then reload.` |
+| `audio.micHelpSettingsHeading` | `In iPad Settings (Safari & Home Screen app)` |
+| `audio.micHelpSettingsStep1` | `Open Settings → Apps → Safari → Settings for Websites → Microphone and choose Allow or Ask.` |
+| `audio.micHelpSettingsStep2` | `If you opened NotEnoughNotes from the Home Screen, also open this site once in Safari and allow Microphone in Website Settings.` |
+| `audio.micInUseTitle` | `Microphone is in use` |
+| `audio.micInUse` | `The microphone is being used by another app. Close it and try again.` |
+| `audio.micMissingTitle` | `No microphone found` |
+| `audio.micMissing` | `No microphone found. Connect or enable one and try again.` |
+| `audio.recordingUnsupportedTitle` | `Recording isn’t supported here` |
+| `audio.recordingUnsupported` | `This browser can’t record audio. Open NotEnoughNotes in Safari to record.` |
+| `audio.startFailed` | `Couldn’t start recording. Try again.` |
+| `audio.tryAgain` | `Try again` |
+| `audio.recorderErrorSavedToast` | `Recording stopped. Audio up to {duration} is saved.` |
+| `audio.dismissTapHint` | `Dismiss tip` |
+| `audio.recordingInNotebook` | `Recording in {title}` |
+| `audio.backToNotebook` | `Back to {title}` |
+| `audio.focusBadgeRecordingLabel` | `Recording, {duration}, Audio recording controls` |
+| `audio.focusBadgePausedLabel` | `Recording paused, {duration}, Audio recording controls` |
+| `audio.closePlayer` | `Close player` |
+| `audio.scrubberHelp` | `Left or Right Arrow moves 5 seconds; Shift plus Arrow, Page Up or Page Down moves 15 seconds; Home and End jump to start or end.` |
+| `audio.recordingsPillLabel` | `Recordings, {count}` |
 | `search.filterAll` | `All ({count})` |
 | `search.filterNotebooks` | `Notebooks ({count})` |
 | `search.filterTextPdf` | `Typed & PDF ({count})` |
@@ -485,6 +968,33 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `search.hwrOptInPrompt` | `Download the on-device English model ({size}) to search handwriting offline.` |
 | `search.inNotePlaceholder` | `Find in notebook…` |
 | `search.hitCount` | `{current} of {total}` |
+| `search.pageBadge` | `Page {page}` |
+| `search.sourceTyped` | `Typed` |
+| `search.sourcePdf` | `PDF` |
+| `search.sourceHandwriting` | `Handwriting` |
+| `search.filterLabel` | `Show matches from` |
+| `search.partialMatches` | `No result has every word. Showing partial matches.` |
+| `search.emptyHwrHint` | `Download the handwriting model to include handwritten notes in search.` |
+| `search.resultsAnnounce` | `{count} matches found across {notebooks} notebooks` |
+| `search.resultsAnnounceOne` | `1 match found in 1 notebook` |
+| `search.resultsAnnounceOneNotebook` | `{count} matches found in 1 notebook` |
+| `search.noMatches` | `0 matches` |
+| `search.prevMatch` | `Previous match` |
+| `search.nextMatch` | `Next match` |
+| `search.closeFind` | `Close find` |
+| `recognition.downloadFailed` | `The handwriting model could not be downloaded. Nothing was saved.` |
+| `recognition.downloadOffline` | `You are offline. Connect to the internet to download the model.` |
+| `recognition.modelMissing` | `The handwriting model is no longer on this iPad. Download it again to keep recognizing.` |
+| `recognition.removeTitle` | `Remove handwriting model?` |
+| `recognition.removeBody` | `Handwriting will no longer be searchable or convertible until you download the model again. Your ink stays as it is.` |
+| `recognition.removeFailed` | `The handwriting model could not be fully removed. Try again.` |
+| `recognition.convertNeedsModel` | `Convert to text uses the on-device English handwriting model. Download it once to continue.` |
+| `recognition.converting` | `Recognizing handwriting…` |
+| `recognition.previewLabel` | `Recognized text` |
+| `recognition.convertApply` | `Convert` |
+| `recognition.convertFailed` | `The ink could not be converted. It is unchanged.` |
+| `recognition.nothingToConvert` | `No handwriting was recognized in the selection.` |
+| `recognition.convertDone` | `Converted to text` |
 | `sync.off` | `Sync is off` |
 | `sync.turnOn` | `Turn on sync` |
 | `sync.synced` | `Synced` |
@@ -553,9 +1063,21 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `sync.versionsOnIpad` | `On this iPad` |
 | `sync.versionsOnDrive` | `On Google Drive` |
 | `sync.restoreAsCopy` | `Restore as copy` |
+| `sync.offlineOneA11y` | `Offline · 1 change saved on this iPad, sync details` |
+| `sync.offlineManyA11y` | `Offline · {count} changes saved on this iPad, sync details` |
+| `sync.announceOfflineEmpty` | `Offline.` |
+| `sync.announceOfflineOne` | `Offline. 1 change saved on this iPad.` |
+| `sync.announceOfflineMany` | `Offline. {count} changes saved on this iPad.` |
+| `sync.announceReconnect` | `Reconnect Google Drive to resume backup. Your notes stay saved on this iPad.` |
+| `sync.announceError` | `Sync needs attention. Open sync details for actions.` |
+| `sync.signInOffline` | `You're offline. Sign in to Google Drive once you're connected.` |
+| `sync.versionRestored` | `Restored as “{title}”` |
+| `sync.openRestored` | `Open` |
+| `sync.versionRestoreFailed` | `Couldn't restore this version. Your notebooks are unchanged.` |
 | `blob.downloading` | `Downloading…` |
 | `blob.availableOnline` | `Available when online` |
 | `blob.notUploadedYet` | `Not uploaded yet from {device}` |
+| `blob.notUploadedYetUnknown` | `Not uploaded yet from another device` |
 | `state.cantSaveTitle` | `Changes aren't saving to this iPad` |
 | `state.cantSaveBody` | `Your recent edits are still in memory. Export a copy before closing.` |
 | `state.exportFromMemory` | `Export notebook` |
@@ -578,6 +1100,18 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `state.pdfPasswordNote` | `Kept in memory for this session only — never stored or synced.` |
 | `state.importError` | `Couldn't import "{filename}" — the file appears damaged or unsupported.` |
 | `state.chooseAnotherFile` | `Choose another file` |
+| `state.storageUnavailableTitle` | `NotEnoughNotes can't open local storage` |
+| `state.storageUnavailableBody` | `Browser storage is blocked or unavailable in this window. Turn off Private Browsing or check browser settings, then reload.` |
+| `state.pdfPasswordField` | `Password` |
+| `state.pdfPasswordWrong` | `That password didn’t work. Try again.` |
+| `state.pdfUnlock` | `Unlock` |
+| `state.importProgress` | `Importing PDF · {done} of {total} pages` |
+| `state.pdfImportInterrupted` | `“{name}” didn’t finish importing. Import it again.` |
+| `state.pdfImportsInterrupted` | `{count} PDFs didn’t finish importing. Import them again.` |
+| `save.saved` | `Saved` |
+| `save.saving` | `Saving…` |
+| `save.error` | `Can't save` |
+| `save.savedOnIpad` | `Saved on this iPad` |
 | `export.title` | `Export & share` |
 | `export.formatPdf` | `PDF` |
 | `export.formatNen` | `NotEnoughNotes notebook (.nen)` |
@@ -594,6 +1128,30 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `export.saveCta` | `Save to Files` |
 | `export.saveToDriveExports` | `Save copy to Google Drive` |
 | `export.noWatermarkNote` | `Crisp ink · Selectable text · No watermark` |
+| `export.subtitle` | `{title} ({count} pages)` |
+| `export.subtitleOne` | `{title} (1 page)` |
+| `export.progress` | `Preparing page {done} of {total}…` |
+| `export.subtitleNotebooks` | `{count} notebooks` |
+| `export.formatLabel` | `Format` |
+| `export.appearanceLabel` | `Appearance` |
+| `export.includeLinesDesc` | `Turn off to export strokes and text on blank white paper` |
+| `export.rangeLabel` | `Page range` |
+| `export.customRangeField` | `Pages` |
+| `export.customRangePlaceholder` | `For example 1–3, 5` |
+| `export.preparingNen` | `Preparing the notebook archive…` |
+| `export.readySummary` | `{size} · {count} pages ready` |
+| `export.readySummaryOne` | `{size} · 1 page ready` |
+| `export.readyFiles` | `{count} PDF files` |
+| `export.skippedNote` | `{count} items couldn’t be included because they are missing or unreadable.` |
+| `export.skippedNoteOne` | `1 item couldn’t be included because it is missing or unreadable.` |
+| `export.rangeCount` | `{count} pages selected` |
+| `export.rangeCountOne` | `1 page selected` |
+| `export.rangeInvalid` | `Enter pages like 1–3, 5` |
+| `export.encryptedNote` | `Encrypted source PDF pages export at 300 dpi if decryption isn’t permitted by the file.` |
+| `export.failed` | `Couldn’t prepare this export. Try again.` |
+| `export.backupProgress` | `Exporting PDF backups · {done} of {total} notebooks` |
+| `export.backupDone` | `PDF backups exported` |
+| `export.backupPartial` | `{done} of {total} PDF backups exported` |
 | `onboarding.welcomeTitle` | `Welcome to NotEnoughNotes` |
 | `onboarding.skipCta` | `Skip & start writing` |
 | `onboarding.progress` | `{done} of 5 done` |
@@ -624,6 +1182,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `onboarding.installStep2` | `2. Tap "Add to Home Screen"` |
 | `onboarding.remindLater` | `Remind later` |
 | `onboarding.dontShowAgain` | `Don't show again` |
+| `onboarding.installBenefitStorageBody` | `Safari can clear a website's saved data after a long time away. The Home Screen app is much less likely to lose it.` |
+| `onboarding.installBenefitFullBody` | `No browser bars, so the page gets all of the screen.` |
 | `settings.title` | `Settings` |
 | `settings.general` | `General & appearance` |
 | `settings.pencil` | `Pencil & touch` |
@@ -671,6 +1231,78 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.reopenWelcome` | `Reopen Welcome notebook` |
 | `settings.licenses` | `Open-source credits` |
 | `settings.aboutTagline` | `Calm handwriting & PDF notes that work without a connection and back up to your own Google Drive. Free, private, and built for Apple Pencil.` |
+| `settings.hoverPreview` | `Apple Pencil hover preview` |
+| `settings.defaultDock` | `Default dock` |
+| `settings.visibleTools` | `Visible toolbar tools` |
+| `settings.radialPalette` | `Radial palette` |
+| `settings.radialSlot` | `Slot {n}` |
+| `settings.radialReset` | `Reset to defaults` |
+| `settings.radialUnavailable` | `{label} (unavailable)` |
+| `settings.hwrInstalled` | `Installed · {size} on this iPad` |
+| `settings.hwrRetry` | `Try again` |
+| `settings.backupSaved` | `Saved {filename}` |
+| `settings.backupTooLarge` | `Your library is over the 512 MB backup limit. Export notebooks one at a time as .nen files, or turn on sync.` |
+| `settings.backupTooManyFiles` | `Your library has too many files for one backup. Export notebooks one at a time as .nen files, or turn on sync.` |
+| `settings.backupExportFailed` | `Couldn't export the backup. Nothing was saved.` |
+| `settings.backupImportedOne` | `Imported 1 notebook.` |
+| `settings.backupImportedMany` | `Imported {count} notebooks.` |
+| `settings.backupImportPartial` | `Imported {count} of {total} notebooks before the import stopped.` |
+| `settings.backupImportCancelled` | `Import cancelled. No notebooks were imported.` |
+| `settings.oneFingerFootnote` | `Two fingers always scroll and zoom regardless of this setting.` |
+| `settings.usbcPencilNote` | `When a Pencil reports no pressure, like Apple Pencil (USB-C), line width follows your writing speed automatically.` |
+| `settings.touchHistoryHeading` | `Touch history gestures` |
+| `settings.canvasGesturesHeading` | `Canvas & pen gestures` |
+| `settings.tap2UndoLabel` | `2-finger tap to undo` |
+| `settings.tap3RedoLabel` | `3-finger tap to redo` |
+| `settings.holdRepeatLabel` | `Hold to repeat undo and redo` |
+| `settings.holdDelayLabel` | `Hold delay` |
+| `settings.longPressLabel` | `1-finger long-press` |
+| `settings.longPressSub` | `Ignored automatically while Apple Pencil is writing` |
+| `settings.longPressContext` | `Context menu` |
+| `settings.scribbleEraseLabel` | `Scribble to erase` |
+| `settings.scribbleEraseSub` | `Scratch back and forth over strokes with any pen` |
+| `settings.holdSnapLabel` | `Draw & hold shape snap` |
+| `settings.holdSnapSub` | `Pause briefly at stroke end to snap lines, circles, and polygons` |
+| `settings.snapDelayLabel` | `Shape hold delay` |
+| `settings.pinchSnapLabel` | `Fast pinch-in fits width` |
+| `settings.tap4FocusLabel` | `4-finger stationary tap for Focus mode` |
+| `settings.tap4FocusSub` | `Stationary tap only — never interferes with iPadOS swipes` |
+| `settings.resetDone` | `Gestures reset to defaults` |
+| `settings.showTouchDetails` | `Show touch details` |
+| `settings.edgeProtectionLabel` | `Edge protection` |
+| `settings.edgeProtectionBottom` | `Bottom` |
+| `settings.edgeProtectionAll` | `All edges` |
+| `settings.edgeProtectionHint` | `System swipes from these edges need a second swipe while you write.` |
+| `settings.diagnosticsHud` | `Diagnostics HUD` |
+| `settings.palmHeading` | `Palm rejection (advanced)` |
+| `settings.palmContactSize` | `Contact size` |
+| `settings.palmPenLockout` | `Pen lockout` |
+| `settings.palmGrazing` | `Grazing buffer` |
+| `settings.palmPenArrival` | `Pen arrival` |
+| `settings.palmCancelShort` | `Cancelled strokes` |
+| `settings.palmCorner` | `Corner swipes` |
+| `settings.palmEdgeGuard` | `Edge guard` |
+| `settings.palmHandover` | `Draw-mode handover` |
+| `settings.msValue` | `{value} ms` |
+| `settings.ptValue` | `{value} pt` |
+| `settings.advancedHeading` | `Advanced` |
+| `settings.pencilDoubleTapLabel` | `Pencil double-tap` |
+| `settings.pencilSqueezeLabel` | `Pencil squeeze` |
+| `settings.pencilSystem` | `System setting` |
+| `settings.pencilEraserToggle` | `Switch to eraser` |
+| `settings.pencilPreviousTool` | `Previous tool` |
+| `settings.pencilColorPalette` | `Color palette` |
+| `settings.pencilWebNote` | `Safari can’t detect Pencil double-tap or squeeze. Use the Previous tool button, and long-press it for the radial palette.` |
+| `settings.chipUndo2` | `2-Finger Undo` |
+| `settings.chipRedo3` | `3-Finger Redo` |
+| `settings.chipScribbleErase` | `Scribble Erase` |
+| `settings.chipHoldShape` | `Hold Shape` |
+| `settings.chipScroll1` | `1-Finger Scroll` |
+| `settings.chipLongPress1` | `Long-Press` |
+| `settings.chipPalm` | `Palm Ignored` |
+| `settings.diagnosticsPrediction` | `Stroke prediction` |
+| `settings.diagnosticsPredictionHint` | `Draws a short predicted tail ahead of the Pencil so ink keeps up with fast strokes. This switch applies only while the Diagnostics HUD is on.` |
+| `settings.diagnosticsExportTrace` | `Export ink trace` |
 | `shortcuts.title` | `Gestures & shortcuts` |
 | `shortcuts.tabKeyboard` | `Keyboard` |
 | `shortcuts.tabTouchPencil` | `Touch & Pencil` |
@@ -682,6 +1314,55 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `shortcuts.catSearchWindow` | `Search & window` |
 | `shortcuts.searchPlaceholder` | `Filter shortcuts…` |
 | `shortcuts.reservedNote` | `System shortcuts ⌘W, ⌘T, ⌘Q, and ⌘H remain reserved by iPadOS.` |
+| `shortcuts.actionFind` | `Find` |
+| `shortcuts.actionSidebar` | `Show or hide sidebar` |
+| `shortcuts.tabsLabel` | `Help category` |
+| `shortcuts.filterLabel` | `Filter keyboard shortcuts` |
+| `shortcuts.typingNote` | `Single-letter keys pause automatically while typing.` |
+| `shortcuts.noMatches` | `No shortcuts match “{query}”` |
+| `shortcuts.descTools` | `Pen / Highlighter / Eraser` |
+| `shortcuts.descToolsMore` | `Lasso / Shapes / Text box` |
+| `shortcuts.descPreviousTool` | `Switch back to previous tool` |
+| `shortcuts.descRadial` | `Open radial palette` |
+| `shortcuts.descWidth` | `Decrease / Increase width` |
+| `shortcuts.descPresets` | `Favorite presets 1–9` |
+| `shortcuts.descTextFormat` | `Bold / Italic / Underline` |
+| `shortcuts.descUndoRedo` | `Undo / Redo` |
+| `shortcuts.descClipboard` | `Cut / Copy / Paste` |
+| `shortcuts.descDuplicateDelete` | `Duplicate / Delete` |
+| `shortcuts.descZoom` | `Zoom in / out / Fit width` |
+| `shortcuts.descPages` | `Previous / Next page` |
+| `shortcuts.descMatches` | `Next / Previous match` |
+| `shortcuts.descFocus` | `Focus mode` |
+| `shortcuts.descNudge` | `Nudge 1 pt` |
+| `shortcuts.descNudgeFar` | `Nudge 10 pt` |
+| `shortcuts.catTouch` | `Touch` |
+| `shortcuts.catPencil` | `Apple Pencil` |
+| `shortcuts.touchTap2` | `2-finger tap` |
+| `shortcuts.touchTap3` | `3-finger tap` |
+| `shortcuts.touchHold` | `2- or 3-finger hold` |
+| `shortcuts.touchHoldAction` | `Repeat undo or redo` |
+| `shortcuts.touchPinch` | `2-finger pinch` |
+| `shortcuts.touchPinchAction` | `Zoom (a fast pinch-in fits the width)` |
+| `shortcuts.touchDrag2` | `2-finger drag` |
+| `shortcuts.touchDrag2Action` | `Scroll the page` |
+| `shortcuts.touchDrag1` | `1-finger drag` |
+| `shortcuts.touchDoubleTap1` | `Double-tap empty paper` |
+| `shortcuts.touchDoubleTap1Action` | `Zoom in or fit width` |
+| `shortcuts.touchTap4` | `4-finger tap` |
+| `shortcuts.pencilScribble` | `Scribble over ink` |
+| `shortcuts.pencilScribbleAction` | `Erase it` |
+| `shortcuts.pencilHold` | `Draw and hold` |
+| `shortcuts.pencilHoldAction` | `Snap to a shape or straight line` |
+| `shortcuts.pencilHover` | `Hover (supported iPads)` |
+| `shortcuts.pencilHoverAction` | `Preview the nib or eraser` |
+| `shortcuts.pencilDoubleTap` | `Double-tap (Apple Pencil 2, Pro)` |
+| `shortcuts.pencilSqueeze` | `Squeeze (Apple Pencil Pro)` |
+| `shortcuts.keySpace` | `Space` |
+| `shortcuts.keyPageUp` | `Page Up` |
+| `shortcuts.keyPageDown` | `Page Down` |
+| `shortcuts.touchDoubleTap2` | `2-finger double-tap` |
+| `shortcuts.touchDoubleTap3` | `3-finger double-tap` |
 | `common.cancel` | `Cancel` |
 | `common.done` | `Done` |
 | `common.close` | `Close` |

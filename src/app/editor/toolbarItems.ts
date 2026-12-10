@@ -1,9 +1,11 @@
 /**
  * Editor toolbar row id → action id map and item builder (B1b item 17, B3 item 12).
  */
+import { THEME_COLORS } from '@/design/tokens';
 import { ariaKeyShortcuts, type ActionRegistry } from '@/engine/actions';
 import type { ToolSettingsSnapshot } from '@/engine/types';
 import { DEFAULT_PEN_STYLE, type ToolbarPrefs } from '@/engine/tools/prefs';
+import { contrastRatio } from '@/ink';
 import { isIconName, type IconName } from '@/ui/icons';
 import type { MoreRowItem, ToolbarItem, ToolbarSlotId } from '@/ui/toolbar';
 import { t } from '@/ui/strings';
@@ -91,6 +93,25 @@ export interface ToolbarItemsOptions {
   readonly selectionFiltersActive?: boolean;
   readonly readOnly?: boolean;
   readonly presetFeedback?: PresetFeedbackState | null;
+  readonly openToolPopoverId?: string | null;
+}
+
+function popoverSlotForTool(toolId: string | null | undefined): ToolbarSlotId | null {
+  if (!toolId) return null;
+  if (
+    toolId === 'ballpoint' ||
+    toolId === 'fountain' ||
+    toolId === 'fineliner' ||
+    toolId === 'pencil'
+  ) {
+    return 'pen';
+  }
+  if (toolId === 'highlighter') return 'highlighter';
+  if (toolId === 'eraser') return 'eraser';
+  if (toolId === 'shape') return 'shapes';
+  if (toolId === 'lasso') return 'lasso';
+  if (toolId === 'text') return 'text';
+  return null;
 }
 
 export function toolbarItems(
@@ -106,7 +127,9 @@ export function toolbarItems(
     toolbarPrefs,
     selectionFiltersActive = false,
     presetFeedback = null,
+    openToolPopoverId = null,
   } = options;
+  const openPopoverSlot = popoverSlotForTool(openToolPopoverId);
   const ctx = { screen: 'editor', source: 'toolbar' } as const;
   const items: ToolbarItem[] = [
     { id: 'back', slot: 'back', label: t('nav.backToLibrary'), icon: 'chevron-left' },
@@ -135,6 +158,13 @@ export function toolbarItems(
       icon = 'lasso-select';
     }
     const shortcut = ariaKeyShortcuts(action.shortcuts);
+    const hasPopover =
+      slot === 'pen' ||
+      slot === 'highlighter' ||
+      slot === 'eraser' ||
+      slot === 'shapes' ||
+      slot === 'lasso' ||
+      slot === 'text';
     items.push({
       id,
       slot,
@@ -143,11 +173,9 @@ export function toolbarItems(
       disabled: !action.enabled(ctx),
       ...(action.checked && { pressed: action.checked(ctx) }),
       ...(shortcut && { ariaKeyShortcuts: shortcut }),
-      ...(slot === 'pen' ? { inkColor: penColor, hasPopover: true } : {}),
-      ...(slot === 'highlighter' ? { inkColor: hlColor, hasPopover: true } : {}),
-      ...(slot === 'eraser' || slot === 'shapes' || slot === 'lasso' || slot === 'text'
-        ? { hasPopover: true }
-        : {}),
+      ...(slot === 'pen' ? { inkColor: penColor } : {}),
+      ...(slot === 'highlighter' ? { inkColor: hlColor } : {}),
+      ...(hasPopover ? { hasPopover: true, expanded: openPopoverSlot === slot } : {}),
       ...(slot === 'previousTool' ? { menu: true } : {}),
     });
   }
@@ -164,6 +192,12 @@ export function toolbarItems(
       const shortcut = ariaKeyShortcuts(applyAction.shortcuts);
       const feedback =
         presetFeedback?.presetId === entry.preset.id ? presetFeedback.kind : undefined;
+      const inkHex = entry.preset.color.slice(0, 7);
+      const validRgbHex = /^#[0-9a-fA-F]{6}$/.test(inkHex);
+      const lowContrastLight =
+        validRgbHex && contrastRatio(inkHex, THEME_COLORS.light.bg.surface) < 3;
+      const lowContrastDark =
+        validRgbHex && contrastRatio(inkHex, THEME_COLORS.dark.bg.surface) < 3;
       items.push({
         id: applyId,
         slot: entry.slot,
@@ -171,7 +205,9 @@ export function toolbarItems(
         menuLabel: buildPresetShortLabel(entry.preset, entry.index + 1),
         menuDetail: buildPresetMoreDetail(entry.preset),
         icon: presetIcon(entry.preset),
-        inkColor: entry.preset.color.slice(0, 7),
+        inkColor: inkHex,
+        ...(lowContrastLight && { lowContrastLight: true }),
+        ...(lowContrastDark && { lowContrastDark: true }),
         presetKind: 'filled',
         widthBadge: formatPresetWidth(entry.preset.width),
         menu: true,

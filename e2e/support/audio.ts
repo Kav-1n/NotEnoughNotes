@@ -410,7 +410,7 @@ export async function startToolbarRecording(page: Page): Promise<void> {
   const moreBtn = page.getByRole('button', { name: 'More options', exact: true }).first();
   await moreBtn.waitFor({ state: 'visible', timeout: 5000 });
   await moreBtn.click();
-  await page.getByRole('menuitem', { name: 'Record audio', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Record audio', exact: true }).click();
 }
 
 export async function setToolbarDock(page: Page, dock: 'top' | 'bottom'): Promise<void> {

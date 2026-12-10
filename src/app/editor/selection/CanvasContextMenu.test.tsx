@@ -45,9 +45,10 @@ function setViewport(w: number, h: number): void {
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
 }
 
-/** The positioned box that holds the menu: the parent of the menu's `region`. */
+/** The positioned box that holds the menu: the parent of the ContextMenu panel. */
 function isMenuBox(el: HTMLElement): boolean {
-  return el.firstElementChild?.getAttribute('role') === 'region';
+  const panel = el.firstElementChild;
+  return panel !== null && panel.querySelector(':scope > [role="menu"]') !== null;
 }
 
 beforeEach(async () => {
@@ -135,7 +136,7 @@ function queryMenu(): HTMLElement | null {
 }
 
 function menuBox(menu: HTMLElement): HTMLElement {
-  const box = menu.closest('[role="region"]')?.parentElement;
+  const box = menu.parentElement?.parentElement;
   if (!(box instanceof HTMLElement)) throw new Error('no menu box');
   return box;
 }

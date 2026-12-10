@@ -44,7 +44,7 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-touch-callout: none;
-  transition: background var(--dur-fast) var(--ease-standard);
+  transition: background var(--motion-micro-duration) var(--motion-micro-ease);
 }
 
 .rowLink span {
@@ -92,8 +92,8 @@
 }
 
 .groupLabel {
-  font-size: var(--text-subheadline);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-subhead-size);
+  font-weight: var(--font-weight-medium);
   color: var(--text-secondary);
 }
 
@@ -136,7 +136,7 @@
 .dateInput {
   min-height: var(--size-touch-min);
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -148,13 +148,13 @@
 
 .hint {
   margin: 0;
-  font-size: var(--text-footnote);
+  font-size: var(--text-footnote-size);
   color: var(--text-secondary);
 }
 
 .error {
   margin: 0;
-  font-size: var(--text-footnote);
+  font-size: var(--text-footnote-size);
   color: var(--status-danger);
 }
 
@@ -168,7 +168,7 @@
 }
 
 .footerCount {
-  font-size: var(--text-footnote);
+  font-size: var(--text-footnote-size);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -202,7 +202,7 @@
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-full);
   background: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);

@@ -379,7 +379,7 @@ describe('pencil and tape (B1p)', () => {
 });
 
 describe('Q1 rows', () => {
-  const MOVE_LABELS = ['before D4 (glass chrome)'] as const;
+  const MOVE_LABELS = ['after D4 (glass chrome)'] as const;
 
   test(
     'P-MOVE: push + peek per pointermove, every pen',
@@ -482,7 +482,7 @@ describe('Q1 rows', () => {
           name: 'StrokeIndex.search of one 256 x 256 pt tile on the 3,000-stroke page (node)',
           unit: 'ms',
           target: 'recorded only (part of the <= 20 ms frame and the <= 250 ms settle)',
-          labels: ['before D4 (glass chrome)'],
+          labels: ['after D4 (glass chrome)'],
           source: 'vitest',
           extra: { meanHits: Math.round(found / (tile.n + tile.warmups)) },
         }),

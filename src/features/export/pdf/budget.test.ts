@@ -1,6 +1,7 @@
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from '@cantoo/pdf-lib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TOOL, encodeStroke, type ToolCode } from '@/ink';
+import { BENCH_SEED, generateStrokePage, type ToolMix } from '@/test/bench/fixtures';
 import { EXPORT_PLAN_VERSION, type ExportPlan, type ExportStrokes } from '../protocol';
 import { PDF_SIZE_BUDGET, pdfSizeBudget } from './budget';
 import { buildPdf } from './build';
@@ -243,7 +244,11 @@ function isContentStream(stream: PDFRawStream): boolean {
 }
 
 async function exportPage(records: readonly Uint8Array[]): Promise<PageExport> {
-  const result = await buildPdf(blankPagePlan(records));
+  return exportPlan(blankPagePlan(records));
+}
+
+async function exportPlan(plan: ExportPlan): Promise<PageExport> {
+  const result = await buildPdf(plan);
   if (result.type !== 'done') throw new Error(`expected done, got ${result.type}`);
   expect(result.skipped).toEqual({ strokes: 0, items: 0 });
   const doc = await PDFDocument.load(result.pdf, { updateMetadata: false });
@@ -268,7 +273,7 @@ interface PenCase {
   readonly drafts: () => Samples[];
   /** PDF-2's family (`null`: the pencil, outside the budget, R9). */
   readonly family: 'variable' | 'uniform' | null;
-  /** What this corpus measured at 5b66b1a (2026-12-09), per stroke: bytes in the file, and in the decoded content. */
+  /** What this corpus measured with B7g's refit (2026-12-09), per stroke: bytes in the file, and decoded. */
   readonly measured: { readonly bytes: number; readonly content: number };
 }
 
@@ -288,28 +293,28 @@ const CASES: readonly PenCase[] = [
     pen: BALLPOINT,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 409.0, content: 1277.0 },
+    measured: { bytes: 284.2, content: 822.9 },
   },
   {
     name: 'fountain 2.5 pt words',
     pen: FOUNTAIN,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 372.3, content: 1148.0 },
+    measured: { bytes: 241.6, content: 697.2 },
   },
   {
     name: 'fineliner 1.5 pt words',
     pen: FINELINER,
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 135.7, content: 383.3 },
+    measured: { bytes: 120.8, content: 333.3 },
   },
   {
     name: 'fineliner 2 pt words',
     pen: { ...FINELINER, width: 2 },
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 279.9, content: 854.3 },
+    measured: { bytes: 204.9, content: 579.5 },
   },
   {
     name: 'highlighter 16 pt straight swipes',
@@ -323,14 +328,14 @@ const CASES: readonly PenCase[] = [
     pen: HIGHLIGHTER,
     drafts: () => swipes('wavy'),
     family: 'uniform',
-    measured: { bytes: 110.4, content: 285.8 },
+    measured: { bytes: 106.1, content: 273.0 },
   },
   {
     name: 'pencil 2 pt words',
     pen: PENCIL,
     drafts: words,
     family: null,
-    measured: { bytes: 407.1, content: 1271.6 },
+    measured: { bytes: 282.3, content: 819.5 },
   },
 ];
 
@@ -338,14 +343,14 @@ const CASES: readonly PenCase[] = [
  * A pen's regression guard: 110 % of what it measured, rounded up to 5 B (to 1 B under 100 B). The output is
  * deterministic, so the headroom is only for deliberate changes (to the engine's pens, the fit, the writer): one that
  * grows a pen's strokes by more than about a tenth fails here and takes a new measurement. PDF-2's factors alone
- * would let the ballpoint grow by 27 % and a straight swipe to 22 times its size.
+ * would let the ballpoint grow by 92 % and a straight swipe to 22 times its size.
  */
 function guard(measured: number): number {
   const step = measured < 100 ? 1 : 5;
   return Math.ceil((1.1 * measured) / step) * step;
 }
 
-describe('PDF-2 bytes per stroke, per pen (B7f fix round 1)', () => {
+describe('PDF-2 bytes per stroke, per pen (B7f fix round 1, remeasured in B7g)', () => {
   let blank: PageExport;
   beforeAll(async () => {
     blank = await exportPage([]);
@@ -368,6 +373,92 @@ describe('PDF-2 bytes per stroke, per pen (B7f fix round 1)', () => {
     }
     expect.soft(bytes, `${name}: bytes per stroke`).toBeLessThanOrEqual(guard(measured.bytes));
     // Flate hides a path written twice (a back-reference of a few bytes); the decoded content does not.
+    expect
+      .soft(content, `${name}: decoded content bytes per stroke`)
+      .toBeLessThanOrEqual(guard(measured.content));
+  });
+});
+
+/*
+ * Q1's size rows (`pdf.bench.ts`, P-PDF `size-variable` and `size-uniform`) through `buildPdf` (B7g): the same 4 blank
+ * Letter pages with 250 strokes each from Q1's generator (`generateStrokePage`, one seed per page as
+ * `generateNotebook` gives them), as the variable mix (ballpoint 70 %, fountain 30 %) and the uniform mix (fineliner
+ * 70 %, highlighter 30 %). Each mix's increment over the blank pages, per stroke (bytes per stroke equal KB per 1,000
+ * strokes), within PDF-2's 520 B and 360 B. The bench builds its plan from the stores, this one by hand: the strokes
+ * and the increment are the same, the blank pages' bytes are not.
+ */
+
+const MIX_PAGES = 4;
+const MIX_STROKES = 1000;
+
+/** The 4 blank pages, each with its share of `mix`'s strokes (none without a mix). */
+function mixPlan(mix: ToolMix | null): ExportPlan {
+  const plan = blankPagePlan([]);
+  const page = plan.pages[0];
+  if (page === undefined) throw new Error('expected a page');
+  return {
+    ...plan,
+    meta: { title: 'PDF-2 per mix', createdAtMs: CREATED },
+    pages: Array.from({ length: MIX_PAGES }, (_, p) => ({
+      ...page,
+      pageId: `p${String(p + 1)}`,
+      strokes: packStrokes(
+        mix === null
+          ? []
+          : generateStrokePage(MIX_STROKES / MIX_PAGES, (BENCH_SEED + p * 7919) >>> 0, mix).map(
+              (stroke) => stroke.bytes,
+            ),
+      ),
+    })),
+  };
+}
+
+interface MixCase {
+  readonly name: string;
+  readonly mix: ToolMix;
+  readonly family: 'variable' | 'uniform';
+  /** What this corpus measured with B7g's refit (2026-12-09), per stroke: bytes in the file, and decoded. */
+  readonly measured: { readonly bytes: number; readonly content: number };
+}
+
+const MIXES: readonly MixCase[] = [
+  {
+    name: 'variable mix: ballpoint 70 %, fountain 30 %',
+    mix: [
+      [TOOL.ballpoint, 0.7],
+      [TOOL.fountain, 0.3],
+    ],
+    family: 'variable',
+    measured: { bytes: 463.3, content: 1276.7 },
+  },
+  {
+    name: 'uniform mix: fineliner 70 %, highlighter 30 %',
+    mix: [
+      [TOOL.fineliner, 0.7],
+      [TOOL.highlighter, 0.3],
+    ],
+    family: 'uniform',
+    measured: { bytes: 329.1, content: 892.0 },
+  },
+];
+
+describe('PDF-2 bytes per stroke on Q1’s mixes (B7g)', () => {
+  let blank: PageExport;
+  beforeAll(async () => {
+    blank = await exportPlan(mixPlan(null));
+  });
+
+  it.each(MIXES)('$name', { timeout: 60_000 }, async ({ name, mix, family, measured }) => {
+    const probe = await exportPlan(mixPlan(mix));
+    expect(probe.fills + probe.lines - blank.fills - blank.lines).toBe(MIX_STROKES);
+    const bytes = (probe.file - blank.file) / MIX_STROKES;
+    const content = (probe.content - blank.content) / MIX_STROKES;
+    const budget =
+      family === 'variable'
+        ? PDF_SIZE_BUDGET.variableStrokeBytes
+        : PDF_SIZE_BUDGET.uniformStrokeBytes;
+    expect.soft(bytes, `${name}: bytes per stroke within PDF-2`).toBeLessThanOrEqual(budget);
+    expect.soft(bytes, `${name}: bytes per stroke`).toBeLessThanOrEqual(guard(measured.bytes));
     expect
       .soft(content, `${name}: decoded content bytes per stroke`)
       .toBeLessThanOrEqual(guard(measured.content));

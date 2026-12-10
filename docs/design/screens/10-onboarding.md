@@ -45,7 +45,7 @@ Per `R3 §6` and `ONB-1`, NotEnoughNotes **never** shows upfront marketing swipe
 Shown **only** when running inside a regular iPad Safari browser tab (hidden automatically once `display-mode: standalone` is active):
 - **Presentation:** Calm, non-modal floating Lavender Glass card (`width: min(440px, calc(100vw - 40px))`, anchored top-right below Safari's Share button in portrait/landscape, or bottom card on compact, zero blocking scrim).
 - **Plain-Language "Why It Matters":**
-  - Title: **"Add NotEnoughNotes to your Home Screen"**
+  - Title: **"Add to your Home Screen"** (`onboarding.installTitle`)
   - Two honest reasons:
     1. **Storage protection:** Adding to the Home Screen helps protect your local notebooks from being cleared by Safari if you haven't opened the site for 7 days or when storage is low *(exact iPadOS 27.2 eviction timing is unverified until real-iPad test H1)*.
     2. **Full-screen writing:** Removes browser bars for maximum paper space and clean `⌘N` / `⌘F` shortcuts.

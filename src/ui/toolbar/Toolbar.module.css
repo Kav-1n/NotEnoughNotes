@@ -367,7 +367,7 @@
   width: var(--space-10);
   height: var(--space-10);
   border-radius: var(--radius-full);
-  border: 1.5px dashed var(--border-subtle);
+  border: 1.5px dashed var(--border-control);
   background: transparent;
   color: var(--icon-secondary);
   display: inline-grid;
@@ -511,21 +511,53 @@
   color: var(--text-disabled);
 }
 
-/* Idle preset slots on dark chrome (#202025) use --glass-rt-border (#32323c, 1.28:1; Q2 decides on a stronger idle boundary) */
+/* Low-contrast idle swatches (< 3:1 against toolbar surface) get --border-control (>= 3:1); high-contrast swatches keep the quiet idle ring; add well always keeps --border-control (WCAG 1.4.11, Q2). */
+@media (prefers-color-scheme: light) {
+  :where(:root:not([data-theme='dark']):not([data-contrast='more']))
+    .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
+    .presetFace[data-low-contrast-light='true'] {
+    border-color: var(--border-control);
+  }
+}
+
+:where(:root[data-theme='light']:not([data-contrast='more']))
+  .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
+  .presetFace[data-low-contrast-light='true'] {
+  border-color: var(--border-control);
+}
+
 @media (prefers-color-scheme: dark) {
-  :where(:root:not([data-theme='light']):not([data-contrast='more'])) .presetAddWell,
+  :where(:root:not([data-theme='light']):not([data-contrast='more'])) .presetAddWell {
+    border-color: var(--border-control);
+  }
+
   :where(:root:not([data-theme='light']):not([data-contrast='more']))
     .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
     .presetFace {
     border-color: var(--glass-rt-border);
   }
+
+  :where(:root:not([data-theme='light']):not([data-contrast='more']))
+    .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
+    .presetFace[data-low-contrast-dark='true'] {
+    border-color: var(--border-control);
+  }
 }
 
-:where(:root[data-theme='dark']:not([data-contrast='more'])) .presetAddWell,
+:where(:root[data-theme='dark']:not([data-contrast='more'])) .presetAddWell {
+  border-color: var(--border-control);
+}
+
 :where(:root[data-theme='dark']:not([data-contrast='more']))
   .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
   .presetFace {
   border-color: var(--glass-rt-border);
+}
+
+:where(:root[data-theme='dark']:not([data-contrast='more']))
+  .presetSlot:not(.presetSlotSelected, .presetSlotHighlight)
+  .presetFace[data-low-contrast-dark='true'] {
+  border-color: var(--border-control);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -5,8 +5,6 @@ import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
 import { setColorScheme } from './support/media.ts';
 import { expect, test, type Locator, type Page } from './support/test.ts';
 
-const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
-
 async function newBox(page: Page, text: string, at: [number, number] = [160, 200]): Promise<void> {
   await openEditor(page);
   await selectTextTool(page);
@@ -50,13 +48,11 @@ test('[TXT-2] an empty new box is discarded', async ({ page }) => {
 });
 
 // The layout projects (@layout) and chromium-desktop (@desktop) run only tagged specs: same bodies, once per project.
-test('[TXT-1] @layout create and reload on the layout matrix', async ({ page }, testInfo) => {
-  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
+test('[TXT-1] @layout @layout-only create and reload on the layout matrix', async ({ page }) => {
   await smoke(page);
 });
 
-test('[TXT-2] @layout empty box discarded on the layout matrix', async ({ page }, testInfo) => {
-  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
+test('[TXT-2] @layout @layout-only empty box discarded on the layout matrix', async ({ page }) => {
   await discard(page);
 });
 

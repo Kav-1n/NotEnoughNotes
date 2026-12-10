@@ -1,4 +1,12 @@
-import { useEffect, useReducer, useRef, useState, type JSX } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { INPUT_CONFIG } from '@/engine/input/config';
 import { DEFAULT_PEN_STYLE, parseToolbarPrefs } from '@/engine/tools/prefs';
@@ -29,6 +37,43 @@ import styles from './EditorScreen.module.css';
 type MountedEditor = ReturnType<typeof mountEngine>;
 type EditorRoute = Extract<ScreenComponentProps['route'], { kind: 'editor' }>;
 
+/** Exposes the overlay landmark only while an overlay child is mounted (Q2b A7). */
+function OverlayRegion({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hasContent, setHasContent] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const sync = (): void => {
+      setHasContent(el.childElementCount > 0);
+    };
+    sync();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(sync);
+    observer.observe(el, { childList: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      role={hasContent ? 'region' : undefined}
+      aria-label={hasContent ? label : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
 function NotebookEditor({
   route,
   router,
@@ -56,6 +101,9 @@ function NotebookEditor({
   const hand = services.device.get('handedness');
   const focusMode = useToolsUiStore((s) => s.focusMode);
   const presetFeedback = useToolsUiStore((s) => s.presetFeedback);
+  const openToolPopoverId = useToolsUiStore((s) =>
+    s.popover?.kind === 'tool' ? s.popover.toolId : null,
+  );
   const presenting = usePresentStore((s) => s.presenting);
   const puckCornerSetting = services.device.get('toolbar.puckCorner');
   const toolbarPrefs = parseToolbarPrefs(services.prefs.accessor.get('toolbar'));
@@ -195,6 +243,7 @@ function NotebookEditor({
     selectionFiltersActive: selectionSnap?.filtersActive === true,
     readOnly: status?.readOnly === true,
     presetFeedback,
+    openToolPopoverId,
   });
   // HF6: while the diagnostics HUD shows, the More menu can save this editor's trace ring (Settings cannot reach it).
   const moreRows = hudShown ? [...more, traceExportRow()] : more;
@@ -397,7 +446,9 @@ function NotebookEditor({
         </div>
       )}
       {slotProps && (
-        <Slot name="editor.overlay" {...slotProps} widthClass={widthClass} hand={hand} />
+        <OverlayRegion label={t('a11y.menuControls')}>
+          <Slot name="editor.overlay" {...slotProps} widthClass={widthClass} hand={hand} />
+        </OverlayRegion>
       )}
       {editor &&
         slotProps &&

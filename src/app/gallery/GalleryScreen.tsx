@@ -235,7 +235,7 @@ function PrimitivesFixture(): JSX.Element {
           }}
         />
         <SearchField
-          label={t('library.searchPlaceholder')}
+          label={t('library.searchLabel')}
           placeholder={t('library.searchPlaceholder')}
           value={query}
           onChange={setQuery}
@@ -693,82 +693,84 @@ function ToolbarFixture({
 
   return (
     <>
-      <EditorChrome
-        width={width}
-        height={height}
-        items={items}
-        title={title}
-        syncState={syncState}
-        syncSlot={(presentation, rovingProps) => (
-          <SyncStatusIndicator
-            state={syncState}
-            pendingCount={4}
-            presentation={presentation}
-            onActivate={() => undefined}
-            {...rovingProps}
-          />
-        )}
-        statusRow={
-          <SyncStatusIndicator
-            state={syncState}
-            pendingCount={4}
-            presentation="moreRow"
-            onActivate={() => undefined}
-          />
-        }
-        focusMode={focusMode}
-        longPressMs={450}
-        onExitFocus={() => {
-          setFocusMode(false);
-        }}
-        onOpenFocusMenu={() => {
-          setMoreOpen(true);
-        }}
-        activeInkColor="var(--ink-lavender)"
-        {...(puckCorner !== undefined ? { puckCorner } : {})}
-        onPuckDragEnd={setPuckCorner}
-        dock={dock}
-        onDockDragEnd={setDock}
-        hand={hand}
-        largeText={largeText}
-        moreOpen={moreOpen}
-        onMoreOpenChange={setMoreOpen}
-        moreExtraItems={moreExtraItems}
-        zoomPercent={zoom}
-        onZoomChange={setZoom}
-        onFind={() => undefined}
-        onItemMenu={(id) => {
-          setItemMenuId(id);
-        }}
-        onActivate={(id) => {
-          if (id === 'focus') {
-            setFocusMode(true);
-            return;
+      <section aria-label={t('editor.controlsLabel')}>
+        <EditorChrome
+          width={width}
+          height={height}
+          items={items}
+          title={title}
+          syncState={syncState}
+          syncSlot={(presentation, rovingProps) => (
+            <SyncStatusIndicator
+              state={syncState}
+              pendingCount={4}
+              presentation={presentation}
+              onActivate={() => undefined}
+              {...rovingProps}
+            />
+          )}
+          statusRow={
+            <SyncStatusIndicator
+              state={syncState}
+              pendingCount={4}
+              presentation="moreRow"
+              onActivate={() => undefined}
+            />
           }
-          if (
-            id === 'pen' ||
-            id === 'highlighter' ||
-            id === 'eraser' ||
-            id === 'lasso' ||
-            id === 'shapes' ||
-            id === 'text'
-          ) {
-            setActiveTool(id);
+          focusMode={focusMode}
+          longPressMs={450}
+          onExitFocus={() => {
+            setFocusMode(false);
+          }}
+          onOpenFocusMenu={() => {
+            setMoreOpen(true);
+          }}
+          activeInkColor="var(--ink-lavender)"
+          {...(puckCorner !== undefined ? { puckCorner } : {})}
+          onPuckDragEnd={setPuckCorner}
+          dock={dock}
+          onDockDragEnd={setDock}
+          hand={hand}
+          largeText={largeText}
+          moreOpen={moreOpen}
+          onMoreOpenChange={setMoreOpen}
+          moreExtraItems={moreExtraItems}
+          zoomPercent={zoom}
+          onZoomChange={setZoom}
+          onFind={() => undefined}
+          onItemMenu={(id) => {
+            setItemMenuId(id);
+          }}
+          onActivate={(id) => {
+            if (id === 'focus') {
+              setFocusMode(true);
+              return;
+            }
+            if (
+              id === 'pen' ||
+              id === 'highlighter' ||
+              id === 'eraser' ||
+              id === 'lasso' ||
+              id === 'shapes' ||
+              id === 'text'
+            ) {
+              setActiveTool(id);
+            }
+          }}
+          pageIndicator={
+            <button
+              type="button"
+              className={styles.pagePill}
+              aria-label={t('editor.pageIndicatorA11y', { current: 3, total: 8 })}
+            >
+              <Icon name="panel-right" size="sm" />
+              <span>
+                <bdi>{t('editor.pageIndicator', { current: 3, total: 8 })}</bdi>
+              </span>
+            </button>
           }
-        }}
-        pageIndicator={
-          <button
-            type="button"
-            className={styles.pagePill}
-            aria-label={t('editor.pageIndicatorA11y', { current: 3, total: 8 })}
-          >
-            <Icon name="panel-right" size="sm" />
-            <span>
-              <bdi>{t('editor.pageIndicator', { current: 3, total: 8 })}</bdi>
-            </span>
-          </button>
-        }
-      />
+        />
+      </section>
       <main
         id="nen-main"
         tabIndex={-1}
@@ -777,49 +779,49 @@ function ToolbarFixture({
       >
         <h1 className={styles.srOnly}>{title}</h1>
         <div className={styles.editorPaper} data-paper="white" aria-hidden="true" />
+        {itemMenuId !== null ? (
+          <div className={styles.itemMenuAnchor} data-testid="nen-gallery-item-menu">
+            <ContextMenu
+              open
+              onClose={() => {
+                setItemMenuId(null);
+              }}
+              label={t('editor.moreGroupTools')}
+              groups={[
+                {
+                  id: 'preset-actions',
+                  label: t('editor.moreGroupTools'),
+                  items: [
+                    {
+                      id: 'rename',
+                      label: t('library.rename'),
+                      icon: 'pencil',
+                      onSelect: () => undefined,
+                    },
+                    {
+                      id: 'remove',
+                      label: t('common.delete'),
+                      icon: 'trash',
+                      danger: true,
+                      onSelect: () => undefined,
+                    },
+                  ],
+                },
+              ]}
+              bottomSlot={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setItemMenuId(null);
+                  }}
+                >
+                  {t('common.done')}
+                </Button>
+              }
+            />
+          </div>
+        ) : null}
       </main>
-      {itemMenuId !== null ? (
-        <div className={styles.itemMenuAnchor} data-testid="nen-gallery-item-menu">
-          <ContextMenu
-            open
-            onClose={() => {
-              setItemMenuId(null);
-            }}
-            label={t('editor.moreGroupTools')}
-            groups={[
-              {
-                id: 'preset-actions',
-                label: t('editor.moreGroupTools'),
-                items: [
-                  {
-                    id: 'rename',
-                    label: t('library.rename'),
-                    icon: 'pencil',
-                    onSelect: () => undefined,
-                  },
-                  {
-                    id: 'remove',
-                    label: t('common.delete'),
-                    icon: 'trash',
-                    danger: true,
-                    onSelect: () => undefined,
-                  },
-                ],
-              },
-            ]}
-            bottomSlot={
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setItemMenuId(null);
-                }}
-              >
-                {t('common.done')}
-              </Button>
-            }
-          />
-        </div>
-      ) : null}
     </>
   );
 }

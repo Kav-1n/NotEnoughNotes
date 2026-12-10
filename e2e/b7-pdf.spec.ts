@@ -1200,8 +1200,9 @@ test.describe('[PDF-2] export', () => {
     expect((await inspectPdf(saved.bytes)).pages).toHaveLength(2);
   });
 
-  test('[PDF-2] @layout the export sheet fits Split View', async ({ page }, testInfo) => {
-    onlyOn(testInfo, ['webkit-split']);
+  test('[PDF-2] @layout @split-only the export sheet fits Split View', async ({
+    page,
+  }, testInfo) => {
     await importFixture(page, 'links.pdf', 3);
     await openExportSheet(page);
     const dialog = exportDialog(page);

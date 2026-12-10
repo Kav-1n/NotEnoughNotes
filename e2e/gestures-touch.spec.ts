@@ -81,9 +81,6 @@ const TWO: readonly TouchPoint[] = [
 ];
 const THREE: readonly TouchPoint[] = [...TWO, { x: 560, y: 420 }];
 
-/** The full touch projects; `@layout` bodies run only on the layout matrix (B5 convention). */
-const FULL = ['webkit-landscape', 'webkit-portrait', 'chromium-landscape'];
-
 const TIP_TEXT = 'Drawing with your finger? Turn on Draw with finger';
 
 /** Touch checks run on the landscape touch projects (B1b-fix ruling 11). */
@@ -845,10 +842,9 @@ test('[GEST-1] after a 1-finger drag with no Pencil seen, the tip offers Draw wi
 });
 
 // The layout projects (@layout) run only tagged specs: the tip's geometry, axe and screenshots once per layout project.
-test('[GEST-1] @layout the finger-draw tip fits the layout matrix and passes R10 and axe', async ({
+test('[GEST-1] @layout @layout-only the finger-draw tip fits the layout matrix and passes R10 and axe', async ({
   page,
 }, testInfo) => {
-  test.skip(FULL.includes(testInfo.project.name), 'full projects run the untagged spec');
   await openEditor(page, 3);
   const vp = canvas(page);
   const box = await vp.boundingBox();

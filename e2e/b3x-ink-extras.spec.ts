@@ -1029,25 +1029,38 @@ test('[INK-8] @layout Zoom Box at 320 / 507 / 1024 / 1366, 44 pt targets, toolba
   await expect(pane).toBeVisible();
 
   // R1 (Reduced motion): B3x defines no animation or transition; assert getAnimations({ subtree: true })
-  // is empty on the open Zoom Box pane and Study Tape options to guard future animations.
-  const paneAnimations = await pane.evaluate(
-    (el) =>
-      (el as unknown as { getAnimations(o: { subtree: boolean }): unknown[] }).getAnimations({
+  // has no motion on the open Zoom Box pane and Study Tape options to guard future animations. Colour and
+  // opacity cross-fades are not motion: the design system keeps them at 150 ms under reduced motion
+  // (src/design/tokens.css), and at 320 pt the pointer left by the menu click rests on a palette tab, whose
+  // hover colour fades in.
+  const motionAnimations = (target: Locator): Promise<number> =>
+    target.evaluate((el) => {
+      const fades = [
+        'color',
+        'background-color',
+        'border-color',
+        'opacity',
+        'box-shadow',
+        'outline-color',
+      ];
+      const all = (
+        el as unknown as { getAnimations(o: { subtree: boolean }): unknown[] }
+      ).getAnimations({
         subtree: true,
-      }).length,
-  );
+      });
+      return all.filter((a) => {
+        const prop = (a as { transitionProperty?: string }).transitionProperty;
+        return prop === undefined || !fades.includes(prop);
+      }).length;
+    });
+  const paneAnimations = await motionAnimations(pane);
   expect(paneAnimations).toBe(0);
 
   await selectMoreItem(page, 'Study Tape');
   await selectMoreItem(page, 'Study Tape');
   const tapeDialog = page.getByRole('dialog', { name: 'Study Tape' });
   await expect(tapeDialog).toBeVisible();
-  const tapeAnimations = await tapeDialog.evaluate(
-    (el) =>
-      (el as unknown as { getAnimations(o: { subtree: boolean }): unknown[] }).getAnimations({
-        subtree: true,
-      }).length,
-  );
+  const tapeAnimations = await motionAnimations(tapeDialog);
   expect(tapeAnimations).toBe(0);
   await page.keyboard.press('Escape');
 
