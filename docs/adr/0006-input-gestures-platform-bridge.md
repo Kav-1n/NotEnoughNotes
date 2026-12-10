@@ -348,6 +348,11 @@ interface ActionContext {
 - **Added ids (C3 and C6; each owner's spec holds the full table):** C3 `selection.arrowStart`, `selection.arrowEnd`
   (toggles); C6 `selection.fill` (toggle) and `selection.lineStyle:solid`, `selection.lineStyle:dashed`,
   `selection.lineStyle:dotted`; group `edit`, no shortcuts.
+- **Added ids (C8, owner rulings 2026-12-09; `docs/task-specs/C8.md`):** `tool.toggleLock` (group `tools`, no
+  shortcut, args `{ toolId? }`, checked while the active tool is locked) turns *Keep tool selected* on or off for a
+  lockable tool (Eraser, Shapes, Text, Elements), selects the args' tool first when it is not active, and announces
+  "{tool} locked" or "{tool} unlocked" in a polite live region. Unlocked, the Eraser, Shapes and Text return to the
+  previous tool after one use (only Shapes is locked by default); Elements exposes its lock for B3e's stamp.
 - **Positional actions** (`selection.selectAt`, `selection.moveTo`, `edit.paste`, `text.insertAt`, `menu.context`,
   `palette.radial`, `page.insertAfter`) read `ctx.point`, never args. Gesture and Pencil invocations pass
   `source: 'gesture'` or `'pencil'` and the point.
@@ -619,3 +624,5 @@ now; moving them into `config.ts` is a follow-up.
   (`engine/input/canvasControls.ts`; `touchGuard` unchanged); a capture-phase filter drops the platform click while a
   contact on it is down and for 700 ms after; only the end card's two buttons carry it; a control over a page needs a
   Draw-mode `controlAt` guard.
+- 2026-12-10 · C8 (ruling 8) · §5 · added `tool.toggleLock` (*Keep tool selected* for Eraser, Shapes, Text and
+  Elements).
