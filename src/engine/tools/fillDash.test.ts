@@ -550,7 +550,7 @@ describe('the Auto-fill and line style setters', () => {
       expect(settings.snapshot().shapeAutoFill).toBe(true);
       expect(settings.style(FINELINER_ID)).toMatchObject({ dashed: false, dotted: true });
       expect(settings.style(BALLPOINT_ID).dashed).toBe(true);
-      expect(rig.install.settings.flush).toBeTypeOf('function');
+      expect(typeof rig.install.settings.flush).toBe('function');
       rig.install.settings.flush?.();
 
       const saved = rig.device.toolsState;
