@@ -49,6 +49,8 @@ export interface RecognizerEnv {
    * or `null` when none is held (HF4c rank 6 / HF4b review finding 6).
    */
   heldDeadlineWithin?(sinceT: number, windowMs: number): number | null;
+  /** Touch `id` survived only under relaxed (outside-pen-window) limits: scroll/pan/pinch only (HF4d). */
+  relaxed?(id: number): boolean;
 }
 
 /** The gesture an action came from; also the `GestureEvent.kind` the installer emits (J8 chips). */
@@ -161,6 +163,8 @@ export interface RecognizerState {
    * long-press or double tap. A second finger still starts a 2-finger gesture.
    */
   readonly owned: boolean;
+  /** At least one member of this sequence survived only under relaxed limits: no taps, double taps or holds (HF4d). */
+  readonly relaxed: boolean;
   readonly pan: PanPinchState | null;
   readonly scroll: readonly Sample[];
   readonly distances: readonly DistanceSample[];
@@ -196,6 +200,7 @@ const INITIAL: RecognizerState = Object.freeze({
   cancelled: false,
   held: false,
   owned: false,
+  relaxed: false,
   pan: null,
   scroll: [],
   distances: [],
@@ -337,7 +342,10 @@ function flushMulti(x: Ctx): void {
 function fireTap(x: Ctx, at: number): void {
   const { d, env, config } = x;
   const tap = d.tap;
-  if (tap === null) return;
+  if (tap === null || d.relaxed) {
+    d.tap = null;
+    return;
+  }
   // HF4c rank 6 (fix round 1 finding 5): defer `tap1` only for held touches that landed before finger 1's lift
   // (only those can join the sequence), bounded by `multiFingerArrivalMs`.
   const heldUntil =
@@ -384,7 +392,7 @@ function fireLongPress(x: Ctx, at: number): void {
   const { d, env } = x;
   d.longPressAt = Number.POSITIVE_INFINITY;
   const k = d.tracks[0];
-  if (d.phase !== 'one' || k === undefined || env.penBusy(at)) return;
+  if (d.phase !== 'one' || k === undefined || d.relaxed || env.penBusy(at)) return;
   const actionId = env.action('touch.longPress1');
   if (actionId === null) return;
   flushMulti(x);
@@ -400,6 +408,10 @@ function fireHold(x: Ctx, t: number): void {
   const { d, env, config } = x;
   const h = d.hold;
   if (h === null) return;
+  if (d.relaxed) {
+    d.hold = null;
+    return;
+  }
   if (d.phase === 'multi') {
     flushMulti(x);
     d.pan = null;
@@ -456,6 +468,7 @@ function beginSequence(x: Ctx, contacts: readonly GestureContact[], t: number): 
   d.cancelled = false;
   d.held = false;
   d.owned = false;
+  d.relaxed = false;
   d.pan = null;
   d.scroll = [];
   d.distances = [];
@@ -487,6 +500,18 @@ function onPenDown(x: Ctx): void {
   d.phase = d.tracks.length > 0 ? 'done' : 'idle';
 }
 
+function noteRelaxed(x: Ctx, ids: readonly number[]): void {
+  if (x.d.relaxed) return;
+  if (ids.some((id) => x.env.relaxed?.(id) === true)) {
+    x.d.relaxed = true;
+    x.d.longPressAt = Number.POSITIVE_INFINITY;
+    x.d.hold = null;
+    x.d.tap = null;
+    x.d.lastTap = null;
+    if (x.d.phase === 'holding') x.d.phase = 'done';
+  }
+}
+
 function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
   const { d, env, config } = x;
   const { t } = input;
@@ -503,6 +528,10 @@ function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
   if (d.tracks.length === 0) beginSequence(x, input.contacts, t);
   // The new touch, and any first finger a draw stroke handed back, join the sequence.
   for (const c of input.contacts) if (!d.tracks.some((k) => k.id === c.id)) addTrack(d, c);
+  noteRelaxed(
+    x,
+    d.tracks.map((c) => c.id),
+  );
   d.lastDownT = t;
   const n = d.tracks.length;
   const k = d.tracks.find((c) => c.id === input.id);
@@ -538,7 +567,7 @@ function onDown(x: Ctx, input: Extract<GestureInput, { kind: 'down' }>): void {
     }
     d.phase = 'one';
     d.longPressAt =
-      !d.owned && env.action('touch.longPress1') !== null
+      !d.owned && !d.relaxed && env.action('touch.longPress1') !== null
         ? t + config.longPressMs
         : Number.POSITIVE_INFINITY;
     return;
@@ -630,7 +659,7 @@ function enterMulti(x: Ctx, t: number, n: number): void {
         ).state
       : null;
   d.hold = null;
-  if ((n === 2 || n === 3) && !d.late && !d.moved) {
+  if ((n === 2 || n === 3) && !d.late && !d.moved && !d.relaxed) {
     const actionId = env.action(n === 2 ? 'touch.hold2' : 'touch.hold3');
     if (actionId !== null) d.hold = { at: t + env.holdDelayMs(), n, actionId, count: 0 };
   }
@@ -645,6 +674,10 @@ function onMove(x: Ctx, input: Extract<GestureInput, { kind: 'move' }>): void {
     const c = input.contacts.find((o) => o.id === k.id);
     return c === undefined ? k : { ...k, x: c.x, y: c.y, t: c.t };
   });
+  noteRelaxed(
+    x,
+    d.tracks.map((c) => c.id),
+  );
   switch (d.phase) {
     case 'one':
       moveOne(x, t);
@@ -765,8 +798,8 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
   switch (d.phase) {
     case 'one':
       d.longPressAt = Number.POSITIVE_INFINITY;
-      if (d.owned) {
-        // The owner took this tap: no action, and no later tap pairs with it as a double tap.
+      if (d.owned || d.relaxed) {
+        // The owner took this tap, or the touch is relaxed: no action, and no later tap pairs as a double tap.
         d.lastTap = null;
         break;
       }
@@ -807,6 +840,7 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
         !d.late &&
         !d.moved &&
         !d.held &&
+        !d.relaxed &&
         t - d.lastDownT <= config.tapMaxDurationMs &&
         d.maxFingers >= 2 &&
         d.maxFingers <= 4
@@ -845,6 +879,7 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
 
 function fireMultiTap(x: Ctx, t: number): void {
   const { d, env, config } = x;
+  if (d.relaxed) return;
   const n = d.maxFingers;
   const point = centroid(d.starts);
   if (n === 4) {

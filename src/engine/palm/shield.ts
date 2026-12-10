@@ -2,10 +2,12 @@
  * The palm shield (B12 item 2; ADR-0006 §1–§2, invariants `E2`–`E4`). It sees every pointer event before the router
  * routes it and decides per touch: `pass`, `hold` (the grazing buffer) or `reject` (palm). The eight rules:
  *
- * 1. **Contact size** — `max(width, height) > contactSizePt` on down is palm; on move, `> contactSizePt + 12 pt`
+ * 1. **Contact size & pen window** — `max(width, height) > contactSizePt` on down is palm; on move, `> contactSizePt + 12 pt`
  *    (`PALM_GROWTH_MARGIN_PT`) within `PALM_GROWTH_WINDOW_MS` (150 ms) of down or `> contactSizePt + 21 pt`
  *    (`PALM_LATE_MARGIN_PT`) later is palm. Late reclassifications roll back the camera only while the claim is still
- *    young (`e.t - c.since < penArrivalMs`), ending older scrolls in place without a jump (HF4b).
+ *    young (`e.t - c.since < penArrivalMs`), ending older scrolls in place without a jump (HF4b). Outside the pen
+ *    window (`penWindowMs` after `lastPenT`) in Scroll/Nothing mode, the cap relaxes to 112/124/133 pt for camera
+ *    scroll/pan/pinch only; relaxed touches never tap, hold or claim tools/interceptors (HF4d).
  * 2. **Pen lockout** — a touch that starts while the pen is down or hovering, or within `penLockoutMs` after the last
  *    pen event (lift, hover, hover-leave), is palm.
  * 3. **Grazing buffer** — a new touch is held for `grazingMs` from its own down. A touch that lands while a member of a
@@ -35,6 +37,7 @@
 import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import type { Unsubscribe } from '@/lib/emitter';
 import type { Point } from '@/lib/pure/geometry';
+import { INPUT_CONFIG } from '../input/config';
 import type {
   GestureConfig,
   PalmContactEvent,
@@ -70,6 +73,8 @@ export interface PalmShieldDeps {
    * per accepted touch at its raw down, before the grazing buffer, and kept on the touch (`tapOwned`).
    */
   tapOwned?(): boolean;
+  /** Current 1-finger mode (`'draw'` disables outside-pen-window relaxation; defaults to `'scroll'`, HF4d). */
+  oneFingerMode?(): 'scroll' | 'draw' | 'nothing';
 }
 
 export interface PalmShieldControl extends PalmShield {
@@ -95,6 +100,10 @@ export interface PalmShieldControl extends PalmShield {
    * or `null` when none is held (HF4c rank 6 / HF4b review finding 6).
    */
   heldDeadlineWithin(sinceT: number, windowMs: number): number | null;
+  /** Touch `id` survived only under relaxed (outside-pen-window) limits: scroll/pan/pinch only (HF4d). */
+  isRelaxed(id: number): boolean;
+  /** A relaxed touch would have been claimed by an interceptor/tool: treat it as a `'size'` palm (HF4d). */
+  rejectRelaxed(id: number): void;
   /** Every contact ended without its events (blur, hidden page): forget them. */
   reset(): void;
   destroy(): void;
@@ -108,6 +117,10 @@ interface Touch {
   ended: boolean;
   /** Its tap belonged to another layer at the raw down (`PalmShieldDeps.tapOwned`). */
   readonly owned: boolean;
+  /** Landed outside the pen window in Scroll/Nothing mode, so relaxed caps apply for its life (HF4d). */
+  readonly outsideWindow: boolean;
+  /** Exceeded strict `contactSizePt` limits at down or on move; may only scroll/pan/pinch (HF4d). */
+  relaxed: boolean;
 }
 
 interface CameraClaim {
@@ -153,6 +166,9 @@ const PALM_GROWTH_WINDOW_MS = 150;
  * that reaches 104.2 pt mid-scroll while still rejecting slow palms once they reach 114.6 pt.
  */
 const PALM_LATE_MARGIN_PT = 21;
+
+/** Slider maximum used as the contact-size cap outside the pen window in Scroll/Nothing modes (HF4d). */
+const RELAXED_CONTACT_SIZE_PT = INPUT_CONFIG.contactSizePt.max;
 
 /** About one display frame; the ease restores the camera at most this often. */
 const EASE_FRAME_MS = 16;
@@ -336,6 +352,16 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     return false;
   }
 
+  /** Pen window (HF4d): open while a pen is down or within `penWindowMs` of the last pen event. */
+  function inPenWindow(t: number, cfg: GestureConfig): boolean {
+    return penDownAt(t) || t - lastPenT < cfg.penWindowMs;
+  }
+
+  /** Relaxed limits apply outside the pen window only when One finger is Scroll or Nothing (HF4d). */
+  function canRelax(t: number, cfg: GestureConfig): boolean {
+    return (deps.oneFingerMode?.() ?? 'scroll') !== 'draw' && !inPenWindow(t, cfg);
+  }
+
   /** Rule 7: in a Safari tab, the left and right `edgeGuardPt` bands of the window belong to the system swipes. */
   function inEdgeBand(x: number, cfg: GestureConfig): boolean {
     if (deps.standalone()) return false;
@@ -420,7 +446,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     forgetClaimId(id);
     if (inEdgeBand(e.client.x, cfg)) return reject(id, 'edge');
     if (penDownAt(e.t) || e.t - lastPenT < cfg.penLockoutMs) return reject(id, 'lockout');
-    if (Math.max(e.width, e.height) > cfg.contactSizePt) {
+    const outsideWindow = canRelax(e.t, cfg);
+    const size = Math.max(e.width, e.height);
+    const strictLimit = cfg.contactSizePt;
+    const maxLimit = outsideWindow ? Math.max(strictLimit, RELAXED_CONTACT_SIZE_PT) : strictLimit;
+    if (size > maxLimit) {
       // HF4c rank 3 (HF4b review finding 5, HF4c fix round 1 findings 3 & 9): a down-time size reject within
       // `multiFingerArrivalMs` of still-held touches cancels only those held touches (never live gestures) and
       // reports them via `onPalm`, so fewer-finger taps/scrolls never fire while an already-live pinch survives.
@@ -448,15 +478,32 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       lastSizeRejectT = e.t;
       return reject(id, 'size');
     }
+    const relaxed = outsideWindow && size > strictLimit;
     // A new finger: a size rollback still easing is finished so it never fights a new pan.
     finishEase();
     // Asked now: the owner may let go on the raw up, before a held down reaches the recogniser (B5-fix ruling 3).
     const owned = askTapOwned();
     if (cfg.grazingMs <= 0) {
-      touches.set(id, { id, startT: e.t, state: 'live', ended: false, owned });
+      touches.set(id, {
+        id,
+        startT: e.t,
+        state: 'live',
+        ended: false,
+        owned,
+        outsideWindow,
+        relaxed,
+      });
       return 'pass';
     }
-    touches.set(id, { id, startT: e.t, state: 'held', ended: false, owned });
+    touches.set(id, {
+      id,
+      startT: e.t,
+      state: 'held',
+      ended: false,
+      owned,
+      outsideWindow,
+      relaxed,
+    });
     hold(id, e.t, cfg);
     return 'hold';
   }
@@ -467,8 +514,20 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     const k = touches.get(id);
     if (k === undefined) return 'pass';
     const early = e.t - k.startT <= PALM_GROWTH_WINDOW_MS;
-    const limit = cfg.contactSizePt + (early ? PALM_GROWTH_MARGIN_PT : PALM_LATE_MARGIN_PT);
-    if (Math.max(e.width, e.height) <= limit) return 'pass';
+    const margin = early ? PALM_GROWTH_MARGIN_PT : PALM_LATE_MARGIN_PT;
+    const strictLimit = cfg.contactSizePt + margin;
+    const maxLimit = k.outsideWindow
+      ? Math.max(strictLimit, RELAXED_CONTACT_SIZE_PT + margin)
+      : strictLimit;
+    const size = Math.max(e.width, e.height);
+    if (size <= strictLimit) return 'pass';
+    if (size <= maxLimit) {
+      if (k.state !== 'live' || hooks?.isClaimed?.(id) !== true) {
+        k.relaxed = true;
+        return 'pass';
+      }
+      // A touch growing past strict limits while in a tool/interceptor claim is reclassified as a palm (HF4d).
+    }
     // Palms that land small grow past finger size soon after down, or past the late cap as the hand settles (HF4b).
     touches.delete(id);
     if (k.state === 'held') {
@@ -478,11 +537,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     }
     const c = claim?.ids.has(id) === true ? claim : null;
     if (c !== null) claim = null;
-    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3). After the growth
-    // window, roll back only while the claim is still young (`e.t - c.since < penArrivalMs`, matching `arrive()`);
-    // older scrolls end where they are without a camera jump.
+    // Reclassify first so the gesture releases the camera, then roll back what the touch did (E3) only while the
+    // claim is still young (`e.t - c.since < penArrivalMs`, matching `arrive()`); older scrolls end where they are
+    // without jumping back when a palm joins or settles late (HF4b R1).
     hooks?.reclassifyAsPalm(id);
-    if (c !== null && (early || e.t - c.since < cfg.penArrivalMs)) rollback(c, true);
+    if (c !== null && e.t - c.since < cfg.penArrivalMs) rollback(c, true);
     return reject(id, 'size');
   }
 
@@ -607,6 +666,16 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
         }
       }
       return latest;
+    },
+    isRelaxed(id) {
+      return touches.get(id)?.relaxed === true;
+    },
+    rejectRelaxed(id) {
+      const k = touches.get(id);
+      touches.delete(id);
+      forgetClaimId(id);
+      if (k !== undefined && !k.ended) palms.add(id);
+      deps.onPalm('size', id);
     },
     reset() {
       cancelGroups();

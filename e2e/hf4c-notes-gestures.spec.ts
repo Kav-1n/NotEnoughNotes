@@ -247,7 +247,7 @@ test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do n
   expect(await strokeCount(page)).toBe(1);
   expect((await lastGesture(page))?.kind).not.toBe('undo2');
 
-  // Rank 3 guard: a 104.2 pt palm resting > 75 ms BEFORE a pinch never cancels the pinch.
+  // Rank 3 guard: a 114.6 pt palm (> 112 pt relaxed cap, HF4d) resting > 75 ms BEFORE a pinch never cancels the pinch.
   const z0 = (await view(page)).zoom;
   await pointerSequence(vp, [
     {
@@ -257,8 +257,8 @@ test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do n
       x: cx + 180,
       y: cy + 100,
       t: 0,
-      width: 104.2,
-      height: 104.2,
+      width: 114.6,
+      height: 114.6,
     },
     {
       type: 'down',
@@ -347,8 +347,8 @@ test('[GEST-1] HF4c rank 3 & 5: down-rejected finger and held pointercancel do n
       x: cx + 180,
       y: cy + 100,
       t: 320,
-      width: 104.2,
-      height: 104.2,
+      width: 114.6,
+      height: 114.6,
     },
   ]);
   await expect.poll(async () => (await view(page)).zoom).toBeGreaterThan(z0 * 1.15);

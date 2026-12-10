@@ -20,6 +20,10 @@ interface RigOptions {
   readonly hooks?: boolean | 'single';
   /** `PalmShieldDeps.tapOwned`; left out when unset. */
   readonly tapOwned?: () => boolean;
+  /** `PalmShieldDeps.oneFingerMode`; left out when unset. */
+  readonly oneFingerMode?: () => 'scroll' | 'draw' | 'nothing';
+  /** `PalmHooks.isClaimed`; returns `false` when unset. */
+  readonly isClaimed?: (id: number) => boolean;
 }
 
 function rig(options: RigOptions = {}) {
@@ -46,6 +50,7 @@ function rig(options: RigOptions = {}) {
       palms.push([reason, id]);
     },
     ...(options.tapOwned === undefined ? {} : { tapOwned: options.tapOwned }),
+    ...(options.oneFingerMode === undefined ? {} : { oneFingerMode: options.oneFingerMode }),
   });
   const hooks = {
     release: vi.fn<PalmHooks['release']>(),
@@ -54,6 +59,7 @@ function rig(options: RigOptions = {}) {
     rollbackCamera: vi.fn<PalmHooks['rollbackCamera']>(),
     releaseAll: vi.fn<NonNullable<PalmHooks['releaseAll']>>(),
     discard: vi.fn<NonNullable<PalmHooks['discard']>>(),
+    isClaimed: vi.fn<NonNullable<PalmHooks['isClaimed']>>((id) => options.isClaimed?.(id) ?? false),
   };
   let disconnect = (): void => undefined;
   if (options.hooks !== false) {
@@ -116,18 +122,27 @@ function liveTouch(r: ReturnType<typeof rig>, id: number, init?: { x?: number; s
   expect(r.hooks.releaseAll).toHaveBeenLastCalledWith([id]);
 }
 
+/** Opens the pen window (pen lift 400 ms earlier: past lockout, inside `penWindowMs`). */
+function openPenWindow(r: ReturnType<typeof rig>) {
+  r.pen('down');
+  r.pen('up');
+  r.clock.advance(400);
+}
+
 describe('[GEST-1] palm shield: rule 1, contact size', () => {
   it.each([
     [88, 'hold'],
     [88.01, 'reject'],
   ] as const)('a %s pt touch-down is %s (palm above contactSizePt)', (size, verdict) => {
     const r = rig();
+    openPenWindow(r);
     expect(r.touch('down', 1, { size })).toBe(verdict);
     expect(r.palms).toEqual(verdict === 'reject' ? [['size', 1]] : []);
   });
 
   it('reads the larger of width and height', () => {
     const r = rig();
+    openPenWindow(r);
     expect(r.touch('down', 1, { width: 8, height: 88.01 })).toBe('reject');
     expect(r.touch('down', 2, { width: 88.01, height: 8 })).toBe('reject');
     expect(r.palms).toEqual([
@@ -138,12 +153,14 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
 
   it('follows the device threshold within its range', () => {
     const r = rig({ overrides: { contactSizePt: 64 } });
+    openPenWindow(r);
     expect(r.touch('down', 1, { size: 64 })).toBe('hold');
     expect(r.touch('down', 2, { size: 64.01 })).toBe('reject');
   });
 
   it('rejects a held touch that grows past the threshold and drops it from the group', () => {
     const r = rig();
+    openPenWindow(r);
     expect(r.touch('down', 1)).toBe('hold');
     expect(r.touch('down', 2)).toBe('hold');
     expect(r.touch('move', 1, { size: 100 })).toBe('pass');
@@ -156,6 +173,7 @@ describe('[GEST-1] palm shield: rule 1, contact size', () => {
 
   it('reclassifies a live touch that grows, rolls its camera claim back and keeps rejecting it', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1);
     r.shield.noteCameraClaim([1], 1000);
     r.moveCamera(PAGE_B);
@@ -191,6 +209,7 @@ describe('[GEST-1] palm shield: rule 1 at real iPad contact sizes (HF1)', () => 
     [104.2, 'reject'],
   ] as const)('a %s pt touch-down is %s', (size, verdict) => {
     const r = rig();
+    openPenWindow(r);
     expect(r.touch('down', 1, { size })).toBe(verdict);
     expect(r.palms).toEqual(verdict === 'reject' ? [['size', 1]] : []);
   });
@@ -217,6 +236,7 @@ describe('[GEST-1] palm shield: rule 1 at real iPad contact sizes (HF1)', () => 
 
   it('reclassifies a live finger that grows to 104.2 pt mid-drag and rolls its camera claim back', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 41.7 });
     r.shield.noteCameraClaim([1], r.clock.monotonic());
     r.moveCamera(PAGE_B);
@@ -240,6 +260,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
     [104.2, 'reject'],
   ] as const)('a %s pt touch-down is %s', (size, verdict) => {
     const r = rig();
+    openPenWindow(r);
     expect(r.touch('down', 1, { size })).toBe(verdict);
     expect(r.palms).toEqual(verdict === 'reject' ? [['size', 1]] : []);
   });
@@ -273,6 +294,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
 
   it('rejects a palm that lands at 52.1 pt and grows to 104.2 pt within 100 ms and rolls camera back', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 52.1 });
     r.shield.noteCameraClaim([1], r.clock.monotonic());
     r.moveCamera(PAGE_B);
@@ -318,6 +340,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
 
   it('rejects and rolls back reviewer probe a1 (slow palm reaching 114.6 pt at 200 ms)', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 62.5 });
     const since = r.clock.monotonic() - 50;
     r.shield.noteCameraClaim([1], since);
@@ -353,6 +376,7 @@ describe('[GEST-1] palm shield: rule 1 mid-gesture flattening & grown-palm windo
 
   it('ends a scroll without a camera jump when a palm passes 109 pt after > 750 ms', () => {
     const r = rig();
+    openPenWindow(r);
     liveTouch(r, 1, { size: 62.5 });
     r.shield.noteCameraClaim([1], r.clock.monotonic() - 50);
     r.moveCamera(PAGE_B);
@@ -501,7 +525,7 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
       const r = rig({ overrides: { contactSizePt: 80 } });
       expect(r.touch('down', 1, { size: 30 })).toBe('hold');
       r.clock.advance(5);
-      expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
+      expect(r.touch('move', 1, { size: 125 })).toBe('reject');
       r.clock.advance(5);
       r.touch('up', 1);
       r.clock.advance(38);
@@ -528,7 +552,7 @@ describe('[GEST-1] palm shield: rule 3, every touch survives its own window (B12
     const r = rig();
     r.touch('down', 1);
     expect(r.clock.pendingTimers()).toBe(1);
-    expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
+    expect(r.touch('move', 1, { size: 125 })).toBe('reject');
     expect(r.clock.pendingTimers()).toBe(0);
     r.touch('up', 1);
     expect(r.touch('down', 2)).toBe('hold');
@@ -849,7 +873,7 @@ describe('[GEST-1] palm shield: rule 4, pen arrival', () => {
     liveTouch(s, 1);
     s.shield.noteCameraClaim([1], s.clock.monotonic());
     s.moveCamera(PAGE_B);
-    s.touch('move', 1, { size: 104.2 });
+    s.touch('move', 1, { size: 125 });
     s.clock.advance(16);
     expect(s.camera()).not.toEqual(PAGE_A);
     s.clock.advance(400);
@@ -1079,5 +1103,108 @@ describe('[GEST-1] palm shield lifecycle', () => {
     expect(r.pen('down')).toBe('pass');
     expect(r.shield.edgeGuarded(0)).toBe(false);
     expect(r.palms).toEqual([]);
+  });
+});
+
+describe('[GEST-1] HF4d: pen-window palm policy', () => {
+  it('accepts flat fingers at 93.8 and 104.2 pt outside the pen window, and rejects 114.6 pt', () => {
+    const r = rig();
+    expect(r.touch('down', 1, { size: 93.8 })).toBe('hold');
+    expect(r.touch('down', 2, { size: 104.2 })).toBe('hold');
+    expect(r.touch('down', 3, { size: 112 })).toBe('hold');
+    // Independent probe in a fresh rig so HF4c rank 3 does not cancel held touches 1-3 at t=0.
+    const s = rig();
+    expect(s.touch('down', 4, { size: 114.6 })).toBe('reject');
+    expect(s.palms).toEqual([['size', 4]]);
+  });
+
+  it('keeps a 72.9 -> 104.2 pt growth within 150 ms outside the pen window', () => {
+    const r = rig();
+    liveTouch(r, 1, { size: 72.9 });
+    r.clock.advance(40);
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('pass');
+    expect(r.palms).toEqual([]);
+    r.clock.advance(20);
+    expect(r.touch('move', 1, { size: 125 })).toBe('reject');
+    expect(r.palms).toEqual([['size', 1]]);
+  });
+
+  it('keeps strict 88 pt limits inside the pen window and checks penWindowMs - 1 / + 1', () => {
+    const r = rig();
+    r.pen('down', { t: 1000 });
+    r.pen('up', { t: 1020 });
+    // 400 ms after pen lift: inside 1500 ms window -> 104.2 is a palm.
+    expect(r.touch('down', 1, { t: 1420, size: 104.2 })).toBe('reject');
+    // Boundary: penWindowMs - 1 (1499 ms after lift) -> strict (reject).
+    expect(r.touch('down', 2, { t: 2519, size: 104.2 })).toBe('reject');
+    expect(r.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+    ]);
+    // Boundary: penWindowMs + 1 (1501 ms after lift) -> outside window (hold), in a fresh rig so
+    // the rejected -1 touch 2 ms earlier does not trigger HF4c rank 3's 75 ms suppression window.
+    const s = rig();
+    s.pen('down', { t: 1000 });
+    s.pen('up', { t: 1020 });
+    expect(s.touch('down', 3, { t: 2521, size: 104.2 })).toBe('hold');
+    expect(s.palms).toEqual([]);
+  });
+
+  it('treats pen hover as a pen event for the pen window', () => {
+    const r = rig();
+    r.pen('hover', { t: 2000 });
+    expect(r.touch('down', 1, { t: 3499, size: 104.2 })).toBe('reject');
+    expect(r.palms).toEqual([['size', 1]]);
+    const s = rig();
+    s.pen('hover', { t: 2000 });
+    expect(s.touch('down', 2, { t: 3501, size: 104.2 })).toBe('hold');
+    expect(s.palms).toEqual([]);
+  });
+
+  it('keeps strict limits for a touch that lands inside the window and lives past it', () => {
+    const r = rig({ overrides: { grazingMs: 0 } });
+    r.pen('down', { t: 1000 });
+    r.pen('up', { t: 1000 });
+    // Lands at 2450 (inside 1500 ms window) at 72.9 pt; moves at 2550 (past window, 100 ms after down) to 104.2 pt.
+    expect(r.touch('down', 1, { t: 2450, size: 72.9 })).toBe('pass');
+    expect(r.touch('move', 1, { t: 2550, size: 104.2 })).toBe('reject');
+    expect(r.palms).toEqual([['size', 1]]);
+  });
+
+  it('tracks relaxed state at down and on move, and keeps Draw mode strict everywhere', () => {
+    const scroll = rig();
+    expect(scroll.touch('down', 1, { size: 72.9 })).toBe('hold');
+    expect(scroll.shield.isRelaxed(1)).toBe(false);
+    expect(scroll.touch('down', 2, { size: 93.8 })).toBe('hold');
+    expect(scroll.shield.isRelaxed(2)).toBe(true);
+    scroll.clock.advance(50);
+    // Strict finger growing past 100 pt within 150 ms outside window becomes relaxed.
+    expect(scroll.touch('move', 1, { size: 104.2 })).toBe('pass');
+    expect(scroll.shield.isRelaxed(1)).toBe(true);
+
+    const draw = rig({ oneFingerMode: () => 'draw' });
+    expect(draw.touch('down', 1, { size: 93.8 })).toBe('reject');
+    expect(draw.touch('down', 2, { size: 104.2 })).toBe('reject');
+    expect(draw.palms).toEqual([
+      ['size', 1],
+      ['size', 2],
+    ]);
+  });
+
+  it('reclassifies a strict touch that grows past strict limits while in a tool/interceptor claim', () => {
+    const r = rig({ isClaimed: (id) => id === 1 });
+    liveTouch(r, 1, { size: 72.9 });
+    expect(r.shield.isRelaxed(1)).toBe(false);
+    r.clock.advance(30);
+    expect(r.touch('move', 1, { size: 104.2 })).toBe('reject');
+    expect(r.hooks.reclassifyAsPalm).toHaveBeenCalledWith(1);
+    expect(r.palms).toEqual([['size', 1]]);
+  });
+
+  it('rejects a resting palm while the pen is down even outside prior windows', () => {
+    const r = rig();
+    r.pen('down', { t: 10000 });
+    expect(r.touch('down', 1, { t: 10020, size: 93.8 })).toBe('reject');
+    expect(r.palms).toEqual([['lockout', 1]]);
   });
 });
