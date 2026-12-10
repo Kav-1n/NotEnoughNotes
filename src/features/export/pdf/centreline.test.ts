@@ -3,12 +3,13 @@
  * caps and joins, a highlighter across its chisel with flat caps and round joins; the stroked region stays within
  * `CENTRELINE_PARITY_PT` of the engine's outline everywhere, measured at both ends and at the sharpest turns it takes;
  * where it would not (a turn the engine chamfers, a curved or wavy highlighter), the stroke keeps its filled outline.
- * Dashed and dotted strokes export solid, as the engine draws them.
+ * Dashed and dotted strokes export the dashes and dots the engine draws.
  */
 import { describe, expect, it } from 'vitest';
 import {
   TOOL,
   outlineStroke,
+  styledOutline,
   type Outline,
   type StrokeData,
   type StrokeStyle,
@@ -24,7 +25,8 @@ import {
 } from './centreline';
 import { ContentWriter } from './content';
 import { PolygonRegion, StrokeRegion, outlinePolygons, type InkRegion } from './parity';
-import { highlighterGroupContent, writePens } from './strokes';
+import { writeOutlinePath } from './paths';
+import { exportInk, highlighterGroupContent, writePens } from './strokes';
 
 type Point = readonly [number, number];
 
@@ -139,6 +141,21 @@ const PAGE = { tone: 'light', darkPaperHex: '#222129' } as const;
 function pens(strokes: readonly StrokeData[]): string {
   const w = new ContentWriter();
   writePens(w, strokes, PAGE, 'asShown', { alpha: () => '/A1' });
+  return new TextDecoder().decode(w.bytes());
+}
+
+/**
+ * The pen content of one stroke filled with the engine's `styledOutline` (C6): the production outline and path
+ * writer on one `ContentWriter`, wrapped in the gs, rg and f operators `writePens` uses for a filled outline.
+ */
+function styled(s: StrokeData): string {
+  const w = new ContentWriter();
+  const parts: string[] = [];
+  writeOutlinePath(styledOutline(s), parts, { bodyOnly: true });
+  w.gs('/A1');
+  w.fill(exportInk(s, PAGE.tone, PAGE.darkPaperHex, 'asShown').rgb);
+  for (const p of parts) w.op(p);
+  w.op('f');
   return new TextDecoder().decode(w.bytes());
 }
 
@@ -422,14 +439,26 @@ describe('strokeCentreline', () => {
 });
 
 describe('dashed and dotted strokes', () => {
-  it('export solid, as the engine draws them today', () => {
+  it('export the dashes and dots the engine draws', () => {
     for (const [tool, width] of [
       [TOOL.fineliner, 1.5],
       [TOOL.ballpoint, 2],
     ] as const) {
       const solid = pens([stroke(tool, width, turn(150))]);
-      expect(pens([stroke(tool, width, turn(150), { dashed: true })])).toBe(solid);
-      expect(pens([stroke(tool, width, turn(150), { dotted: true })])).toBe(solid);
+      expect(pens([stroke(tool, width, turn(150), { dashed: true })])).toBe(
+        styled(stroke(tool, width, turn(150), { dashed: true })),
+      );
+      expect(pens([stroke(tool, width, turn(150), { dashed: true })])).not.toBe(solid);
+      expect(
+        count(pens([stroke(tool, width, turn(150), { dashed: true })]), / m$/gm),
+      ).toBeGreaterThan(1);
+      expect(pens([stroke(tool, width, turn(150), { dotted: true })])).toBe(
+        styled(stroke(tool, width, turn(150), { dotted: true })),
+      );
+      expect(pens([stroke(tool, width, turn(150), { dotted: true })])).not.toBe(solid);
+      expect(
+        count(pens([stroke(tool, width, turn(150), { dotted: true })]), / m$/gm),
+      ).toBeGreaterThan(1);
       expect(solid).not.toMatch(/ d$/m);
     }
     const flat = group([stroke(TOOL.highlighter, 16, FLAT)]);

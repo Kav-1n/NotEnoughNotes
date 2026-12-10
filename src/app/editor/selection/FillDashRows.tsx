@@ -68,10 +68,7 @@ export function FillDashRows({ actions, snap }: FillDashRowsProps): JSX.Element 
   return (
     <div className={styles.steppers} data-testid="nen-fill-dash-rows">
       {fill !== null && showsFill(actions, snap) && (
-        <div
-          className={styles.stepRow}
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-        >
+        <div className={styles.stepRow}>
           <span className={styles.stepLabel} aria-hidden="true">
             {t('selection.fill')}
           </span>
@@ -93,7 +90,6 @@ export function FillDashRows({ actions, snap }: FillDashRowsProps): JSX.Element 
           <div
             tabIndex={mixed && lineEnabled ? 0 : undefined}
             onFocus={mixed ? onWrapperFocus : undefined}
-            style={{ alignSelf: 'stretch' }}
           >
             <SegmentedControl<LineStyle | 'mixed'>
               label={t('toolOptions.lineStyle')}
