@@ -13,6 +13,8 @@
  *   or shape drag runs, the bar fades out and lets pointers through.
  * - Arrow keys rove between the controls; Escape clears the selection (or cancels Move here), and the engine returns
  *   focus to the canvas.
+ * - C6b T14p: no control shrinks below 44 pt. On a window too narrow for every control (Split View at 320 pt), Save
+ *   as Element and then Duplicate move to the top of More until the rest fit (`barOverflow`); roving skips them.
  *
  * Named exception (ruling 6): this file and `TransformOverlay.tsx` import `engineRuntime` and read only
  * `camera.toClient`, `camera.subscribe` and `pages.list()`, through the `RuntimeView` type.
@@ -38,7 +40,9 @@ import { getOverlayStack, type WritingHand } from '@/ui/overlays';
 import { IconButton } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import {
+  barControlsRoom,
   barFaded,
+  barOverflow,
   inkSwatchFor,
   nextRovingIndex,
   paletteFor,
@@ -49,6 +53,7 @@ import {
   actionEnabled,
   clientRect,
   useActionsVersion,
+  useBorderWidth,
   useDismissOnOutside,
   useEngineSnapshot,
   useMeasuredSize,
@@ -135,7 +140,27 @@ export function SelectionActionBar({
     registered('selection.saveAsElement') &&
     (readOnly || enabled('selection.saveAsElement'));
   // endregion B3e
-  const showMore = moreMenuHasContent(actions, snap);
+  // region C6b
+  // C6b T14p: the controls that do not fit this window move to the top of More, which then shows. The bar's border
+  // (2 pt with Increase Contrast) narrows their room.
+  const moreHasContent = moreMenuHasContent(actions, snap);
+  const barBorder = useBorderWidth(barRef, 1);
+  const overflow = moveHere
+    ? []
+    : barOverflow(
+        [
+          ...clip.map((c) => c.id),
+          ...(showRecolor ? ['recolor'] : []),
+          ...(showConvert ? ['convert'] : []),
+          ...(showSaveElement ? ['saveElement'] : []),
+        ],
+        moreHasContent,
+        barControlsRoom(viewport.w, compact, barBorder),
+      );
+  const moved: ReadonlySet<string> = new Set(overflow);
+  const barClip = clip.filter((c) => !moved.has(c.id));
+  const showMore = moreHasContent || overflow.length > 0;
+  // endregion C6b
   const hasControls =
     clip.length > 0 ||
     showRecolor ||
@@ -208,11 +233,11 @@ export function SelectionActionBar({
   const rovingKeys = moveHere
     ? ['cancel']
     : [
-        ...clip.map((c) => c.id),
+        ...barClip.map((c) => c.id),
         ...(showRecolor ? ['recolor'] : []),
         ...(showConvert ? ['convert'] : []),
         // region B3e
-        ...(showSaveElement ? ['saveElement'] : []),
+        ...(showSaveElement && !moved.has('saveElement') ? ['saveElement'] : []),
         // endregion B3e
         ...(showMore ? ['more'] : []),
       ];
@@ -257,7 +282,7 @@ export function SelectionActionBar({
   const recolorLabel = t('selection.recolor');
   const convertLabel = t('selection.convertToText');
 
-  const clipGroup = clip.map((c) => (
+  const clipGroup = barClip.map((c) => (
     <IconButton
       key={c.id}
       icon={c.icon}
@@ -312,7 +337,7 @@ export function SelectionActionBar({
       </button>
     ),
     // region B3e
-    showSaveElement && (
+    showSaveElement && !moved.has('saveElement') && (
       <IconButton
         key="saveElement"
         icon="sticker"
@@ -434,6 +459,7 @@ export function SelectionActionBar({
           compact={compact}
           hand={hand}
           rootRef={moreRef}
+          overflow={overflow}
           onClose={() => {
             // Move to page… swaps More for the page picker in the same click: keep it.
             setPopup((p) => (p === 'more' ? null : p));

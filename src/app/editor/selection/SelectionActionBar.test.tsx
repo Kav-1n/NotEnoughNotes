@@ -31,6 +31,8 @@ import {
   type FakeEngine,
 } from './__fixtures__/engine';
 import { SelectionActionBar } from './SelectionActionBar';
+import styles from './SelectionActionBar.module.css';
+import { moreMenuGroups } from './SelectionMoreMenu';
 
 vi.mock('@/engine/core/engine', async () => {
   const kit = await import('./__fixtures__/engine');
@@ -1095,5 +1097,255 @@ describe('SelectionActionBar recolour row with the stroke width (B3s-fix2 ruling
     // Without the earlier handler, the same Escape clears.
     fireEvent.keyDown(barButton(t('selection.cut')), { key: 'Escape' });
     expect(kit.run('selection.clear').mock.calls).toEqual([[KEYBOARD, undefined]]);
+  });
+});
+
+describe('SelectionActionBar on a narrow window, and the More menu room (C6b T14o and T14p)', () => {
+  // B3e's Save as Element joins the bar for ink: seven controls before More, as the editor registers them.
+  const WITH_SAVE: readonly string[] = [...BAR_ACTION_IDS, 'selection.saveAsElement'];
+  // Split View at 320 pt, the compact width class.
+  const SLIM = { w: 320, h: 800 } as const;
+
+  function barNames(): (string | null)[] {
+    return within(toolbar())
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label'));
+  }
+
+  function rowNames(): (string | null)[] {
+    return screen.getAllByRole('menuitem').map((b) => b.textContent);
+  }
+
+  /** The More menu's scroll container: the ContextMenu root inside the positioned anchor. */
+  function moreScroller(): HTMLElement {
+    const el = moreAnchor().firstElementChild;
+    if (!(el instanceof HTMLElement)) throw new Error('no More scroller');
+    return el;
+  }
+
+  /** Stubs the bar's computed border: Increase Contrast draws it 2 pt wide. */
+  function contrastBorder(width: string): void {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      if (!(el instanceof HTMLElement) || el.getAttribute('role') !== 'toolbar') return style;
+      return new Proxy(style, {
+        get: (target, prop) => {
+          if (prop === 'borderInlineStartWidth') return width;
+          const value: unknown = Reflect.get(target, prop, target);
+          return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+        },
+      });
+    });
+  }
+
+  it('at 320 pt moves Save as Element to the top of More with its label, icon and action, Duplicate staying', () => {
+    const kit = registerActions(WITH_SAVE);
+    setViewport(SLIM.w, SLIM.h);
+    renderBar(createFakeEngine({ selection: inkSelection() }), { widthClass: 'compact' });
+    expect(barNames()).toEqual([
+      t('selection.cut'),
+      t('selection.copy'),
+      t('selection.duplicate'),
+      t('selection.recolor'),
+      t('selection.convertToText'),
+      t('selection.more'),
+    ]);
+    openMore();
+    expect(rowNames()).toEqual([
+      t('selection.addToElements'),
+      t('selection.shareImage'),
+      t('selection.moveToPage'),
+      t('selection.moveHere'),
+      t('selection.rotateLeft'),
+      t('selection.rotateRight'),
+      t('selection.delete'),
+    ]);
+    // Its own group, ahead of the first divider.
+    const save = menuitem(t('selection.addToElements'));
+    const firstDivider = screen.getAllByRole('separator')[0];
+    expect(
+      firstDivider !== undefined &&
+        Boolean(save.compareDocumentPosition(firstDivider) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    fireEvent.click(save);
+    expect(kit.run('selection.saveAsElement').mock.calls).toEqual([[MENU, undefined]]);
+  });
+
+  it('lists the moved controls with the bar’s own labels and icons, Save as Element first', () => {
+    registerActions(WITH_SAVE);
+    const noop = (): void => undefined;
+    const groups = moreMenuGroups(services.actions, inkSelection(), noop, [
+      'edit.duplicate',
+      'saveElement',
+    ]);
+    expect(groups[0]?.id).toBe('overflow');
+    expect(groups[0]?.items.map((i) => [i.label, i.icon])).toEqual([
+      [t('selection.addToElements'), 'sticker'],
+      [t('selection.duplicate'), 'layers'],
+    ]);
+    expect(moreMenuGroups(services.actions, inkSelection(), noop).map((g) => g.id)).not.toContain(
+      'overflow',
+    );
+  });
+
+  it('at 320 pt roves over the controls that stay, keeping one tab stop', () => {
+    registerActions(WITH_SAVE);
+    setViewport(SLIM.w, SLIM.h);
+    renderBar(createFakeEngine({ selection: inkSelection() }), { widthClass: 'compact' });
+    const buttons = within(toolbar()).getAllByRole('button');
+    expect(buttons.map((b) => b.dataset.roving)).toEqual([
+      'edit.cut',
+      'edit.copy',
+      'edit.duplicate',
+      'recolor',
+      'convert',
+      'more',
+    ]);
+    act(() => {
+      must(buttons[0]).focus();
+    });
+    fireEvent.keyDown(focused(), { key: 'End' });
+    expect(focused()).toBe(barButton(t('selection.more')));
+    fireEvent.keyDown(focused(), { key: 'ArrowLeft' });
+    expect(focused()).toBe(barButton(t('selection.convertToText')));
+    expect(buttons.filter((b) => b.tabIndex === 0)).toEqual([
+      barButton(t('selection.convertToText')),
+    ]);
+  });
+
+  it('at 320 pt with Increase Contrast moves Duplicate too, after Save as Element', () => {
+    const kit = registerActions(WITH_SAVE);
+    contrastBorder('2px');
+    setViewport(SLIM.w, SLIM.h);
+    renderBar(createFakeEngine({ selection: inkSelection() }), { widthClass: 'compact' });
+    expect(barNames()).toEqual([
+      t('selection.cut'),
+      t('selection.copy'),
+      t('selection.recolor'),
+      t('selection.convertToText'),
+      t('selection.more'),
+    ]);
+    openMore();
+    expect(rowNames().slice(0, 3)).toEqual([
+      t('selection.addToElements'),
+      t('selection.duplicate'),
+      t('selection.shareImage'),
+    ]);
+    fireEvent.click(menuitem(t('selection.duplicate')));
+    expect(kit.run('edit.duplicate').mock.calls).toEqual([[MENU, undefined]]);
+  });
+
+  it('keeps every control on the bar at 507 and 1180 pt, and brings them back when the window widens', () => {
+    registerActions(WITH_SAVE);
+    const full = [
+      t('selection.cut'),
+      t('selection.copy'),
+      t('selection.duplicate'),
+      t('selection.recolor'),
+      t('selection.convertToText'),
+      t('selection.addToElements'),
+      t('selection.more'),
+    ];
+    for (const [w, widthClass] of [
+      [507, 'medium'],
+      [1180, 'regular'],
+    ] as const) {
+      setViewport(w, SLIM.h);
+      const view = renderBar(createFakeEngine({ selection: inkSelection() }), { widthClass });
+      expect(barNames(), String(w)).toEqual(full);
+      openMore();
+      expect(rowNames()[0], String(w)).toBe(t('selection.shareImage'));
+      expect(rowNames(), String(w)).not.toContain(t('selection.addToElements'));
+      view.unmount();
+    }
+    setViewport(SLIM.w, SLIM.h);
+    renderBar(createFakeEngine({ selection: inkSelection() }), { widthClass: 'compact' });
+    expect(barNames()).not.toContain(t('selection.addToElements'));
+    setViewport(400, SLIM.h);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(barNames()).toEqual(full);
+  });
+
+  it('gives More its own class, which lifts the menus’ shared height cap, and leaves Move here alone', () => {
+    registerActions(WITH_SAVE);
+    const fake = createFakeEngine({ selection: inkSelection() });
+    renderBar(fake);
+    openMore();
+    expect(moreScroller().className).toContain(styles.moreMenu);
+    act(() => {
+      fake.set('selection', inkSelection({ phase: 'moveHere' }));
+    });
+    expect(barNames()).toEqual([t('common.cancel')]);
+  });
+
+  it('marks the menu edges that hide rows (data-fade) as it scrolls, and only those', () => {
+    registerActions();
+    renderBar(createFakeEngine({ selection: inkSelection() }));
+    openMore();
+    const scroller = moreScroller();
+    // jsdom lays nothing out: no scrolling, no fade.
+    expect(scroller.dataset.fade).toBe('');
+    const scrollTo = (top: number, clientHeight = 400, scrollHeight = 550): void => {
+      Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: clientHeight });
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: scrollHeight });
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: top });
+      fireEvent.scroll(scroller);
+    };
+    scrollTo(0);
+    expect(scroller.dataset.fade).toBe('bottom');
+    scrollTo(60);
+    expect(scroller.dataset.fade).toBe('both');
+    scrollTo(150);
+    expect(scroller.dataset.fade).toBe('top');
+    // Room for every row: nothing fades.
+    scrollTo(0, 550, 550);
+    expect(scroller.dataset.fade).toBe('');
+  });
+
+  it('scrolls the row focused by the arrow keys, Home and End into view, clear of the fades', () => {
+    registerActions();
+    const calls: { readonly el: Element; readonly arg: unknown }[] = [];
+    const origDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: function (this: Element, arg?: unknown): void {
+        calls.push({ el: this, arg });
+      },
+    });
+    try {
+      renderBar(createFakeEngine({ selection: inkSelection() }));
+      const menu = openMore();
+      const items = within(menu).getAllByRole('menuitem');
+      const first = must(items[0]);
+      const last = must(items[items.length - 1]);
+      act(() => {
+        first.focus();
+      });
+      fireEvent.keyDown(focused(), { key: 'End' });
+      expect(focused()).toBe(last);
+      expect(calls.at(-1)).toEqual({ el: last, arg: { block: 'nearest', inline: 'nearest' } });
+      fireEvent.keyDown(focused(), { key: 'ArrowDown' });
+      expect(focused()).toBe(first);
+      expect(calls.at(-1)).toEqual({ el: first, arg: { block: 'nearest', inline: 'nearest' } });
+      fireEvent.keyDown(focused(), { key: 'ArrowDown' });
+      expect(calls.at(-1)?.el).toBe(items[1]);
+      // Every row is reached.
+      const reached = new Set<Element>();
+      for (const _row of items) {
+        fireEvent.keyDown(focused(), { key: 'ArrowDown' });
+        reached.add(focused());
+      }
+      expect(reached.size).toBe(items.length);
+    } finally {
+      if (origDesc !== undefined) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', origDesc);
+      } else {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    }
   });
 });

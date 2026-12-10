@@ -20,7 +20,15 @@ import {
 import type { Rect } from '@/lib/pure/geometry';
 import type { Ctx2D } from '../types';
 // region C6
-import { dashKit, fillPolygon, lineStyleOf, loadDashKit } from '@/ink';
+import {
+  arrowKit,
+  dashKit,
+  fillPolygon,
+  lineStyleOf,
+  loadArrowKit,
+  loadDashKit,
+  needsArrowKit,
+} from '@/ink';
 // endregion C6
 
 /** Creates an empty path (`new Path2D()` in browsers; a recording sink in tests). */
@@ -119,16 +127,30 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
   // Paths of dashed or dotted strokes traced solid before the dash kit loaded (C6 split). When it lands they are
   // dropped, so the tiles' redraw (`tiles.ts`) traces them dashed.
   const solidFallbacks = new WeakSet<CachedPath>();
+  // region C6b
+  // Paths of dashed or dotted polylines traced before the arrow kit loaded, whose heads drew dashed (C6b T14m): when
+  // it lands they are dropped too, and the tiles redraw them with whole heads.
+  const headFallbacks = new WeakSet<CachedPath>();
+  const dropMarked = (marked: WeakSet<CachedPath>): void => {
+    for (const page of pages.values()) {
+      for (const [strokeId, slot] of page) {
+        if (marked.has(slot.entry) && page.delete(strokeId)) size -= 1;
+      }
+    }
+  };
+  // endregion C6b
   if (dashKit() === null) {
     void loadDashKit().then((kit) => {
-      if (kit === null) return;
-      for (const page of pages.values()) {
-        for (const [strokeId, slot] of page) {
-          if (solidFallbacks.has(slot.entry) && page.delete(strokeId)) size -= 1;
-        }
-      }
+      if (kit !== null) dropMarked(solidFallbacks);
     });
   }
+  // region C6b
+  if (arrowKit() === null) {
+    void loadArrowKit().then((kit) => {
+      if (kit !== null) dropMarked(headFallbacks);
+    });
+  }
+  // endregion C6b
   // endregion C6
   return {
     get(pageId, strokeId, data, bbox, outline) {
@@ -160,6 +182,8 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
           : { path, bbox, createdAt: data.createdAt, fill },
       );
       if (kit === null) solidFallbacks.add(entry);
+      else if (kit !== undefined && needsArrowKit(data) && arrowKit() === null)
+        headFallbacks.add(entry);
       // endregion C6
       if (page === undefined) {
         page = new Map();

@@ -146,6 +146,8 @@
 Never use 5173 or any fixed port.
 
 ### 7. The merge gate: `npm run ci`
+> Amended 2026-12-10 (coordinator, C3 and C6 rulings): lazy kits for code a feature needs only sometimes (below).
+
 `node scripts/ci.ts` runs these stages in order, prints each stage's duration, and stops at the first failure:
 
 1. `format:check` (Prettier)
@@ -168,6 +170,41 @@ the editor chunk ≤ **250 KB** (TipTap, pdf.js, pdf-lib, KaTeX and onnxruntime-
 both budgets); total precache ≤ **12 MB raw** (uncompressed bytes in the Workbox precache manifest). The precache
 includes the pdf.js cMaps, standard fonts and wasm decoders, the KaTeX fonts and the static export fonts; it excludes
 the opt-in recognition models and the ORT wasm files, which are runtime-cached in `nen-models` (ADR-0005 §6).
+
+**Lazy kits:** code a feature needs only sometimes is built as a lazy kit, so the editor chunk stays within its budget.
+A kit is a loader module that owns one dynamic `import()`: `loadX()` starts the import once and returns a shared promise
+that never rejects (a failed import resolves `null`, and the next call tries again), and `x()` returns the loaded kit or
+`null`. Two kits exist: C3's `src/ink/shapes/arrowKit.ts`, which loads `src/ink/shapes/arrow.ts`, and C6's
+`src/ink/dashKit.ts`, which loads `src/ink/dash.ts`.
+
+- **Load:** `src/app/editor/installs.ts` starts both kits when the editor opens (`:286`, `:290`) and never awaits them,
+  so nothing on the input path waits for a kit. Code that draws outside the editor waits for the kit or imports the
+  module itself: library thumbnails await `loadDashKit()`, and PDF and SVG export import `@/ink/dash` in the export
+  worker, which carries its own copy (`docs/notes/C6.md:84-108`).
+- **Offline:** the kit chunks are in the service worker precache (`docs/notes/C3.md:80-81`, evidence at `:454`;
+  `docs/notes/C6.md:108`).
+- **Before a kit loads:** the feature behaves as it did before its task. Arrows are off, so an arrow held in that window
+  may snap as a line (`docs/notes/C3.md:72-76`, `:534-535`). Dashed and dotted strokes draw solid and redraw dashed once
+  the kit lands; the style stays in the model and the saved bytes (`docs/notes/C6.md:78-82`; `src/ink/dashKit.ts:4-9`).
+  A failed load leaves this state, with no message, until the next editor open tries again.
+- **No static imports:** no editor or library-entry module may import `src/ink/shapes/arrow.ts` or `src/ink/dash.ts`
+  statically; type-only imports are fine (`docs/notes/C3.md:510-511`). At `1590bcc3` only the loaders (with `import()`),
+  the export worker's `src/features/export/pdf/strokes.ts` and unit tests import them.
+- **Tests:** no test scans the import graph for the kits at `1590bcc3`; C6's review checked it with `git grep`
+  (`docs/notes/C6-review.md:117`). The kit tests pin the exports and the before-load behaviour: `src/ink/index.test.ts`
+  (`RUNTIME_EXPORTS`, the test at `:207`), `src/ink/dashKit.test.ts`, `src/ink/shapes/arrow.test.ts:92`,
+  `src/engine/render/dashLate.test.ts` (`:216`, `:275`, `:334`), `src/engine/tools/arrows.test.ts:256` and
+  `src/app/editor/installs.test.ts:222`. C6b (T14m) adds an import-graph guard in the style of
+  `scripts/catalogue-guards.test.ts`, which walks the library entry's static closure: it fails when `src/ink/dash.ts` or
+  `src/ink/shapes/arrow.ts` joins the static closure of the library entry or of the editor route chunk; dynamic imports
+  and the export chunk stay allowed.
+- **Caps:** each feature got its own editor chunk cap: C4 +3.3 KB gz (`docs/notes/C4.md:100`, `:172`), C3 +3.0
+  (`docs/notes/C3.md:65`) and C6 +4.0 (ruling 7, `docs/notes/C6.md:65`). The editor chunk was 243.7 KB gz in train 13's
+  final CI (`0ab1b166`); C6 adds +4,111 B (`docs/notes/C6-review.md:114`), about 247.7 of 250 KB until train 14's CI
+  measures it. The next editor feature needs a kit or a budget ruling (T14l).
+- **Rulings:** C3's lazy arrow kit, ruling `msg_fa475c701c83` option B, ruled 06:02 (`docs/notes/C3.md:63-82`). C6's
+  dash kit split under ruling 7's +4.0 KB cap, ruled 06:59 (`docs/notes/C6.md:3-5`, §3 at `:65-127`), with the load
+  started from `installs.ts` at 07:33 (`:74-76`; commit `1270f84d` at `:286`; bundle history step 4 at `:121`).
 
 ### 8. Licences
 > Amended 2026-12-07 (B1a review): vendored source may also use the SunPro (fdlibm) notice licence.
@@ -238,3 +275,6 @@ the opt-in recognition models and the ORT wasm files, which are runtime-cached i
 - 2026-12-06 · A4 F8 · §9, Consequences · the retired single ink owner replaced by B1b (trace format, `pen` helper semantics).
 - 2026-12-07 · B1a review · §8 · vendored source may use SunPro (fdlibm, `src/ink/detmath.ts`) with the notice kept
   verbatim and a `THIRD_PARTY_LICENSES.md` §4 entry.
+- 2026-12-10 · coordinator (C3 and C6 rulings) · §7 · lazy kits: C3's arrow kit and C6's dash kit start loading when the
+  editor opens, are never awaited and are precached; no editor or library-entry module imports a kit's module statically
+  (an import-graph guard comes with C6b, T14m); per-feature editor caps C4 +3.3, C3 +3.0 and C6 +4.0 KB gz.

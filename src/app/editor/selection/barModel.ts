@@ -1,12 +1,15 @@
 /**
  * Pure model of the selection action bar (B3s item 6 and 7; B3s-fix rulings 5, 13 and 15): which palette a selection
  * gets, the swatch names and colour tokens, the width Stepper's index over the pen quick widths, the Size Stepper's
- * step, and the selection key that resets the bar's popups.
+ * step, the selection key that resets the bar's popups, which controls move into More on a narrow window (C6b T14p)
+ * and which edges of the More menu hide rows (C6b T14o).
  */
+import { SIZE_PX, SPACE_PX } from '@/design/tokens';
 import type { SelectionSnapshot } from '@/engine';
 import { QUICK_WIDTHS_PT } from '@/engine/selection/constants';
 import { HIGHLIGHTER_PALETTE, PEN_PALETTE, type PenSwatch } from '@/ink';
 import type { StringKeyWithoutParams } from '@/ui/strings';
+import { BAR_MAX_WIDTH } from './placeSelectionBar';
 
 /** One recolour swatch: what the bar draws and what it sends. */
 export interface BarSwatch {
@@ -144,6 +147,64 @@ export function barFaded(snap: Pick<SelectionSnapshot, 'phase'>): boolean {
 export function defaultTargetPage(ownPageNo: number, total: number): number {
   return ownPageNo < total ? ownPageNo + 1 : Math.max(1, ownPageNo - 1);
 }
+
+// region C6b
+/** The bar's controls that move to the top of More while the bar does not fit, in this order (C6b T14p ruling). */
+export const BAR_OVERFLOW_ORDER = ['saveElement', 'edit.duplicate'] as const;
+export type BarOverflowId = (typeof BAR_OVERFLOW_ORDER)[number];
+
+/** The width (px) of `count` 44 pt controls in a row with the bar's 2 pt gaps (`--space-0-5`). */
+export function barControlsWidth(count: number): number {
+  return count > 0 ? count * SIZE_PX.touchMin + (count - 1) * SPACE_PX['0.5'] : 0;
+}
+
+/**
+ * The room (px) for the bar's controls at its widest: min(460, window − 2 × 20) (components.md D2.1), less the inline
+ * padding (2 pt compact, 4 pt otherwise) and the border (`border`: 1 pt, 2 pt with Increase Contrast) at each end.
+ * The compact bar (under 507 pt) hides its dividers and the Convert label, so its controls are 44 pt squares and
+ * `barControlsWidth` is its whole content; from 507 pt the room (450 pt) clears the full bar (385 pt measured, C6b).
+ */
+export function barControlsRoom(viewportWidth: number, compact: boolean, border: number): number {
+  const width = Math.min(BAR_MAX_WIDTH, viewportWidth - 2 * SIZE_PX.edgeBand);
+  return width - 2 * ((compact ? SPACE_PX['0.5'] : SPACE_PX['1']) + border);
+}
+
+/**
+ * The controls that move from the bar to the top of More so the rest fit `room` (C6b T14p): none while every control
+ * fits, else Save as Element, then Duplicate, each only when the bar shows it. `controls` are the bar's controls before
+ * More, by their roving keys; More counts once it shows (`hasMore`, or anything moved into it). No control shrinks.
+ */
+export function barOverflow(
+  controls: readonly string[],
+  hasMore: boolean,
+  room: number,
+): BarOverflowId[] {
+  const moved: BarOverflowId[] = [];
+  const count = (): number =>
+    controls.length - moved.length + (hasMore || moved.length > 0 ? 1 : 0);
+  for (const id of BAR_OVERFLOW_ORDER) {
+    if (barControlsWidth(count()) <= room) break;
+    if (controls.includes(id)) moved.push(id);
+  }
+  return moved;
+}
+
+/** The edges of a vertical scroller that hide content, which the More menu fades (C6b T14o; the swatches' D2.2). */
+export type EdgeFade = '' | 'top' | 'bottom' | 'both';
+
+/** Which edges hide content, from the scroller's `scrollTop`, `clientHeight` and `scrollHeight` (1 px slack). */
+export function verticalFade(
+  scrollTop: number,
+  clientHeight: number,
+  scrollHeight: number,
+): EdgeFade {
+  const top = scrollTop > 1;
+  const bottom = scrollTop + clientHeight < scrollHeight - 1;
+  if (top && bottom) return 'both';
+  if (top) return 'top';
+  return bottom ? 'bottom' : '';
+}
+// endregion C6b
 
 /**
  * Roving focus in a horizontal row (WAI-ARIA toolbar pattern): the index to focus after `key`, or `null` when the key

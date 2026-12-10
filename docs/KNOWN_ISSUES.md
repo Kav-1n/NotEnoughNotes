@@ -1390,6 +1390,32 @@ the coordinator moves them to **Resolved**.
   (`src/app/keyboard/SettingsRows.tsx:421-442`; `src/engine/gestures/prefs.ts:127-130`; `src/model/prefs.ts:82`). This
   is the designed gesture, not C8 code, and it is in release 2 (`4323cc3`) too; it will be weighed with the later
   recognizer task (C8's amended ruling 10, `docs/notes/C8-review.md:888-890`).
+- (C3, C6) A dashed or dotted arrow draws its heads with the same dashes or dots as its shaft. Drawing the heads solid
+  (C3 item 11, C6 item 12) is T14m, in progress in task C6b for train 14: the dash pass should skip the ranges from
+  `arrowKit()?.arrowHeadRanges` and must not import `src/ink/shapes/arrow.ts` statically (`docs/notes/C3.md:504-513`;
+  `docs/task-specs/C6.md:146-147`). In train 14; not in a release yet.
+- (C3, C6) The selection's More menu is capped at `min(60vh, calc(var(--vv-height, 100dvh) - 96px))`
+  (`src/ui/overlays/Overlays.module.css:150`), 492 pt on an 820 pt landscape screen. With C6's Fill shape and Line style
+  rows the menu nears that cap at 1180×820, and C6's note says C3's Arrowheads row will hit it too
+  (`docs/notes/C6.md:396-398`). A menu taller than the cap shows its last rows only after a scroll, with nothing to say
+  it scrolls (C6 review minor 4, `docs/notes/C6-review.md:49-52`). T14o (task C6b, in progress for train 14) lets the
+  More menu use the room on its side, with a scroll cue where it still does not fit. The older (B3s) entry on the menu
+  capped above the bar is related. In train 14; not in a release yet.
+- (C6) Until the dash code has loaded, dashed and dotted strokes draw solid and then redraw dashed. The load starts when
+  the editor opens and is never awaited; how long it takes was not measured. If it cannot load, they stay solid with no
+  message until the next editor open tries again. The line style itself is kept in the note either way; library
+  thumbnails are not cached solid, and exports carry their own copy of the dash code (`src/ink/dashKit.ts:4-9`;
+  `docs/notes/C6.md:78-82`, `:401-402`). In train 14; not in a release yet.
+- (C6) Ballpoint and fineliner presets now carry a line style. A build from before C6 (release 3 and earlier, and
+  train 13) that rewrites the presets, for example to reorder or rename one, drops it, and that preset draws solid
+  again; presets are a preference, not note data (`docs/task-specs/C6.md:137`, `:297-298`; `docs/notes/C6.md:163`,
+  `:399-400`). In train 14; not in a release yet.
+- (B3s) At 320 pt Split View the selection action bar's More button can sit partly past the right edge of the screen;
+  seen in C3's 320 pt shots, not measured (`docs/notes/C3.md:559-561`, item 8). The bar can hold up to seven 44 pt
+  controls (`src/app/editor/selection/SelectionActionBar.tsx:125-146`) against its max-width of
+  `min(460px, calc(100vw - (2 * var(--size-edge-band))))`, 280 pt at 320 pt
+  (`src/app/editor/selection/SelectionActionBar.module.css:23`, `.bar`). Live since B3s, so in release 3 (`2b08bdda`)
+  too; a fix (task C6b, T14p) is in progress for train 14.
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
@@ -1397,6 +1423,14 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (B3, C6) Auto-Fill Closed Shapes was not built: codec v1 bit 7 `filled` existed since C6a (ADR-0003 §3 amendment), but
+  nothing drew a fill or set one. Closed by C6 (`ca8a127b`; merged into train 14 as `1590bcc3`, 2026-12-10; not in a
+  release yet): closed recognised shapes (triangle, rectangle, ellipse, polygon) drawn with the ballpoint, fountain pen,
+  fineliner or pencil can carry a fill, a wash of the stroke's own ink at `SHAPE_FILL_ALPHA` (0.18,
+  `src/ink/fill.ts:19`). Auto-fill closed shapes in the Shapes options (off by default) fills new closed shapes from the
+  Shapes tool and the pen hold-snap, and More's Fill shape row toggles a selection's fill; a tap inside a fill selects
+  the shape, and both erasers hit only its outline (`docs/notes/C6.md:14-20`). Kavin's iPad retest is
+  `docs/IPAD_CHECKLIST.md` S3-16 to S3-18.
 - (B3e, U1, Q2c) Action toasts covered the lower rows of menus inside sheets at 320 pt. The Elements card menu below
   507 pt and, since the T12 menu landmark fix (`a53ea70`, train 12; T12 menu landmark review, M1), Page
   Navigator → "Actions for page n" below 744 pt portal into the modal Sheet, whose `.scrim` is a stacking context at
