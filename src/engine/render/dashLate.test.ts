@@ -250,7 +250,7 @@ describe('before the dash kit loads (C6 split)', () => {
       b.push(READINGS);
       const { stroke } = b.finish({ createdAt: HLC });
       expect(e.ink.dashKit()).toBeNull();
-      expect(stroke.style.dashed === true).toBe(ls === 'dashed');
+      expect(stroke.style.dashed).toBe(ls === 'dashed');
       expect(stroke.style.dotted === true).toBe(ls === 'dotted');
       const back = e.ink.decodeStroke(e.ink.encodeStroke(stroke));
       expect(back.ok).toBe(true);

@@ -4,9 +4,10 @@
  * resolves with the kit, which is the dash module itself.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as DashKitModule from './dashKit';
 
 /** A fresh copy of the loader (no import started, no kit), as a newly opened app has. */
-async function freshLoader(): Promise<typeof import('./dashKit')> {
+async function freshLoader(): Promise<typeof DashKitModule> {
   vi.resetModules();
   return import('./dashKit');
 }
