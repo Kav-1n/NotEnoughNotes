@@ -1,8 +1,9 @@
 /**
  * C6 tools (spec Tests, "Engine"): Auto-fill on the shape tool's and the pen's hold-snap commits (closed kinds and
  * fillable tools only; the pen's first Undo restores raw ink), both new setters persisting, the tools-state parse
- * rule against `withFill` and `withLineStyle`, shape.ts's inlined fill rule against `canFill`, and presets carrying
- * `lineStyle` (parse, rewrite, apply and the checked state).
+ * rule against `withFill` and `withLineStyle`, shape.ts's inlined fill rule against `canFill`, presets carrying
+ * `lineStyle` (parse, rewrite, apply and the checked state), the eraser on fills and dashed strokes, and the pen's
+ * hold-snap drawing solid before the dash kit loads (C6 split; last, because it resets the module graph).
  */
 import * as fc from 'fast-check';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -831,6 +832,52 @@ describe('[C6 item 14] the eraser on filled shapes and dashed strokes', () => {
       } finally {
         rig.destroy();
       }
+    }
+  });
+});
+
+// Resets the module graph: keep this block last.
+describe('[C6 split] the pen hold-snap before the dash kit loads', () => {
+  it('draws the morph solid until the kit lands and dashed after; the stored stroke keeps its dashes either way', async () => {
+    // Fresh engine modules, as when the editor opens: the dash kit is not in until this test loads it. The cached
+    // `@/ink` mock above survives `resetModules`, so the fresh graph takes the real module.
+    vi.doUnmock('@/ink');
+    vi.resetModules();
+    const ink = await import('@/ink');
+    const { createFineliner: freshFineliner } = await import('./pen');
+    expect(dashKit()).not.toBeNull();
+    expect(ink.dashKit()).toBeNull();
+    const rig = await createRig();
+    try {
+      rig.install.settings.setLineStyle?.(FINELINER_ID, 'dashed');
+      const pen = rig.makeTool(freshFineliner);
+      const holdSnap = (): { wet: Outline; stored: StrokeData } => {
+        const last = feed(pen, rectReadings(200, 200, 160, 100));
+        rig.clock.advance(450);
+        const wet = rig.wetDraws.at(-1)?.outline;
+        pen.onPointerUp(pointer([last]));
+        const [stored] = rig.stored();
+        if (wet === undefined || stored === undefined) throw new Error('no hold-snap');
+        return { wet, stored };
+      };
+
+      const before = holdSnap();
+      expect(before.stored.shape?.kind).toBe(SHAPE_KIND.rectangle);
+      expect(lineStyleOf(before.stored)).toBe('dashed');
+      expect(before.wet.contours.length).toBe(ink.outlineStroke(before.stored).contours.length);
+      rig.history.undo();
+      rig.history.undo();
+      expect(rig.page.strokeIds()).toHaveLength(0);
+
+      expect(await ink.loadDashKit()).not.toBeNull();
+      const after = holdSnap();
+      expect(after.stored.shape?.kind).toBe(SHAPE_KIND.rectangle);
+      expect(lineStyleOf(after.stored)).toBe('dashed');
+      expect(after.wet.contours.length).toBeGreaterThan(
+        ink.outlineStroke(after.stored).contours.length + 1,
+      );
+    } finally {
+      rig.destroy();
     }
   });
 });
