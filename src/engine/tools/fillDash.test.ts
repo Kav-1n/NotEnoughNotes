@@ -11,6 +11,7 @@ import {
   SHAPE_KIND,
   TOOL,
   canFill,
+  dashKit,
   decodeStroke,
   encodeStroke,
   isFilled,
@@ -712,6 +713,124 @@ describe('presets carry lineStyle', () => {
       expect(applyDash?.checked?.(MENU)).toBe(false);
     } finally {
       rig.destroy();
+    }
+  });
+});
+
+// C6 review major 1 group 7: the eraser over fills and dashes, with the real eraser tool on the rig.
+describe('[C6 item 14] the eraser on filled shapes and dashed strokes', () => {
+  /** A filled, dashed fineliner rectangle round 200,300 (edges x 120…280, y 250…350). */
+  function filledRect(): StrokeData {
+    const raw = {
+      algorithmVersion: 1,
+      tool: TOOL.fineliner,
+      style: { color: '#2E86C1FF', width: 3, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+      samples: {
+        x: Float64Array.from([120, 280]),
+        y: Float64Array.from([250, 350]),
+        t: Float64Array.from([0, 16]),
+      },
+      createdAt: { ms: 1_700_000_000_000, counter: 0 },
+      pressureMode: 'none',
+    } satisfies StrokeData;
+    const shaped = shapeSamples(
+      { kind: SHAPE_KIND.rectangle, params: [200, 300, 160, 100, 0] },
+      raw,
+    );
+    if (shaped === null) throw new Error('no rectangle');
+    return { ...shaped, style: withLineStyle(withFill(shaped.style, true), 'dashed') };
+  }
+
+  /** Ballpoint ink along y = 500 from x 100 to 400, in `look`. */
+  function inkLine(look: LineStyle): StrokeData {
+    const xs = Array.from({ length: 31 }, (_, i) => 100 + 10 * i);
+    const raw = {
+      algorithmVersion: 1,
+      tool: TOOL.ballpoint,
+      style: { color: '#191820FF', width: 2, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+      samples: {
+        x: Float64Array.from(xs),
+        y: Float64Array.from(xs, () => 500),
+        t: Float64Array.from(xs, (_, i) => i * 16),
+      },
+      createdAt: { ms: 1_700_000_000_100, counter: 0 },
+      pressureMode: 'none',
+    } satisfies StrokeData;
+    return { ...raw, style: withLineStyle(raw.style, look) };
+  }
+
+  function erase(rig: Awaited<ReturnType<typeof createRig>>, pts: readonly PointerReading[]): void {
+    const eraser = rig.makeTool(createEraser);
+    eraser.onPointerUp(pointer([feed(eraser, pts)]));
+  }
+
+  it('a stroke-eraser pass inside a fill leaves the shape whole; a pass across its outline erases it', async () => {
+    const rig = await createRig();
+    try {
+      const bytes = encodeStroke(filledRect());
+      rig.page.setStroke('rect', bytes, 'seed');
+      rig.install.settings.setEraser?.({ mode: 'stroke', highlighterOnly: false, size: 16 });
+
+      // Corner to corner through the middle, at least 30 pt from every edge: the fill is not ink.
+      erase(rig, lineReadings(170, 280, 230, 320));
+      expect(rig.page.strokeIds()).toEqual(['rect']);
+      expect(rig.page.stroke('rect')).toEqual(bytes);
+      expect(rig.history.canUndo).toBe(false);
+
+      // Across the top edge: the whole shape goes, fill and all, in one Undo step.
+      erase(rig, lineReadings(200, 230, 200, 270));
+      expect(rig.page.strokeIds()).toEqual([]);
+      rig.history.undo();
+      expect(rig.page.stroke('rect')).toEqual(bytes);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('a precise-eraser pass inside a fill changes nothing', async () => {
+    const rig = await createRig();
+    try {
+      const bytes = encodeStroke(filledRect());
+      rig.page.setStroke('rect', bytes, 'seed');
+      rig.install.settings.setEraser?.({ mode: 'precise', highlighterOnly: false, size: 16 });
+      erase(rig, lineReadings(170, 280, 230, 320));
+      expect(rig.page.strokeIds()).toEqual(['rect']);
+      expect(rig.page.stroke('rect')).toEqual(bytes);
+      expect(rig.history.canUndo).toBe(false);
+    } finally {
+      rig.destroy();
+    }
+  });
+
+  it('precise-erasing a dashed or dotted stroke leaves pieces that keep the style and still draw it', async () => {
+    const kit = dashKit();
+    if (kit === null) throw new Error('dash kit not loaded');
+    for (const look of ['dashed', 'dotted'] as const) {
+      const rig = await createRig();
+      try {
+        const source = inkLine(look);
+        rig.page.setStroke('ink', encodeStroke(source), 'seed');
+        rig.install.settings.setEraser?.({ mode: 'precise', highlighterOnly: false, size: 16 });
+        erase(rig, lineReadings(250, 470, 250, 530));
+
+        const pieces = rig.stored();
+        expect(rig.page.stroke('ink'), look).toBeNull();
+        expect(pieces.length, look).toBeGreaterThanOrEqual(2);
+        for (const piece of pieces) {
+          expect(lineStyleOf(piece), look).toBe(look);
+          expect(piece.style.dashed, look).toBe(look === 'dashed');
+          expect(piece.tool).toBe(TOOL.ballpoint);
+          // Each piece still breaks into several marks of its own, not one solid outline.
+          const marks = kit.styledOutline(piece);
+          const solid = kit.styledOutline({ ...piece, style: withLineStyle(piece.style, 'solid') });
+          expect(marks.contours.length, look).toBeGreaterThan(solid.contours.length + 1);
+        }
+        // One Undo step brings back the original record.
+        rig.history.undo();
+        expect(rig.page.stroke('ink')).toEqual(encodeStroke(source));
+      } finally {
+        rig.destroy();
+      }
     }
   });
 });
