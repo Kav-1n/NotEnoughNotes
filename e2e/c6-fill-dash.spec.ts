@@ -3,7 +3,7 @@
  * testing (a tap inside a filled shape selects it, the eraser ignores its inside), the pen popover's Line style row
  * drawing dashed and dotted Fineliner strokes, the More menu's Line style row by pointer and keyboard with Undo, and a
  * filled dashed rectangle on Night Slate paper and after a reload. Each check reads both the stored stroke (decoded by
- * the app's codec) and what the page shows (the ink layer's pixels).
+ * the app's codec) and what the page shows (the base layer's fill tint and the ink layer's marks).
  */
 import { lineStyleOf } from '../src/ink/dash.ts';
 import { isFilled } from '../src/ink/fill.ts';
@@ -12,6 +12,7 @@ import { openNotebook, strokeCount } from './support/editor.ts';
 import {
   RECT,
   SHAPE_ID,
+  fillSample,
   inViewport,
   inkAlphas,
   inkRuns,
@@ -22,7 +23,6 @@ import {
   waitForEditorStrokes,
 } from './support/fillDash.ts';
 import { setColorScheme } from './support/media.ts';
-import { baseRgbaAt } from './support/pdf.ts';
 import { drawPenStroke, type PenStrokePoint } from './support/pen.ts';
 import { invokeAction, selectionSnapshot } from './support/selection.ts';
 import { expect, test, type Locator, type Page, type TestInfo } from './support/test.ts';
@@ -135,9 +135,9 @@ async function onlyStroke(page: Page, pageId: string): Promise<StrokeData> {
   return nth(stored, 0).stroke;
 }
 
-async function centreAlpha(page: Page, pageId: string): Promise<number> {
-  const centre = await pagePoint(page, pageId, RECT.cx, RECT.cy);
-  return nth(await inkAlphas(page, [centre]), 0);
+/** The seeded rectangle's fill tint as the page shows it (0 when unfilled). */
+async function fillTint(page: Page, pageId: string): Promise<number> {
+  return (await fillSample(page, pageId)).tint;
 }
 
 /** Marks drawn along the seeded rectangle's top edge, 12 pt in from each corner. */
@@ -176,9 +176,9 @@ test.describe('C6 fill and line style', () => {
     const drawn = await onlyStroke(page, pageId);
     expect(drawn.shape?.kind).toBe(4);
     expect(isFilled(drawn)).toBe(true);
-    // The fill is an 18 % tint of the outline colour: present, and well short of opaque.
-    await expect.poll(() => centreAlpha(page, pageId)).toBeGreaterThan(20);
-    expect(await centreAlpha(page, pageId)).toBeLessThan(100);
+    // The fill is an 18 % tint of the outline colour under white paper's multiply: present, and well short of opaque.
+    await expect.poll(() => fillTint(page, pageId)).toBeGreaterThan(15);
+    expect(await fillTint(page, pageId)).toBeLessThan(80);
 
     expect(await invokeAction(page, 'edit.selectAll')).toBe(true);
     await expect.poll(async () => (await selectionSnapshot(page)).strokeIds.length).toBe(1);
@@ -188,12 +188,12 @@ test.describe('C6 fill and line style', () => {
     await fill.click();
     await expect(fill).toHaveAttribute('aria-checked', 'false');
     await expect.poll(async () => isFilled(await onlyStroke(page, pageId))).toBe(false);
-    await expect.poll(() => centreAlpha(page, pageId)).toBeLessThan(5);
+    await expect.poll(() => fillTint(page, pageId)).toBeLessThan(4);
 
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
     await expect.poll(async () => isFilled(await onlyStroke(page, pageId))).toBe(true);
-    await expect.poll(() => centreAlpha(page, pageId)).toBeGreaterThan(20);
+    await expect.poll(() => fillTint(page, pageId)).toBeGreaterThan(15);
   });
 
   test('[SHP-4] a tap inside a filled shape selects it; the eraser leaves its inside alone and erases at its edge', async ({
@@ -221,7 +221,9 @@ test.describe('C6 fill and line style', () => {
     expect(await strokeCount(page)).toBe(1);
     expect(await pageStrokes(page, pageId)).toEqual(before);
 
-    // The same eraser across the outline erases the shape, so the pass inside was a real eraser pass.
+    // The same eraser across the outline erases the shape, so the pass inside was a real eraser pass. The eraser hands
+    // back to the previous tool after each pass (its default auto-deselect), so pick it again first.
+    expect(await invokeAction(page, 'tool.select:eraser')).toBe(true);
     const across = [
       await inViewport(page, await pagePoint(page, pageId, RECT.cx, RECT.cy - RECT.h / 2 - 30)),
       await inViewport(page, await pagePoint(page, pageId, RECT.cx, RECT.cy - RECT.h / 2 + 30)),
@@ -338,16 +340,22 @@ test.describe('C6 fill and line style', () => {
     onlyOn(testInfo, DRAWN);
     await setColorScheme(page, 'dark');
     const { pageId } = await openEditorWithStyledShape(page, { filled: true, lineStyle: 'dashed' });
+    expect(await invokeAction(page, 'page.paperTemplate')).toBe(true);
+    const sheet = page.getByTestId('paper-template-sheet');
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('radio', { name: 'Slate' }).click();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
 
-    const centre = await pagePoint(page, pageId, RECT.cx, RECT.cy);
+    // Night Slate paper beside the rectangle; inside it, the fill lightens the paper under the dark paper's screen.
     await expect
       .poll(async () => {
-        const paper = await baseRgbaAt(page, centre.x, centre.y);
-        return paper !== null && paper[3] === 255 && Math.max(paper[0], paper[1], paper[2]) < 90;
+        const { paper } = await fillSample(page, pageId);
+        return paper[3] === 255 && Math.max(paper[0], paper[1], paper[2]) < 90;
       })
       .toBe(true);
-    await expect.poll(() => centreAlpha(page, pageId)).toBeGreaterThan(20);
-    expect(await centreAlpha(page, pageId)).toBeLessThan(100);
+    await expect.poll(() => fillTint(page, pageId)).toBeGreaterThan(10);
+    expect(await fillTint(page, pageId)).toBeLessThan(100);
     await expect.poll(() => topEdgeRuns(page, pageId)).toBeGreaterThanOrEqual(8);
     const runs = await topEdgeRuns(page, pageId);
     const before = await pageStrokes(page, pageId);
@@ -359,6 +367,6 @@ test.describe('C6 fill and line style', () => {
     await waitForEditorStrokes(page, 1);
     expect(await pageStrokes(page, pageId)).toEqual(before);
     await expect.poll(() => topEdgeRuns(page, pageId)).toBe(runs);
-    await expect.poll(() => centreAlpha(page, pageId)).toBeGreaterThan(20);
+    await expect.poll(() => fillTint(page, pageId)).toBeGreaterThan(10);
   });
 });

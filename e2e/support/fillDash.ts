@@ -1,7 +1,7 @@
 /**
  * C6 fill and line style E2E helpers: a seeded Fineliner rectangle carrying the C6 style bits, the page's stored
- * strokes decoded by the app's own codec, and the ink layer's alpha at client points (the fill's 18 % tint, the dash
- * and dot runs along an edge).
+ * strokes decoded by the app's own codec, the base layer's colour inside and beside the rectangle (fills draw there,
+ * under the ink, as an 18 % tint) and the ink layer's alpha along a line (the dash and dot runs).
  */
 import { decodeStroke, encodeStroke } from '../../src/ink/codec/index.ts';
 import { withLineStyle, type LineStyle } from '../../src/ink/dash.ts';
@@ -200,6 +200,65 @@ export function inkAlphas(
       return alpha;
     });
   }, points);
+}
+
+type Rgba = readonly [number, number, number, number];
+
+/** The base layer's colour (paper, template and shape fills) at each client point (`null` where no tile covers it). */
+export function baseRgbas(
+  page: Page,
+  points: readonly { readonly x: number; readonly y: number }[],
+): Promise<(Rgba | null)[]> {
+  return page.evaluate((pts) => {
+    const editor = (globalThis as unknown as { __nen?: ProbeHooks }).__nen?.editor;
+    if (!editor) throw new Error('Missing editor hooks');
+    return pts.map(
+      (p) => editor.probe(p.x, p.y).layers.find((l) => l.layer === 'base')?.rgba ?? null,
+    );
+  }, points);
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
+/** Each channel's median over `samples`; a point no tile covers counts as transparent. */
+function medianRgba(samples: readonly (Rgba | null)[]): Rgba {
+  const channel = (c: 0 | 1 | 2 | 3): number => median(samples.map((s) => (s === null ? 0 : s[c])));
+  return [channel(0), channel(1), channel(2), channel(3)];
+}
+
+/** What the base layer shows of the seeded rectangle's fill. */
+export interface FillSample {
+  /** The largest channel difference (0–255) between the inside and the paper beside the rectangle. */
+  readonly tint: number;
+  /** The paper beside the rectangle (each channel's median). */
+  readonly paper: Rgba;
+}
+
+/**
+ * Samples the base layer on a 5 × 5 grid (8 pt apart) at the seeded rectangle's centre and on the same grid on the
+ * paper 60 pt left of it, in the same rows, so rule lines and grid lines fall alike in both and the medians skip them.
+ */
+export async function fillSample(page: Page, pageId: string): Promise<FillSample> {
+  const box = await pageClientBox(page, pageId);
+  if (box === null) throw new Error(`page ${pageId} is not mounted`);
+  const grid = (cx: number, cy: number): { x: number; y: number }[] => {
+    const out: { x: number; y: number }[] = [];
+    for (let i = -2; i <= 2; i += 1) {
+      for (let j = -2; j <= 2; j += 1) out.push(ptToClient(box, A4, cx + i * 8, cy + j * 8));
+    }
+    return out;
+  };
+  const inside = medianRgba(await baseRgbas(page, grid(RECT.cx, RECT.cy)));
+  const paper = medianRgba(await baseRgbas(page, grid(RECT.cx - RECT.w / 2 - 60, RECT.cy)));
+  const tint = Math.max(
+    Math.abs(inside[0] - paper[0]),
+    Math.abs(inside[1] - paper[1]),
+    Math.abs(inside[2] - paper[2]),
+  );
+  return { tint, paper };
 }
 
 /** The number of runs of consecutive values above `threshold` (marks along a sampled line). */
