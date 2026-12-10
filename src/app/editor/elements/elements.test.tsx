@@ -21,6 +21,7 @@ import {
   openElementsPopover,
   resetElementsUiState,
 } from './index';
+import { OverlayRegion } from '../EditorScreen';
 import { ElementsPopover } from './ElementsPopover';
 
 function makeStroke(color = '#191820ff', tool: 1 | 4 | 6 = TOOL.ballpoint): Uint8Array {
@@ -1452,9 +1453,9 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       const { unmount } = render(
         <ServicesProvider services={services}>
           <OverlayHost />
-          <div role="region" aria-label="Additional options" data-testid="overlay-landmark">
+          <OverlayRegion label="Additional options">
             <ElementsPopover engine={env.engine} widthClass="regular" hand="right" />
-          </div>
+          </OverlayRegion>
         </ServicesProvider>,
       );
 
@@ -1462,7 +1463,7 @@ describe('ElementsPopover UI (Popover / Sheet, CRUD, reorder 2.5.7)', () => {
       trigger.focus();
       fireEvent.click(trigger);
 
-      const landmark = screen.getByTestId('overlay-landmark');
+      const landmark = screen.getByRole('region', { name: 'Additional options' });
       const menus = screen.getAllByRole('menu', { name: 'Options for Landmark Card' });
       expect(menus).toHaveLength(1);
       const [menu] = menus;

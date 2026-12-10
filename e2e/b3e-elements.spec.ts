@@ -1135,4 +1135,96 @@ test.describe('B3e — Elements (stickers)', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   });
+
+  test('[INK-10][PAGE-1] @layout Q2c M1: open Sheet menus (Elements card menu & Page navigator page menu) stay above active action toasts at 320 pt', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    const canvas = page.locator('.viewport canvas.tile.ink').first();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    await drawPenStroke(page, canvas, [
+      { x: box.width * 0.25, y: box.height * 0.25 },
+      { x: box.width * 0.4, y: box.height * 0.35 },
+    ]);
+    await expect.poll(() => strokeCount(page)).toBe(1);
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await setColorScheme(page, 'light');
+
+    const assertEveryMenuRowHittable = async (
+      menu: ReturnType<Page['getByRole']>,
+      label: string,
+    ): Promise<void> => {
+      const items = menu.getByRole('menuitem');
+      const count = await items.count();
+      expect(count, `${label} should have menu items`).toBeGreaterThan(0);
+      for (let i = 0; i < count; i++) {
+        const item = items.nth(i);
+        await item.scrollIntoViewIfNeeded();
+        const r = await item.boundingBox();
+        expect(r, `${label} row ${String(i)} box`).not.toBeNull();
+        if (r) {
+          const hitSelf = await item.evaluate(
+            (el, pt) => {
+              const g = globalThis as unknown as {
+                document: { elementFromPoint(x: number, y: number): unknown };
+              };
+              const hit = g.document.elementFromPoint(pt.x, pt.y);
+              return (
+                hit === el || (el as unknown as { contains(n: unknown): boolean }).contains(hit)
+              );
+            },
+            { x: r.x + r.width / 2, y: r.y + r.height / 2 },
+          );
+          expect(hitSelf, `${label} menuitem ${String(i)} hit clear of toast at 320 pt`).toBe(true);
+        }
+      }
+    };
+
+    // 1. Trigger an action toast ("Saved Element 1 to Elements · Rename") and open Elements card menu while toast is visible
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(1);
+    const toast = page.getByTestId('nen-toast-pill');
+    await expect(toast).toBeVisible();
+
+    await openElementsFromToolbar(page);
+    const elDialog = page.getByRole('dialog', { name: 'Elements' });
+    await expect(elDialog).toHaveAttribute('aria-modal', 'true');
+    await elDialog.getByRole('button', { name: 'Options for Element 1', exact: true }).click();
+    const cardMenu = page.getByRole('menu', { name: 'Options for Element 1', exact: true });
+    await expect(cardMenu).toBeVisible();
+    // Toast remains in the Notifications landmark while menu paints above it
+    await expect(toast).toHaveCount(1);
+    await assertEveryMenuRowHittable(cardMenu, 'Elements card menu');
+
+    await page.keyboard.press('Escape');
+    await expect(cardMenu).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(elDialog).toHaveCount(0);
+
+    // 2. Trigger a fresh action toast and open PageNavigator "Actions for page 1" while toast is visible
+    await invokeAction(page, 'edit.selectAll');
+    await invokeAction(page, 'selection.saveAsElement');
+    await expect.poll(() => getElementsCount(page)).toBe(2);
+    await expect(toast).toBeVisible();
+
+    await page.getByTestId('page-indicator-wrap').getByRole('button').first().click();
+    const navDialog = page.getByRole('dialog', { name: /Page navigator/i }).first();
+    await expect(navDialog).toBeVisible();
+    await expect(navDialog).toHaveAttribute('aria-modal', 'true');
+    await navDialog.getByRole('button', { name: 'Actions for page 1', exact: true }).click();
+    const pageMenu = page.getByRole('menu', { name: 'Actions for page 1', exact: true });
+    await expect(pageMenu).toBeVisible();
+    await expect(toast).toHaveCount(1);
+    await assertEveryMenuRowHittable(pageMenu, 'Page navigator page menu');
+
+    await page.keyboard.press('Escape');
+    await expect(pageMenu).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(navDialog).toHaveCount(0);
+  });
 });

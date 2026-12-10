@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Engine, EngineExtensionContext, HistoryMeta, PagesApi } from '@/engine';
 import { DEFAULT_PAGE_SIZE, createNotebookHistory, notebookDocId, notebookOf } from '@/model';
 import { createTestServices } from '@/test/services';
+import { OverlayHost, resetOverlayStack } from '@/ui/overlays';
 import * as strings from '@/ui/strings';
 import { createTemplatesExtensionFactory } from '../extension';
 import { templatesControllerOf } from '../state';
@@ -286,5 +287,83 @@ describe('[PAGE-2] Q2 PageNavigator accessibility & drag-reorder regressions', (
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  it('portals the page actions menu inside the named region in drawer mode and inside the modal Sheet with data-sheet-menu-open in compact mode (Q2c M1 & m1)', async () => {
+    const { engine, ctx, controller, notebookId } = await setupNavigatorHarness(2);
+
+    // 1. Drawer mode (regular): menu portals into named region landmark, name announced once
+    const { unmount } = render(
+      <>
+        <OverlayHost />
+        <div role="region" aria-label="Additional options" data-testid="overlay-landmark">
+          <PageNavigator
+            engine={engine}
+            ctx={ctx}
+            controller={controller}
+            notebookId={notebookId}
+            widthClass="regular"
+            hand="right"
+            open
+            tab="pages"
+            gridOpen={false}
+          />
+        </div>
+      </>,
+    );
+
+    const drawerTrigger = screen.getByRole('button', { name: 'Actions for page 1' });
+    drawerTrigger.focus();
+    fireEvent.click(drawerTrigger);
+
+    const landmark = screen.getByTestId('overlay-landmark');
+    const drawerMenus = screen.getAllByRole('menu', { name: 'Actions for page 1' });
+    expect(drawerMenus).toHaveLength(1);
+    const [drawerMenu] = drawerMenus;
+    if (!drawerMenu) throw new Error('Expected Actions for page 1 menu');
+    expect(landmark.contains(drawerMenu)).toBe(true);
+    expect(screen.queryAllByRole('region', { name: 'Actions for page 1' })).toHaveLength(0);
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBeNull();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Actions for page 1' })).toBeNull();
+    unmount();
+    resetOverlayStack();
+
+    // 2. Sheet mode (compact): menu portals inside the modal dialog and sets data-sheet-menu-open
+    const { unmount: unmountCompact } = render(
+      <>
+        <OverlayHost />
+        <div role="region" aria-label="Additional options">
+          <PageNavigator
+            engine={engine}
+            ctx={ctx}
+            controller={controller}
+            notebookId={notebookId}
+            widthClass="compact"
+            hand="right"
+            open
+            tab="pages"
+            gridOpen={false}
+          />
+        </div>
+      </>,
+    );
+
+    const compactTrigger = screen.getByRole('button', { name: 'Actions for page 1' });
+    compactTrigger.focus();
+    fireEvent.click(compactTrigger);
+
+    const modalDialog = screen.getByRole('dialog', { name: 'Page navigator' });
+    expect(modalDialog.getAttribute('aria-modal')).toBe('true');
+    const compactMenu = screen.getByRole('menu', { name: 'Actions for page 1' });
+    expect(modalDialog.contains(compactMenu)).toBe(true);
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBe('true');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Actions for page 1' })).toBeNull();
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBeNull();
+    unmountCompact();
+    resetOverlayStack();
   });
 });

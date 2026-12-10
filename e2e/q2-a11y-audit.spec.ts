@@ -624,7 +624,7 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
       await expect(page.getByRole('heading', { name: 'General', level: 2 })).toBeVisible();
       await expect(page.getByRole('radiogroup', { name: 'Appearance' })).toBeVisible();
     }
-    const settingsMinStops = widthClass === 'compact' ? 6 : widthClass === 'medium' ? 10 : 10;
+    const settingsMinStops = widthClass === 'compact' ? 6 : 10;
     await walkFocusAllModes(page, { maxSteps: 45, minStops: settingsMinStops });
 
     for (const section of sections) {
@@ -663,8 +663,45 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         expect(backOverflow).toBeLessThanOrEqual(1);
       }
 
+      if (section === 'general' && !isCompact) {
+        // Q2c R1: at 507, 744, 1024+ pt, groups that fit (e.g. Appearance) stay on one row
+        const appearance = page.getByRole('radiogroup', { name: 'Appearance' });
+        await expect(appearance).toBeVisible();
+        const rowSpread = await appearance.evaluate((rawGroup) => {
+          interface RadioLike {
+            getBoundingClientRect(): { top: number };
+          }
+          const g = rawGroup as unknown as {
+            querySelectorAll(s: string): ArrayLike<RadioLike>;
+          };
+          const tops = Array.from(g.querySelectorAll('[role="radio"]')).map(
+            (r) => r.getBoundingClientRect().top,
+          );
+          return Math.max(...tops) - Math.min(...tops);
+        });
+        expect(rowSpread, `Appearance at ${String(width)} pt stays one row`).toBeLessThanOrEqual(
+          1.5,
+        );
+        if (process.env.Q2C_SHOTS === '1' && width === 507) {
+          const dir = path.resolve(process.cwd(), '.shots/Q2c');
+          fs.mkdirSync(dir, { recursive: true });
+          await page.screenshot({ path: path.join(dir, 'seg-507-general-100-light.png') });
+        }
+      }
+
+      if (section === 'toolbar' && process.env.Q2C_SHOTS === '1' && width === 507) {
+        const dir = path.resolve(process.cwd(), '.shots/Q2c');
+        fs.mkdirSync(dir, { recursive: true });
+        await page
+          .getByTestId('settings-pane-toolbar')
+          .locator('[role="radiogroup"][class*="segmented"]')
+          .nth(1)
+          .scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(dir, 'seg-507-toolbar-100-light.png') });
+      }
+
       if (section === 'pencil' && isCompact) {
-        // Issue 10 residual: at 320 pt, "Scroll (recommended)" wraps cleanly with 0 px overflow and no overlap with "Draw"
+        // Q2c R1: at 320 pt, "Scroll (recommended)" fits without overflow and never overlaps "Draw" (1-row or 1-column)
         const scrollSeg = page.getByRole('radio', { name: 'Scroll (recommended)' });
         const drawSeg = page.getByRole('radio', { name: 'Draw', exact: true });
         await expect(scrollSeg).toBeVisible();
@@ -685,7 +722,9 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
           expect(scrollBox).not.toBeNull();
           expect(drawBox).not.toBeNull();
           if (scrollBox && drawBox) {
-            expect(scrollBox.x + scrollBox.width).toBeLessThanOrEqual(drawBox.x + 0.5);
+            const sideBySide = scrollBox.x + scrollBox.width <= drawBox.x + 0.5;
+            const stackedVert = scrollBox.y + scrollBox.height <= drawBox.y + 0.5;
+            expect(sideBySide || stackedVert).toBe(true);
           }
         }
         await setColorScheme(page, 'light');
@@ -818,19 +857,19 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
       }, pct);
     };
 
-    const shotsDir = path.resolve(process.cwd(), '.shots/Q2b-fix');
-    const saveShots = process.env.Q2B_FIX_SHOTS === '1';
+    const shotsDir = path.resolve(process.cwd(), '.shots/Q2c');
+    const saveShots = process.env.Q2C_SHOTS === '1';
     if (saveShots) fs.mkdirSync(shotsDir, { recursive: true });
 
     try {
-      // Phase 1 (B4 & B5): InstallCoachMark stays inside viewport (top >= 0), scrolls to heading/Close, and passes axe + geometry
+      // Phase 1 (B4, B5, Q2c R2): InstallCoachMark stays inside viewport (top >= 0), keeps both actions
+      // reachable at scrollTop=0 via sticky actions footer, and passes axe + geometry
       for (const pct of [100, 150, 200] as const) {
         await setTextScale(pct);
         for (const scheme of SCHEMES) {
           await setColorScheme(page, scheme);
           await settleTransitions(page);
 
-          // Reset coach scroll to top to verify heading, intro & Close are reachable inside the card
           const coachMetrics = await coach.evaluate((rawEl) => {
             interface RectLike {
               top: number;
@@ -842,8 +881,10 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
               scrollTop: number;
               scrollHeight: number;
               clientHeight: number;
+              textContent: string | null;
               getBoundingClientRect(): RectLike;
               querySelector(s: string): ElLike | null;
+              querySelectorAll(s: string): ArrayLike<ElLike>;
             }
             const g = globalThis as unknown as { innerHeight: number };
             const el = rawEl as unknown as ElLike;
@@ -851,14 +892,23 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
             const cr = el.getBoundingClientRect();
             const heading = el.querySelector('h2');
             const closeBtn = el.querySelector('button[aria-label]');
+            const buttons = Array.from(el.querySelectorAll('button'));
+            const remind = buttons.find((b) => (b.textContent ?? '').includes('Remind later'));
+            const dontShow = buttons.find((b) =>
+              (b.textContent ?? '').includes("Don't show again"),
+            );
             const hr = heading ? heading.getBoundingClientRect() : null;
             const br = closeBtn ? closeBtn.getBoundingClientRect() : null;
+            const rr = remind ? remind.getBoundingClientRect() : null;
+            const dr = dontShow ? dontShow.getBoundingClientRect() : null;
             return {
               top: cr.top,
               bottom: cr.bottom,
               viewportHeight: g.innerHeight,
               headingVisible: hr !== null && hr.top >= cr.top - 1 && hr.bottom <= cr.bottom + 1,
               closeVisible: br !== null && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1,
+              remindVisible: rr !== null && rr.top >= cr.top - 1 && rr.bottom <= cr.bottom + 1,
+              dontShowVisible: dr !== null && dr.top >= cr.top - 1 && dr.bottom <= cr.bottom + 1,
             };
           });
           expect(
@@ -877,10 +927,30 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
             coachMetrics.closeVisible,
             `InstallCoachMark (${String(pct)}% ${scheme}) Close reachable`,
           ).toBe(true);
+          expect(
+            coachMetrics.remindVisible,
+            `InstallCoachMark (${String(pct)}% ${scheme}) Remind later visible without hidden scroll (R2)`,
+          ).toBe(true);
+          expect(
+            coachMetrics.dontShowVisible,
+            `InstallCoachMark (${String(pct)}% ${scheme}) Don't show again visible without hidden scroll (R2)`,
+          ).toBe(true);
 
-          if (saveShots) {
+          if (saveShots && pct >= 150) {
             await page.screenshot({
-              path: path.join(shotsDir, `install-coach-320-${String(pct)}-${scheme}.png`),
+              path: path.join(shotsDir, `coach-320-${String(pct)}-${scheme}-top.png`),
+            });
+            await coach.evaluate((rawEl) => {
+              const el = rawEl as unknown as { scrollTop: number; scrollHeight: number };
+              el.scrollTop = el.scrollHeight;
+            });
+            await settleTransitions(page);
+            await page.screenshot({
+              path: path.join(shotsDir, `coach-320-${String(pct)}-${scheme}-bottom.png`),
+            });
+            await coach.evaluate((rawEl) => {
+              const el = rawEl as unknown as { scrollTop: number };
+              el.scrollTop = 0;
             });
           }
 
@@ -946,8 +1016,11 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         }
       }
 
-      // Phase 3 (B6): Every SegmentedControl reachable at 320 pt has zero label overflow at 100%, 150%, and 200% text
+      // Phase 3 (Q2c R1): All 9 SegmentedControl groups reachable at 320 pt are strictly 1 row or 1 column
+      // (never 2+1), with zero label overflow, >= 44 pt height, intact selected pill, and arrow-key navigation
       const segSections = ['general', 'pencil', 'gestures', 'toolbar'] as const;
+      let totalGroupsChecked = 0;
+      let checkedStackedArrows = false;
       for (const sec of segSections) {
         await setTextScale(100);
         await setColorScheme(page, 'light');
@@ -970,12 +1043,17 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
               groupCount,
               `Settings ${sec} should contain SegmentedControl(s)`,
             ).toBeGreaterThan(0);
+            if (pct === 100 && scheme === 'light') {
+              totalGroupsChecked += groupCount;
+            }
 
             for (let gIdx = 0; gIdx < groupCount; gIdx++) {
               const group = groups.nth(gIdx);
               await group.scrollIntoViewIfNeeded();
-              const segResults = await group.evaluate((rawGroup) => {
+              const layout = await group.evaluate((rawGroup) => {
                 interface RectLike {
+                  top: number;
+                  bottom: number;
                   left: number;
                   right: number;
                   height: number;
@@ -984,33 +1062,89 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
                   textContent: string | null;
                   scrollWidth: number;
                   clientWidth: number;
+                  getAttribute(name: string): string | null;
                   getBoundingClientRect(): RectLike;
                 }
                 interface GroupLike {
                   getAttribute(name: string): string | null;
+                  getBoundingClientRect(): RectLike;
                   querySelectorAll(sel: string): ArrayLike<RadioLike>;
                 }
                 const g = rawGroup as unknown as GroupLike;
                 const gName = g.getAttribute('aria-label') ?? 'radiogroup';
+                const gRect = g.getBoundingClientRect();
                 const radios = Array.from(g.querySelectorAll('[role="radio"]'));
-                return radios.map((r) => {
+                const segs = radios.map((r) => {
                   const rect = r.getBoundingClientRect();
                   return {
-                    group: gName,
                     label: (r.textContent ?? '').trim(),
+                    checked: r.getAttribute('aria-checked') === 'true',
                     overflow: r.scrollWidth - r.clientWidth,
-                    height: rect.height,
+                    top: rect.top,
+                    bottom: rect.bottom,
                     left: rect.left,
                     right: rect.right,
+                    height: rect.height,
                   };
                 });
+                return {
+                  group: gName,
+                  stacked: g.getAttribute('data-stacked') === 'true',
+                  groupRect: {
+                    top: gRect.top,
+                    bottom: gRect.bottom,
+                    left: gRect.left,
+                    right: gRect.right,
+                  },
+                  segs,
+                };
               });
-              for (const seg of segResults) {
-                const desc = `${sec}/${seg.group}/${seg.label} (${String(pct)}% ${scheme})`;
+
+              const tops = layout.segs.map((s) => s.top);
+              const lefts = layout.segs.map((s) => s.left);
+              const isOneRow = Math.max(...tops) - Math.min(...tops) <= 1.5;
+              const isOneColumn = Math.max(...lefts) - Math.min(...lefts) <= 1.5;
+              expect(
+                isOneRow || isOneColumn,
+                `${sec}/${layout.group} (${String(pct)}% ${scheme}) must be strictly 1 row or 1 column`,
+              ).toBe(true);
+
+              const checkedSegs = layout.segs.filter((s) => s.checked);
+              expect(checkedSegs.length, `${sec}/${layout.group} has 1 selected pill`).toBe(1);
+              const activeSeg = checkedSegs[0];
+              if (activeSeg) {
+                expect(activeSeg.left).toBeGreaterThanOrEqual(layout.groupRect.left - 0.5);
+                expect(activeSeg.right).toBeLessThanOrEqual(layout.groupRect.right + 0.5);
+                expect(activeSeg.top).toBeGreaterThanOrEqual(layout.groupRect.top - 0.5);
+                expect(activeSeg.bottom).toBeLessThanOrEqual(layout.groupRect.bottom + 0.5);
+              }
+
+              for (const seg of layout.segs) {
+                const desc = `${sec}/${layout.group}/${seg.label} (${String(pct)}% ${scheme})`;
                 expect(seg.overflow, `${desc} overflow <= 1 px`).toBeLessThanOrEqual(1);
                 expect(seg.height, `${desc} height >= 44 pt`).toBeGreaterThanOrEqual(43.5);
                 expect(seg.left, `${desc} left >= 20 pt`).toBeGreaterThanOrEqual(19.5);
                 expect(seg.right, `${desc} right <= 300 pt`).toBeLessThanOrEqual(300.5);
+              }
+
+              // Arrow-key navigation inside a stacked group (once)
+              if (!checkedStackedArrows && layout.stacked && layout.segs.length >= 2) {
+                const radios = group.getByRole('radio');
+                const initialChecked = group.locator('[role="radio"][aria-checked="true"]').first();
+                const initialLabel = (await initialChecked.textContent())?.trim() ?? '';
+                await initialChecked.focus();
+                await page.keyboard.press('ArrowDown');
+                const nextChecked = group.locator('[role="radio"][aria-checked="true"]').first();
+                const nextLabel = (await nextChecked.textContent())?.trim() ?? '';
+                expect(nextLabel, 'ArrowDown moves selection in stacked group').not.toBe(
+                  initialLabel,
+                );
+                await page.keyboard.press('ArrowUp');
+                await expect(radios.filter({ hasText: initialLabel }).first()).toHaveAttribute(
+                  'aria-checked',
+                  'true',
+                );
+                checkedStackedArrows = true;
               }
             }
 
@@ -1022,6 +1156,8 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
           }
         }
       }
+      expect(totalGroupsChecked, 'all 9 Settings segmented groups checked at 320 pt').toBe(9);
+      expect(checkedStackedArrows, 'arrow-key navigation verified in a stacked group').toBe(true);
     } finally {
       await page.evaluate(() => {
         const g = globalThis as unknown as {
