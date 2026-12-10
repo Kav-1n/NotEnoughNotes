@@ -161,6 +161,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     lastPenAt: () => shield.lastPenAt(),
     penBusy: (t) => shield.penBusy(t),
     tapOwned: (id) => shield.tapOwned(id),
+    heldDeadlineWithin: (sinceT, windowMs) => shield.heldDeadlineWithin(sinceT, windowMs),
     relaxed: (id) => shield.isRelaxed(id),
   };
 

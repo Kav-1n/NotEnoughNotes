@@ -1221,3 +1221,226 @@ describe('router: a touch handed to the tool asks for its page with intent (B1b-
     expect(rig.spy.down.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p2', at: { x: 60, y: 170 } });
   });
 });
+
+describe('HF4c: focused text box 2-finger pinch handover (Rank 4)', () => {
+  function mountFocusedEditable(): HTMLElement {
+    const layer = document.createElement('div');
+    layer.className = 'text-layer';
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.tabIndex = 0;
+    layer.append(editor);
+    rig.viewport.append(layer);
+    editor.focus();
+    return editor;
+  }
+
+  it('keeps 1-finger tap and drag inside a focused text box native', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    firePointer(editor, 'pointerdown', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(editor, 'pointermove', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 140,
+      clientY: 100,
+      timeStamp: 20,
+    });
+    firePointer(editor, 'pointerup', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 140,
+      clientY: 100,
+      timeStamp: 50,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.cam.dragBy).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('promotes the first editable touch at its latest position when a second finger lands for a pinch', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    // Finger 1 lands at x=100, drifts to x=130 before finger 2 lands at x=210.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(editor, 'pointermove', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 130,
+      clientY: 100,
+      timeStamp: 12,
+    });
+    firePointer(editor, 'pointerdown', {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 210,
+      clientY: 100,
+      timeStamp: 16,
+    });
+    // Spread from latest positions (130, 210): distance 80 -> 200.
+    for (let i = 1; i <= 4; i += 1) {
+      firePointer(editor, 'pointermove', {
+        pointerId: 2,
+        pointerType: 'touch',
+        clientX: 130 - i * 15,
+        clientY: 100,
+        timeStamp: 16 + i * 16,
+      });
+      firePointer(editor, 'pointermove', {
+        pointerId: 3,
+        pointerType: 'touch',
+        clientX: 210 + i * 15,
+        clientY: 100,
+        timeStamp: 17 + i * 16,
+      });
+    }
+    firePointer(editor, 'pointerup', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 70,
+      clientY: 100,
+      timeStamp: 120,
+    });
+    firePointer(editor, 'pointerup', {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 270,
+      clientY: 100,
+      timeStamp: 121,
+    });
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    // First zoom anchor should be near the midpoint of (130, 210) = 170, NOT (100, 210) = 155.
+    const firstZoom = rig.cam.zoomAt.mock.calls[0];
+    expect(firstZoom?.[1]).toBeCloseTo(170, 0);
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('promotes the first editable touch when the second finger lands outside the focused box', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    firePointer(editor, 'pointerdown', {
+      pointerId: 4,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 5,
+      pointerType: 'touch',
+      clientX: 220,
+      clientY: 100,
+      timeStamp: 10,
+    });
+    for (let i = 1; i <= 4; i += 1) {
+      firePointer(editor, 'pointermove', {
+        pointerId: 4,
+        pointerType: 'touch',
+        clientX: 100 - i * 15,
+        clientY: 100,
+        timeStamp: 10 + i * 16,
+      });
+      firePointer(rig.viewport, 'pointermove', {
+        pointerId: 5,
+        pointerType: 'touch',
+        clientX: 220 + i * 15,
+        clientY: 100,
+        timeStamp: 11 + i * 16,
+      });
+    }
+    firePointer(editor, 'pointerup', {
+      pointerId: 4,
+      pointerType: 'touch',
+      clientX: 40,
+      clientY: 100,
+      timeStamp: 120,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 5,
+      pointerType: 'touch',
+      clientX: 280,
+      clientY: 100,
+      timeStamp: 121,
+    });
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('clears editableTouches when an editable touch lifts outside the viewport (no ghost finger)', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    const chrome = document.createElement('header');
+    document.body.append(chrome);
+    // Finger 1 starts inside focused editable, drags outside, and lifts over chrome.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(chrome, 'pointerup', {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 10,
+      timeStamp: 40,
+    });
+    // Subsequent 1-finger tap inside focused editable stays native with 0 live tokens.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 110,
+      clientY: 100,
+      timeStamp: 100,
+    });
+    expect(rig.router.liveTokens).toBe(0);
+    firePointer(editor, 'pointerup', {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 110,
+      clientY: 100,
+      timeStamp: 140,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+    // Subsequent 1-finger drag on canvas does not pair with a ghost finger.
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 300,
+      timeStamp: 200,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 200,
+      timeStamp: 230,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 200,
+      timeStamp: 260,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+});

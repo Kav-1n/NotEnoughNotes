@@ -95,6 +95,11 @@ export interface PalmShieldControl extends PalmShield {
    * shield tracks the touch: from its down through a held touch's release, which covers the recogniser's first down.
    */
   tapOwned(id: number): boolean;
+  /**
+   * Latest grazing-buffer release deadline (ms) among held touches that landed within `windowMs` of `sinceT`,
+   * or `null` when none is held (HF4c rank 6 / HF4b review finding 6).
+   */
+  heldDeadlineWithin(sinceT: number, windowMs: number): number | null;
   /** Touch `id` survived only under relaxed (outside-pen-window) limits: scroll/pan/pinch only (HF4d). */
   isRelaxed(id: number): boolean;
   /** A relaxed touch would have been claimed by an interceptor/tool: treat it as a `'size'` palm (HF4d). */
@@ -202,6 +207,27 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   const pens = new Set<number>();
   let lastPenT = Number.NEGATIVE_INFINITY;
   let lastPenPoint: Point | null = null;
+  /** Latest monotonic event-clock sample and its wall time, so `reset()` never mixes clocks (HF4c). */
+  let lastEventT = Number.NEGATIVE_INFINITY;
+  let lastEventWallT = 0;
+
+  /** Backward jump larger than this re-anchors the event clock so one early stamp cannot hold it ahead forever. */
+  const EVENT_CLOCK_REANCHOR_MS = 10_000;
+
+  function noteEventClock(eventT: number): void {
+    if (eventT >= lastEventT || eventT < lastEventT - EVENT_CLOCK_REANCHOR_MS) {
+      lastEventT = eventT;
+      lastEventWallT = deps.now();
+    }
+  }
+
+  function eventNow(): number {
+    return Number.isFinite(lastEventT)
+      ? lastEventT + Math.max(0, deps.now() - lastEventWallT)
+      : deps.now();
+  }
+  /** Event time of the last down-time size reject, for cancelling simultaneous multi-touch chords (HF4c rank 3). */
+  let lastSizeRejectT = Number.NEGATIVE_INFINITY;
   /** Every held group whose timer runs; a group whose members all lifted waits out its own deadline. */
   const groups = new Set<Group>();
   /** The newest group: a touch joins it while one of its members is still down. */
@@ -265,10 +291,17 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     }
   }
 
-  function scheduleGroup(g: Group): TimerCancel {
-    return scheduleClockTimer(deps.clock, g.deadline - deps.now(), () => {
-      releaseGroup(g);
-    });
+  function scheduleGroup(g: Group, cfg: GestureConfig): TimerCancel {
+    // Intentionally subtracts handling time `deps.now()` (clamped to `[0, grazingMs]`): a touch handled L ms
+    // after its event stamp waits `grazingMs - L` (or 0 once L >= grazingMs) so stalls never add another full
+    // buffer on top, while stamps ahead of `performance.now()` never wait past `grazingMs` (HF4c finding 13).
+    return scheduleClockTimer(
+      deps.clock,
+      Math.min(cfg.grazingMs, Math.max(0, g.deadline - deps.now())),
+      () => {
+        releaseGroup(g);
+      },
+    );
   }
 
   /** Holds the new touch `id` (down at `t`) in the open group, or in a new one. */
@@ -281,12 +314,12 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       if (deadline > g.deadline) {
         g.deadline = deadline;
         g.cancel();
-        g.cancel = scheduleGroup(g);
+        g.cancel = scheduleGroup(g, cfg);
       }
       return;
     }
     const fresh: Group = { ids: [id], deadline, cancel: () => undefined };
-    fresh.cancel = scheduleGroup(fresh);
+    fresh.cancel = scheduleGroup(fresh, cfg);
     groups.add(fresh);
     open = fresh;
   }
@@ -417,7 +450,34 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     const size = Math.max(e.width, e.height);
     const strictLimit = cfg.contactSizePt;
     const maxLimit = outsideWindow ? Math.max(strictLimit, RELAXED_CONTACT_SIZE_PT) : strictLimit;
-    if (size > maxLimit) return reject(id, 'size');
+    if (size > maxLimit) {
+      // HF4c rank 3 (HF4b review finding 5, HF4c fix round 1 findings 3 & 9): a down-time size reject within
+      // `multiFingerArrivalMs` of still-held touches cancels only those held touches (never live gestures) and
+      // reports them via `onPalm`, so fewer-finger taps/scrolls never fire while an already-live pinch survives.
+      lastSizeRejectT = e.t;
+      const held = [...touches.values()].filter((k) => k.state === 'held');
+      if (held.length > 0) {
+        let oldest = Number.POSITIVE_INFINITY;
+        for (const k of held) oldest = Math.min(oldest, k.startT);
+        if (e.t - oldest <= cfg.multiFingerArrivalMs) {
+          for (const k of held) {
+            touches.delete(k.id);
+            palms.add(k.id);
+            dropFromGroup(k.id);
+            if (hooks?.discard !== undefined) hooks.discard(k.id);
+            else hooks?.reject(k.id);
+            deps.onPalm('size', k.id);
+          }
+        }
+      }
+      return reject(id, 'size');
+    }
+    if (palms.size > 0 && e.t - lastSizeRejectT <= cfg.multiFingerArrivalMs) {
+      // Chain the trailing suppression window so a second finger landing after a suppressed first finger
+      // does not turn a heel-first pinch into a 1-finger scroll or stray stroke (HF4c finding 3).
+      lastSizeRejectT = e.t;
+      return reject(id, 'size');
+    }
     const relaxed = outsideWindow && size > strictLimit;
     // A new finger: a size rollback still easing is finished so it never fights a new pan.
     finishEase();
@@ -495,7 +555,11 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     else touches.delete(id);
   }
 
-  /** The system cancelled the touch: a held one is dropped with its buffer, never replayed, and is not a palm. */
+  /**
+   * The system cancelled the touch: a held one is dropped with its buffer, never replayed, and is not a palm.
+   * When it belonged to a multi-touch held group, the rest of the group is discarded too so a partial system
+   * cancel never inverts a 3-finger tap into undo2 or a pinch into a 1-finger scroll (HF4c rank 5).
+   */
   function touchCancel(e: PalmContactEvent): void {
     const id = e.pointerId;
     palms.delete(id);
@@ -504,11 +568,23 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     if (k === undefined) return;
     touches.delete(id);
     if (k.state !== 'held') return;
-    dropFromGroup(id);
+    let group: Group | null = null;
+    for (const g of groups) {
+      if (g.ids.includes(id)) {
+        group = g;
+        break;
+      }
+    }
+    const toDiscard = group !== null ? [...group.ids] : [id];
+    if (group !== null) closeGroup(group);
     const h = hooks;
-    if (h === null) return;
-    if (h.discard !== undefined) h.discard(id);
-    else h.reject(id);
+    for (const memberId of toDiscard) {
+      touches.delete(memberId);
+      forgetClaimId(memberId);
+      if (h === null) continue;
+      if (h.discard !== undefined) h.discard(memberId);
+      else h.reject(memberId);
+    }
   }
 
   function cancelGroups(): void {
@@ -526,6 +602,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   return {
     see(e) {
       if (destroyed) return 'pass';
+      noteEventClock(e.t);
       if (e.pointerType === 'pen') {
         seePen(e);
         return 'pass';
@@ -578,6 +655,18 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     tapOwned(id) {
       return touches.get(id)?.owned === true;
     },
+    heldDeadlineWithin(sinceT, windowMs) {
+      let latest: number | null = null;
+      for (const g of groups) {
+        for (const id of g.ids) {
+          const k = touches.get(id);
+          if (k?.state === 'held' && k.startT >= sinceT && k.startT - sinceT <= windowMs) {
+            latest = latest === null ? g.deadline : Math.max(latest, g.deadline);
+          }
+        }
+      }
+      return latest;
+    },
     isRelaxed(id) {
       return touches.get(id)?.relaxed === true;
     },
@@ -594,9 +683,10 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       touches.clear();
       palms.clear();
       claim = null;
+      lastSizeRejectT = Number.NEGATIVE_INFINITY;
       if (pens.size > 0) {
         pens.clear();
-        lastPenT = Math.max(lastPenT, deps.now());
+        lastPenT = Math.max(lastPenT, eventNow());
       }
     },
     destroy() {
@@ -608,6 +698,7 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       palms.clear();
       pens.clear();
       claim = null;
+      lastSizeRejectT = Number.NEGATIVE_INFINITY;
     },
   };
 }
