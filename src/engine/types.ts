@@ -592,16 +592,6 @@ export interface EngineSnapshots {
   readonly status: StatusSnapshot;
   readonly toolSettings: ToolSettingsSnapshot;
   readonly gesture: GestureSnapshot;
-  // region B3
-  // endregion B3
-  // region B3s
-  // endregion B3s
-  // region B4
-  // endregion B4
-  // region B5
-  // endregion B5
-  // region B12
-  // endregion B12
 }
 
 /** Topics (owner blocks live in `EngineSnapshots`). `viewport` fires at most 10 Hz. */
@@ -677,8 +667,6 @@ export interface EngineStrings {
   /** Selection strings; optional so fixtures need not supply them (B3s falls back to English defaults). */
   readonly selection?: SelectionStrings;
   // endregion B3s
-  // region B5
-  // endregion B5
   // region B12
   /** The hold-repeat pill (ADR-0006 §3): "Undo ×{count}". */
   undoRepeatHud?(count: number): string;
@@ -701,10 +689,6 @@ export interface EngineStrings {
   readonly zoomBoxBack?: string;
   readonly zoomBoxAdvance?: string;
   // endregion B3x
-  // region B7
-  // endregion B7
-  // region B10
-  // endregion B10
 }
 
 /** Palm-shield thresholds (ADR-0006 §2); device overrides are clamped to `INPUT_CONFIG` ranges. */
@@ -762,10 +746,6 @@ export interface DeviceSettings {
   readonly zoomBoxAutoAdvance?: boolean;
   setZoomBoxAutoAdvance?(enabled: boolean): void;
   // endregion B3x
-  // region B7
-  // endregion B7
-  // region B10
-  // endregion B10
   // region C4
   /** Alignment guides while dragging or resizing a selection (C4 ruling 9; default true). */
   readonly smartGuides?: boolean;

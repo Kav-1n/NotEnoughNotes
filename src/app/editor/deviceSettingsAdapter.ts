@@ -106,10 +106,6 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
       });
     },
     // endregion B3x
-    // region B7
-    // endregion B7
-    // region B10
-    // endregion B10
     // region C4
     get smartGuides() {
       return device.get('selection.smartGuides');

@@ -138,8 +138,6 @@ export async function compose(input: ComposeInput): Promise<Composition> {
   // Step 3 [B1b]: editor registries and lazy route.
   const editor = createEditorRegistries();
   // Seam [B4..B10]: step 4 — feature install(deps) descriptors & servicesFoundation.blobPins.register(...)
-  // region B6
-  // endregion B6
   // region B7
   // PDF import, text job and host (items 1, 2, 5) and the export sheet, worker and host (items 9 to 11). `services`
   // exists from step 7: the late closures throw a ReferenceError until then, and both boots wait for it. Each host
