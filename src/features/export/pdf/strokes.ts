@@ -26,7 +26,7 @@ import { ContentWriter } from './content';
 import { writeOutlinePath } from './paths';
 // region C6
 // The export worker bundle is not the editor chunk, so it imports the dash geometry statically (C6 split).
-import { dashOutline } from '@/ink/dash';
+import { styledOutline } from '@/ink/dash';
 import { fillComposite, fillPolygon, lineStyleOf } from '@/ink';
 import { num } from './content';
 // endregion C6
@@ -111,11 +111,12 @@ export type StrokePaint =
  */
 export function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
   // region C6
-  // A dashed or dotted stroke exports its dash sub-paths: one filled contour per dash or dot (C6 item 8).
+  // A dashed or dotted stroke exports its dash sub-paths: one filled contour per dash or dot (C6 item 8), and one per
+  // head of a dashed or dotted arrow, which the export worker's arrow kit draws whole (C6b T14m).
   if (lineStyleOf(stroke) !== 'solid') {
     const dashParts: string[] = [];
     try {
-      writeOutlinePath(dashOutline(stroke), dashParts, { bodyOnly });
+      writeOutlinePath(styledOutline(stroke), dashParts, { bodyOnly });
     } catch {
       return null;
     }

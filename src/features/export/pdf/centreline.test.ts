@@ -14,7 +14,12 @@ import {
   type StrokeStyle,
   type ToolCode,
 } from '@/ink';
-import { styledOutline } from '@/ink/dash';
+import { dashOutline, styledOutline } from '@/ink/dash';
+// region C6b
+import { SHAPE_KIND, loadArrowKit, shapeSamples, type ShapeFit } from '@/ink';
+// Test data only: the arrow fit comes from the real arrow module; the export reads the kit through `arrowKit()`.
+import { withArrowheads } from '@/ink/shapes/arrow';
+// endregion C6b
 import {
   CENTRELINE_CHECK_SPACING_PT,
   CENTRELINE_PARITY_PT,
@@ -466,3 +471,34 @@ describe('dashed and dotted strokes', () => {
     expect(flat).not.toMatch(/ d$/m);
   });
 });
+
+// region C6b
+describe('dashed and dotted arrows (C6b T14m)', () => {
+  it('export each head whole, as the engine draws it once the arrow kit is in', async () => {
+    expect(await loadArrowKit()).not.toBeNull();
+    const shaft: ShapeFit = { kind: SHAPE_KIND.line, params: [100, 300, 400, 300] };
+    for (const look of [{ dashed: true }, { dotted: true }] as const) {
+      const raw = stroke(
+        TOOL.ballpoint,
+        2.5,
+        sampled(
+          [
+            [100, 300],
+            [400, 300],
+          ],
+          2,
+        ),
+        look,
+      );
+      const s = shapeSamples(withArrowheads(shaft, { start: true, end: true }, 2.5), raw);
+      expect(s).not.toBeNull();
+      if (s === null) continue;
+      const out = pens([s]);
+      expect(out).toBe(styled(s));
+      // One sub-path per head instead of the dashes and dots the heads had.
+      expect(count(out, / m$/gm)).toBe(styledOutline(s).contours.length);
+      expect(count(out, / m$/gm)).toBeLessThan(dashOutline(s).contours.length);
+    }
+  });
+});
+// endregion C6b

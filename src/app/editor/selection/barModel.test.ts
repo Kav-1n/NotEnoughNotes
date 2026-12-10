@@ -4,7 +4,11 @@ import { HIGHLIGHTER_PALETTE, PEN_PALETTE } from '@/ink';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 import { t } from '@/ui/strings';
 import {
+  BAR_OVERFLOW_ORDER,
+  barControlsRoom,
+  barControlsWidth,
   barFaded,
+  barOverflow,
   defaultTargetPage,
   HIGHLIGHTER_SWATCH_LABELS,
   imagesOnly,
@@ -15,6 +19,7 @@ import {
   quickWidthAt,
   selectionKey,
   sizeStepPercent,
+  verticalFade,
 } from './barModel';
 
 const PHASES: readonly SelectionSnapshot['phase'][] = [
@@ -145,5 +150,107 @@ describe('small bar helpers', () => {
     expect(nextRovingIndex(4, 0, 'ArrowRight', true)).toBe(3);
     expect(nextRovingIndex(4, 1, 'ArrowDown')).toBeNull();
     expect(nextRovingIndex(0, 0, 'Home')).toBeNull();
+  });
+});
+
+describe('barOverflow: the controls that leave a narrow bar for More (C6b T14p)', () => {
+  /** Every control an ink selection can show before More, by roving key, in bar order. */
+  const ALL = ['edit.cut', 'edit.copy', 'edit.duplicate', 'recolor', 'convert', 'saveElement'];
+
+  it('measures 44 pt controls with 2 pt gaps', () => {
+    expect(barControlsWidth(0)).toBe(0);
+    expect(barControlsWidth(1)).toBe(44);
+    expect(barControlsWidth(7)).toBe(320);
+  });
+
+  it('gives the controls the bar width less its padding and borders', () => {
+    // 320 pt Split View: min(460, 320 − 40) = 280, less 2 × (2 pt compact padding + border).
+    expect(barControlsRoom(320, true, 1)).toBe(274);
+    expect(barControlsRoom(320, true, 2)).toBe(272);
+    // From 507 pt (medium): min(460, w − 40), less 2 × (4 + 1).
+    expect(barControlsRoom(507, false, 1)).toBe(450);
+    expect(barControlsRoom(1180, false, 1)).toBe(450);
+    expect(barControlsRoom(1180, false, 2)).toBe(448);
+  });
+
+  it('moves Save as Element, then Duplicate, only until the bar fits, at 320, 507 and 1180 pt', () => {
+    // 320 pt: seven controls (320 pt) overflow 274 pt; without Save as Element six (274 pt) fit exactly.
+    expect(barOverflow(ALL, true, barControlsRoom(320, true, 1))).toEqual(['saveElement']);
+    // Increase Contrast's 2 pt border leaves 272 pt: Duplicate goes too.
+    expect(barOverflow(ALL, true, barControlsRoom(320, true, 2))).toEqual([
+      'saveElement',
+      'edit.duplicate',
+    ]);
+    expect(barOverflow(ALL, true, barControlsRoom(507, false, 1))).toEqual([]);
+    expect(barOverflow(ALL, true, barControlsRoom(1180, false, 1))).toEqual([]);
+    expect(barOverflow(ALL, true, barControlsRoom(1180, false, 2))).toEqual([]);
+  });
+
+  it('keeps the order, moves only controls the bar shows, and counts More once it shows', () => {
+    expect(BAR_OVERFLOW_ORDER).toEqual(['saveElement', 'edit.duplicate']);
+    // No Save as Element on the bar: Duplicate is the first to go.
+    const noSave = ALL.filter((id) => id !== 'saveElement');
+    expect(barOverflow([...noSave, 'x1'], true, 274)).toEqual(['edit.duplicate']);
+    // Nothing to move: the rest stays as it is.
+    expect(barOverflow(['a', 'b', 'c', 'd', 'e', 'f', 'g'], true, 274)).toEqual([]);
+    // Without other More rows, moving one control only swaps it for More, so the next one goes too.
+    expect(barOverflow(ALL, false, 273)).toEqual(['saveElement', 'edit.duplicate']);
+    // Six controls and no More fit 274 pt as they are.
+    expect(barOverflow(ALL, false, 274)).toEqual([]);
+    expect(barOverflow(noSave, false, 228)).toEqual([]);
+  });
+
+  it('leaves 44 pt controls that fit, or has moved all it may, at every width from 300 to 520 pt', () => {
+    for (let width = 300; width <= 520; width += 1) {
+      for (const border of [1, 2]) {
+        const compact = width < 507;
+        const room = barControlsRoom(width, compact, border);
+        const moved = barOverflow(ALL, true, room);
+        const left = ALL.length - moved.length + 1;
+        // Either the rest fits, or everything movable has moved.
+        expect(barControlsWidth(left) <= room || moved.length === BAR_OVERFLOW_ORDER.length).toBe(
+          true,
+        );
+        // Nothing moves while every control fits.
+        if (barControlsWidth(ALL.length + 1) <= room) expect(moved).toEqual([]);
+      }
+    }
+  });
+});
+
+describe('verticalFade: the More menu edges that hide rows (C6b T14o)', () => {
+  it('fades the edges with rows beyond them, with 1 px of slack', () => {
+    expect(verticalFade(0, 500, 500)).toBe('');
+    expect(verticalFade(0, 500, 501)).toBe('');
+    expect(verticalFade(0, 400, 550)).toBe('bottom');
+    expect(verticalFade(1, 400, 550)).toBe('bottom');
+    expect(verticalFade(60, 400, 550)).toBe('both');
+    expect(verticalFade(150, 400, 550)).toBe('top');
+    expect(verticalFade(149.5, 400, 550)).toBe('top');
+  });
+
+  it('lifts the shared 60vh cap for More only, and fades with the menu surface token, passing taps through', () => {
+    const fs = getNodeFs();
+    const read = (rel: string): string =>
+      fs.readFileSync(getNodePath().join(getRepoRoot(), rel), 'utf8');
+    // Every other menu keeps the cap.
+    expect(read('src/ui/overlays/Overlays.module.css')).toMatch(
+      /\.menu \{[^}]*max-height: min\(60vh, calc\(var\(--vv-height, 100dvh\) - 96px\)\);/u,
+    );
+    const css = read('src/app/editor/selection/SelectionActionBar.module.css');
+    const start = css.indexOf('.menuAnchor > .moreMenu {');
+    const rules = css.slice(start, css.indexOf('.steppers {', start));
+    expect(start).toBeGreaterThan(0);
+    const more = /\.menuAnchor > \.moreMenu \{([^}]*)\}/u.exec(rules)?.[1] ?? '';
+    expect(more).toContain('max-height: none;');
+    expect(more).toContain('scroll-padding-block: var(--space-6);');
+    const band = /\[data-fade='both'\]::after \{([^}]*)\}/u.exec(rules)?.[1] ?? '';
+    expect(band).toContain('pointer-events: none;');
+    expect(band).toContain('height: var(--space-6);');
+    expect(band).toContain('position: sticky;');
+    expect(rules).toContain('linear-gradient(to bottom, var(--glass-bg), transparent)');
+    expect(rules).toContain('linear-gradient(to top, var(--glass-bg), transparent)');
+    // Tokens only: no colour literal.
+    expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu);
   });
 });

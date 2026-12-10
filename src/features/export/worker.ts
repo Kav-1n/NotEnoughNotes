@@ -6,6 +6,10 @@
  */
 import { buildPdf } from './pdf/build';
 import { buildSvg } from './svg/build';
+// region C6b
+import { loadArrowKit, needsArrowKit } from '@/ink';
+import { decodePageStrokes } from './pdf/strokes';
+// endregion C6b
 import {
   EXPORT_BUILD_REQUEST,
   EXPORT_BUILD_SVG_REQUEST,
@@ -46,6 +50,16 @@ export async function handleExportRequest(
 ): Promise<void> {
   if (!isExportPlan(payload)) throw new Error('Malformed export plan');
   const plan = payload;
+  // region C6b
+  // A dashed or dotted arrow draws its heads whole with the arrow kit (T14m), a chunk precached with this worker. If
+  // it cannot load, a plan holding a dashed or dotted polyline fails rather than ship dashed heads; others build.
+  if (
+    (await loadArrowKit()) === null &&
+    plan.pages.some((page) => decodePageStrokes(page).strokes.some((s) => needsArrowKit(s)))
+  ) {
+    throw new Error('Arrow kit unavailable');
+  }
+  // endregion C6b
   const onProgress = (done: number, total: number): void => {
     post({ type: 'progress', done, total }, []);
   };

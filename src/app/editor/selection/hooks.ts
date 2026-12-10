@@ -172,6 +172,27 @@ export function useMeasuredSize(ref: RefObject<HTMLElement | null>, active: bool
   return active ? size : null;
 }
 
+// region C6b
+/**
+ * The element's inline border width (px; C6b T14p), read before paint after every render, as `useNaturalSize`
+ * measures, because it follows the contrast setting (the selection bar's 1 pt border is 2 pt with Increase Contrast)
+ * and that can change while the element shows without resizing it. `fallback` until read, and in jsdom.
+ */
+export function useBorderWidth(ref: RefObject<HTMLElement | null>, fallback: number): number {
+  const [width, setWidth] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const measure = (): void => {
+      const next = Number.parseFloat(getComputedStyle(el).borderInlineStartWidth);
+      if (Number.isFinite(next)) setWidth((prev) => (prev === next ? prev : next));
+    };
+    measure();
+  });
+  return width;
+}
+// endregion C6b
+
 /**
  * The size a popup wants, for one that is capped to the room beside its anchor and then scrolls (the More menu): its
  * laid-out width, and the height of its first child (the scrolling menu) uncapped, that is the child's whole content

@@ -16,7 +16,7 @@ import type { TileView } from '../types';
 import type { CanvasPool, PoolCanvasElement, PooledCanvas } from './pool';
 import type { TileRenderer, TileSource } from './tileRenderer';
 // region C6
-import { dashKit, lineStyleOf, loadDashKit } from '@/ink';
+import { arrowKit, dashKit, lineStyleOf, loadArrowKit, loadDashKit, needsArrowKit } from '@/ink';
 // endregion C6
 
 export const TILE_PX = 512;
@@ -166,20 +166,33 @@ export function createTileManager<C extends PoolCanvasElement>(
   // region C6
   // The dash geometry is its own chunk (C6 split). If it lands after tiles drew, each tile holding a dashed or dotted
   // stroke (drawn solid until then) redraws its ink layer once; `path2dCache` has dropped their solid paths by then.
+  // region C6b
+  // Likewise when the arrow kit lands, for the tiles holding a dashed or dotted polyline, whose arrow heads drew
+  // dashed until then (C6b T14m).
+  const redrawInk = (needs: (data: IndexedStroke['data']) => boolean): void => {
+    if (destroyed) return;
+    for (const gen of gens()) {
+      for (const tile of gen.tiles.values()) {
+        const src = deps.source(tile.pageId);
+        if (src?.strokes(tile.view.rect).some((s) => needs(s.data)) !== true) continue;
+        tile.needsInk = true;
+        enqueue(tile, gen.visible.has(tile.key) ? 'visible' : 'prefetch');
+      }
+    }
+  };
+  // endregion C6b
   if (dashKit() === null) {
     void loadDashKit().then((kit) => {
-      if (kit === null || destroyed) return;
-      for (const gen of gens()) {
-        for (const tile of gen.tiles.values()) {
-          const src = deps.source(tile.pageId);
-          if (src?.strokes(tile.view.rect).some((s) => lineStyleOf(s.data) !== 'solid') !== true)
-            continue;
-          tile.needsInk = true;
-          enqueue(tile, gen.visible.has(tile.key) ? 'visible' : 'prefetch');
-        }
-      }
+      if (kit !== null) redrawInk((data) => lineStyleOf(data) !== 'solid');
     });
   }
+  // region C6b
+  if (arrowKit() === null) {
+    void loadArrowKit().then((kit) => {
+      if (kit !== null) redrawInk(needsArrowKit);
+    });
+  }
+  // endregion C6b
   // endregion C6
 
   const unEvict = pool.onEvict((key) => {

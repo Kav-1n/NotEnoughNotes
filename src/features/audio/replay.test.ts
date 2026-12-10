@@ -26,6 +26,11 @@ import {
   type LineStyle,
 } from '@/ink';
 // endregion C6
+// region C6b
+import { arrowKit, loadArrowKit, SHAPE_KIND, shapeSamples, type ShapeFit } from '@/ink';
+// Test data only: the arrow fits come from the real arrow module; the replay reads the kit through `arrowKit()`.
+import { withArrowheads } from '@/ink/shapes/arrow';
+// endregion C6b
 
 function makeStroke(opts: {
   readonly recordingId?: string;
@@ -952,3 +957,162 @@ describe('[C6 item 14, B8] replay paths of dashed and dotted strokes', () => {
   });
 });
 // endregion C6
+
+// region C6b
+describe('[C6b T14m] replay paths of dashed and dotted arrows', () => {
+  it('traces dashed heads until the arrow kit loads, then rebuilds those paths once with whole heads', async () => {
+    // Nothing in this file loads the arrow kit; the dash kit is in, as it is once the editor has opened.
+    expect(arrowKit()).toBeNull();
+    const dash = await loadDashKit();
+    if (dash === null) throw new Error('the dash kit did not load');
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'Arrow replay' });
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      nbAcc.ensureMeta({ notebookId: nb.id }, 'system');
+      const pageRec = nbAcc.pages.create(undefined, 'system');
+      const blobs = new Map<string, Blob>();
+      const memBlobStore = {
+        put: (b: Blob, mime: string) => {
+          const id = `sha_b_${String(blobs.size + 1).padStart(58, '0')}`;
+          blobs.set(id, new Blob([b], { type: mime }));
+          return Promise.resolve(id);
+        },
+        get: (id: string) => Promise.resolve(blobs.get(id) ?? null),
+        has: (id: string) => Promise.resolve(blobs.has(id)),
+      };
+      const sha = await memBlobStore.put(
+        new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mp4' }),
+        'audio/mp4',
+      );
+      const rec = nbAcc.recordings.create(
+        { id: 'rec_c6barrow_0_s', title: 'Arrows' },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.registerAsset(
+        { sha256: sha, kind: 'audio', mime: 'audio/mp4', bytes: 3 },
+        AUDIO_ORIGIN,
+      );
+      nbAcc.recordings.appendSegment(
+        rec.id,
+        { blob: sha, startMs: 0, durationMs: 60_000, mime: 'audio/mp4' },
+        AUDIO_ORIGIN,
+      );
+
+      /** A replayed stroke drawn `look`; with `heads`, snapped to an arrow along y = `y` with both heads. */
+      const replayed = (
+        look: LineStyle,
+        offsetMs: number,
+        y: number,
+        heads: boolean,
+      ): StrokeData => {
+        const base = makeStroke({ recordingId: rec.id, offsetMs, durationMs: 400, x: 40, y });
+        const raw = { ...base, style: withLineStyle(base.style, look) };
+        if (!heads) return raw;
+        const shaft: ShapeFit = { kind: SHAPE_KIND.line, params: [60, y, 400, y] };
+        const s = shapeSamples(withArrowheads(shaft, { start: true, end: true }, 2.5), raw);
+        if (s === null) throw new Error('invalid fit');
+        return s;
+      };
+      const strokes = new Map<string, StrokeData>([
+        ['dashed arrow', replayed('dashed', 1_000, 80, true)],
+        ['dotted arrow', replayed('dotted', 2_000, 180, true)],
+        ['dashed', replayed('dashed', 3_000, 280, false)],
+      ]);
+
+      const overlayHost = document.createElement('div');
+      Object.defineProperty(overlayHost, 'getBoundingClientRect', {
+        value: () => ({ left: 0, top: 0, width: 1024, height: 768, right: 1024, bottom: 768 }),
+      });
+      const ctx = {
+        notebookId: nb.id,
+        clock: h.clock,
+        overlay: { element: overlayHost },
+        pages: {
+          list: () => [{ id: pageRec.id, size: { w: 612, h: 792 }, paper: 'white' }],
+          page: () => ({
+            strokeIds: () => [...strokes.keys()],
+            stroke: () => null,
+            observe: () => () => undefined,
+          }),
+          notebook: () => nbAcc,
+          subscribe: () => () => undefined,
+          excludeFromTiles: () => () => undefined,
+        },
+        hit: { stroke: (_pid: string, sid: string) => strokes.get(sid) ?? null },
+        camera: {
+          zoom: () => 1,
+          toClient: (_pid: string, pt: { x: number; y: number }) => pt,
+          subscribe: () => () => undefined,
+        },
+        selection: { registerTapHandler: () => () => undefined },
+      } as unknown as EngineExtensionContext;
+
+      const harness = createTestAudioHarness({
+        ...h.services,
+        blobStore: memBlobStore,
+        library: h.services.library.accessor,
+        autoRecover: false,
+      });
+      const made: ReplaySinkRecorder[] = [];
+      const filled: unknown[] = [];
+      const trackingCtx = Object.create(createSpyCanvas2d().ctx2d) as Ctx2D & {
+        fill(path: unknown): void;
+      };
+      trackingCtx.fill = (path: unknown) => {
+        filled.push(path);
+      };
+      const controller = createReplayController(ctx, harness.audio, () => undefined, {
+        getContext2d: () => trackingCtx,
+        makePath: () => {
+          const path = new ReplaySinkRecorder();
+          made.push(path);
+          return path;
+        },
+      });
+      const opsOf = (path: unknown): string =>
+        path instanceof ReplaySinkRecorder ? path.ops.join(' ') : '';
+      const dashedOps = new Map(
+        [...strokes].map(([id, s]) => [id, tracedOps(dash.dashOutline(s))]),
+      );
+
+      // Before the arrow kit loads each stroke draws its dashes and dots, the arrows' heads included.
+      await harness.audio.play(nb.id, rec.id, 0);
+      expect(arrowKit()).toBeNull();
+      expect(made).toHaveLength(3);
+      expect(new Set(filled.map(opsOf))).toEqual(new Set(dashedOps.values()));
+      const plainPath = made.find((p) => opsOf(p) === dashedOps.get('dashed'));
+      expect(plainPath).toBeDefined();
+
+      expect(await loadArrowKit()).not.toBeNull();
+      const wholeOps = new Map(
+        [...strokes].map(([id, s]) => [id, tracedOps(dash.styledOutline(s))]),
+      );
+      for (const id of ['dashed arrow', 'dotted arrow']) {
+        expect(moveCount(wholeOps.get(id)), id).toBeLessThan(moveCount(dashedOps.get(id)));
+      }
+      expect(wholeOps.get('dashed')).toBe(dashedOps.get('dashed'));
+
+      // The next redraw rebuilds the two arrows' paths with whole heads and keeps the plain dashed stroke's path.
+      filled.length = 0;
+      controller.redrawNow();
+      expect(made).toHaveLength(5);
+      expect(new Set(filled.map(opsOf))).toEqual(new Set(wholeOps.values()));
+      expect(filled).toContain(plainPath);
+
+      // Rebuilt once: later redraws reuse them.
+      filled.length = 0;
+      controller.redrawNow();
+      expect(made).toHaveLength(5);
+
+      controller.destroy();
+      h.services.docStore.release(nbDocId);
+      await harness.audio.dispose();
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+// endregion C6b
