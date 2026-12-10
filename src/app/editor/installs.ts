@@ -28,7 +28,7 @@ import {
   ZOOM_BOX_FILTER_ID,
 } from '@/engine/zoomBox'; // B3x
 import { install as installAudio } from '@/features/audio';
-import { install as installImages } from '@/features/images';
+import { install as installImages, warmImageIngest } from '@/features/images';
 import { ensureThumbnailService, installTemplatesEditor } from '@/features/templates'; // B4
 import { installSearchEditor } from '@/features/search'; // B10
 import { installRecognitionEditor } from '@/features/recognition'; // B10
@@ -296,10 +296,13 @@ function installEditorFeatures(services: AppServices): () => void {
   // endregion C6
   // region T14l
   cleanups.push(
-    scheduleIdleWarm(() => Promise.all([ensureThumbnailService(), warmColorPicker()]), {
-      idle: services.idle,
-      scheduler: services.scheduler,
-    }),
+    scheduleIdleWarm(
+      () => Promise.all([ensureThumbnailService(), warmColorPicker(), warmImageIngest()]),
+      {
+        idle: services.idle,
+        scheduler: services.scheduler,
+      },
+    ),
   );
   // endregion T14l
   return () => {
