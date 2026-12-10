@@ -93,12 +93,15 @@ async function waitTwoFrames(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Waits until the tiles exist and every one maps 1:1 to device pixels (T14q: this was a fixed 300 ms wait and then one
+ * read, which a loaded run could take before the tiles had settled; the zoom and scroll steps below already poll).
+ */
 async function waitForSettledTiles(page: Page): Promise<TileMetrics[]> {
-  await page.waitForTimeout(300);
+  await expect.poll(async () => (await readTileMetrics(page)).length).toBeGreaterThan(0);
+  await expect.poll(async () => tileAlignmentErrors(await readTileMetrics(page))).toEqual([]);
   await waitTwoFrames(page);
-  const tiles = await readTileMetrics(page);
-  expect(tiles.length).toBeGreaterThan(0);
-  return tiles;
+  return readTileMetrics(page);
 }
 
 async function selectTool(page: Page, name: string): Promise<void> {

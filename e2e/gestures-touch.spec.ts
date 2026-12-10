@@ -795,24 +795,84 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   await expect.poll(async () => (await view(page)).topPt).toBeGreaterThan(topBeforeLateFinger + 40);
   expect((await lastGesture(page))?.kind).not.toBe('palm');
 
-  const settledTopPt = async (): Promise<number> => {
-    // Wait past the 120 ms rollback ease plus engine.ts's 120 ms SETTLE_MS viewport-snapshot debounce
-    // before taking the first sample so two pre-settle cached snapshots cannot match early under load.
-    await page.waitForTimeout(450);
-    let prev = (await view(page)).topPt;
-    for (let i = 0; i < 16; i += 1) {
-      await page.waitForTimeout(250);
-      const cur = (await view(page)).topPt;
-      if (Math.abs(cur - prev) < 0.01) return cur;
-      prev = cur;
+  // T14b (HF4e review, HF4f finding 8): wait on the rollback itself, not on a timer. `snapshot('viewport')` lags the
+  // camera by engine.ts's 120 ms SETTLE_MS debounce, so two equal snapshot samples can both be stale; the world
+  // transform follows the camera on every drawn frame, so it is the live truth.
+  const liveTy = (): Promise<number> =>
+    page.evaluate(() => {
+      const g = globalThis as unknown as {
+        document: {
+          querySelector(sel: string): { style: { transform: string } } | null;
+        };
+      };
+      const tr = g.document.querySelector('.viewport .world')?.style.transform ?? '';
+      return Number(/translate\([^,]+, ([-\d.e]+)px\)/.exec(tr)?.[1]);
+    });
+  const twoFrames = (): Promise<unknown> =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const g = globalThis as unknown as {
+            requestAnimationFrame(cb: () => void): number;
+          };
+          g.requestAnimationFrame(() => {
+            g.requestAnimationFrame(() => {
+              resolve(null);
+            });
+          });
+        }),
+    );
+  /** A "before" sample, taken while no camera change is near: the live camera, then the snapshot, hold still. */
+  const idleTopPt = async (): Promise<{ topPt: number; ty: number }> => {
+    let prevTy: number | undefined;
+    await expect
+      .poll(async () => {
+        await twoFrames();
+        const ty = await liveTy();
+        const same = prevTy !== undefined && Math.abs(ty - prevTy) < 0.01;
+        prevTy = ty;
+        return same;
+      })
+      .toBe(true);
+    let prevTop: number | undefined;
+    await expect
+      .poll(async () => {
+        await twoFrames();
+        const top = (await view(page)).topPt;
+        const same = prevTop !== undefined && Math.abs(top - prevTop) < 0.01;
+        prevTop = top;
+        return same;
+      })
+      .toBe(true);
+    return { topPt: prevTop ?? Number.NaN, ty: prevTy ?? Number.NaN };
+  };
+  /** After the rejected touch: the live camera is back, then the (debounced) snapshot is too. */
+  const expectRolledBack = async (
+    before: { topPt: number; ty: number },
+    label: string,
+  ): Promise<void> => {
+    await expect
+      .poll(async () => Math.abs((await liveTy()) - before.ty), {
+        message: `${label}: live camera rolled back`,
+        timeout: 5_000,
+      })
+      .toBeLessThan(2);
+    try {
+      await expect
+        .poll(async () => Math.abs((await view(page)).topPt - before.topPt), { timeout: 5_000 })
+        .toBeLessThan(2);
+    } catch (error) {
+      throw new Error(
+        `${label} scroll not rolled back; lastGesture=${JSON.stringify(await lastGesture(page))}`,
+        { cause: error },
+      );
     }
-    return prev;
   };
 
   // 8. Real-time slow palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls, then grows to 114.6 pt after 150 ms -> rejected & rolled back (R2).
   await penLine(page, 290);
   await settlePen(page);
-  const topBeforeSlowPalm = await settledTopPt();
+  const beforeSlowPalm = await idleTopPt();
   await runRealTimeTouch(730, [
     { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },
     { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, waitBeforeMs: 75 },
@@ -823,18 +883,13 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   await expect
     .poll(async () => (await lastGesture(page))?.detail)
     .toMatchObject({ reason: 'size', pointerId: 730 });
-  const topAfterSlowPalm = await settledTopPt();
-  const lastAfterSlowPalm = await lastGesture(page);
-  expect(
-    Math.abs(topAfterSlowPalm - topBeforeSlowPalm),
-    `case 8 scroll not rolled back; lastGesture=${JSON.stringify(lastAfterSlowPalm)}`,
-  ).toBeLessThan(2);
+  await expectRolledBack(beforeSlowPalm, 'case 8');
 
   // 9. Real-time early palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls,
   // then grows to 104.2 pt at ~105 ms (within 150 ms window) -> rejected & rolled back (R2).
   await penLine(page, 310);
   await settlePen(page);
-  const topBeforeEarlyPalm = await settledTopPt();
+  const beforeEarlyPalm = await idleTopPt();
   await runRealTimeTouch(740, [
     { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },
     { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, waitBeforeMs: 75 },
@@ -845,8 +900,7 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   await expect
     .poll(async () => (await lastGesture(page))?.detail)
     .toMatchObject({ reason: 'size', pointerId: 740 });
-  const topAfterEarlyPalm = await settledTopPt();
-  expect(Math.abs(topAfterEarlyPalm - topBeforeEarlyPalm)).toBeLessThan(2);
+  await expectRolledBack(beforeEarlyPalm, 'case 9');
 });
 
 test('[GEST-1] Draw with finger draws with one finger; Nothing ignores it', async ({

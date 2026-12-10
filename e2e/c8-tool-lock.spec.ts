@@ -393,6 +393,24 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
   const reenterDrawTap = async (): Promise<{ x: number; y: number }> => {
     await invokeAction(page, 'view.zoomFit');
     await expect(drawTapBox).toBeVisible();
+    // T14q: under load the zoom-fit transform can land a frame or more after
+    // the action resolves; measuring a stale rect puts the "empty" tap point
+    // on the box (R11 4a saw the box stay editing). Wait until the rect is
+    // identical across two consecutive double-rAF reads before measuring.
+    let prev = '';
+    await expect
+      .poll(async () => {
+        await page.evaluate(
+          () =>
+            new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+        );
+        const b = await drawTapBox.boundingBox();
+        const cur = b ? [b.x, b.y, b.width, b.height].map((n) => n.toFixed(1)).join(',') : '';
+        const stable = cur !== '' && cur === prev;
+        prev = cur;
+        return stable;
+      })
+      .toBe(true);
     const box = await drawTapBox.boundingBox();
     expect(box).not.toBeNull();
     if (!box) throw new Error('DrawTap box missing');

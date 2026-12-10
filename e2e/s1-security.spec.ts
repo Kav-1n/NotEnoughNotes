@@ -1026,6 +1026,14 @@ test.describe('S1 security journey, service workers blocked', () => {
     errorGuard,
   }) => {
     errorGuard.allowConsoleError('[editor] failed to open notebook');
+    // T14q: each probe leaves the page with `page.goto('about:blank')`. As the page hides, the scheduler runs its
+    // pending waits at once (`src/lib/scheduler/index.ts`), so the library can start its lazy `thumbs` chunk
+    // (`src/features/templates/thumbnails.ts`) just before the navigation cancels it, and WebKit reports that
+    // cancelled load as a pageerror (C3 gate, ticket 235; docs/KNOWN_ISSUES.md). The old document is
+    // gone and every probe checks the next one, so only this exact load and reason is allowed.
+    errorGuard.allowPageError(
+      /Cannot load http:\/\/localhost:\d+\/assets\/thumbs-[\w-]+\.js due to access control checks\.?$/,
+    );
     const origin = appOrigin(baseURL);
     const armed = await arm(page, context, origin, { blockOutside: true });
     await gotoWithPolicy(page, './#/');

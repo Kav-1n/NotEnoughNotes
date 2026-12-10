@@ -224,6 +224,24 @@ test('[GEST-1] HF4d: 104.2 pt and 93.8->104.2 pt scroll and pinch 10x outside th
   }
 
   // 5. After a pen stroke, a 104.2 pt landing inside the 1500 ms pen window is rejected as a size palm.
+  // T14q: the scroll/pinch steps above can still be settling (momentum, late
+  // pointer release) when the pen lands under load, which made the stroke
+  // not commit within 15 s (0 strokes). Wait until the viewport holds still
+  // over consecutive double-rAF reads before drawing; nothing is weakened.
+  let lastView = '';
+  await expect
+    .poll(async () => {
+      await page.evaluate(
+        () =>
+          new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
+      const v = await view(page);
+      const cur = `${v.topPt.toFixed(2)}|${v.zoom.toFixed(4)}`;
+      const stable = cur === lastView;
+      lastView = cur;
+      return stable;
+    })
+    .toBe(true);
   await penLine(page, cy - 60);
   await expect.poll(() => strokeCount(page)).toBe(1);
   await page.waitForTimeout(400); // past 300 ms lockout, inside 1500 ms pen window
