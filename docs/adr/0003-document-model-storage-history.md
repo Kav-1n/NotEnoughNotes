@@ -172,6 +172,8 @@ record. Little-endian:
 | then | if shape: `kind` u8 (1 line, 2 polyline, 3 triangle, 4 rectangle, 5 ellipse, 6 polygon) + `n` u8 + `n` × f32 parameters |
 | then | `count` varuint (1–20,000), then **column planes**: x, y as zigzag-varint deltas in **1/64 pt** (the first value absolute); `dt` as varuint in **1/4 ms** (sample 0 has t = 0); then, if flagged, pressure (0–255), altitude (0–π/2 → 0–255), azimuth (0–2π → 0–255, deltas mod 256) and twist (same) as zigzag-varint deltas |
 
+- **`algorithmVersion` (byte 4).** Old strokes keep rendering identically. Amended 2026-12-09 (HF4a): one exception,
+  version 1 was corrected in place to remove white cuts (ADR-0002 §7).
 - Typical cost is 5–8 bytes per 240 Hz sample. Columns compress well in Drive uploads (ADR-0004 compresses).
 - A stroke longer than 20,000 samples (~83 s of continuous drawing) is split by the engine into consecutive
   strokes with the same style.
@@ -543,3 +545,5 @@ downloads; persistence status; tutorial progress on this device.
   MiB per map) with over-cap synced data kept readable; the §1 `lib` row lists Smart Views and Elements.
 - 2026-12-08 · coordinator (C3/C6 rulings) · §3 · flags bit 7 `filled` and bit 8 `dotted` in codec v1 (no version or
   schema bump; C6a ships first and draws them plainly); render-style flag rules; arrows are canonical polylines (C3).
+- 2026-12-09 · HF4a · §3 · one exception to `algorithmVersion`: outline version 1 was corrected in place to remove white
+  cuts (no new version; ADR-0002 §7).

@@ -224,7 +224,12 @@ Imports between folders use the `@/` alias; relative imports may not leave the i
 - **Outline.** A vendored, adapted copy of perfect-freehand (MIT, header kept) turns filtered samples into an
   outline polygon (`Path2D`, filled). Adaptations: deterministic float handling, per-pen width functions (below),
   incremental extension for wet ink, and an `algorithmVersion` so old strokes keep rendering identically after
-  changes.
+  changes. Amended 2026-12-09 (HF4a), as an exception: version 1 was corrected in place to remove white cuts across the
+  stroke (the outline's sides crossed where the input turned back within the stroke's width). Stored samples did not
+  change and no version was added; every v1 stroke re-renders from its samples without the cuts (library thumbnails
+  cached before the fix keep the old outline until their page changes; HF4a-review finding 6). On the fidelity corpus at
+  most 2% of a stroke's ink changed (6.2% at one Highlighter corner that the old outline pinched); dots, ends and tapers
+  stayed as they were, and right-angle corners became up to 0.3 pt fuller. See `docs/notes/HF4a.md`.
 - **Stored data is raw.** Strokes store quantised raw samples plus render parameters (tool, colour, width,
   stabiliser, `algorithmVersion`, flags); rendering is a pure function of that record (ADR-0003 codec).
 - **Pens:**
@@ -391,3 +396,5 @@ The engine never imports `storage`, `ui` or a feature. `app/` injects what it ne
 - 2026-12-09 · HF3 · §7 · draw-and-hold snaps only fits bigger than handwriting (on-screen size gate in
   `engine/tools/holdGate.ts`; the Shape tool is not gated); a measured pen stroke's pressure-0 lift reading keeps
   the last measured pressure (option D).
+- 2026-12-09 · HF4a · §7 · outline algorithm v1 corrected in place to remove white cuts across strokes (no new version,
+  stored samples unchanged; every v1 stroke re-renders without the cuts).
