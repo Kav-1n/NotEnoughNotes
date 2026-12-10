@@ -572,7 +572,7 @@ describe('[C6 item 14] consumers with no code change keep fill and line style', 
     // Across the left side (x 240), and within the fill 28 pt clear of every side.
     const across = strip(200, 280);
     const within = strip(280, 320);
-    const filled = { ...plain.style, filled: true };
+    const filled: StrokeStyle = { ...plain.style, filled: true };
     const looks: readonly (readonly [string, StrokeData])[] = [
       ['plain', plain],
       ['filled', { ...plain, style: filled }],
