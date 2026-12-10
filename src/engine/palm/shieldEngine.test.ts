@@ -50,13 +50,27 @@ interface RigOptions {
   readonly unopened?: boolean;
   readonly oneFingerMode?: 'draw' | 'scroll' | 'nothing';
   readonly pageCount?: number;
+  /** Adds this delay (ms) to 50 ms grazing timers to test late shield release vs router tick (HF4c finding 14). */
+  readonly grazingTimerLateMs?: number;
 }
 
 /** Where the contacts land, in page pt (well inside the page and away from the Safari-tab edge bands). */
 const AT: Point = { x: 200, y: 240 };
 
 async function rig(options: RigOptions = {}) {
-  const clock = createFakeClock();
+  const rawClock = createFakeClock();
+  const lateMs = options.grazingTimerLateMs ?? 0;
+  let lateThreshold = Number.POSITIVE_INFINITY;
+  const clock =
+    lateMs === 0
+      ? rawClock
+      : {
+          ...rawClock,
+          setTimer(delayMs: number, callback: () => void) {
+            const delayed = delayMs === 50 && rawClock.monotonic() > lateThreshold;
+            return rawClock.setTimer(delayed ? delayMs + lateMs : delayMs, callback);
+          },
+        };
   const frames = createManualFrames();
   const docs = createMemoryDocs();
   const kit = createModelKit(docs, clock);
@@ -224,6 +238,7 @@ async function rig(options: RigOptions = {}) {
   // The contacts start a second into the engine's clock.
   clock.advance(1000);
   const t0 = clock.monotonic();
+  lateThreshold = t0 + 10;
   const wet = container.querySelector<HTMLCanvasElement>('canvas.wet');
   if (wet === null) throw new Error('No wet ink layer');
 
@@ -1033,6 +1048,47 @@ describe('HF4c: grazing-buffer stagger corner case (Rank 6 / Finding 6)', () => 
     r.touch('up', 2, 120, 104.2, { x: 360, y: 400 });
     await r.destroy();
   });
+
+  it.each([
+    [2, 55],
+    [2, 60],
+    [2, 70],
+    [2, 75],
+    [10, 55],
+    [10, 60],
+    [10, 70],
+    [10, 75],
+  ])(
+    'grazing timer %i ms late still fires undo2 for %i ms stagger (HF4c finding 14)',
+    async (lateMs, staggerMs) => {
+      const r = await rig({ oneFingerMode: 'scroll', grazingTimerLateMs: lateMs });
+      r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+      r.at(staggerMs);
+      r.touch('down', 2, staggerMs, 62.5, { x: 340, y: 400 });
+      r.at(85);
+      r.touch('up', 1, 85, 62.5, { x: 260, y: 400 });
+      r.at(120);
+      r.touch('up', 2, 120, 62.5, { x: 340, y: 400 });
+      r.at(260);
+      expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
+      expect(r.events.some((e) => e.kind === 'tap1')).toBe(false);
+      await r.destroy();
+    },
+  );
+
+  it('a grazing timer more than grazingMs late (60 ms) fires tap1 by design of the bound (HF4c finding 14)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll', grazingTimerLateMs: 60 });
+    r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
+    r.at(60);
+    r.touch('down', 2, 60, 62.5, { x: 340, y: 400 });
+    r.at(85);
+    r.touch('up', 1, 85, 62.5, { x: 260, y: 400 });
+    r.at(120);
+    r.touch('up', 2, 120, 62.5, { x: 340, y: 400 });
+    r.at(260);
+    expect(r.events.some((e) => e.kind === 'tap1')).toBe(true);
+    await r.destroy();
+  });
 });
 
 describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
@@ -1156,7 +1212,7 @@ describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
     await r.destroy();
   });
 
-  it('keeps staggered 2-finger tap undo2 working when event stamps are 10 minutes behind performance.now() (catches m10d)', async () => {
+  it('keeps staggered 2-finger tap undo2 working when event stamps are 10 minutes behind performance.now() (Finding 12)', async () => {
     const r = await rig({ oneFingerMode: 'scroll' });
     r.jump(TEN_MIN_MS);
     r.touch('down', 1, 0, 62.5, { x: 260, y: 400 });
@@ -1169,6 +1225,16 @@ describe('HF4c: grazing timer and pen lockout stay on the event clock', () => {
     r.at(TEN_MIN_MS + 250);
     expect(r.events.some((e) => e.kind === 'undo2')).toBe(true);
     expect(r.events.some((e) => e.kind === 'tap1')).toBe(false);
+    await r.destroy();
+  });
+
+  it('fires tap1 promptly when event stamps are 10 minutes ahead of performance.now() (catches m10d)', async () => {
+    const r = await rig({ oneFingerMode: 'scroll' });
+    r.touch('down', 1, TEN_MIN_MS, 62.5, { x: 260, y: 400 });
+    r.at(40);
+    r.touch('up', 1, TEN_MIN_MS + 40, 62.5, { x: 260, y: 400 });
+    r.at(200);
+    expect(r.events.some((e) => e.kind === 'tap1')).toBe(true);
     await r.destroy();
   });
 

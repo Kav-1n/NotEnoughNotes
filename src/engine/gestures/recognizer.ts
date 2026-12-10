@@ -310,7 +310,7 @@ function runDeadlines(x: Ctx, t: number, strict: boolean): void {
     if (next === null || (strict ? next.at >= t : next.at > t)) return;
     switch (next.kind) {
       case 'tap':
-        fireTap(x, next.at);
+        fireTap(x, next.at, t);
         break;
       case 'longPress':
         fireLongPress(x, next.at);
@@ -339,22 +339,23 @@ function flushMulti(x: Ctx): void {
 }
 
 /** The 1-finger tap after its arrival window (J11): Text inserts, else select; empty-canvas double tap zooms. */
-function fireTap(x: Ctx, at: number): void {
+function fireTap(x: Ctx, at: number, now: number = at): void {
   const { d, env, config } = x;
   const tap = d.tap;
   if (tap === null || d.relaxed) {
     d.tap = null;
     return;
   }
-  // HF4c rank 6 (fix round 1 finding 5): defer `tap1` only for held touches that landed before finger 1's lift
-  // (only those can join the sequence), bounded by `multiFingerArrivalMs`.
+  // HF4c rank 6 (fix round 1 findings 5 & 14): defer `tap1` only for held touches that landed before
+  // finger 1's lift (bounded by `multiFingerArrivalMs`), and keep waiting while that touch is still held
+  // up to one extra `grazingMs` past its deadline so timer order cannot split a staggered 2-finger tap.
   const heldUntil =
     env.heldDeadlineWithin?.(
       tap.downT,
       Math.min(config.multiFingerArrivalMs, tap.liftT - tap.downT),
     ) ?? null;
-  if (heldUntil !== null && at <= heldUntil) {
-    d.tap = { ...tap, fireAt: heldUntil + 1 };
+  if (heldUntil !== null && now <= heldUntil + config.grazingMs) {
+    d.tap = { ...tap, fireAt: Math.max(now, heldUntil) + 1 };
     return;
   }
   d.tap = null;

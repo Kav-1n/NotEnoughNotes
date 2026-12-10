@@ -600,19 +600,55 @@ test('[GEST-1] HF4c rank 6: staggered 2-finger tap (60 ms stagger) fires undo2 i
 
   // Pause clock and step exact intervals: finger 1 down at 0, finger 2 down at 60,
   // finger 1 up at 85 (before finger 2's grazing buffer ends at 110), finger 2 up at 120.
+  const seenGestures: string[] = [];
+  let lastSeq = await page.evaluate(
+    () =>
+      (
+        (globalThis as unknown as SpyWindow).__nen.editor.snapshot('gesture') as {
+          readonly seq?: number;
+        }
+      ).seq ?? 0,
+  );
+  const recordGesture = async (): Promise<void> => {
+    const snap = await page.evaluate(
+      () =>
+        (globalThis as unknown as SpyWindow).__nen.editor.snapshot('gesture') as {
+          readonly seq?: number;
+          readonly last: GestureEventView | null;
+        },
+    );
+    const seq = snap.seq ?? 0;
+    if (seq !== lastSeq && snap.last !== null) {
+      lastSeq = seq;
+      seenGestures.push(`${String(seq)}:${snap.last.kind}`);
+    }
+  };
+
   await page.clock.pauseAt(await page.evaluate(() => Date.now()));
   await dispatchAt('pointerdown', 701, box.x + cx - 45, box.y + cy, true);
   await page.clock.runFor(60);
+  await recordGesture();
   await dispatchAt('pointerdown', 702, box.x + cx + 45, box.y + cy, false);
   await page.clock.runFor(25);
+  await recordGesture();
   await dispatchAt('pointerup', 701, box.x + cx - 45, box.y + cy, true);
   await page.clock.runFor(35);
+  await recordGesture();
   await dispatchAt('pointerup', 702, box.x + cx + 45, box.y + cy, false);
-  await page.clock.runFor(250);
+  for (let step = 0; step < 10; step += 1) {
+    await page.clock.runFor(25);
+    await recordGesture();
+  }
   await page.clock.resume();
 
-  await expect.poll(() => strokeCount(page)).toBe(0);
-  expect((await lastGesture(page))?.kind).toBe('undo2');
+  await expect
+    .poll(() => strokeCount(page), {
+      message: `expected undo2 to remove stroke; gestures seen: [${seenGestures.join(', ')}]`,
+    })
+    .toBe(0);
+  expect((await lastGesture(page))?.kind, `gestures seen: [${seenGestures.join(', ')}]`).toBe(
+    'undo2',
+  );
 });
 
 test('[GEST-1] HF4c finding 7: 2-finger pinch across the gap between two pages zooms cleanly', async ({
