@@ -125,9 +125,22 @@ describe('[GEST-1] resolveInputConfig', () => {
     expect(resolved.penArrivalMs).toBe(750);
   });
 
-  it('lets only the eight palm thresholds of ADR-0006 §2, penWindowMs and the Q1 prediction horizon vary', () => {
+  it('lets only the eight palm thresholds of ADR-0006 §2, penWindowMs, the Q1 prediction horizon and selectionSnapPt vary', () => {
     const ranged = names.filter((name) => INPUT_CONFIG[name].min < INPUT_CONFIG[name].max);
-    expect(ranged).toEqual([...PALM_CONFIG_NAMES, 'penWindowMs', 'predictionMaxSamples']);
+    expect(ranged).toEqual([
+      ...PALM_CONFIG_NAMES,
+      'penWindowMs',
+      'predictionMaxSamples',
+      'selectionSnapPt',
+    ]);
+  });
+
+  it('[SEL-2] clamps selectionSnapPt to 1–12 pt with default 5 pt (C4 ruling 2)', () => {
+    expect(INPUT_CONFIG.selectionSnapPt).toEqual({ value: 5, min: 1, max: 12 });
+    expect(resolveInputConfig().selectionSnapPt).toBe(5);
+    expect(resolveInputConfig({ selectionSnapPt: 0 }).selectionSnapPt).toBe(1);
+    expect(resolveInputConfig({ selectionSnapPt: 20 }).selectionSnapPt).toBe(12);
+    expect(resolveInputConfig({ selectionSnapPt: 3.5 }).selectionSnapPt).toBe(3.5);
   });
 
   it('[GEST-1] clamps penWindowMs to 500–5000 ms with default 1500 ms (HF4d)', () => {

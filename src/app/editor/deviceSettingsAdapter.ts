@@ -17,6 +17,7 @@ const keys = [
   'zoomBox.magnification',
   'zoomBox.autoAdvance',
   // region C4
+  'selection.smartGuides',
   // endregion C4
 ] as const;
 
@@ -110,6 +111,9 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     // region B10
     // endregion B10
     // region C4
+    get smartGuides() {
+      return device.get('selection.smartGuides');
+    },
     // endregion C4
   };
 }

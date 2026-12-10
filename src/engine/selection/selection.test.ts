@@ -333,6 +333,7 @@ describe('[SEL-2] C8 Option-drag duplicate', () => {
       overlay: { request: vi.fn() },
       camera: { toClient: (_p: string, pt: { x: number; y: number }) => pt, zoom: () => 1 },
       strings: {},
+      device: { smartGuides: false },
       status: { readOnly: () => opts?.readOnly === true },
       setPointerInterceptor: () => () => undefined,
       excludeFromTiles,
@@ -611,5 +612,342 @@ describe('[SEL-2] C8 Option-drag duplicate', () => {
     expect(base4.runs()).toBe(0);
     expect(base4.items.size).toBe(1);
     expect(announced4).toHaveLength(1);
+  });
+});
+
+describe('[SEL-2] C4 alignment guides in selection transforms', () => {
+  function makeGuideEnv(opts?: { smartGuides?: boolean; withHaptic?: boolean }) {
+    const strokes = new Map<string, Uint8Array>();
+    const items = new Map<string, ItemRecord>();
+    const deleted = new Set<string>();
+    const haptic = vi.fn();
+    let nextId = 1;
+    let hlcCounter = 1;
+    let runs = 0;
+    const strokesInRect = vi.fn((): string[] => [...strokes.keys()]);
+    const page = {
+      strokeIds: () => [...strokes.keys()],
+      stroke: (id: string) => strokes.get(id) ?? null,
+      addStroke: (id: string, bytes: Uint8Array) => {
+        strokes.set(id, bytes);
+      },
+      deleteStroke: (id: string) => void strokes.delete(id),
+      items: () => [...items.values()],
+      item: (id: string) => items.get(id) ?? null,
+      createItem: (input: { kind: string; frame: ItemRecord['frame'] }) => {
+        const rec = {
+          id: `clone-${String(nextId++)}`,
+          kind: input.kind,
+          frame: input.frame,
+          z: 'a1',
+        } as unknown as ItemRecord;
+        items.set(rec.id, rec);
+        return rec;
+      },
+      updateItem: (id: string, patch: { frame?: ItemRecord['frame'] }) => {
+        const r = items.get(id);
+        if (r) items.set(id, { ...r, frame: patch.frame ?? r.frame });
+        return items.get(id) ?? null;
+      },
+      deleteItem: (id: string) => void deleted.add(id),
+      isDeleted: (id: string) => deleted.has(id),
+    } as unknown as PageAccessor;
+    const env = {
+      actions: { changed: vi.fn() },
+      pages: {
+        currentId: () => 'p',
+        page: () => page,
+        record: () => ({ id: 'p', size: { w: 600, h: 800 }, template: { kind: 'blank' } }),
+        notebook: () => ({ registerAsset: vi.fn() }),
+        subscribe: () => () => undefined,
+        edit: (_id: string, _label: string, fn: (p: PageAccessor) => unknown) => {
+          runs += 1;
+          return { value: fn(page) };
+        },
+        itemEnv: () => ({ notebookId: 'nb-1' }),
+        bounds: () => ({ x: 0, y: 0, w: 600, h: 800 }),
+      },
+      items: {
+        get: (kind: string) =>
+          kind === 'text'
+            ? {
+                kind: 'text',
+                bounds: (rec: ItemRecord) => rec.frame,
+                capture: () => ({ text: 'hi' }),
+                prepareClone: (rec: ItemRecord) =>
+                  Promise.resolve({
+                    kind: 'text',
+                    frame: { ...rec.frame },
+                  }),
+                transform: (rec: ItemRecord, m: readonly number[]) => ({
+                  frame: {
+                    x: (m[0] ?? 1) * rec.frame.x + (m[4] ?? 0),
+                    y: (m[3] ?? 1) * rec.frame.y + (m[5] ?? 0),
+                    w: (m[0] ?? 1) * rec.frame.w,
+                    h: (m[3] ?? 1) * rec.frame.h,
+                    rot: rec.frame.rot,
+                  },
+                }),
+              }
+            : undefined,
+      },
+      hit: {
+        strokesInRect,
+        stroke: (_p: string, id: string) => {
+          const b = strokes.get(id);
+          const r = b ? decodeStroke(b) : null;
+          return r?.ok ? r.stroke : null;
+        },
+      },
+      history: { subscribe: () => () => undefined, busy: false },
+      ids: { newId: () => `clone-${String(nextId++)}` },
+      hlc: { now: () => ({ ms: 1_800_000_000_000, counter: hlcCounter++ }) },
+      clock: { now: () => 1_800_000_000_000 },
+      overlay: { request: vi.fn() },
+      camera: { toClient: (_p: string, pt: { x: number; y: number }) => pt, zoom: () => 1 },
+      strings: {},
+      device: { smartGuides: opts?.smartGuides ?? true },
+      ...(opts?.withHaptic !== false ? { haptic } : {}),
+      status: { readOnly: () => false },
+      setPointerInterceptor: () => () => undefined,
+      excludeFromTiles: () => () => undefined,
+      renderSelection: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })),
+    } as unknown as SelectionEnv;
+    return { env, items, haptic, runs: () => runs, strokesInRect };
+  }
+
+  const ptr = (
+    x: number,
+    y: number,
+    extra: { shiftKey?: boolean; altKey?: boolean } = {},
+  ): ToolPointer =>
+    ({
+      pageId: 'p',
+      at: { x, y },
+      client: { x, y },
+      pointerType: 'mouse',
+      shiftKey: extra.shiftKey ?? false,
+      altKey: extra.altKey ?? false,
+    }) as ToolPointer;
+
+  it('snaps move to page centre, fires one haptic per snap entry, suspends with Shift, and clears on up/cancel/Escape', () => {
+    const { env, items, haptic } = makeGuideEnv();
+    // 100x40 item at (100, 100): centre = (150, 120). Page centre = (300, 400).
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+
+    const claim = startTransformClaim(env, ctrl, 'move', ptr(150, 120), 'Move');
+    // Move near page centre (298, 402) -> snaps to (300, 400)
+    claim.onPointerMove(ptr(298, 402));
+    expect(sel.get().guides).toHaveLength(2);
+    expect(sel.get().guides?.map((g) => [g.axis, g.at])).toEqual([
+      ['x', 300],
+      ['y', 400],
+    ]);
+    expect(haptic).toHaveBeenCalledTimes(1);
+    expect(haptic).toHaveBeenCalledWith('alignment', { x: 300, y: 400 });
+
+    // Staying snapped to the same lines does not re-fire haptic
+    claim.onPointerMove(ptr(299, 401));
+    expect(haptic).toHaveBeenCalledTimes(1);
+
+    // Holding Shift suspends snapping and clears guides
+    claim.onPointerMove(ptr(299, 401, { shiftKey: true }));
+    expect(sel.get().guides).toEqual([]);
+
+    // Releasing Shift re-enters snap and fires haptic once more
+    claim.onPointerMove(ptr(298, 402));
+    expect(sel.get().guides).toHaveLength(2);
+    expect(haptic).toHaveBeenCalledTimes(2);
+
+    // Up commits snapped position and clears guides
+    claim.onPointerUp(ptr(298, 402));
+    expect(sel.get().guides).toEqual([]);
+    expect(must(items.get('i1')).frame.x).toBe(250);
+    expect(must(items.get('i1')).frame.y).toBe(380);
+
+    // Cancel clears guides (move past PAN_SLOP_PT first so guides activate)
+    const c2 = startTransformClaim(env, ctrl, 'move', ptr(300, 400), 'Move');
+    c2.onPointerMove(ptr(330, 400));
+    c2.onPointerMove(ptr(302, 402));
+    expect(sel.get().guides?.length).toBeGreaterThan(0);
+    c2.onPointerCancel(ptr(302, 402), 'palm');
+    expect(sel.get().guides).toEqual([]);
+
+    // Escape (cancelActive) clears guides
+    const c3 = startTransformClaim(env, ctrl, 'move', ptr(300, 400), 'Move');
+    c3.onPointerMove(ptr(330, 400));
+    c3.onPointerMove(ptr(302, 402));
+    expect(sel.get().guides?.length).toBeGreaterThan(0);
+    expect(ctrl.cancelActive()).toBe(true);
+    expect(sel.get().guides).toEqual([]);
+  });
+
+  it('does not snap, commit, publish guides, or fire haptic on taps or sub-slop jitter (finding 1)', () => {
+    const { env, items, haptic, runs, strokesInRect } = makeGuideEnv();
+    // 1) Selection tap 3 pt off page centre (300, 400): centre is (297, 397)
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 247, y: 377, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+
+    const tap = startTransformClaim(env, ctrl, 'move', ptr(297, 397), 'Move');
+    tap.onPointerUp(ptr(297, 397));
+    expect(must(items.get('i1')).frame).toEqual({ x: 247, y: 377, w: 100, h: 40, rot: 0 });
+    expect(runs()).toBe(0);
+    expect(sel.get().guides).toEqual([]);
+    expect(haptic).not.toHaveBeenCalled();
+    expect(strokesInRect).not.toHaveBeenCalled();
+
+    // 2) Corner-handle tap 3 pt off page centre (x=297 vs 300)
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 197, h: 100, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    ctrl.refresh();
+    const cornerTap = startTransformClaim(env, ctrl, 'se', ptr(297, 200), 'Resize');
+    cornerTap.onPointerUp(ptr(297, 200));
+    expect(must(items.get('i1')).frame).toEqual({ x: 100, y: 100, w: 197, h: 100, rot: 0 });
+    expect(runs()).toBe(0);
+    expect(sel.get().guides).toEqual([]);
+    expect(haptic).not.toHaveBeenCalled();
+
+    // 3) Sub-slop jitter (0.5 pt < PAN_SLOP_PT) publishes no guides and no haptic
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 247, y: 377, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    ctrl.refresh();
+    const jitter = startTransformClaim(env, ctrl, 'move', ptr(297, 397), 'Move');
+    jitter.onPointerMove(ptr(297.5, 397));
+    expect(sel.get().guides).toEqual([]);
+    expect(haptic).not.toHaveBeenCalled();
+    jitter.onPointerCancel(ptr(297.5, 397), 'palm');
+  });
+
+  it('publishes once per snapped pointermove and passes the snapped pointer point to haptic (findings 5 & 6)', () => {
+    const { env, items, haptic } = makeGuideEnv();
+    // 100x40 item at (100, 100): centre = (150, 120). Drag horizontally near page centre x=300 (y stays 120, away from y=400).
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+
+    let emits = 0;
+    const off = sel.subscribe(() => {
+      emits += 1;
+    });
+    const claim = startTransformClaim(env, ctrl, 'move', ptr(150, 120), 'Move');
+    emits = 0;
+    // Move to (298, 120) -> snaps x to 300 (dx=+150, dy=0); snapped pointer point is (300, 120), NOT page midpoint (300, 400)
+    claim.onPointerMove(ptr(298, 120));
+    expect(emits).toBe(1);
+    expect(haptic).toHaveBeenCalledTimes(1);
+    expect(haptic).toHaveBeenCalledWith('alignment', { x: 300, y: 120 });
+
+    emits = 0;
+    claim.onPointerMove(ptr(299, 125));
+    expect(emits).toBe(1);
+    claim.onPointerCancel(ptr(299, 125), 'palm');
+    off();
+  });
+
+  it('does not throw or snap when env.haptic is omitted or smartGuides is false', () => {
+    const noHaptic = makeGuideEnv({ withHaptic: false });
+    noHaptic.items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel1 = createSelection(noHaptic.env).selection;
+    const ctrl1 = must(controllerFor(sel1));
+    sel1.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+    const c1 = startTransformClaim(noHaptic.env, ctrl1, 'move', ptr(150, 120), 'Move');
+    c1.onPointerMove(ptr(298, 402));
+    expect(sel1.get().guides).toHaveLength(2);
+    c1.onPointerCancel(ptr(298, 402), 'palm');
+
+    const off = makeGuideEnv({ smartGuides: false });
+    off.items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 100, h: 40, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel2 = createSelection(off.env).selection;
+    const ctrl2 = must(controllerFor(sel2));
+    sel2.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+    const c2 = startTransformClaim(off.env, ctrl2, 'move', ptr(150, 120), 'Move');
+    c2.onPointerMove(ptr(298, 402));
+    expect(sel2.get().guides).toEqual([]);
+    expect(off.haptic).not.toHaveBeenCalled();
+    c2.onPointerUp(ptr(298, 402));
+    expect(must(off.items.get('i1')).frame.x).toBe(248);
+  });
+
+  it('snaps corner and edge resize, suspends with Alt, and snaps Option-drag duplicate to the snapped delta', async () => {
+    const { env, items } = makeGuideEnv();
+    // 100x100 item at (100, 100)
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 100, y: 100, w: 100, h: 100, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    const sel = createSelection(env).selection;
+    const ctrl = must(controllerFor(sel));
+    sel.set({ empty: false, pageId: 'p', strokeIds: [], itemIds: ['i1'] });
+
+    // Corner resize 'se' near page centre x=300 (anchor is 100,100; start at 200,200; drag to 298,298)
+    const corner = startTransformClaim(env, ctrl, 'se', ptr(200, 200), 'Resize');
+    corner.onPointerMove(ptr(298, 298));
+    expect(sel.get().guides).toHaveLength(1);
+    expect(sel.get().guides?.[0]?.at).toBe(300);
+
+    // Alt suspends corner snapping
+    corner.onPointerMove(ptr(298, 298, { altKey: true }));
+    expect(sel.get().guides).toEqual([]);
+    corner.onPointerCancel(ptr(298, 298), 'palm');
+
+    // Option-drag duplicate lands at the snapped delta (left edge snaps to original right edge x=160, away from page centre 300)
+    items.set('i1', {
+      id: 'i1',
+      kind: 'text',
+      frame: { x: 60, y: 100, w: 100, h: 100, rot: 0 },
+      z: 'a0',
+    } as unknown as ItemRecord);
+    ctrl.refresh();
+    const dup = startTransformClaim(env, ctrl, 'move', ptr(110, 150, { altKey: true }), 'Move');
+    // Raw dx = +98 -> rawBox.x = 158, snaps to original right edge 160 (dx = +100); raw dy = +2 -> snaps to original top 100 (dy = 0)
+    dup.onPointerMove(ptr(208, 152, { altKey: true }));
+    expect(sel.get().guides?.some((g) => g.axis === 'x' && g.at === 160)).toBe(true);
+    dup.onPointerUp(ptr(208, 152, { altKey: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    const clonedId = must(sel.get().itemIds[0]);
+    expect(clonedId).not.toBe('i1');
+    expect(must(items.get(clonedId)).frame.x).toBe(160);
+    expect(must(items.get(clonedId)).frame.y).toBe(100);
   });
 });

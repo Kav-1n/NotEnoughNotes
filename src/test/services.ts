@@ -172,6 +172,9 @@ export interface TestDeviceSettingValueMap {
   // B7: PDF / export device-only state
   readonly 'pdf.pendingImports': readonly unknown[];
   // endregion B7
+  // region C4
+  readonly 'selection.smartGuides': boolean;
+  // endregion C4
 }
 
 export type TestDeviceSettingKey = keyof TestDeviceSettingValueMap;
@@ -577,6 +580,9 @@ const TEST_DEVICE_RULES: {
     },
   },
   // endregion B13
+  // region C4
+  'selection.smartGuides': testBoolRule(true),
+  // endregion C4
 };
 
 function isTestDeviceKey(key: string): key is TestDeviceSettingKey {

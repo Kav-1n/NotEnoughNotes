@@ -356,6 +356,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
         .map((entry) => entry.id) ?? [],
     strokesTouching: (id, path, radius) => views.get(id)?.index.strokesTouching(path, radius) ?? [],
     stroke: (id, stroke) => views.get(id)?.index.get(stroke)?.data ?? null,
+    strokeBounds: (id, stroke) => views.get(id)?.index.get(stroke)?.bounds ?? null,
     itemsAt: (id, at, tolerance) => views.get(id)?.itemsAt(at, tolerance) ?? [],
   };
   const meta = (pageId: string | null): HistoryMeta => ({
@@ -991,6 +992,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       ...shared,
       items: deps.items,
       model,
+      haptic: (kind, at) => {
+        bridge.triggerCanvasHaptic(kind, at);
+      },
       excludeFromTiles: (id, ids) => exclusions.exclude(id, ids),
       setPointerInterceptor(fn) {
         interceptor = fn;

@@ -879,6 +879,18 @@ test.describe('[SEL-2] typed text in flat renders', () => {
   }, testInfo) => {
     onlyOn(testInfo, DRAG_ROWS);
     const pageId = await onePage(page);
+    // C4 Seams: this drag lands within 5 pt of the page centre and asserts exact unsnapped delta.
+    await page.evaluate(
+      async ([k, v]) => {
+        const g = globalThis as unknown as {
+          __nen: {
+            services: { services: { device: { set(key: string, val: unknown): Promise<void> } } };
+          };
+        };
+        await g.__nen.services.services.device.set(k, v);
+      },
+      ['selection.smartGuides', false] as const,
+    );
     await drawInk(page, pageId);
     await typeTextBox(page, pageId, { x: 100, y: 172 }, 'Moving words');
     const itemId = await textItemId(page, 'Moving words');

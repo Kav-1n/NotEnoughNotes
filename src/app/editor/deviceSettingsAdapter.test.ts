@@ -64,4 +64,22 @@ describe('editor device settings', () => {
     expect(parsed['note-204']).toMatchObject({ openedAt: 204 });
     expect(parsed.malformed).toBeUndefined();
   });
+
+  it('exposes smartGuides (default true) and notifies subscribers on change (C4)', async () => {
+    const { services, dispose } = await createTestServices();
+    try {
+      const adapter = createEngineDeviceSettings(services.device);
+      expect(adapter.smartGuides).toBe(true);
+      let calls = 0;
+      const off = adapter.subscribe(() => {
+        calls += 1;
+      });
+      await services.device.set('selection.smartGuides', false);
+      expect(adapter.smartGuides).toBe(false);
+      expect(calls).toBeGreaterThan(0);
+      off();
+    } finally {
+      await dispose();
+    }
+  });
 });

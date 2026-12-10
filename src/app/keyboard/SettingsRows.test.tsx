@@ -490,4 +490,23 @@ describe('[GEST-3] GestureSettingsSection', () => {
       radio(t('settings.tap2UndoLabel'), t('settings.optSingle')).getAttribute('aria-checked'),
     ).toBe('true');
   });
+
+  it('[SEL-2][SET-1] renders the Alignment guides switch last in Canvas & pen gestures, toggles it, and resets it (C4)', async () => {
+    const { services } = await renderWith(<GestureSettingsSection />);
+    const row = screen.getByTestId('c4-row-smart-guides');
+    expect(within(row).getByText(t('settings.smartGuidesLabel'))).toBeTruthy();
+    expect(within(row).getByText(t('settings.smartGuidesSub'))).toBeTruthy();
+    const toggle = within(row).getByRole('switch');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    await settle();
+    expect(services.device.get('selection.smartGuides')).toBe(false);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: t('settings.resetDefaults') }));
+    await settle();
+    expect(services.device.get('selection.smartGuides')).toBe(true);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+  });
 });

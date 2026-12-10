@@ -1277,6 +1277,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `settings.pinchSnapLabel` | `Fast pinch-in fits width` |
 | `settings.tap4FocusLabel` | `4-finger stationary tap for Focus mode` |
 | `settings.tap4FocusSub` | `Stationary tap only — never interferes with iPadOS swipes` |
+| `settings.smartGuidesLabel` | `Alignment guides` |
+| `settings.smartGuidesSub` | `Snap selections to nearby content and the page's margins and center while dragging` |
 | `settings.resetDone` | `Gestures reset to defaults` |
 | `settings.showTouchDetails` | `Show touch details` |
 | `settings.edgeProtectionLabel` | `Edge protection` |

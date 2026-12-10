@@ -43,6 +43,7 @@ const FILLED_OWNER_BLOCKS = new Set([
   'B3x',
   'B7',
   // region C4
+  'C4',
   // endregion C4
 ]);
 
@@ -108,6 +109,7 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'zoomBox.autoAdvance',
       'pdf.pendingImports',
       // region C4
+      'selection.smartGuides',
       // endregion C4
     ]);
 
@@ -416,4 +418,26 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
 });
 
 // region C4
+describe('src/app/services/device — C4 selection.smartGuides', () => {
+  it('defaults to true, persists false, rejects non-booleans, and resets to true', async () => {
+    const idb = createIsolatedIdb();
+    const clock = createFakeClock();
+    const store = await openLocalStore({ indexedDB: idb.indexedDB, clock });
+    try {
+      expect(DEVICE_KEY_SPECS['selection.smartGuides'].defaultValue).toBe(true);
+      expect(DEVICE_KEY_SPECS['selection.smartGuides'].parse('nope')).toBe(true);
+      expect(DEVICE_KEY_SPECS['selection.smartGuides'].parse(false)).toBe(false);
+      const opened = await openDeviceSettings({ store });
+      expect(opened.device.get('selection.smartGuides')).toBe(true);
+      await opened.device.set('selection.smartGuides', false);
+      expect(opened.device.get('selection.smartGuides')).toBe(false);
+      await opened.device.reset('selection.smartGuides');
+      expect(opened.device.get('selection.smartGuides')).toBe(true);
+      opened.dispose();
+      opened.broadcast.close();
+    } finally {
+      store.close();
+    }
+  });
+});
 // endregion C4

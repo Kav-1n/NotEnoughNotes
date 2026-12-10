@@ -40,8 +40,45 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
   const runtime: RuntimeView | undefined = engineRuntime(engine);
   useVersion(runtime?.camera);
   const camera = runtime?.camera;
+  if (camera === undefined) return null;
+  const guidesPageId = snap.guidesPageId ?? snap.pageId;
+  const guideNodes: JSX.Element[] = [];
+  if (guidesPageId !== null && snap.guides !== undefined) {
+    for (let i = 0; i < snap.guides.length; i += 1) {
+      const ag = snap.guides[i];
+      if (ag === undefined) continue;
+      const p0 = camera.toClient(
+        guidesPageId,
+        ag.axis === 'x' ? { x: ag.at, y: ag.from } : { x: ag.from, y: ag.at },
+      );
+      const p1 = camera.toClient(
+        guidesPageId,
+        ag.axis === 'x' ? { x: ag.at, y: ag.to } : { x: ag.to, y: ag.at },
+      );
+      if (p0 !== null && p1 !== null) {
+        guideNodes.push(
+          <line
+            key={`ag-${ag.axis}-${String(i)}`}
+            className={styles.guide}
+            data-guide-axis={ag.axis}
+            x1={p0.x}
+            y1={p0.y}
+            x2={p1.x}
+            y2={p1.y}
+          />,
+        );
+      }
+    }
+  }
   const b = snap.bounds;
-  if (snap.empty || b === null || snap.pageId === null || camera === undefined) return null;
+  if (snap.empty || b === null || snap.pageId === null) {
+    if (guideNodes.length === 0) return null;
+    return (
+      <div className={styles.layer} aria-hidden="true">
+        <svg className={styles.svg}>{guideNodes}</svg>
+      </div>
+    );
+  }
   const pageId = snap.pageId;
   const preview = snap.preview;
   const m = preview?.matrix ?? null;
@@ -115,6 +152,7 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
         {g0 !== null && g1 !== null && (
           <line className={styles.guide} x1={g0.x} y1={g0.y} x2={g1.x} y2={g1.y} />
         )}
+        {guideNodes}
         {rotate !== null && (
           <line
             className={styles.stem}

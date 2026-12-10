@@ -266,6 +266,8 @@ export interface HitTestApi {
   /** Stroke ids an eraser path of `radiusPt` touches (B1a `strokeTouches`). */
   strokesTouching(pageId: string, path: readonly Point[], radiusPt: number): string[];
   stroke(pageId: string, strokeId: string): StrokeData | null;
+  /** Cached axis-aligned bounds (page pt) from the stroke spatial index, when available (C4). */
+  strokeBounds?(pageId: string, strokeId: string): Rect | null;
   itemsAt(pageId: string, at: Point, tolerancePt: number): ItemRecord[];
 }
 
@@ -397,6 +399,44 @@ export interface ShapeDraft {
   readonly guide: readonly [Point, Point] | null;
 }
 
+/** A transient alignment guide line in page pt (C4). */
+export interface SelectionGuide {
+  readonly axis: 'x' | 'y';
+  /** Coordinate along `axis` in page pt (vertical line x = at, horizontal line y = at). */
+  readonly at: number;
+  /** Span along the perpendicular axis in page pt. */
+  readonly from: number;
+  readonly to: number;
+  readonly source: 'page' | 'item' | 'stroke';
+}
+
+/** Active external snap session (e.g. focused B5 text-box handles; C4). */
+export interface ExternalSnapSession {
+  snap(
+    frame: {
+      readonly x: number;
+      readonly y: number;
+      readonly w: number;
+      readonly h: number;
+      readonly rot: number;
+    },
+    kind: 'move' | 'start' | 'end',
+    opts: {
+      readonly shiftKey: boolean;
+      readonly altKey: boolean;
+      readonly minWidthPt?: number;
+      readonly point?: Point;
+    },
+  ): {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+    readonly rot: number;
+  };
+  end(): void;
+}
+
 /** The `selection` topic snapshot (B3s item 1). Reference-stable between changes. */
 export interface SelectionSnapshot extends SelectionInput {
   /** Union of the selected strokes' and items' page-pt bounds; `null` when empty. */
@@ -426,6 +466,11 @@ export interface SelectionSnapshot extends SelectionInput {
   readonly shapeDraft: ShapeDraft | null;
   /** Any lasso filter is off. */
   readonly filtersActive: boolean;
+
+  /** Active alignment guides in page pt while moving or resizing (C4); empty when idle. */
+  readonly guides?: readonly SelectionGuide[];
+  /** Page ID for `guides`, allowing guides to render for a focused B5 text box with nothing selected (C4). */
+  readonly guidesPageId?: string | null;
 }
 
 /** Typed stub until B3s's `installSelection` supplies one (always empty). */
@@ -447,6 +492,14 @@ export interface SelectionApi {
    * fonts loaded (C2b, `ItemKind.flatRender`). Rejects when no selection is installed.
    */
   renderSelection(ids: readonly string[], scale: number): Promise<Blob>;
+  /** Publishes transient alignment guides from an external move/resize path (e.g. focused B5 text box; C4 ruling 1). */
+  setExternalGuides?(pageId: string | null, guides: readonly SelectionGuide[], point?: Point): void;
+  /** Starts an external snap session for a focused B5 text box without importing engine values in `features/text` (C4). */
+  beginExternalSnap?(
+    pageId: string,
+    startBox: Rect,
+    excludeItemIds: readonly string[],
+  ): ExternalSnapSession | null;
 }
 
 /** Where a paste lands; `at` is in page pt. */
@@ -713,6 +766,10 @@ export interface DeviceSettings {
   // endregion B7
   // region B10
   // endregion B10
+  // region C4
+  /** Alignment guides while dragging or resizing a selection (C4 ruling 9; default true). */
+  readonly smartGuides?: boolean;
+  // endregion C4
 }
 
 // ---------------------------------------------------------------------------------------------------------------

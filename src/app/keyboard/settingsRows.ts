@@ -62,11 +62,15 @@ export interface GestureResetDeps {
 }
 
 /**
- * "Reset gestures to defaults": deletes the synced `gestures` and `pencil` keys (B12 item 1) and the 8 per-device
- * `palm.*` thresholds this section shows. One-finger drag, edge protection and the HUD switch keep their values: they
- * are separate choices, not gesture tuning. `device.reset` never rejects and updates the value synchronously.
+ * "Reset gestures to defaults": deletes the synced `gestures` and `pencil` keys (B12 item 1), the 8 per-device
+ * `palm.*` thresholds, and the per-device `selection.smartGuides` switch this section shows. One-finger drag, edge
+ * protection and the HUD switch keep their values: they are separate choices, not gesture tuning. `device.reset` never
+ * rejects and updates the value synchronously.
  */
 export async function resetGestureDefaults(deps: GestureResetDeps): Promise<void> {
   resetGesturePrefs(deps.prefs.accessor);
-  await Promise.all(PALM_SLIDERS.map((slider) => deps.device.reset(slider.key)));
+  await Promise.all([
+    ...PALM_SLIDERS.map((slider) => deps.device.reset(slider.key)),
+    deps.device.reset('selection.smartGuides'),
+  ]);
 }

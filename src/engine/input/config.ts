@@ -121,6 +121,10 @@ export const INPUT_CONFIG = Object.freeze({
   predictionMaxSamples: entry(2, 0, 2),
   /** Source: ADR-0002 §6 (predicted tail capped at 16 ms). */
   predictionMaxMs: entry(16),
+
+  // --- Selection alignment guides (C4 ruling 2) ---
+  /** Source: C4 ruling 2 (selection alignment snap threshold in screen CSS px, divided by zoom and clamped to 1–12 pt). */
+  selectionSnapPt: entry(5, 1, 12),
 });
 
 export type InputConfigName = keyof typeof INPUT_CONFIG;

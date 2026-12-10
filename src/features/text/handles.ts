@@ -1,5 +1,5 @@
 /** In-box handles (item 11, 04 §2.1): focused frame, move grip and two width pills; pointer drag or arm-then-tap. */
-import type { EngineExtensionContext } from '@/engine/types';
+import type { EngineExtensionContext, ExternalSnapSession } from '@/engine';
 import type { ItemFrame, PageAccessor } from '@/model';
 import type { Point } from '@/lib/pure/geometry';
 import { t } from '@/ui/strings';
@@ -54,7 +54,8 @@ export interface HandlesOptions {
   readonly pageId: string;
   readonly itemId: string;
   readonly page: PageAccessor;
-  readonly ctx: Pick<EngineExtensionContext, 'camera' | 'pages' | 'announce'>;
+  readonly ctx: Pick<EngineExtensionContext, 'camera' | 'pages' | 'announce'> &
+    Partial<Pick<EngineExtensionContext, 'hit' | 'items' | 'device' | 'selection'>>;
   readonly readOnly: () => boolean;
   /** Fires whenever the armed handle changes (feeds `TextSnapshot.handleArmed`). */
   readonly onArmedChange?: (kind: HandleKind | null) => void;
@@ -159,6 +160,12 @@ export function createHandles(o: HandlesOptions): BoxHandles {
     return resizeFrame(start, kind, alongAxis(dxPx, dyPx, start.rot, zoom));
   };
 
+  let activeSnap: ExternalSnapSession | null = null;
+  const endSnap = (): void => {
+    activeSnap?.end();
+    activeSnap = null;
+  };
+
   for (const [kind, b] of buttons) {
     let drag: {
       readonly id: number;
@@ -176,7 +183,14 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       e.preventDefault();
       e.stopPropagation();
       b.setPointerCapture(e.pointerId);
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start, active: false, last: start };
+      drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        start,
+        active: false,
+        last: start,
+      };
     };
     const move = (e: PointerEvent): void => {
       const d = drag;
@@ -184,9 +198,27 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       const dx = e.clientX - d.x;
       const dy = e.clientY - d.y;
       if (!d.active && Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
-      d.active = true;
-      if (armed) setArmed(null);
-      d.last = apply(kind, d.start, dx, dy);
+      if (!d.active) {
+        d.active = true;
+        if (armed) setArmed(null);
+        if (o.ctx.device?.smartGuides !== false && (kind === 'move' || d.start.rot === 0)) {
+          activeSnap =
+            o.ctx.selection?.beginExternalSnap?.(
+              o.pageId,
+              { x: d.start.x, y: d.start.y, w: d.start.w, h: d.start.h },
+              [o.itemId],
+            ) ?? null;
+        }
+      }
+      const raw = apply(kind, d.start, dx, dy);
+      d.last =
+        activeSnap !== null
+          ? activeSnap.snap(raw, kind, {
+              shiftKey: e.shiftKey,
+              altKey: e.altKey,
+              minWidthPt: MIN_BOX_WIDTH_PT,
+            })
+          : raw;
       preview(d.last, kind !== 'move');
       e.preventDefault();
     };
@@ -194,6 +226,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       const d = drag;
       if (e.pointerId !== d?.id) return;
       drag = null;
+      endSnap();
       if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
       if (d.active) commit(kind, d.last);
       else setArmed(armed === kind ? null : kind);
@@ -203,6 +236,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       const d = drag;
       if (e.pointerId !== d?.id) return;
       drag = null;
+      endSnap();
       const rec = o.page.item(o.itemId);
       if (rec) preview(rec.frame, false);
     };
@@ -268,6 +302,7 @@ export function createHandles(o: HandlesOptions): BoxHandles {
       return true;
     },
     destroy(): void {
+      endSnap();
       wrap.remove();
     },
   };

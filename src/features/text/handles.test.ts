@@ -156,4 +156,158 @@ describe('handles pointer', () => {
     s.handles.destroy();
     expect(s.host.querySelector('[data-handle]')).toBeNull();
   });
+
+  it('delegates move and rot===0 width pill snapping to beginExternalSnap and skips rotated pills and Arrow nudges (C4)', () => {
+    const host = document.createElement('div');
+    const root = document.createElement('div');
+    host.append(root);
+    document.body.append(host);
+    let frame: ItemFrame = { x: 100, y: 100, w: 200, h: 40, rot: 0 };
+    const snap = vi.fn((f: ItemFrame, kind: string) =>
+      kind === 'move' ? { ...f, x: 200, y: 380 } : { ...f, w: 376 },
+    );
+    const end = vi.fn();
+    const beginExternalSnap = vi.fn(() => ({ snap, end }));
+    const page = {
+      item: () => ({ frame }),
+      items: () => [],
+      isDeleted: () => false,
+      updateItem: (_id: string, patch: { frame: ItemFrame }) => {
+        frame = patch.frame;
+      },
+    };
+    const handles = createHandles({
+      host,
+      root,
+      pageId: 'p',
+      itemId: 'i',
+      page: page as never,
+      ctx: {
+        camera: { zoom: () => 1 } as never,
+        pages: {
+          edit: (_p: string, _l: string, fn: (p: typeof page) => void) => {
+            fn(page);
+            return { value: undefined };
+          },
+          pageAt: (pt: { x: number; y: number }) => ({ pageId: 'p', at: pt }),
+        } as never,
+        announce: vi.fn(),
+        device: { smartGuides: true } as never,
+        selection: { beginExternalSnap } as never,
+      },
+      readOnly: () => false,
+      escape: vi.fn(),
+    });
+    const btn = (kind: string): HTMLButtonElement => {
+      const el = host.querySelector<HTMLButtonElement>(`[data-handle="${kind}"]`);
+      if (!el) throw new Error(`missing handle ${kind}`);
+      return el;
+    };
+
+    // Move grip past slop starts snap session and commits snapped frame
+    const moveBtn = btn('move');
+    capturing(moveBtn);
+    moveBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    expect(beginExternalSnap).not.toHaveBeenCalled();
+    moveBtn.dispatchEvent(
+      ptr('pointermove', { clientX: 98, clientY: 282, shiftKey: false, altKey: false }),
+    );
+    expect(beginExternalSnap).toHaveBeenCalledWith('p', { x: 100, y: 100, w: 200, h: 40 }, ['i']);
+    expect(snap).toHaveBeenCalledWith(
+      { x: 198, y: 382, w: 200, h: 40, rot: 0 },
+      'move',
+      expect.objectContaining({ shiftKey: false, altKey: false }),
+    );
+    moveBtn.dispatchEvent(ptr('pointerup', { clientX: 98, clientY: 282 }));
+    expect(frame.x).toBe(200);
+    expect(frame.y).toBe(380);
+    expect(end).toHaveBeenCalledTimes(1);
+
+    // End width pill at rot===0 starts snap session
+    const endBtn = btn('end');
+    capturing(endBtn);
+    beginExternalSnap.mockClear();
+    endBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    endBtn.dispatchEvent(ptr('pointermove', { clientX: 174, clientY: 0 }));
+    expect(beginExternalSnap).toHaveBeenCalledTimes(1);
+    endBtn.dispatchEvent(ptr('pointerup', { clientX: 174, clientY: 0 }));
+    expect(frame.w).toBe(376);
+
+    // Arrow move never snaps
+    frame = { x: 202, y: 380, w: 200, h: 40, rot: 0 };
+    beginExternalSnap.mockClear();
+    moveBtn.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }),
+    );
+    expect(frame.x).toBe(194);
+    expect(beginExternalSnap).not.toHaveBeenCalled();
+
+    // Rotated width pill (rot !== 0) never starts a snap session
+    frame = { x: 200, y: 380, w: 200, h: 40, rot: 0.2 };
+    beginExternalSnap.mockClear();
+    endBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    endBtn.dispatchEvent(ptr('pointermove', { clientX: 174, clientY: 0 }));
+    expect(beginExternalSnap).not.toHaveBeenCalled();
+    endBtn.dispatchEvent(ptr('pointerup', { clientX: 174, clientY: 0 }));
+
+    handles.destroy();
+  });
+
+  it('commits raw unsnapped frame and skips candidate search when smartGuides is false (finding 4)', () => {
+    const host = document.createElement('div');
+    const root = document.createElement('div');
+    host.append(root);
+    document.body.append(host);
+    let frame: ItemFrame = { x: 100, y: 100, w: 200, h: 40, rot: 0 };
+    const beginExternalSnap = vi.fn();
+    const setExternalGuides = vi.fn();
+    const strokesInRect = vi.fn(() => []);
+    const pageItems = vi.fn(() => []);
+    const page = {
+      item: () => ({ frame }),
+      items: pageItems,
+      isDeleted: () => false,
+      updateItem: (_id: string, patch: { frame: ItemFrame }) => {
+        frame = patch.frame;
+      },
+    };
+    const handles = createHandles({
+      host,
+      root,
+      pageId: 'p',
+      itemId: 'i',
+      page: page as never,
+      ctx: {
+        camera: { zoom: () => 1 } as never,
+        pages: {
+          edit: (_p: string, _l: string, fn: (p: typeof page) => void) => {
+            fn(page);
+            return { value: undefined };
+          },
+          pageAt: (pt: { x: number; y: number }) => ({ pageId: 'p', at: pt }),
+        } as never,
+        announce: vi.fn(),
+        hit: { strokesInRect } as never,
+        device: { smartGuides: false } as never,
+        selection: { beginExternalSnap, setExternalGuides } as never,
+      },
+      readOnly: () => false,
+      escape: vi.fn(),
+    });
+    const moveBtn = host.querySelector<HTMLButtonElement>('[data-handle="move"]');
+    if (!moveBtn) throw new Error('missing move handle');
+    capturing(moveBtn);
+    moveBtn.dispatchEvent(ptr('pointerdown', { clientX: 0, clientY: 0 }));
+    moveBtn.dispatchEvent(
+      ptr('pointermove', { clientX: 98, clientY: 282, shiftKey: false, altKey: false }),
+    );
+    moveBtn.dispatchEvent(ptr('pointerup', { clientX: 98, clientY: 282 }));
+    expect(frame.x).toBe(198);
+    expect(frame.y).toBe(382);
+    expect(beginExternalSnap).not.toHaveBeenCalled();
+    expect(setExternalGuides).not.toHaveBeenCalled();
+    expect(strokesInRect).not.toHaveBeenCalled();
+    expect(pageItems).not.toHaveBeenCalled();
+    handles.destroy();
+  });
 });
