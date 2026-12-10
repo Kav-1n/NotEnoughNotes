@@ -9,8 +9,9 @@
 
 > Fix round 1 (`206ae808`) was re-checked on 2026-12-10: see "Re-check (fad9bd7..206ae808)" near the end. Fix round 2
 > (`92754630`) was re-checked the same day: see "Re-check 2 (4e53a5f2..92754630)". Fix round 3 (`d1a9ec66`) was
-> re-checked the same day too: see "Re-check 3 (db9faddc..d1a9ec66)" at the very end. The verdict below is the
-> original review of `9a5f022` and is left unchanged.
+> re-checked the same day too: see "Re-check 3 (db9faddc..d1a9ec66)". Fix round 4 (`2b3a344a`) was re-checked the
+> same day as well: see "Re-check 4 (e46b8b72..2b3a344a)" at the very end. The verdict below is the original review
+> of `9a5f022` and is left unchanged.
 
 ## Verdict
 
@@ -1144,3 +1145,279 @@ most 2 workers, one spec file per run.
 | R11 fix sketch (/tmp only): `tsc -p tsconfig.app.json`, `integration.test.ts`, `c8-tool-lock.spec.ts` on chromium-landscape, draw probe on both engines | `tsc` clean; 43 passed; 7 passed; 8 passed with the round-2 results; editor chunk 234,214 B |
 
 Cleanup: I removed my /tmp copies and logs (`/tmp/c8r4-*`) and deleted nothing else.
+
+## Re-check 4 (e46b8b72..2b3a344a)
+
+| | |
+|---|---|
+| Reviewer | Opus, Orca worker (task `task_0bc871b0c9f6`, dispatch `ctx_7fbab96d5ab5`). Review only: no code changed. |
+| Date | 2026-12-10 (UTC) |
+| Range | `Kav-1n/c8-tool-lock`, `e46b8b72..2b3a344a` (one commit, "fix(text): C8 fix round 4 (R11 draw-with-finger guard, R12 visibility cleanup, R13)", 4 files, +218/−10: `src/features/text/controller.ts` (+9), `src/features/text/integration.test.ts`, `e2e/c8-tool-lock.spec.ts`, `docs/notes/C8.md`) |
+| Judged against | Re-check 3 findings R11-R13, amended ruling 10 and the owner decisions in the dispatch, the fix round 4 rows and probes in `docs/notes/C8.md`, `AGENTS.md` |
+
+**What the dispatch asks**
+
+1. R11: with Draw with finger on, a one-finger tap or stroke while a box is being edited, with Text unlocked and
+   locked, must give the outcome amended ruling 10 gives for a finger stroke in Draw mode (no edit kept that should
+   end, no tool change, no stray box). Every Scroll-mode case from re-check 3 must be unchanged, and the guard must
+   read the live setting.
+2. Nothing mode: confirm the builder's probe with my own (one-finger drag and tap while editing).
+3. R12: neither a system pointercancel nor a touch lost when the app goes to the background may leave a stale pointer.
+   Kill at least one mutant of the visibilitychange clear.
+4. R13 and the note: the numbers and owner steps are true.
+5. Required runs: under `nice -n 10`, one spec file per run, at most 2 workers, plus Vitest, `check-changed.sh` and a
+   bundle measurement.
+
+How I read "no tool change" in check 1: as no *unexpected* tool change. With Text unlocked, a finger tap or stroke now
+returns to the previous pen (Ballpoint). That is the R11 fix the coordinator accepted from re-check 3: with this
+setting the finger is the pen, and an unlocked tool returns after one use. With Text locked, Text stays. Under a
+literal reading ("the tool never changes") the unlocked rows below would fail; the raw results are in the probe tables.
+
+### Re-check 4 verdict
+
+**FIX NEEDED: 0 blocker, 0 major, 3 minor (R14, R15, R16), 1 nit (R17).** None of them loses data.
+
+What works:
+
+- **R11 is fixed as accepted, on both engines.** With Draw with finger on and Text unlocked, a finger tap or a finger
+  stroke while editing ends the edit, returns to Ballpoint, keeps the one box and draws nothing; the next finger
+  stroke draws. With Text locked, both end the edit, keep Text and the one box, and draw nothing.
+- **The guard reads the live setting** (`ctx.device.oneFingerMode` at each pointerdown, `controller.ts:430-431`).
+  Switching Scroll to Draw while a box is being edited, then tapping, returns to Ballpoint. Switching Draw to Scroll,
+  then scrolling with one finger, keeps Text.
+- **Every Scroll-mode case from re-check 3 is unchanged** on both engines: one-finger drag (unlocked and locked), finger
+  tap (unlocked and locked), pinch, and Pencil tap.
+- **R12 is fixed and covered.** In the browser, a touch that never gets its up is cleared when the page goes hidden and
+  comes back. A pointercancel stamps the time, so a blur at once keeps Text and a later blur returns. The unit tests
+  kill MV1, MV2 and MV4 (the visibilitychange clear) and MCX (the pointercancel stamp). On the E2E mutant build
+  (MR11+MV1) the R11 test fails, and my browser probe catches MV1.
+- **R13:** the contrast values recompute exactly (5.88:1 for `#FFFFFF` on `#7151B8`, 8.88:1 for `#101011` on
+  `#BCA5F2`), and owner step 3 describes the right behaviour. Most line numbers in the note are right; the rest are in
+  R17.
+- `check-changed.sh`, Vitest, `b5-text.spec.ts` and `c8-tool-lock.spec.ts` on Chromium pass. The editor chunk is
+  160 B under the limit.
+
+What is left:
+
+- **R14 (minor):** in Draw mode, a two-finger pinch or pan while typing in unlocked Text now ends the edit *and*
+  switches to Ballpoint. At `e46b8b72` the edit ended too, but Text stayed.
+- **R15 (minor):** the note's Nothing-mode probe used `'none'`, which is not a valid value and silently falls back to
+  Scroll. Real Nothing mode behaves differently: a one-finger drag keeps the edit. The behaviour is fine; the note,
+  the unit test's cast and the coverage need correcting.
+- **R16 (minor):** the new R11 E2E test failed in 1 of 6 WebKit runs, and that was the first required run.
+- **R17 (nit):** line numbers that still drift in the note, and the owner-step label.
+
+### Re-check 4 probes
+
+The probes ran in /tmp copies against `npm run build:e2e` output (`vite preview`, port 5934), with Playwright's
+`page.touchscreen` and CDP touch, on chromium-landscape and webkit-landscape. **Both engines gave the same results in
+every row.** "Edit ends" means no contenteditable box is left. The mode was set through the device settings store
+(`set` and `get`), the same store the E2E tests' `setDevice` uses.
+
+| Case | Input | Result |
+|---|---|---|
+| Draw, unlocked | finger tap on empty paper while editing | Ballpoint, edit ends, 1 box, 0 strokes |
+| Draw, unlocked | one-finger stroke on paper while editing | Ballpoint, edit ends, 1 box, 0 strokes; the next finger stroke draws 1 stroke |
+| Draw, locked | finger tap | Text, edit ends, 1 box, 0 strokes |
+| Draw, locked | one-finger stroke | Text, edit ends, 1 box, 0 strokes |
+| Draw, locked | `touchscreen.tap` at once, and right after a mouse re-entry into the box | Text, edit ends (the R16 failure did not reproduce here) |
+| Live switch | Scroll to Draw while editing, then finger tap | Ballpoint (`get` returns `'draw'`) |
+| Live switch | Scroll to Draw while editing, then one-finger stroke | Ballpoint, 0 strokes |
+| Live switch | Draw to Scroll while editing, then one-finger scroll | Text, edit ends, 1 box |
+| Scroll, unlocked and locked | one-finger drag while editing | Text, edit ends, 1 box (unchanged) |
+| Scroll, unlocked | finger tap | Ballpoint, 1 box (unchanged) |
+| Scroll, locked | finger tap | Text, a new box in edit (2 boxes) (unchanged) |
+| Scroll, unlocked | pinch while editing | Text, edit kept (unchanged) |
+| Scroll | Pencil tap, unlocked and locked | Ballpoint with 0 strokes; Text (unchanged) |
+| Nothing | `set('oneFingerMode', 'none')` | no error; `get` returns `'scroll'` |
+| `'none'` (really Scroll), unlocked and locked | one-finger drag while editing | Text, edit ends: the builder's table |
+| `'nothing'`, unlocked | one-finger drag while editing | Text, **edit kept** |
+| `'nothing'`, locked | one-finger drag while editing | Text, **edit kept** |
+| `'nothing'`, unlocked | finger tap | Ballpoint, edit ends, 1 box |
+| `'nothing'`, locked | finger tap | Text, a new box in edit (2 boxes) |
+
+For R12 I dispatched a touch pointerdown on `document.body` with no up, then blurred with
+`document.activeElement.blur()`. I faked a hidden page by defining getters for `document.hidden` and
+`visibilityState` and dispatching `visibilitychange`, then deleted the getters and dispatched it again.
+
+| Case | Input | Result |
+|---|---|---|
+| Control | stale touch, blur at +300 ms | Text kept: the stale pointer sticks, which is what R12 is about |
+| Hidden then visible | stale touch, hidden, visible, blur at +300 ms | **Ballpoint** ✓ |
+| Window blur while visible | stale touch, `window` blur event, blur at +300 ms | Text kept: the clear runs only when hidden (MV3 below) |
+| pointercancel | touch down, pointercancel, blur at once | Text kept ✓ (the stamp) |
+| pointercancel | touch down, pointercancel, blur at +300 ms | **Ballpoint** ✓ |
+
+Two-finger gestures while editing, at head and at the base (same results on both engines):
+
+| Case | `2b3a344a` | `e46b8b72` |
+|---|---|---|
+| Draw, unlocked, pinch | **Ballpoint**, edit ends | Text, edit ends |
+| Draw, unlocked, two-finger pan | **Ballpoint**, edit ends | Text, edit ends |
+| Draw, locked, pinch or pan | Text, edit ends | Text, edit ends |
+| Scroll, unlocked or locked, pinch or pan | Text, edit kept | Text, edit kept |
+
+### R14 (minor): in Draw mode, a pinch or two-finger pan while typing in unlocked Text now switches to Ballpoint
+
+**What happens.** Turn Draw with finger on, leave Text unlocked, place a box and type, then pinch or pan with two
+fingers. At `2b3a344a` the edit ends and the tool returns to Ballpoint, on both engines. At `e46b8b72` the edit also
+ended, but Text stayed. With Text locked, Text stays in both rounds. In Scroll mode a pinch or pan keeps the edit and
+Text in both rounds.
+
+**Why.** In Draw mode the recognizer handles the first finger's down at once: it pushes `blurText` and `claimTool`
+(`src/engine/gestures/recognizer.ts:492-496`) before a second finger can arrive. Since R11 that touch is not added
+to `touchPointers` (`controller.ts:430-431`). So the blur's rAF calls `stopEditing('focus', false, false)`
+(`controller.ts:388`), and an unlocked Text returns, as it does after a stroke.
+
+**Why it matters.** The two fingers did not draw or tap. Settings says "Two fingers always scroll and zoom regardless of
+this setting." (`src/ui/strings/en.ts:979`), and amended ruling 10 says a pinch keeps the edit. In Draw mode two
+fingers are the usual way to move around the page, so with Text unlocked, every pinch or two-finger scroll while typing
+now means picking Text again. No data is lost: the box and its text stay. Losing the *edit* on a pinch in Draw mode
+is older (it happened at `e46b8b72` too) and comes from the recognizer. Losing *Text* is new in round 4.
+
+**Fix (a sketch I have not tried, in `src/features/text` only).**
+
+- In Draw mode, track touches in a separate set.
+- When a blur arrives while such a touch is down, end the edit but keep Text for now, and mark a pending return.
+- Cancel the pending return if a second touch goes down before the last touch's up or cancel. Otherwise return to the
+  previous tool on that up or cancel.
+
+With this, a stroke or a tap still returns (the pointer was already claimed while Text was active, so nothing is drawn,
+as now), and a pinch or pan keeps Text, as at `e46b8b72`. Add a two-finger case to the R11 unit test and E2E test.
+
+Keeping the *edit* through a pinch in Draw mode needs the recognizer to hold `blurText` until it knows whether a second
+finger is coming. Like keeping the edit through a scroll, that is a later recognizer task. The coordinator may rule
+whether R14 waits for it.
+
+### R15 (minor): the note's Nothing-mode probe ran in Scroll mode
+
+**What happens.** The note's table "One-finger "Nothing" mode probe (`oneFingerMode: 'none'`)"
+(`docs/notes/C8.md:359-370`) reports Scroll-mode results.
+
+- `'none'` is not a valid value. The key is `enumSpec(['scroll', 'draw', 'nothing'] as const, 'scroll')`
+  (`src/app/services/device/keys.ts:96`, validated by `keys.ts:45-55` and `store.ts:142-157`), so setting `'none'`
+  silently stores the default, `'scroll'`.
+- My probe confirms it: after `set('oneFingerMode', 'none')`, `get` returns `'scroll'` with no error, and the rows
+  match the builder's table exactly.
+- In real `'nothing'` mode, a one-finger drag while editing **keeps the edit and Text**, unlocked and locked. The
+  recognizer pushes `blurText` on a one-finger move only in Scroll mode (`recognizer.ts:651-673`). Taps behave as in
+  Scroll mode: unlocked returns to Ballpoint, locked places a new box.
+- The unit test's cast at `src/features/text/integration.test.ts:1642` also uses `'scroll' | 'draw' | 'none'`.
+
+**Why it matters.** I do not raise the real behaviour. In Nothing mode a one-finger drag does nothing, so keeping the
+edit is the least surprising outcome and loses nothing; ruling 10 does not cover this mode. But the note records a
+check that did not happen, and the next reader would trust it. No test pins Nothing mode, which is why mutant MR11b
+(track touches only in `'scroll'`) survives.
+
+**Fix (note and test only).** Change the value in the note to `'nothing'` and replace the rows with the real results
+(or drop the table). Fix the cast at `:1642`. Optionally, add a Nothing-mode step to the R11 unit test: a drag keeps
+the edit, and a tap behaves as in Scroll mode.
+
+### R16 (minor): the new R11 E2E test failed once on WebKit
+
+**What happens.** The first required WebKit run of `c8-tool-lock.spec.ts` gave 7 passed and 1 failed: the R11 test at
+`e2e/c8-tool-lock.spec.ts:405` (`toHaveCount(0)` on the box in edit: received 1 after the 15 s timeout). The load
+average was about 33. A full rerun passed 8 of 8, and `--grep "R11:" --repeat-each=4` passed 4 of 4. That is 1
+failure in 6 WebKit runs of the test. Chromium passed.
+
+**Why (unverified).** The trace shows:
+
+- `tool.toggleLock` ended at 19,215 ms;
+- the re-entry `page.mouse.click` (`:402`) ran from 19,226 to 19,297 ms;
+- `toBeVisible` (`:403`) passed at 19,311 ms;
+- `touchscreen.tap` (`:404`) ran at 19,319-19,335 ms, 22 ms after the click.
+
+The box then stayed in edit, holding "DrawTap", with 1 box and Text locked, for 15 s. Most likely the tap lands
+before the re-entered edit is fully live (for example before the recognizer sees `env.textEditing()`, or before focus
+settles), so no `blurText` is pushed. `toBeVisible` passes as soon as the contenteditable is shown, which can be
+before it has focus. My own probe of a locked tap right after a mouse re-entry passed on both engines, so I could not
+reproduce the failure. No user taps 22 ms after a click, so this is a test timing problem, not a product one.
+
+**Why it matters.** A flaky test in the merge gate costs reruns and can hide a real failure.
+
+**Fix.** After each re-entry click (`:392-393`, `:402-403`, `:410-411`), wait until the box has focus (for example
+`await expect(page.locator('.text-layer [contenteditable="true"]')).toBeFocused()`) before the finger input. Then run
+the test 10 times on WebKit through the queue.
+
+### R17 (nit): line numbers that still drift in the note
+
+| Note claim | At `2b3a344a` |
+|---|---|
+| Ruling 10 row (`C8.md:237`): `controller.ts:38` (the `insertAt` interface) | `:40` |
+| Same row: the finger early return at `:440` | `:448` (round 3 fixed the R10 row to 448, but not this row) |
+| Same row: `164-165` (`isTextLocked`) | `168-169` |
+| Same row: `509-534` | `insertAt` is `518-546`; the ruling 10 branch is `542-545` |
+| R12 row: MCX at `integration.test.ts:1615` | `:1614` |
+| R11 row: E2E `c8-tool-lock.spec.ts:370-416` | `370-417` |
+| Fail-first E2E at `:383` | the first Ballpoint assertion is `:385`, where the MR11 E2E mutant fails |
+| R13 row's own list `148-151,237,255-256,…` | mixes numbering from before and after the round 4 edits; at head the R2 row is `238` and the MB1 rows are `256-257` |
+| Owner step 3: "Turn **Draw with finger** on" | the Settings control is "One-finger drag on canvas", with the option Draw (`src/ui/strings/en.ts:305-308`); "Draw with finger" appears only in the onboarding tip (`en.ts:272`) |
+
+The fail-first unit run on `e46b8b72` stops at `:1638`, because one `it` holds both the R12 and R11 steps, so it shows
+only R12 failing. R11's failure is shown by the MR11 kill at `:1659` and by the E2E mutant at `:385`. That is a gap in
+the evidence, not a test defect.
+
+### Re-check 4 mutants
+
+Each unit mutant ran `src/features/text/integration.test.ts` (43 tests) in a /tmp copy. The script restored the file
+after each run and checked it against the head copy.
+
+| Mutant | Change | Result |
+|---|---|---|
+| MV1 | drop the hidden clear in `onVisibility` | killed at `integration.test.ts:1638` |
+| MV2 | `!doc().hidden` | killed at `:1638` |
+| MV3 | clear with no hidden check | survived; equivalent for the tests. It would also clear on a window blur while visible; I agree with the hidden-only scope |
+| MV4 | no `visibilitychange` listener | killed at `:1638` |
+| MR11 | drop the Draw-mode guard | killed at `:1659` |
+| MR11b | track touches only in `'scroll'` | survived: no test pins Nothing mode (R15) |
+| MCX | no stamp on `pointercancel` | killed at `:1614` |
+| MR11+MV1, E2E build | `c8-tool-lock.spec.ts --grep "R11:"`, chromium-landscape | fails at `:385` ("Expected: ballpoint, Received: text"), as wanted |
+| MR11+MV1, E2E build | my R12 probe, chromium-landscape | "hidden then visible" gives Text instead of Ballpoint: MV1 is caught in the browser |
+
+### Re-check 4 status of R11-R13
+
+| Item | Status |
+|---|---|
+| R11 (minor) | Fixed as accepted, on both engines; the live setting is read. Side effect on two-finger gestures: R14 |
+| R12 (nit) | Fixed and covered (MV1, MV2, MV4 and MCX killed; MV1 also caught in the browser) |
+| R13 (nit) | Mostly fixed: the contrast values and the owner step 3 behaviour are true. The rest is in R17 |
+
+### Re-check 4 bundle
+
+| Build | Editor chunk, gzip (B) | Library, gzip (B) |
+|---|---|---|
+| Base before C8 | 231,963 | 198,904 |
+| `e46b8b72` (the same code as `d1a9ec66`) | 234,211 (+2,248) | 199,000 (+96) |
+| **`2b3a344a`** | **234,158 (+2,195)** | **198,982 (+78)** |
+
+- Same method as before: after `vite build`, the gzip size (level 9) of the editor chunk's static imports, minus the
+  library's. Both builds were measured this round with the same script and the same `node_modules`.
+- The limit is +2,355 B, so 160 B are left. Round 4 measures 53 B *smaller* than `e46b8b72` even though it adds code;
+  gzip sizes do not add up, and the builder's own figure also fell, by 14 B.
+- The builder reports 234,174 (+2,211) and 198,987. As before, the gap of about 20 B comes from the method.
+
+### Re-check 4 commands and results
+
+All runs used /tmp copies (`git archive` plus `cp -al node_modules`) of `2b3a344a`, of `e46b8b72` for the
+comparisons, or of a mutant, except `check-changed.sh`, which ran in the worktree. Every run used `nice -n 10`,
+`E2E_PORT=5934` and at most 2 workers, one spec file per run.
+
+| Run | Result |
+|---|---|
+| `npm run build:e2e` and `vite build`, head and `e46b8b72` | all exit 0 |
+| `e2e/c8-tool-lock.spec.ts`, chromium-landscape | 8 passed |
+| `e2e/c8-tool-lock.spec.ts`, webkit-landscape, first run | **7 passed, 1 failed** (the R11 test at `:405`: R16) |
+| `e2e/c8-tool-lock.spec.ts`, webkit-landscape, full rerun | 8 passed |
+| `c8-tool-lock.spec.ts --grep "R11:" --repeat-each=4`, webkit-landscape | 4 passed |
+| `e2e/b5-text.spec.ts`, webkit-landscape | 12 passed |
+| `npx vitest run src/features/text src/ui --maxWorkers=2` | 24 files, 198 tests passed |
+| `scripts/check-changed.sh -b e46b8b72` (4 changed files, 3 of them code) | PASS: Prettier clean, ESLint clean, `tsc` clean for the 4 projects, `vitest related` 65 files and 714 tests passed |
+| Probe `c8r5-probe.spec.ts` (Draw, live switch, Scroll, Nothing, R12) | 56 passed (both engines in one run); results as in the probe tables |
+| Probe `c8r5-pinch.spec.ts`, head and `e46b8b72` | 16 passed on each build (8 cases on each engine); results as in R14 |
+| Vitest mutants | see "Re-check 4 mutants" |
+| MR11+MV1 E2E build: `c8-tool-lock.spec.ts --grep "R11:"`, chromium-landscape | fails at `:385`, as wanted |
+| MR11+MV1 E2E build: probe `--grep "R12"`, chromium-landscape | 5 passed; "hidden then visible" gives Text (MV1 caught) |
+| WebKit trace of the failed R11 run, read with Python `zipfile` | timings as in R16 |
+| Bundle measurement, head and `e46b8b72` | see "Re-check 4 bundle" |
+
+Cleanup: I removed my /tmp copies and logs (`/tmp/c8r5-*`) and deleted nothing else.
