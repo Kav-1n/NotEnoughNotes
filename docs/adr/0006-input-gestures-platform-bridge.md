@@ -52,6 +52,10 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
 - Every contact gets a record (`pointerId`, `pointerType`, times, positions, `width`/`height`) and a **claim**:
   `pending → tool | gesture | palm | cancelled`. Claims change only as §2–§3 define. **When a contact is
   reclassified as palm, everything it did is rolled back** (provisional ink discarded, pan/zoom reverted).
+  Amended 2026-12-09 (HF4d): since HF4b, a palm caught by size after the 150 ms growth window (§2) rolls back pan/zoom
+  only while its claim is younger than `penArrivalMs` and otherwise ends an older scroll in place; HF4b-review R1
+  extends that guard to palms caught within the window. Relaxed touches (§2, HF4d) only drive camera scroll, pan and
+  pinch.
 - Coordinates: client → viewport (rect cached, refreshed by `ResizeObserver` and on visual-viewport changes) →
   page-local page pt through the camera (ADR-0002 §5). Samples follow ADR-0002 §7 (coalesced events with the
   `[event]` fallback, float angles, `twist` only once non-zero values are seen, the USB-C `pressure: 0` rule).
@@ -83,6 +87,8 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
 > Amended 2026-12-06 (A4 F15): selection touches are classified like any other touch.
 > Amended 2026-12-09 (HF4b): Contact size 88 pt; on move, size is checked against limit + 12 pt for 150 ms from the
 > down, then limit + 21 pt; stored values below 64 are dropped (§11).
+> Amended 2026-12-09 (HF4d): outside the 1500 ms pen window in Scroll/Nothing modes, size relaxes to 112/124/133 pt
+> for camera scroll/pan/pinch only; relaxed touches never tap, hold, or claim tools/interceptors.
 
 **1-finger mode** (device-only, ADR-0003 §9): `scroll` (default) | `draw` | `nothing`. Two-finger pan and pinch and
 multi-finger taps work in every mode. On a device where no pen has ever been seen (`penSeen` false), the first
@@ -94,6 +100,7 @@ finger", with a button that switches the mode (ONB-2). The first pen event sets 
 | Rule | Default | Range |
 |---|---|---|
 | **Contact size:** palm if max(w,h) > limit on down, > limit+12 in 150 ms, > limit+21 later | 88 pt | 64–112 |
+| **Pen window:** strict contact size applies while the pen is active and for this long after | 1500 ms | 500–5000 |
 | **Pen lockout:** touches that start while the pen is down or hovering, or within the cooldown after it lifts or leaves hover range, are palm | 300 ms | 100–600 |
 | **Grazing buffer:** a new touch stays `pending` this long; it cannot pan, draw or tap until it survives | 50 ms | 0–120 |
 | **Pen arrival:** touches still down when the pen touches down or starts hovering become palm; pan/zoom from those that started less than this long ago is rolled back (120 ms ease, instant with reduced motion) | 750 ms | 300–1500 |
@@ -116,6 +123,15 @@ Rationale:
   younger than `penArrivalMs` (750 ms) and ending older scrolls in place (HF4b). The first default, 40 pt, rejected
   every fingertip on a real iPad (HF1). H1 calibrates with the Test Pad and traces and may move the default within the
   range.
+- **Pen window and relaxed touches (HF4d).** Under the iPad UIKit about 10.42 pt diameter step model (**unverified**
+  on-device), flat fingertips and palms overlap at 93.8–104.2 pt. While the pen is down or hovering and for
+  `penWindowMs` (1500 ms) after the last pen event — or anywhere in Draw mode — strict `contactSizePt` limits apply
+  for the touch's whole life. Outside the pen window in Scroll or Nothing mode, the cap relaxes to the slider maximum
+  (112 pt at down, 124 pt within 150 ms, 133 pt later) so flat fingers scroll and pinch reliably while whole hands are
+  still rejected. Any touch that survives only under the relaxed cap is marked relaxed and may drive camera scroll,
+  pan, and pinch only: taps, double taps, long presses, and 2-, 3- and 4-finger taps and 2- and 3-finger holds with a
+  relaxed member do nothing, and interceptor or tool claims reject the touch as a `'size'` palm without scrolling.
+  `penWindowMs` is not one of the eight `palm.*` device overrides (§11) and has no Settings control.
 - **Pen lockout.** 300 ms (R4a) over 180 ms (R3): a palm-triggered undo is worse than a missed deliberate 2-finger
   tap right after writing, which the user simply repeats.
 - **Grazing buffer.** 50 ms is imperceptible at pan start but lets a palm grow past the limit or the pen arrive
@@ -128,7 +144,12 @@ Rationale:
 - The **20 pt perimeter band** holds no controls or app triggers (PRD §6), so edge system gestures never collide
   with ours.
 - **Reclassification** as palm rolls back what the contact did (§1), including a selection move or transform, and
-  releases its scheduler contact token (§1).
+  releases its scheduler contact token (§1). Amended 2026-12-09 (HF4d): since HF4b, pan/zoom of a palm caught by size
+  after the 150 ms growth window is rolled back only while its claim is younger than `penArrivalMs`, as on pen arrival;
+  an older scroll ends in place without a jump. HF4b-review R1 applies the same guard within the window, where a palm
+  that lands small during a running one-finger scroll joins that scroll's claim and inherits its start time and rollback
+  point: once the scroll is `penArrivalMs` old, the palm ends it in place instead of undoing the whole scroll. Relaxed
+  touches (HF4d) only drive camera scroll, pan and pinch.
 
 ### 3. Gesture recogniser (`engine/gestures`)
 > Amended 2026-12-07 (wave 3a, B12 J11): the 1-finger tap invokes an action at `ctx.point`; owners handle what
@@ -537,3 +558,7 @@ now; moving them into `config.ts` is a follow-up.
 - 2026-12-09 · HF4b · §2, §11 · Contact size default 88 pt (was 80); on move a touch is palm above limit + 12 pt within
   150 ms of its down and above limit + 21 pt later; a late palm rolls back only while its claim is younger than
   `penArrivalMs` (older scrolls end in place); a stored `palm.contactSizePt` below 64 is dropped on load.
+- 2026-12-09 · HF4d · §1, §2 · outside the 1500 ms pen window (`penWindowMs`, not a device override) in Scroll/Nothing
+  mode the size cap relaxes to 112/124/133 pt; relaxed touches only scroll, pan and pinch (no taps, holds or
+  tool/interceptor claims); a palm caught by size rolls back pan/zoom only while its claim is younger than
+  `penArrivalMs`, within the 150 ms growth window too (HF4b-review R1).
