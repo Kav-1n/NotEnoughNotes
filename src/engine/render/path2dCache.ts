@@ -20,7 +20,7 @@ import {
 import type { Rect } from '@/lib/pure/geometry';
 import type { Ctx2D } from '../types';
 // region C6
-import { fillPolygon, lineStyleOf, styledOutline } from '@/ink';
+import { dashKit, fillPolygon, lineStyleOf, loadDashKit } from '@/ink';
 // endregion C6
 
 /** Creates an empty path (`new Path2D()` in browsers; a recording sink in tests). */
@@ -115,6 +115,21 @@ interface Slot {
 export function createPath2DCache(makePath: PathFactory = browserPathFactory): Path2DCache {
   const pages = new Map<string, Map<string, Slot>>();
   let size = 0;
+  // region C6
+  // Paths of dashed or dotted strokes traced solid before the dash kit loaded (C6 split). When it lands they are
+  // dropped, so the tiles' redraw (`tiles.ts`) traces them dashed.
+  const solidFallbacks = new WeakSet<CachedPath>();
+  if (dashKit() === null) {
+    void loadDashKit().then((kit) => {
+      if (kit === null) return;
+      for (const page of pages.values()) {
+        for (const [strokeId, slot] of page) {
+          if (solidFallbacks.has(slot.entry) && page.delete(strokeId)) size -= 1;
+        }
+      }
+    });
+  }
+  // endregion C6
   return {
     get(pageId, strokeId, data, bbox, outline) {
       let page = pages.get(pageId);
@@ -125,7 +140,9 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
       const path = makePath();
       // region C6
       // A dashed or dotted stroke draws its dash outline; `outline` (solid) stays the caller's hit-test outline.
-      traceOutline(lineStyleOf(data) === 'solid' ? o : styledOutline(data), path);
+      // Until the dash kit loads it draws solid too, marked so the kit's arrival drops it.
+      const kit = lineStyleOf(data) === 'solid' ? undefined : dashKit();
+      traceOutline(kit ? kit.styledOutline(data) : o, path);
       const polygon = fillPolygon(data);
       let fill: PathSink | null = null;
       if (polygon !== null) {
@@ -142,6 +159,7 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
           ? { path, bbox, createdAt: data.createdAt }
           : { path, bbox, createdAt: data.createdAt, fill },
       );
+      if (kit === null) solidFallbacks.add(entry);
       // endregion C6
       if (page === undefined) {
         page = new Map();

@@ -1,9 +1,10 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Rect } from '@/lib/pure/geometry';
 import { createOutlineBuilder, type OutlineBuilderOptions } from './builder';
 import { decodeStroke, encodeStroke } from './codec';
 import { styledOutline } from './dash';
+import { loadDashKit } from './dashKit';
 import { coreAdd, coreRender, createCore } from './core';
 import { coreConfigFor, outlineStroke, toOutline, traceOutline } from './outline';
 import { createSamplePool, type PointerReading, type PointerType } from './sample';
@@ -11,6 +12,11 @@ import type { StrokeData } from './types';
 import { HLC, INK_SEED, reading, readingsArb, style, styleArb, toolArb } from '@/test/ink/fixtures';
 
 const RUNS = { seed: INK_SEED, numRuns: 200 };
+
+// A dashed or dotted stroke streams its pattern once the dash kit is in (C6 split): install it, as the editor does.
+beforeAll(async () => {
+  expect(await loadDashKit()).not.toBeNull();
+});
 
 /** First index where two outlines differ bit for bit (`null` when identical). */
 function bitDiff(a: Float64Array, b: Float64Array): string | null {

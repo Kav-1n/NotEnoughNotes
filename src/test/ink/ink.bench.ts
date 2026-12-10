@@ -440,7 +440,10 @@ describe('Q1 rows', () => {
 
   test(
     'P-MOVE: push + peek per pointermove, dashed and dotted against solid (ballpoint, fineliner)',
-    () => {
+    async () => {
+      // The dash geometry loads in its own chunk (C6 split); without it the builder streams solid outlines.
+      const { loadDashKit } = await import('@/ink');
+      expect(await loadDashKit()).not.toBeNull();
       const lines = { solid: {}, dashed: { dashed: true }, dotted: { dotted: true } } as const;
       const names = ['solid', 'dashed', 'dotted'] as const;
       const moves: Record<(typeof names)[number], number[]> = { solid: [], dashed: [], dotted: [] };

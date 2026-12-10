@@ -41,7 +41,7 @@ import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
 import { DEFAULT_HOVER_PREVIEW, DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE } from './prefs';
 // region C6
-import { canFill, dashOutline, fillPolygon, lineStyleOf, withFill } from '@/ink';
+import { canFill, dashKit, fillPolygon, lineStyleOf, withFill } from '@/ink';
 // endregion C6
 
 export const BALLPOINT_ID = 'ballpoint';
@@ -147,9 +147,11 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
       (ctx.settings.snapshot().shapeAutoFill ?? false) && canFill(stroke)
         ? { ...stroke, style: withFill(stroke.style, true) }
         : stroke;
-    /** C6 item 7: hold-snap morph and adjust frames draw the stroke's line style. */
-    const wetOutline = (stroke: StrokeData) =>
-      lineStyleOf(stroke) === 'solid' ? outlineStroke(stroke) : dashOutline(stroke);
+    /** C6 item 7: hold-snap morph and adjust frames draw the stroke's line style (solid until the dash kit loads). */
+    const wetOutline = (stroke: StrokeData) => {
+      const kit = lineStyleOf(stroke) === 'solid' ? null : dashKit();
+      return kit === null ? outlineStroke(stroke) : kit.dashOutline(stroke);
+    };
     /** C6 item 3: the wet fill shows once the morph reaches the fit (morph frames carry no `shape`) until lift. */
     const wetPaint = (style: StrokeStyle, stroke: StrokeData) => {
       const fill = fillPolygon(autoFilled(stroke));

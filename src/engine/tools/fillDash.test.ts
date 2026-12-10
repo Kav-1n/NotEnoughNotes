@@ -5,7 +5,7 @@
  * `lineStyle` (parse, rewrite, apply and the checked state).
  */
 import * as fc from 'fast-check';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type * as Ink from '@/ink';
 import {
   SHAPE_KIND,
@@ -15,6 +15,7 @@ import {
   encodeStroke,
   isFilled,
   lineStyleOf,
+  loadDashKit,
   recognizeShape,
   shapeSamples,
   withFill,
@@ -77,6 +78,11 @@ vi.mock('@/ink', async (importOriginal) => {
 
 const RUNS = { seed: INK_SEED, numRuns: 100 };
 const MENU: ActionContext = { screen: 'editor', source: 'menu' };
+
+// Wet dash frames read the dash kit (C6 split): install it, as the editor does.
+beforeAll(async () => {
+  expect(await loadDashKit()).not.toBeNull();
+});
 
 function reading(x: number, y: number, t: number, pressure = 0.5): PointerReading {
   return { x, y, t, pressure, tiltX: 0, tiltY: 0, twist: 0, buttons: 1, pointerType: 'pen' };

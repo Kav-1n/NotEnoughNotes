@@ -48,7 +48,9 @@ import { assertValidStroke, isValidAudio, isValidHlc } from './stroke';
 import type { AudioRef, HlcStamp, SampleColumns, StrokeData, StrokeStyle, ToolCode } from './types';
 // region C6
 import { pointRadius } from './core';
-import { createDashStream, isDashable, lineStyleOf, styledOutline, type DashStream } from './dash';
+import type { DashStream } from './dash';
+import { dashKit } from './dashKit';
+import { isDashable, lineStyleOf } from './lineStyle';
 // endregion C6
 
 /** Builder options. `twistSeen` is `PlatformBridge.caps.twistSeen` (ADR-0006 §8). */
@@ -212,9 +214,11 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   // region C6
   // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7): no solid outline is rendered, except
   // while a dashed stroke fits in its first dash, which draws solid as `dashOutline` does (a dashed tap is the dot).
+  // Until the dash kit loads (C6 split) such a stroke streams and finishes solid; the engine redraws it dashed then.
   const lineStyle = isDashable(tool) ? lineStyleOf({ tool, style }) : 'solid';
+  const kitAtStart = lineStyle === 'solid' ? null : dashKit();
   const stream: DashStream | null =
-    lineStyle === 'solid' ? null : createDashStream(style.width, lineStyle === 'dotted');
+    kitAtStart === null ? null : kitAtStart.createDashStream(style.width, lineStyle === 'dotted');
   let streamCore: InkCore | null = null;
   let streamedSamples = -1;
   // The bounds of the solid frame on show while the stroke fits in its first dash, and changes not yet reported.
@@ -519,8 +523,9 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       finished = true;
       pool.release(buf);
       // region C6
-      if (stream !== null) {
-        return { stroke, outline: styledOutline(stroke) };
+      const kit = lineStyle === 'solid' ? null : dashKit();
+      if (kit !== null) {
+        return { stroke, outline: kit.styledOutline(stroke) };
       }
       // endregion C6
       return { stroke, outline };

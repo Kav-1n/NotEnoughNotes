@@ -4,16 +4,16 @@
  * the resolved ink colour under `fillComposite`; the ink layer never paints a fill; and a committed filled shape
  * redraws the base tiles it meets, as a highlighter does.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   fillComposite,
   fillPolygon,
+  loadDashKit,
   OUTLINE_FILL_RULE,
   outlineStroke,
   SHAPE_FILL_ALPHA,
   SHAPE_KIND,
   splitInkHex,
-  styledOutline,
   TOOL,
   traceOutline,
   type Outline,
@@ -23,6 +23,7 @@ import {
   type StrokeStyle,
   type ToolCode,
 } from '@/ink';
+import { styledOutline } from '@/ink/dash';
 import type { Rect } from '@/lib/pure/geometry';
 import type { Task } from '@/lib/scheduler';
 import type { ItemRecord } from '@/model';
@@ -95,6 +96,11 @@ function shape(
     shape: fit,
   });
 }
+
+// The path cache traces dashes once the dash kit is in (C6 split): install it, as the editor does.
+beforeAll(async () => {
+  expect(await loadDashKit()).not.toBeNull();
+});
 
 describe('path cache (C6 items 3 and 6)', () => {
   it('keeps the closed fill polygon of a filled closed shape beside its unchanged outline path', () => {

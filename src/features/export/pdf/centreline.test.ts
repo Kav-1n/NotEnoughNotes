@@ -9,12 +9,12 @@ import { describe, expect, it } from 'vitest';
 import {
   TOOL,
   outlineStroke,
-  styledOutline,
   type Outline,
   type StrokeData,
   type StrokeStyle,
   type ToolCode,
 } from '@/ink';
+import { styledOutline } from '@/ink/dash';
 import {
   CENTRELINE_CHECK_SPACING_PT,
   CENTRELINE_PARITY_PT,

@@ -25,7 +25,9 @@ import { strokeCentreline, type Centreline } from './centreline';
 import { ContentWriter } from './content';
 import { writeOutlinePath } from './paths';
 // region C6
-import { dashOutline, fillComposite, fillPolygon, lineStyleOf } from '@/ink';
+// The export worker bundle is not the editor chunk, so it imports the dash geometry statically (C6 split).
+import { dashOutline } from '@/ink/dash';
+import { fillComposite, fillPolygon, lineStyleOf } from '@/ink';
 import { num } from './content';
 // endregion C6
 

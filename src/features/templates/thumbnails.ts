@@ -541,6 +541,10 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
 
     // 1. Async I/O between tasks: load ink module, decode custom template & image items.
     const inkMod = await import('@/ink');
+    // region C6
+    // A dashed or dotted stroke needs the dash kit (C6 split): without it the cover is not cached (`sawPending`).
+    await inkMod.loadDashKit();
+    // endregion C6
     if (isDestroyed() || (pageGenerations.get(page.id) ?? 0) !== startGen) return null;
 
     const spec = parseTemplateSpec(page.template);
@@ -746,7 +750,12 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                   targetCtx.fill(inkMod.OUTLINE_FILL_RULE);
                   targetCtx.restore();
                 }
-                const outline = inkMod.styledOutline(decoded.stroke);
+                const kit =
+                  inkMod.lineStyleOf(decoded.stroke) === 'solid' ? undefined : inkMod.dashKit();
+                if (kit === null) renderState.sawPending = true;
+                const outline = kit
+                  ? kit.styledOutline(decoded.stroke)
+                  : inkMod.outlineStroke(decoded.stroke);
                 // endregion C6
                 targetCtx.beginPath();
                 inkMod.traceOutline(outline, {

@@ -15,7 +15,10 @@ import { paperTokensFor, paperTone } from './paper';
 import { createCanvasPathSink, parseTemplateSpec, renderProceduralTemplate } from './procedural';
 import { getPageMarginGeometry, renderMarginExtension, type PageSizePt } from './sizes';
 // region C6
-import { dashOutline, fillComposite, fillPolygon, lineStyleOf, splitInkHex } from '@/ink';
+// The thumbnail worker and the lazy thumbnails chunk are not the editor chunk, so they import the dash geometry
+// statically (C6 split).
+import { dashOutline } from '@/ink/dash';
+import { fillComposite, fillPolygon, lineStyleOf, splitInkHex } from '@/ink';
 // endregion C6
 
 export const THUMB_RENDERER_VERSION = 1;

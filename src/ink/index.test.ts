@@ -12,11 +12,11 @@ const RUNTIME_EXPORTS = [
   'isFilled',
   'withFill',
   'DASH_CONFIG',
-  'dashOutline',
   'isDashable',
   'lineStyleOf',
-  'styledOutline',
   'withLineStyle',
+  'dashKit',
+  'loadDashKit',
   // endregion C6
   // Geometry.
   'IDENTITY',

@@ -58,6 +58,7 @@ import {
   installExportBoot,
 } from '@/features/export/boot'; // B7
 import { registerLibraryExportAction, registerLibraryImportAction } from './library/extensions'; // B7
+import { loadDashKit } from '@/ink/dashKit'; // C6: the loader alone, so the ink barrel stays out of this chunk
 
 export interface ComposeInput {
   readonly bridge: PlatformBridge;
@@ -410,7 +411,13 @@ export async function compose(input: ComposeInput): Promise<Composition> {
 
   cleanups.push(
     registerScreen('editor', {
-      load: () => import('@/app/editor'),
+      // region C6
+      // The dash geometry is its own chunk (C6 split): it starts with the editor route and never holds it up.
+      load: () => {
+        void loadDashKit();
+        return import('@/app/editor');
+      },
+      // endregion C6
       skipLink: { targetId: 'nen-main', labelKey: 'a11y.skipToPage' },
     }),
   );

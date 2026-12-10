@@ -8,6 +8,9 @@
  * so overlaps (a scaled-down pattern on a tiny shape, a dash that crosses itself) fill under the nonzero rule. A
  * dashed stroke no longer than its first dash is all ink and draws its solid outline, so a dashed tap is the solid
  * dot (`allInk`). Hit tests keep the solid outline; pieces of a precise erase restart the pattern.
+ *
+ * This geometry loads in its own chunk: at runtime only `dashKit.ts` imports it (C6 split); the light line style
+ * helpers live in `lineStyle.ts` and are re-exported here for callers that load this file directly (the E2E support).
  */
 import { invariant } from '@/lib/pure/assert';
 import { union, type Rect } from '@/lib/pure/geometry';
@@ -18,27 +21,11 @@ import {
   vertexBounds,
   type Outline,
 } from './outline';
+import { DASH_CONFIG, lineStyleOf } from './lineStyle';
 import { shapeVertices } from './shapes';
-import { SHAPE_KIND, TOOL, type StrokeData, type StrokeStyle, type ToolCode } from './types';
+import { SHAPE_KIND, type StrokeData } from './types';
 
-/** How a line draws. */
-export type LineStyle = 'solid' | 'dashed' | 'dotted';
-
-/**
- * The dash pattern, in pt of the style width `w` (C6 ruling 5): a visible dash of `max(4w, 4)` (round caps
- * included), a visible gap of `max(2w, 2.5)`, a dot pitch (centre to centre) of `max(2w, w + 2)`; round caps and
- * round dots.
- */
-export const DASH_CONFIG = Object.freeze({
-  dashPerWidth: 4,
-  dashMin: 4,
-  gapPerWidth: 2,
-  gapMin: 2.5,
-  dotPitchPerWidth: 2,
-  dotPitchPlus: 2,
-  cap: 'round',
-  dot: 'round',
-} as const);
+export { DASH_CONFIG, isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
 
 /** Segments per round cap (half circle), as the solid outline's corner caps; a dot has twice as many. */
 const CAP_SEGMENTS = 13;
@@ -68,37 +55,6 @@ const EMPTY: Outline = Object.freeze({
   points: new Float64Array(0),
   contours: new Uint32Array(0),
 });
-
-/** True for the tools that draw dashed and dotted lines: the ballpoint and the fineliner. */
-export function isDashable(tool: ToolCode): boolean {
-  return tool === TOOL.ballpoint || tool === TOOL.fineliner;
-}
-
-/** The line style a stroke draws: dotted wins over dashed, and tools other than 1 and 3 always draw solid. */
-export function lineStyleOf(stroke: Pick<StrokeData, 'tool' | 'style'>): LineStyle {
-  if (!isDashable(stroke.tool)) {
-    return 'solid';
-  }
-  if (stroke.style.dotted === true) {
-    return 'dotted';
-  }
-  return stroke.style.dashed ? 'dashed' : 'solid';
-}
-
-/** `style` drawing `lineStyle`: at most one of `dashed` and `dotted` is set; `dotted` is omitted unless true. */
-export function withLineStyle(style: StrokeStyle, lineStyle: LineStyle): StrokeStyle {
-  const dashed = lineStyle === 'dashed';
-  const dotted = lineStyle === 'dotted';
-  if (
-    style.dashed === dashed &&
-    (style.dotted === true) === dotted &&
-    (dotted || !('dotted' in style))
-  ) {
-    return style;
-  }
-  const { dotted: _dotted, ...rest } = style;
-  return dotted ? { ...rest, dashed: false, dotted: true } : { ...rest, dashed };
-}
 
 /** Pattern lengths along the spine for width `w`: dash and gap between cap centres, the period and the dot pitch. */
 export interface DashLengths {

@@ -3,23 +3,20 @@
  * the outline (one contour per mark, half-widths from the spine) and its properties.
  */
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createOutlineBuilder } from './builder';
 import { decodeStroke, encodeStroke } from './codec';
 import {
-  DASH_CONFIG,
   dashLengths,
   dashOutline,
   dashSpine,
   freehandMarks,
-  isDashable,
-  lineStyleOf,
   shapeMarks,
   styledOutline,
-  withLineStyle,
   type DashMark,
-  type LineStyle,
 } from './dash';
+import { loadDashKit } from './dashKit';
+import { DASH_CONFIG, isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
 import { outlineBounds, outlineStroke, type Outline } from './outline';
 import type { PointerReading } from './sample';
 import { shapeSamples, shapeVertices } from './shapes';
@@ -58,6 +55,11 @@ const PROPERTY_TIMEOUT_MS = Math.max(60_000, RUNS.numRuns * 120);
 
 const DASHABLE: readonly ToolCode[] = [TOOL.ballpoint, TOOL.fineliner];
 const NOT_DASHABLE: readonly ToolCode[] = [TOOL.fountain, TOOL.highlighter, TOOL.pencil, TOOL.tape];
+
+// The live builder reads the dash kit (C6 split): install it before the streaming tests.
+beforeAll(async () => {
+  expect(await loadDashKit()).not.toBeNull();
+});
 
 /** A straight horizontal line `length` pt long sampled every 1 pt (optional pressure along it, 0 → 1). */
 function line(

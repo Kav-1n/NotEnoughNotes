@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto';
 import * as fc from 'fast-check';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { NenManifest } from '@/features/export';
-import { createOutlineBuilder, decodeStroke, encodeStroke, styledOutline } from '@/ink';
+import { createOutlineBuilder, decodeStroke, encodeStroke, loadDashKit } from '@/ink';
+import { styledOutline } from '@/ink/dash';
 import { createIdFactory } from '@/lib/ids';
 import { createScheduler } from '@/lib/scheduler';
 import { sha256Hex } from '@/lib/sha256';
@@ -282,6 +283,10 @@ async function driveCompact(rig: BootedRig, docId: DocId): Promise<boolean> {
 }
 
 describe('Q3 Invariants D1-D11 (composed fault-injection attacks)', () => {
+  // The live builder streams dashes once the dash kit is in (C6 split): install it, as the editor does.
+  beforeAll(async () => {
+    expect(await loadDashKit()).not.toBeNull();
+  });
   it('D1: status() is never "saved" while ops tx hangs, unload stash captures ops, and B14 flushBeforeReload aborts on hung flush', async () => {
     const faulty = createFaultyIdb();
     const storage = createMemoryStashStorage();
