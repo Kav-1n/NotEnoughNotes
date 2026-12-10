@@ -137,7 +137,7 @@ describe('path cache (C6 items 3 and 6)', () => {
         cache.get('p1', `solid${String(tool)}`, solid, BBOX, () => outlineStroke(solid))?.path,
       );
       expect(solidOps).toEqual(traced(outlineStroke(solid)));
-      for (const extra of [{ dashed: true }, { dotted: true }]) {
+      for (const extra of [{ dashed: true }, { dotted: true }] as const) {
         const data = makeStroke({ tool, style: extra, x, y });
         // The caller's outline stays the solid one (hit tests and bounds use it); only the drawn path is dashed.
         const outline = vi.fn(() => outlineStroke(data));
