@@ -7,6 +7,9 @@
 | Branch | `Kav-1n/c8-tool-lock`, `d57f646..9a5f022` (one commit, 36 files, +1476/−34) |
 | Judged against | `docs/task-specs/C8.md` (rulings 1-8 at :264-290 win over the body), `docs/notes/C8.md`, `AGENTS.md`, and the coordinator's path grants and owner decisions in the dispatch |
 
+> Fix round 1 (`206ae808`) was re-checked on 2026-12-10: see "Re-check (fad9bd7..206ae808)" at the end. The verdict
+> below is the original review of `9a5f022` and is left unchanged.
+
 ## Verdict
 
 **FIX NEEDED: 0 blocker, 2 major, 6 minor, 7 nit.**
@@ -413,3 +416,221 @@ No V1 baseline shows the Text, Shapes or Eraser popovers, so the new switch rows
 - A first-run hint for the Shapes pin (owner call; F5).
 - An ADR-0006 §5 entry for `tool.toggleLock` at merge (ruling 8).
 - Re-shoot the V1 baselines after the badge fix.
+
+## Re-check (fad9bd7..206ae808)
+
+| | |
+|---|---|
+| Reviewer | Opus, Orca worker (task `task_5bdb7d0eaf24`, dispatch `ctx_91946b24249c`). Review only: no code changed. |
+| Date | 2026-12-10 (UTC) |
+| Range | `fad9bd7..206ae808`: one commit, "fix(tools): C8 fix round 1 (F1-F8, N1-N7)", 18 files, +581/−128. The code before it is `9a5f022` (`fad9bd7` only adds this review). |
+| Judged against | My findings above; the builder's "Fix round 1" section in `docs/notes/C8.md`; the spec rulings; and ruling 10 as the builder words it at `C8.md:179`. I found no written copy of ruling 10. |
+
+### Re-check verdict
+
+**FIX NEEDED (small): 0 blocker, 0 major, 2 minor, 6 nit.** No product code has to change unless ruling 10 says a finger tap must also return (see R1).
+
+Both majors are fixed on Chromium and WebKit.
+- **F1:** with a mouse or Pencil, a tap outside unlocked Text returns to the previous tool with 0 strokes, and the next Text tap places a box at once. A tap on the active Text button opens Text options and keeps Text, with the mouse or a finger. More, Undo and a right-click on Text also keep Text.
+- **F2:** the menu is measured (242×88). It fits with at least 27 pt to spare at 1180, 820, 507 and 320, and with the top, bottom, left and right docks. The webkit-slim `@layout` test passes.
+- F3 to F7 are fixed. N1, N2, N3 and N6 are fixed.
+- No old assertion was weakened. The regression specs that the gate skipped (b5-text, b3s-selection, b6-images) pass.
+
+Two small things are left:
+- **R1 (minor):** the N4 row and owner step 1 say a tap outside returns to the Pen. With a finger it does not: the tap places a new box and Text stays. The owner's first check on the iPad will fail as written.
+- **R2 (minor):** nothing tests the blur path that keeps Text when a finger touches chrome. When that path is mutated to always return, a finger tap on the active Text button, More or Undo switches to the Pen again (the old F1 bug, for touch). All unit tests and the whole C8 E2E spec still pass.
+
+The six nits are R3 to R8.
+
+### Status of F1-F8 and N1-N7
+
+| ID | Status | Evidence |
+|---|---|---|
+| F1 | **Fixed** (for a finger tap outside, see N4 and R1) | Probe on chromium-landscape and webkit-landscape. Mouse and Pencil tap outside: Ballpoint, 0 strokes, no new box. The first tap after choosing Text again places a box, and a second round returns again. While editing: clicking the active Text button opens Text options and Text stays (C1). More (C6) and a right-click on Text (C8) keep Text; after Escape, focus is on More. Eraser counts as a real choice (C10). A Playwright finger `tap` on the active Text button, More or Undo keeps Text on both engines (D1-D3). A Pencil drag that starts on paper while editing is swallowed like a tap, and the next drag draws (P1, P2). The new `integration.test.ts` F1 test fails on `fad9bd7` ("expected 'ballpoint' to be 'text'"). |
+| F2 | **Fixed** | Same numbers on both engines. The menu is 242×88; the wrapper is 256×102 because the shadow adds 7 px on each side. Top dock: smallest margin 83 pt at 1180×820 and 820×1180, 27 pt at 507 and 320, never over the anchor. Bottom dock: the menu sits above the anchor (margin ≥ 86). Left dock: x = 83, next to the anchor. Right dock: x = 855 at 1180 and 495 at 820, to the left of the anchor. webkit-slim `@layout` passes (my run and gate 184). Shots: `recheck-menu-eraser-320x800-light.png`, `recheck-menu-text-dock-{left,right}-{1180x820,820x1180}-light.png`. |
+| F3 | **Fixed** | When checked, a trailing `.menuItemCheck` span with the check icon is drawn (`ContextMenu.tsx:241-244`), in #7151B8 (5.73:1 on the light menu). It is absent when unchecked. Seen on both engines. An `aria-checked` false → true E2E exists (`c8-tool-lock.spec.ts:211-224`). Shot `recheck-menu-text-checked-1180-light.png`. |
+| F4 | **Fixed** | Escape after a touch long-press puts focus on the anchor. Shift+F10 → Tool options moves focus into the dialog, and Escape then returns it to the Text button (both engines). Choosing Tool options with the mouse leaves focus in the dialog: closing the menu does not take it back. E2E asserts the focus return (`c8-tool-lock.spec.ts:224`, `:247`). |
+| F5 | **Fixed** | The badge is 12×12 at [29,3] inside the 44 pt button, for all three tools. 0 ink pixels inside it and 0 within 1 pt of it, in both themes, selected or not, on both engines. Contrast is under "The badge, as the owner sees it". |
+| F6 | **Fixed** | `clipboard.ts:310-311` records the history top and page before the await, and `:339-353` aborts with an announcement if either changed, or if an Option-drag selection was cleared. Probe, chromium: a real Alt-drag, then `history.undo` at the lift. Announced "Undid image.insert" and then "Couldn't paste"; no clone was written. The new unit test (`selection.test.ts:463`) fails on `fad9bd7` ("expected 1 to be +0"). The page and selection branches are untested (R3). |
+| F7 | **Fixed** | The read-only or busy re-check after the await now announces `pasteFailed` (`clipboard.ts:343-353`). M6 is caught by `selection.test.ts:537`. |
+| F8 | **Mostly fixed** | Of my six test gaps, four are closed: M6 is caught, M1a is caught (`tools.test.ts:1876`), `aria-checked` has an E2E, and undo while a duplicate is pending has a unit test. Two are partly closed. F1 tests exist (`integration.test.ts:1135-1221`, `c8-tool-lock.spec.ts:261-306`), but they all use a mouse, and the focus case calls `stopEditing('focus')` directly (`integration.test.ts:1214`), so the blur path is untested (R2). `@layout` now checks a 12 pt margin and the right dock, but not the left or bottom dock (my probe covers those). The note's F8 row describes code, not these tests (R7). |
+| N1 | **Fixed** | `settings.ts:87` derives `toolLocks.eraser` in the snapshot, and `isToolLocked('eraser')` reads `autoDeselect` (`:239`). The mirror is gone. M1a is caught. |
+| N2 | **Fixed** | `closeToolMenu` now runs only through `onClose` (`ToolsOverlay.tsx:726-728`). |
+| N3 | **Fixed** | `ToolbarCapsule.tsx:144`. After a right-click and Escape, Enter activates Eraser, Shapes and Text on both engines. The E2E covers Eraser (`c8-tool-lock.spec.ts:241-249`). |
+| N4 | **Kept, but described wrongly** | See R1. |
+| N5 | **Not done** | The N5 row lists E2E assertions. The note still does not say that, with Shapes unlocked, a Pencil tap commits a dot and returns: `grep -n "dot\|hadSamples" docs/notes/C8.md` finds nothing (R5). |
+| N6 | **Fixed** | `ia.md:508-511`, next to `editor.previousTool`. |
+| N7 | **Partly fixed** | The engine fallbacks are trimmed (`index.ts`, `shape.ts:170`). The triple `locked` fallback and the label ternary remain (`ToolsOverlay.tsx:706-717`). See "Bundle" below. |
+
+### New findings
+
+#### R1 (minor): the N4 row and owner step 1 promise a return that a finger tap does not give
+
+**Where**
+- `docs/notes/C8.md:179` (N4): "finger tap outside an active Text box continues to end editing (and return to previous tool when unlocked)".
+- `C8.md:148` (owner step 1): "Tap **Text box**, type a word, tap outside — verify the active tool returns to **Pen**."
+- Code: `controller.ts:437` (`if (e.pointerType === 'touch') return;`), unchanged since B5.
+
+**Evidence:** probe "owner script with a finger", on chromium-landscape and webkit-landscape.
+1. A finger tap on Text, then a finger tap on paper: one box, being edited.
+2. A finger tap outside: a second box is placed and Text stays (2 boxes, 1 being edited).
+3. Every further finger tap moves the new box. The tool never returns.
+
+Mouse and Pencil do return (see the F1 row). On an iPad the owner will tap with a finger, so step 1 fails as written.
+
+**Fix**
+- If ruling 10 keeps B5's finger behaviour (my reading of the builder's wording), correct both lines:
+  - N4: "a finger tap outside ends the edit and places a new box, and Text stays active. The return happens with Pencil, a mouse, Escape, or by choosing another tool."
+  - Owner step 1: "tap outside with Apple Pencil".
+- If ruling 10 asks for a finger tap to return as well, that is not implemented.
+
+#### R2 (minor): no test guards the blur path that keeps Text when a finger touches chrome
+
+**Where:** the editor's blur handler at `controller.ts:367-382` calls `stopEditing('focus', false, !focusToPaper || insideChrome(active))`. A touch pointerdown returns early (`:437`), so for a finger on chrome this check is the only guard.
+
+**Evidence**
+- Mutants MB1 (the blur always returns), MB2 (never returns) and MB3 (ignores chrome) all survive the four unit files (120 tests).
+- I built MB1. A finger tap on the active Text button, More or Undo while editing then switches to Ballpoint (probe D1-D3, chromium: Text options still opens, but the tool is `ballpoint`). That is the old F1 symptom, for touch.
+- On that same MB1 build, `e2e/c8-tool-lock.spec.ts` still passes on chromium-landscape (4 of 4).
+
+**Why the tests miss it**
+- `integration.test.ts:1214` calls `stopEditing('focus')` directly.
+- Every pointer in the unit and E2E F1 tests is a mouse. With a mouse, the pointerdown path ends the edit before the blur fires.
+- Steps 3-5 of the E2E F1 test sit behind `if (textBtnVisible)` (`c8-tool-lock.spec.ts:283-302`). On projects where Text is in More, they do nothing and pass anyway.
+
+**Fix:** add either of these.
+- A unit test: while editing, move focus to a toolbar button (and, in a second case, to `document.body`), fire the editor's blur and flush rAF. Expect Text to stay in the first case and to return in the second.
+- An E2E test: a `locator.tap()` on the active Text button while editing, expecting Tool options to open and Text to stay. My D1 probe can serve as the template.
+
+#### R3 (nit): the page-change and selection-cleared aborts are untested
+
+Mutants MP (ignore `pageChanged`) and MS (ignore `selectionCleared`) survive. Fix: add two cases to the F6/F7 unit test, a page switch and a cleared selection during the deferred `prepareClone`.
+
+#### R4 (nit): two fix-round UI details are untested
+
+- MG (the check icon is not drawn) survives: tests assert `aria-checked`, not the icon. Fix: a test in `src/ui/overlays/overlays.test.tsx` that renders a checked `menuitemcheckbox` and expects the icon.
+- MF (`returnFocusTo` not passed) survives the unit files. The E2E focus assertions at `c8-tool-lock.spec.ts:224` and `:247` probably catch it **(unverified: not run against MF)**.
+
+#### R5 (nit): N5 is not done
+
+The Shapes rule is still undocumented (see the table). Fix: add one sentence to the note.
+
+#### R6 (nit): a failed Option-drag duplicate announces "Couldn't paste"
+
+The user did not paste anything. A "Couldn't duplicate" string would need the owner's approval; otherwise keep it.
+- Aside (pre-existing, not C8): the undo announcement reads the raw label, "Undid image.insert".
+
+#### R7 (nit): note bookkeeping
+
+- The F8 row describes the chrome hardening, which is part of F1, not the six test gaps.
+- The F5 row gives 4.76:1 and 8.98:1, the old pin-on-disc numbers. I measured 5.73:1 and 10.1:1 for the new transparent badge.
+- The N4 row: see R1.
+
+#### R8 (nit): dead guards in `pasteClip`
+
+`typeof env.pages.currentId === 'function'` at `clipboard.ts:311` and `:339` can never be false: `currentId()` is required by `src/engine/types.ts:222`. Drop the guards, after checking that no test mock omits `currentId`.
+
+#### Asides (not findings)
+
+- **The F6 abort applies to every paste, not only Option-drag.** If a stroke is committed while an image paste awaits `prepareClone`, that paste is now cancelled with "Couldn't paste". This is the safe direction: nothing is half-written, and the cancel is announced. The window is short.
+- **Long-press after a mouse click.** In Chromium, after a mouse `click()` no CDP touch long-press opens the menu. This happens on `fad9bd7` too (probe LP "penclick": 0 menus on both). It is pre-existing and most likely an artifact of mixing CDP mouse and touch input, not C8's.
+- **The banner.** `[role="banner"]` covers the whole viewport (0,0,1180,820), but `closest()` matches only its descendants. A click at (590,6) still counted as paper and returned to Ballpoint (C9). This is harmless.
+- **`returnFocusTo` is looked up during render.** It uses `document.querySelector` (`ToolsOverlay.tsx:703-705`). It works, and it is `null` when the slot is in More.
+
+### N4 under ruling 10
+
+I agree with keeping it if ruling 10 means "keep B5's finger behaviour": in B5 a finger tap is how you place a box, and Pencil, a mouse, Escape or choosing another tool still end the edit and return. But the builder's wording claims a finger return that does not happen, so the N4 row and owner step 1 must be corrected (R1); if ruling 10 does require a finger return, it is missing.
+
+### The badge, as the owner sees it
+
+- **Overlap: none.** The T crossbar and the Eraser glyph are clear, in my pixel check (0 px, as above) and in the builder's 4× crops.
+- **Contrast, light and dark:**
+
+  | State | Light | Dark |
+  |---|---|---|
+  | Unselected pin on the button (no disc) | 5.73:1 (#7151B8 on #FCFCFC) | 10.1:1 (#D4C4FA on #202025) |
+  | Selected disc against the accent button | 5.73:1 | 7.57:1 |
+  | Selected pin on the disc (same tokens: `--icon-accent-active` on `--bg-surface`) | 5.73:1 | 10.1:1 |
+  | Forced colours | 21:1 (CanvasText pin) | selected: Highlight button with a Canvas disc and a HighlightText ring |
+
+  Everything clears 4.5:1, well above the 3:1 needed for a graphic.
+- **At real size:**
+  - Shots looked at: the builder's WebKit shots at 1180×820 light, 820×1180 dark and 320×800 light, and my 12 button crops.
+  - On a selected tool the disc gives the pin a clear shape, in both themes.
+  - On an unselected light button, the 9 pt pin is small and pale. It reads as a mark rather than as "locked" until the user knows it.
+  - On first launch only Shapes shows a pin, with no explanation. As in my first review, a first-run hint is the owner's call. Nothing needs to change for C8.
+
+### Bundle
+
+| Build | Editor chunk (B gz) | Library (B gz) |
+|---|---|---|
+| Base `d57f646` | 231,963 | 198,904 |
+| `9a5f022` | 233,607 | 198,945 |
+| **`206ae808`** | **234,102 (+2,139)** | **199,001 (+97)** |
+| `206ae808` plus 4 trims | 234,080 (+2,117) | 198,995 (+91) |
+
+- Measured with the `check-bundle.ts` method. The builder reports +2,131 and +80; the small difference comes from the method.
+- The fix round costs 495 B.
+- The four trims, measured together in a /tmp copy:
+  - drop the dead `typeof` guards (R8);
+  - read `ctrl.api.get()` once;
+  - `locked = snapshot.toolLocks?.[tid] === true` (the snapshot now derives every lock);
+  - a lookup object instead of the label ternary.
+- Together they save only 22 B.
+- **No simple trim reaches the soft target.** The chunk stays 69-91 B over +2.00 KB (2,048 B), but 21.4 KB under the 250 KB cap. Accept the overage, or record it as known.
+
+### Re-check commands and results
+
+All runs used /tmp copies (`git archive` plus `cp -al node_modules`), with `nice -n 10`, `E2E_PORT=5934` and `--workers=1`. I made no queued run.
+
+| Run | Result |
+|---|---|
+| Vitest, head, `--maxWorkers=2`: `integration.test.ts`, `selection.test.ts`, `tools.test.ts`, `toolsUi.test.tsx` | 4 files, 120 passed |
+| Fail-first: head's new F1 and F6/F7 unit tests on `fad9bd7` | both fail ("expected 'ballpoint' to be 'text'"; "expected 1 to be +0") |
+| Re-check probe, chromium-landscape (head) | 11 passed (1.7 m) |
+| Re-check probe, webkit-landscape (head), `--grep "F1\|F2\|F3\|F5"` | 10 passed (2.1 m) |
+| Long-press probe, chromium, head and `fad9bd7` | 5 passed on each; "penclick" gives 0 menus on both (pre-existing) |
+| MB1 build: probe D1-D3 (chromium) | Text switches to Ballpoint on every chrome tap (R2) |
+| MB1 build: `e2e/c8-tool-lock.spec.ts`, chromium-landscape | 4 passed: MB1 survives the E2E (R2) |
+| `e2e/c8-tool-lock.spec.ts --project=webkit-slim` (head) | 1 passed (`@layout`) |
+| `e2e/b5-text.spec.ts`, chromium-landscape (head) | 12 passed |
+| `e2e/b5-text.spec.ts`, webkit-landscape (head) | 12 passed (1.1 m) |
+| `e2e/b3s-selection.spec.ts`, chromium-landscape (head) | 6 passed |
+| `e2e/b6-images.spec.ts`, chromium-landscape (head) | 27 passed |
+| `npm run build`, head and head plus trims | see "Bundle" |
+
+Gate 184 (the builder's log) ran Playwright only on `c8-tool-lock.spec.ts` (14 passed, webkit-slim included). The b5, b3s and b6 rows above fill that gap for the changed `controller.ts`, `pasteClip`, ContextMenu and CSS.
+
+### Re-check mutants
+
+Run in a /tmp copy against the four unit files above. Every source was restored and checked with `cmp`.
+
+| Mutant | Change | Result |
+|---|---|---|
+| M1a | `buildSnapshot` drops the eraser derivation | caught (`tools.test.ts:1876`) |
+| M6 | drop the read-only re-check after the await | caught (`selection.test.ts` F6/F7) |
+| MH | ignore `historyChanged` | caught (F6/F7) |
+| MA | abort without the announcement | caught (F6/F7) |
+| MC | treat a chrome pointerdown as paper | caught (`integration.test.ts` F1) |
+| MSync | return inside the pointerdown instead of after pointerup | caught (`integration.test.ts` F1) |
+| MP | ignore `pageChanged` | **survived** (R3) |
+| MS | ignore `selectionCleared` | **survived** (R3) |
+| MB1 | the blur always returns | **survived**, and the E2E spec passes too (R2) |
+| MB2 | the blur never returns | **survived** (R2) |
+| MB3 | the blur ignores `insideChrome` | **survived** (R2) |
+| ME | `endedEdit` is not cleared on a tool change | survived (near-equivalent: the Text pointerdown on the same tap already consumes it) |
+| MR | drop the `activeId !== 'text'` guard in `returnIfUnlocked` | survived (equivalent: a tool change clears the pending return and ends the session first) |
+| MG | the check icon is not drawn | **survived** (R4) |
+| MF | `returnFocusTo` is not passed | survived the unit files (R4) |
+
+Result: 6 caught and 9 survived. Of the survivors, 2 are near-equivalent and 7 are listed above as R2, R3 and R4.
+
+### Re-check shots
+
+- **Builder shots I looked at:** `badge-crops-4x-{selected,unselected}-{light,dark}.png`, `keep-tool-selected-menu-{light,dark}.png`, `owner-webkit-1180x820-light.png`, `owner-webkit-820x1180-dark.png` and `owner-webkit-320x800-light.png`.
+- **Shots I took:** 19 PNGs in `.shots/C8-review/` (gitignored):
+  - `recheck-btn-{eraser,shapes,text}-{light,dark}-{sel,unsel}-locked.png` (12);
+  - `recheck-toolbar-forced-colors-1180.png`;
+  - `recheck-menu-eraser-320x800-light.png`;
+  - `recheck-menu-text-checked-1180-light.png`;
+  - `recheck-menu-text-dock-{left,right}-{1180x820,820x1180}-light.png` (4).
