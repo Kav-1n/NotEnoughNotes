@@ -450,11 +450,6 @@ export function createController(
     readonly y: number;
     readonly t: number;
   } | null = null;
-  /** The palm shield judged touch `id` a palm, or let it through only under relaxed limits (T14h). */
-  const notAFinger = (id: number): boolean => {
-    const verdict = touchVerdict(ctx.overlay, id);
-    return verdict === 'palm' || verdict === 'relaxed';
-  };
   const onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') {
       if (ctx.device.oneFingerMode === 'draw') {
@@ -529,8 +524,9 @@ export function createController(
     // A touch the palm shield judged a palm at any point since its down (size, lockout, edge, pen arrival, the
     // trailing rule, a chord cancel) or let through only as a relaxed touch never places or resizes the box, and the
     // handle stays armed (T14h). Asked on the up: this listener runs before the shield sees the down, and the shield
-    // may judge the touch after it. A touch the shield never saw places as before.
-    if (e.pointerType === 'touch' && notAFinger(e.pointerId)) return;
+    // may judge the touch after it. A touch the shield never saw (no verdict) places as before.
+    const verdict = e.pointerType === 'touch' ? touchVerdict(ctx.overlay, e.pointerId) : null;
+    if (verdict === 'palm' || verdict === 'relaxed') return;
     const clean =
       Math.hypot(e.clientX - p.x, e.clientY - p.y) < PLACE_SLOP_PX &&
       e.timeStamp - p.t < PLACE_MAX_MS;

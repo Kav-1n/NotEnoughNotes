@@ -150,12 +150,6 @@ interface CameraClaim {
   readonly before: CameraState;
 }
 
-/** A touch's verdict since its down; kept past its up until the next touch lands (T14h). */
-interface Seen {
-  verdict: TouchVerdict;
-  ended: boolean;
-}
-
 /** Held touches released together (rule 3). */
 interface Group {
   readonly ids: number[];
@@ -210,10 +204,10 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   /** Touches already reclassified (their later moves stay rejected until they lift). */
   const palms = new Set<number>();
   /**
-   * Every touch still down or still tracked in `touches`, and every touch that lifted since the last touch down, with
-   * its verdict (T14h).
+   * The verdict of every touch still down or still tracked in `touches`, and of every touch that ended since the last
+   * touch down (T14h).
    */
-  const seen = new Map<number, Seen>();
+  const seen = new Map<number, TouchVerdict>();
   const pens = new Set<number>();
   let lastPenT = Number.NEGATIVE_INFINITY;
   let lastPenPoint: Point | null = null;
@@ -388,9 +382,9 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
   }
 
   /** Raises touch `id`'s verdict: `'palm'` wins over `'relaxed'`, which wins over `'finger'`. */
-  function mark(id: number, verdict: TouchVerdict): void {
+  function mark(id: number, verdict: Exclude<TouchVerdict, 'finger'>): void {
     const s = seen.get(id);
-    if (s !== undefined && (verdict === 'palm' || s.verdict === 'finger')) s.verdict = verdict;
+    if (s !== undefined && s !== 'palm') seen.set(id, verdict);
   }
 
   /** Reports touch `id` as a palm (every `onPalm` goes through here, so its verdict is `'palm'` from now on). */
@@ -468,10 +462,13 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     palms.delete(id);
     dropFromGroup(id);
     forgetClaimId(id);
-    // Touches that lifted before this one landed are forgotten once the shield is done with them (a held one may still
-    // be dropped by a chord cancel or a pen arrival); this one starts over (a reused id included).
-    for (const [other, s] of seen) if (s.ended && !touches.has(other)) seen.delete(other);
-    seen.set(id, { verdict: 'finger', ended: false });
+    // Touches that ended before this one landed are forgotten: neither tracked (a lifted held touch stays in `touches`
+    // until its group goes, as a chord cancel or a pen arrival may still drop it) nor a palm still down. This one starts
+    // over (a reused id included).
+    for (const other of seen.keys()) {
+      if (!touches.has(other) && !palms.has(other)) seen.delete(other);
+    }
+    seen.set(id, 'finger');
     if (inEdgeBand(e.client.x, cfg)) return reject(id, 'edge');
     if (penDownAt(e.t) || e.t - lastPenT < cfg.penLockoutMs) return reject(id, 'lockout');
     const outsideWindow = canRelax(e.t, cfg);
@@ -577,7 +574,6 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
 
   function touchEnd(e: PalmContactEvent): void {
     const id = e.pointerId;
-    noteEnded(id);
     palms.delete(id);
     forgetClaimId(id);
     const k = touches.get(id);
@@ -593,7 +589,6 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
    */
   function touchCancel(e: PalmContactEvent): void {
     const id = e.pointerId;
-    noteEnded(id);
     palms.delete(id);
     forgetClaimId(id);
     const k = touches.get(id);
@@ -623,12 +618,6 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
     for (const g of groups) g.cancel();
     groups.clear();
     open = null;
-  }
-
-  /** Touch `id` lifted or was cancelled: its verdict stays readable until the next touch lands. */
-  function noteEnded(id: number): void {
-    const s = seen.get(id);
-    if (s !== undefined) s.ended = true;
   }
 
   function cancelTimers(): void {
@@ -716,15 +705,14 @@ export function createPalmShield(deps: PalmShieldDeps): PalmShieldControl {
       report('size', id);
     },
     touchVerdict(id) {
-      return seen.get(id)?.verdict ?? null;
+      return seen.get(id) ?? null;
     },
     reset() {
       cancelGroups();
       finishEase();
       touches.clear();
       palms.clear();
-      // The contacts are over, but a layer may still read their verdicts until the next touch lands.
-      for (const id of seen.keys()) noteEnded(id);
+      // `seen` stays: a layer may still read these contacts' verdicts until the next touch lands.
       claim = null;
       lastSizeRejectT = Number.NEGATIVE_INFINITY;
       if (pens.size > 0) {

@@ -975,6 +975,7 @@ describe('B5 fix round: remote delete, unmount, invalid, touch', () => {
     const id = itemId(h);
     const before = frameOf(env, id);
     const verdicts = new Map<number, TouchVerdict>();
+    // Stands in for the shield on this engine's overlay (one source per overlay) for the rest of the test.
     const off = registerTouchVerdicts(h.overlay(), (pointerId) => verdicts.get(pointerId) ?? null);
     arm();
     for (const [pointerId, verdict] of [

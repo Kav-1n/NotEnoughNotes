@@ -6,7 +6,9 @@
  *
  * `installGestures` registers its shield on the engine's overlay. The registry is keyed by that `OverlayApi` for the
  * reasons `./tapOwners.ts` gives: `createEngine` passes the same object to `installGestures` and to every extension
- * factory (`EngineExtensionContext.overlay`), and the engine never imports a feature (ADR-0002 §2).
+ * factory (`EngineExtensionContext.overlay`), and the engine never imports a feature (ADR-0002 §2). One engine has one
+ * shield, so an overlay has one source; the module stays this small because it ships as its own chunk (the engine
+ * and the text feature both import it).
  */
 import type { Unsubscribe } from '@/lib/emitter';
 import type { TouchVerdict } from '../palm/shield';
@@ -16,55 +18,30 @@ export type { TouchVerdict } from '../palm/shield';
 
 /**
  * What became of touch `pointerId` since its down, `null` for a touch the source never saw. Read once when a tap
- * ends, so it must be cheap; a throw is logged and counts as `null`.
+ * ends, so it must be cheap and must not throw (the shield's answer is a map lookup).
  */
 export type TouchVerdictSource = (pointerId: number) => TouchVerdict | null;
 
-interface Entry {
-  readonly source: TouchVerdictSource;
-}
+const sources = new WeakMap<OverlayApi, TouchVerdictSource>();
 
-const registry = new WeakMap<OverlayApi, Set<Entry>>();
-
-/** `'palm'` outranks `'relaxed'`, which outranks `'finger'`. */
-const RANK: Readonly<Record<TouchVerdict, number>> = { finger: 0, relaxed: 1, palm: 2 };
-
-/** Adds `source` for the engine that owns `overlay`; the returned function removes it (safe to call twice). */
+/**
+ * Makes `source` answer for the engine that owns `overlay` (a later registration replaces it); the returned function
+ * removes it while it still answers there, so it is safe to call twice.
+ */
 export function registerTouchVerdicts(
   overlay: OverlayApi,
   source: TouchVerdictSource,
 ): Unsubscribe {
-  const entry: Entry = { source };
-  let entries = registry.get(overlay);
-  if (entries === undefined) {
-    entries = new Set();
-    registry.set(overlay, entries);
-  }
-  entries.add(entry);
+  sources.set(overlay, source);
   return () => {
-    const current = registry.get(overlay);
-    if (current?.delete(entry) !== true) return;
-    if (current.size === 0) registry.delete(overlay);
+    if (sources.get(overlay) === source) sources.delete(overlay);
   };
 }
 
 /**
- * What the engine that owns `overlay` made of touch `pointerId`: the strongest answer of its sources, or `null` when
- * none saw the touch (the caller then keeps its behaviour from before T14h).
+ * What the engine that owns `overlay` made of touch `pointerId`, or `null` when it never saw the touch (the caller
+ * then keeps its behaviour from before T14h).
  */
 export function touchVerdict(overlay: OverlayApi, pointerId: number): TouchVerdict | null {
-  const entries = registry.get(overlay);
-  if (entries === undefined) return null;
-  let best: TouchVerdict | null = null;
-  for (const entry of Array.from(entries)) {
-    let verdict: TouchVerdict | null;
-    try {
-      verdict = entry.source(pointerId);
-    } catch (error) {
-      console.error('[engine] touch verdict failed', error);
-      continue;
-    }
-    if (verdict !== null && (best === null || RANK[verdict] > RANK[best])) best = verdict;
-  }
-  return best;
+  return sources.get(overlay)?.(pointerId) ?? null;
 }
