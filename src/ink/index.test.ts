@@ -11,7 +11,6 @@ const RUNTIME_EXPORTS = [
   'fillPolygon',
   'isFilled',
   'withFill',
-  'DASH_CONFIG',
   'isDashable',
   'lineStyleOf',
   'withLineStyle',

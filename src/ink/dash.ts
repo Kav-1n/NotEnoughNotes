@@ -21,11 +21,27 @@ import {
   vertexBounds,
   type Outline,
 } from './outline';
-import { DASH_CONFIG, lineStyleOf } from './lineStyle';
+import { lineStyleOf } from './lineStyle';
 import { shapeVertices } from './shapes';
 import { SHAPE_KIND, type StrokeData } from './types';
 
-export { DASH_CONFIG, isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
+export { isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
+
+/**
+ * The dash pattern, in pt of the style width `w` (C6 ruling 5): a visible dash of `max(4w, 4)` (round caps
+ * included), a visible gap of `max(2w, 2.5)`, a dot pitch (centre to centre) of `max(2w, w + 2)`; round caps and
+ * round dots. It lives here, in the dash chunk, because only this geometry reads it (C6 split).
+ */
+export const DASH_CONFIG = Object.freeze({
+  dashPerWidth: 4,
+  dashMin: 4,
+  gapPerWidth: 2,
+  gapMin: 2.5,
+  dotPitchPerWidth: 2,
+  dotPitchPlus: 2,
+  cap: 'round',
+  dot: 'round',
+} as const);
 
 /** Segments per round cap (half circle), as the solid outline's corner caps; a dot has twice as many. */
 const CAP_SEGMENTS = 13;
@@ -295,57 +311,6 @@ export class OutlineBuffer {
   clear(): void {
     this.length = 0;
     this.contours = [];
-  }
-}
-
-/**
- * Contours listed newest first: `prepend` puts a mark's contours, last first, before the listed ones in amortised
- * constant time (the buffer grows towards index 0), so a frame copies the whole list in one piece.
- */
-class FrontList {
-  /** The listed points fill `points[start..]`. */
-  points = new Float64Array(256);
-  start = 256;
-  /** Each contour's start as its distance in vertices from the end of `points`, newest first in `ends[first..]`. */
-  ends = new Uint32Array(16);
-  first = 16;
-
-  clear(): void {
-    this.start = this.points.length;
-    this.first = this.ends.length;
-  }
-
-  /** Vertex count of the list. */
-  get vertices(): number {
-    return (this.points.length - this.start) / 2;
-  }
-
-  prepend(mark: OutlineBuffer): void {
-    if (mark.length > this.start) {
-      const used = this.points.length - this.start;
-      const size = Math.max(this.points.length * 2, used + mark.length);
-      const grown = new Float64Array(size);
-      grown.set(this.points.subarray(this.start), size - used);
-      this.points = grown;
-      this.start = size - used;
-    }
-    if (mark.contours.length > this.first) {
-      const used = this.ends.length - this.first;
-      const size = Math.max(this.ends.length * 2, used + mark.contours.length);
-      const grown = new Uint32Array(size);
-      grown.set(this.ends.subarray(this.first), size - used);
-      this.ends = grown;
-      this.first = size - used;
-    }
-    // Each contour goes before the one put in front just before it, so the mark's last contour ends up first.
-    for (let i = 0; i < mark.contours.length; i++) {
-      const from = (mark.contours[i] ?? 0) * 2;
-      const to = i + 1 < mark.contours.length ? (mark.contours[i + 1] ?? 0) * 2 : mark.length;
-      this.start -= to - from;
-      this.points.set(mark.points.subarray(from, to), this.start);
-      this.first--;
-      this.ends[this.first] = (this.points.length - this.start) / 2;
-    }
   }
 }
 
@@ -659,17 +624,28 @@ export interface DashSpineSource {
  * The live freehand pattern of a growing stroke (C6 item 7). A mark settles once it ends before the second-to-last
  * real kept point, whose half-width and position never change again; its contour is emitted once, with the same
  * arithmetic as `dashOutline`, so each settled contour equals the batch's bit for bit. Each frame re-cuts only the
- * marks after them (the tail, up to the predicted end). A frame lists the even marks in order, then the tail, then
- * the odd marks backwards, so both neighbours of the tail in the cyclic vertex order are recent marks: a change
+ * marks after them (the tail, up to the predicted end). A frame lists the odd marks newest first, then the even
+ * marks in order, then the tail, so both neighbours of the tail in the cyclic vertex order are recent marks: a change
  * never touches the start of the stroke, whichever way a reader walks the vertices (E4).
+ *
+ * A frame's outline views the stream's own buffer and stays valid until its next frame (the wet layer draws each
+ * frame at once and keeps only the latest): a move copies only the tail and the marks it settles, never the
+ * settled outline (C6 review, major 3).
  */
 export interface DashStream {
   /** Forgets everything (the builder rebuilt its core). */
   reset(): void;
-  /** True while a spine `length` pt long fits in the first dash: the stroke then draws solid, as `dashOutline`. */
-  allInk(length: number): boolean;
-  /** The outline of `src`'s kept points, of which the first `realK` are stored (the rest predicted). */
-  frame(src: DashSpineSource, realK: number, radius: (k: number) => number): Outline;
+  /**
+   * The outline of `src`'s kept points, of which the first `realK` are stored (the rest predicted). While the spine
+   * fits in the first dash the stroke draws `solid()`, as `dashOutline` draws a stroke that short (a dashed tap is
+   * the dot); leaving or entering that state reports everything it replaces.
+   */
+  frame(
+    src: DashSpineSource,
+    realK: number,
+    radius: (k: number) => number,
+    solid: () => Outline,
+  ): Outline;
   /** The union of outline changes since the previous call, or null. */
   takeDirty(): Rect | null;
 }
@@ -680,8 +656,9 @@ function unionOrNull(a: Rect | null, b: Rect | null): Rect | null {
   return union(a, b);
 }
 
-function sameValues(a: Float64Array, b: Float64Array, length: number): boolean {
-  if (a.length !== length) return false;
+/** True when the first `aLength` values of `a` equal the first `length` of `b` (`Object.is`). */
+function sameValues(a: Float64Array, aLength: number, b: Float64Array, length: number): boolean {
+  if (aLength !== length) return false;
   for (let i = 0; i < length; i++) {
     if (!Object.is(a[i], b[i])) return false;
   }
@@ -692,13 +669,22 @@ function sameValues(a: Float64Array, b: Float64Array, length: number): boolean {
 export function createDashStream(width: number, dotted: boolean): DashStream {
   const lengths = dashLengths(width);
   const unit = dotted ? lengths.pitch : lengths.period;
-  // Settled marks: even ones listed forwards, odd ones listed backwards (one contour each). The odd list is kept
-  // backwards (newest first), so a frame copies each list in one piece; a settling odd mark is cut into `oddMark`.
-  const even = new OutlineBuffer();
-  const oddMark = new OutlineBuffer();
-  const odd = new FrontList();
+  // The settled marks fill `arena[lo, hi)`: each odd one goes in front of `lo` (so they run newest first) and each
+  // even one after `hi`; a frame writes the tail at `hi` and returns a view of `arena[lo, hi + tail)`. Contour
+  // starts are kept as arena offsets from `mid` (odd ones in settle order), so growing the arena moves no number.
+  let arena = new Float64Array(1024);
+  let mid = 512;
+  let lo = mid;
+  let hi = mid;
+  const oddStarts: number[] = [];
+  const evenStarts: number[] = [];
+  const cut = new OutlineBuffer();
   const tail = new OutlineBuffer();
-  let shownTail = new Float64Array(0);
+  // The tail on show (its first `shownLength` values), kept in one reused buffer: a move allocates no copy of it.
+  let shownTail = new Float64Array(256);
+  let shownLength = 0;
+  // The bounds of the solid outline on show while the stroke fits in its first dash, else null.
+  let solidShown: Rect | null = null;
   let radii = new Float64Array(256);
   let radiiFinal = 0;
   let next = 0;
@@ -709,32 +695,61 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
   let tailBounds: Rect | null = null;
   let dirty: Rect | null = null;
 
+  // One mark object, rewritten for each cut (`emitMark` keeps no reference), so a move allocates no marks.
+  const mark = { a: 0, b: 0, dot: dotted };
   const markAt = (j: number, length: number): DashMark => {
-    const a = j * unit;
-    return dotted
-      ? { a, b: a, dot: true }
-      : { a, b: Math.min(a + lengths.dash, length), dot: false };
+    mark.a = j * unit;
+    mark.b = dotted ? mark.a : Math.min(mark.a + lengths.dash, length);
+    return mark;
   };
 
+  /** Makes room for `before` values in front of `lo` and `after` values behind `hi`. */
+  function room(before: number, after: number): void {
+    if (lo >= before && hi + after <= arena.length) return;
+    const used = hi - lo;
+    const size = Math.max(arena.length * 2, (used + before + after) * 2 + 8);
+    // An even start keeps every x, y pair aligned.
+    const at = Math.floor((size - used) / 4) * 2;
+    const grown = new Float64Array(size);
+    grown.set(arena.subarray(lo, hi), at);
+    mid += at - lo;
+    hi += at - lo;
+    lo = at;
+    arena = grown;
+  }
+
+  function reset(): void {
+    dirty = unionOrNull(dirty, unionOrNull(settledBounds, tailBounds));
+    lo = mid;
+    hi = mid;
+    oddStarts.length = 0;
+    evenStarts.length = 0;
+    shownLength = 0;
+    radiiFinal = 0;
+    next = 0;
+    seg = 0;
+    lastEven = null;
+    lastOdd = null;
+    settledBounds = null;
+    tailBounds = null;
+  }
+
   return {
-    allInk(length) {
-      return allInk(lengths, dotted, length);
-    },
-    reset() {
-      dirty = unionOrNull(dirty, unionOrNull(settledBounds, tailBounds));
-      even.clear();
-      odd.clear();
-      shownTail = new Float64Array(0);
-      radiiFinal = 0;
-      next = 0;
-      seg = 0;
-      lastEven = null;
-      lastOdd = null;
-      settledBounds = null;
-      tailBounds = null;
-    },
-    frame(src, realK, radius) {
+    reset,
+    frame(src, realK, radius, solid) {
       const n = src.K;
+      const length = n > 0 ? (src.krun[n - 1] ?? 0) : 0;
+      if (allInk(lengths, dotted, length)) {
+        // Entering the solid state: `reset` reports every contour of the pattern on show.
+        if (solidShown === null) reset();
+        const out = solid();
+        const b = vertexBounds(out.points, 0, out.points.length / 2);
+        dirty = unionOrNull(dirty, unionOrNull(solidShown, b));
+        solidShown = b;
+        return out;
+      }
+      dirty = unionOrNull(dirty, solidShown);
+      solidShown = null;
       if (radii.length < n) {
         const grown = new Float64Array(Math.max(n, radii.length * 2));
         grown.set(radii.subarray(0, radiiFinal));
@@ -742,24 +757,31 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
       }
       for (let k = radiiFinal; k < n; k++) radii[k] = radius(k);
       const sp: DashSpine = { n, x: src.kx, y: src.ky, r: radii, s: src.krun };
-      const length = n > 0 ? (src.krun[n - 1] ?? 0) : 0;
       const neighbours = unionOrNull(lastEven, lastOdd);
       let settledNow = false;
       if (realK >= 2) {
         // Points before the last real one are final: a mark ending before it never changes.
         const limit = src.krun[realK - 2] ?? 0;
         while ((dotted ? next * unit : next * unit + lengths.dash) < limit) {
-          const isEven = next % 2 === 0;
-          const into = isEven ? even : oddMark;
-          if (!isEven) oddMark.clear();
-          const from = into.length / 2;
-          seg = emitMark(sp, n, length, markAt(next, length), seg, into);
-          const b = vertexBounds(into.points, from, into.length / 2);
-          if (isEven) {
+          cut.clear();
+          seg = emitMark(sp, n, length, markAt(next, length), seg, cut);
+          const size = cut.length;
+          const b = vertexBounds(cut.points, 0, size / 2);
+          if (next % 2 === 0) {
+            room(0, size);
+            for (const c of cut.contours) evenStarts.push(hi - mid + c * 2);
+            arena.set(cut.points.subarray(0, size), hi);
+            hi += size;
             lastEven = b;
           } else {
+            room(size, 0);
+            lo -= size;
+            arena.set(cut.points.subarray(0, size), lo);
+            // Read backwards with the list, a mark's own contours stay in order.
+            for (let i = cut.contours.length - 1; i >= 0; i--) {
+              oddStarts.push(lo - mid + (cut.contours[i] ?? 0) * 2);
+            }
             lastOdd = b;
-            odd.prepend(oddMark);
           }
           settledBounds = unionOrNull(settledBounds, b);
           dirty = unionOrNull(dirty, b);
@@ -775,7 +797,7 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
           from = emitMark(sp, n, length, markAt(j, length), from, tail);
         }
       }
-      if (settledNow || !sameValues(shownTail, tail.points, tail.length)) {
+      if (settledNow || !sameValues(shownTail, shownLength, tail.points, tail.length)) {
         // The tail, the marks either side of it and the marks that were its neighbours.
         const bounds = vertexBounds(tail.points, 0, tail.length / 2);
         dirty = unionOrNull(
@@ -786,9 +808,21 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
           ),
         );
         tailBounds = bounds;
-        shownTail = tail.points.slice(0, tail.length);
+        if (shownTail.length < tail.length) shownTail = new Float64Array(tail.points.length);
+        shownTail.set(tail.points.subarray(0, tail.length));
+        shownLength = tail.length;
       }
-      return assemble(even, tail, odd);
+      room(0, tail.length);
+      arena.set(tail.points.subarray(0, tail.length), hi);
+      const contours = new Uint32Array(oddStarts.length + evenStarts.length + tail.contours.length);
+      let c = 0;
+      // An offset `o` from `mid` is vertex `(o + mid - lo) / 2` of the view.
+      const base = mid - lo;
+      for (let i = oddStarts.length - 1; i >= 0; i--)
+        contours[c++] = ((oddStarts[i] ?? 0) + base) / 2;
+      for (const o of evenStarts) contours[c++] = (o + base) / 2;
+      for (const v of tail.contours) contours[c++] = (hi - lo) / 2 + v;
+      return { points: arena.subarray(lo, hi + tail.length), contours };
     },
     takeDirty() {
       const d = dirty;
@@ -796,28 +830,4 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
       return d;
     },
   };
-}
-
-/**
- * One outline: `first`'s contours in order, then `middle`'s, then `last`'s list as it stands (the odd marks, newest
- * first).
- */
-function assemble(first: OutlineBuffer, middle: OutlineBuffer, last: FrontList): Outline {
-  const lastPoints = last.points.subarray(last.start);
-  const points = new Float64Array(first.length + middle.length + lastPoints.length);
-  const contours = new Uint32Array(
-    first.contours.length + middle.contours.length + last.ends.length - last.first,
-  );
-  points.set(first.points.subarray(0, first.length));
-  contours.set(first.contours);
-  let at = first.length;
-  let c = first.contours.length;
-  for (const start of middle.contours) contours[c++] = start + at / 2;
-  points.set(middle.points.subarray(0, middle.length), at);
-  at += middle.length;
-  points.set(lastPoints, at);
-  // A contour `d` vertices from the end of the list starts `vertices - d` into it.
-  const base = at / 2 + last.vertices;
-  for (let k = last.first; k < last.ends.length; k++) contours[c++] = base - (last.ends[k] ?? 0);
-  return { points, contours };
 }

@@ -212,70 +212,45 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   let rebuilt = false;
   let finished = false;
   // region C6
-  // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7): no solid outline is rendered, except
-  // while a dashed stroke fits in its first dash, which draws solid as `dashOutline` does (a dashed tap is the dot).
+  // A dashed or dotted ballpoint or fineliner streams its pattern (C6 item 7) from the dash kit's stream, which draws
+  // the solid outline while a dashed stroke fits in its first dash, as `dashOutline` does (a dashed tap is the dot).
   // Until the dash kit loads (C6 split) such a stroke streams and finishes solid; the engine redraws it dashed then.
   const lineStyle = isDashable(tool) ? lineStyleOf({ tool, style }) : 'solid';
   const kitAtStart = lineStyle === 'solid' ? null : dashKit();
   const stream: DashStream | null =
-    kitAtStart === null ? null : kitAtStart.createDashStream(style.width, lineStyle === 'dotted');
+    kitAtStart?.createDashStream(style.width, lineStyle === 'dotted') ?? null;
   let streamCore: InkCore | null = null;
   let streamedSamples = -1;
-  // The bounds of the solid frame on show while the stroke fits in its first dash, and changes not yet reported.
-  let solidShown: Rect | null = null;
-  let solidDirty: Rect | null = null;
-  const NO_OUTLINE: Outline = { points: new Float64Array(0), contours: new Uint32Array(0) };
-
-  function grow(a: Rect | null, b: Rect | null): Rect | null {
-    return a === null ? b : b === null ? a : union(a, b);
-  }
-
-  function solidOrDash(
-    dash: DashStream,
-    c: InkCore,
-    realK: number,
-    radius: (k: number) => number,
-  ): Outline {
-    if (dash.allInk(c.K > 0 ? (c.krun[c.K - 1] ?? 0) : 0)) {
-      // Leaving the pattern: `reset` reports every contour it showed.
-      if (solidShown === null) dash.reset();
-      const out = renderOutline(tool, coreRender(c));
-      const b = vertexBounds(out.points, 0, out.points.length / 2);
-      solidDirty = grow(solidDirty, grow(solidShown, b));
-      solidShown = b;
-      return out;
-    }
-    solidDirty = grow(solidDirty, solidShown);
-    solidShown = null;
-    return dash.frame(c, realK, radius);
-  }
 
   function dashFrame(dash: DashStream, predicted: readonly PointerReading[]): Outline {
-    if (core === null) {
-      return NO_OUTLINE;
-    }
     const c = core;
+    if (c === null) {
+      return { points: new Float64Array(0), contours: new Uint32Array(0) };
+    }
     if (c !== streamCore) {
       dash.reset();
       streamCore = c;
     }
     streamedSamples = buf.length;
     const realK = c.K;
-    const radius = (k: number): number => pointRadius(c, k);
-    if (predicted.length === 0) {
-      return solidOrDash(dash, c, realK, radius);
-    }
-    const snap = coreSnapshot(c);
-    c.commitsEnabled = false;
-    for (const r of predicted) {
-      const s = toSample(r);
-      if (s !== null) {
-        const [x, y, t, p, alt, az, tw] = quantise(s, false);
-        coreAdd(c, x, y, Math.max(t, c.lastT), p, alt, az, tw);
+    const snap = predicted.length === 0 ? null : coreSnapshot(c);
+    if (snap !== null) {
+      c.commitsEnabled = false;
+      for (const r of predicted) {
+        const s = toSample(r);
+        if (s !== null) {
+          const [x, y, t, p, alt, az, tw] = quantise(s, false);
+          coreAdd(c, x, y, Math.max(t, c.lastT), p, alt, az, tw);
+        }
       }
     }
-    const out = solidOrDash(dash, c, realK, radius);
-    coreRestore(c, snap);
+    const out = dash.frame(
+      c,
+      realK,
+      (k) => pointRadius(c, k),
+      () => renderOutline(tool, coreRender(c)),
+    );
+    if (snap !== null) coreRestore(c, snap);
     return out;
   }
   // endregion C6
@@ -452,9 +427,7 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
         if (core !== null && (core !== streamCore || streamedSamples !== buf.length)) {
           dashFrame(stream, []);
         }
-        const d = grow(stream.takeDirty(), solidDirty);
-        solidDirty = null;
-        return d;
+        return stream.takeDirty();
       }
       // endregion C6
       const now = shown ?? render();

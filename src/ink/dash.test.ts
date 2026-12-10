@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createOutlineBuilder } from './builder';
 import { decodeStroke, encodeStroke } from './codec';
 import {
+  DASH_CONFIG,
   dashLengths,
   dashOutline,
   dashSpine,
@@ -16,7 +17,7 @@ import {
   type DashMark,
 } from './dash';
 import { loadDashKit } from './dashKit';
-import { DASH_CONFIG, isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
+import { isDashable, lineStyleOf, withLineStyle, type LineStyle } from './lineStyle';
 import { outlineBounds, outlineStroke, type Outline } from './outline';
 import type { PointerReading } from './sample';
 import { shapeSamples, shapeVertices } from './shapes';
@@ -369,6 +370,139 @@ describe('a dashed stroke within its first dash', () => {
     const done = dashed.finish({ createdAt: HLC });
     expect(done.outline).toEqual(dashOutline(done.stroke));
   });
+});
+
+describe('predicted frames (peek)', () => {
+  const options = (tool: ToolCode, ls: LineStyle) => ({
+    tool,
+    style: withLineStyle(style({ width: 2 }), ls),
+    pointerType: 'pen' as const,
+    twistSeen: false,
+  });
+  /** A copy: a live outline views the stream's buffer, which its next frame rewrites. */
+  const copy = (o: Outline): Outline => ({
+    points: o.points.slice(),
+    contours: o.contours.slice(),
+  });
+  /** Each contour of `o` as a key, bit for bit, so frames compare as multisets of contours. */
+  const keysOf = (o: Outline): string[] => contoursOf(o).map((c) => Array.from(c).join(','));
+  /** The keys of `a` that `b` does not have (multiset difference). */
+  const without = (a: readonly string[], b: readonly string[]): string[] => {
+    const pool = new Map<string, number>();
+    for (const k of b) pool.set(k, (pool.get(k) ?? 0) + 1);
+    return a.filter((k) => {
+      const n = pool.get(k) ?? 0;
+      if (n > 0) pool.set(k, n - 1);
+      return n === 0;
+    });
+  };
+  /** True when `rect` holds every vertex of every contour key in `keys`. */
+  const holds = (rect: ReturnType<typeof outlineBounds>, keys: readonly string[]): boolean =>
+    keys.every((k) => {
+      const v = k.split(',').map(Number);
+      for (let i = 0; i + 1 < v.length; i += 2) {
+        const x = v[i] ?? Number.NaN;
+        const y = v[i + 1] ?? Number.NaN;
+        if (
+          rect === null ||
+          !(x >= rect.x - 1e-9 && x <= rect.x + rect.w + 1e-9) ||
+          !(y >= rect.y - 1e-9 && y <= rect.y + rect.h + 1e-9)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  /** Every contour that differs between two consecutive frames lies inside the rect reported after the second. */
+  const expectDirtyCovers = (
+    rect: ReturnType<typeof outlineBounds>,
+    from: Outline | null,
+    to: Outline,
+  ): void => {
+    const a = from === null ? [] : keysOf(from);
+    const b = keysOf(to);
+    const changed = [...without(a, b), ...without(b, a)];
+    if (changed.length > 0) expect(holds(rect, changed)).toBe(true);
+  };
+  /** 16 pt of prediction past `last`: more than a dash period (12 pt at width 2) and four dot pitches. */
+  const predictionAfter = (last: PointerReading): PointerReading[] =>
+    [1, 2, 3, 4].map((k) => reading(last.x + 4 * k, last.y, last.t + 8 * k));
+
+  for (const tool of DASHABLE) {
+    for (const ls of ['dashed', 'dotted'] as const) {
+      it(`tool ${String(tool)} ${ls}: shows the predicted tail, leaves the real marks alone and reports what changed`, () => {
+        const real = Array.from({ length: 60 }, (_, i) => reading(2 * i, 50, 8 * i));
+        const live = createOutlineBuilder(options(tool, ls));
+        // The same readings without predictions: the frames a predicted frame must not disturb.
+        const plain = createOutlineBuilder(options(tool, ls));
+        let shownBefore: Outline | null = null;
+        for (let at = 0; at < real.length; at += 3) {
+          const chunk = real.slice(at, at + 3);
+          live.push(chunk);
+          plain.push(chunk);
+          const last = chunk[chunk.length - 1];
+          if (last === undefined) throw new Error('empty chunk');
+
+          const now = copy(live.current());
+          expectDirtyCovers(live.dirtyBounds(), shownBefore, now);
+          const predicted = copy(live.peek(predictionAfter(last)));
+          expectDirtyCovers(live.dirtyBounds(), now, predicted);
+          // The predicted tail is drawn: the frame reaches past the real one by more than a dash or two dots.
+          expect(xRange(predicted.points)[1]).toBeGreaterThan(xRange(now.points)[1] + 4);
+          expect(predicted.contours.length).toBeGreaterThanOrEqual(now.contours.length);
+          // Marks more than two periods behind the pen are settled: the prediction leaves them as they were.
+          const settledNow = keysOf(now).filter((k) => {
+            const xs = k
+              .split(',')
+              .filter((_, i) => i % 2 === 0)
+              .map(Number);
+            return Math.max(...xs) < last.x - 24;
+          });
+          expect(without(settledNow, keysOf(predicted))).toEqual([]);
+
+          // The next real frame is the frame of a builder that never predicted, bit for bit.
+          const after = copy(live.current());
+          expectDirtyCovers(live.dirtyBounds(), predicted, after);
+          const reference = plain.current();
+          expect(bitDiff(after.points, reference.points)).toBeNull();
+          expect(Array.from(after.contours)).toEqual(Array.from(reference.contours));
+          shownBefore = after;
+        }
+        const done = live.finish({ createdAt: HLC });
+        expect(bitDiff(done.outline.points, dashOutline(done.stroke).points)).toBeNull();
+      });
+    }
+
+    it(`tool ${String(tool)} dashed: a prediction past the first dash shows dashes while the real frame stays solid`, () => {
+      const solid = createOutlineBuilder(options(tool, 'solid'));
+      const live = createOutlineBuilder(options(tool, 'dashed'));
+      // 4 pt of real line: inside the first dash (6 pt of spine at width 2), so the real frame is all ink.
+      const real = [0, 2, 4].map((x, i) => reading(x, 50, 8 * i));
+      live.push(real);
+      solid.push(real);
+      const allInk = copy(live.current());
+      expect(allInk).toEqual(solid.current());
+      expectDirtyCovers(live.dirtyBounds(), null, allInk);
+
+      const last = real[real.length - 1];
+      if (last === undefined) throw new Error('no reading');
+      const predicted = copy(live.peek(predictionAfter(last)));
+      // Past its first dash the predicted line is cut into dashes: more than one contour, not the solid outline.
+      expect(predicted.contours.length).toBeGreaterThan(1);
+      expect(xRange(predicted.points)[1]).toBeGreaterThan(xRange(allInk.points)[1] + 4);
+      const dirty = live.dirtyBounds();
+      expectDirtyCovers(dirty, allInk, predicted);
+      // The rect also holds the whole solid frame the dashes replace.
+      expect(holds(dirty, keysOf(allInk))).toBe(true);
+
+      // Without the prediction the frame is solid again, and the rect holds the dashes it removes.
+      const back = copy(live.current());
+      expect(back).toEqual(solid.current());
+      const backDirty = live.dirtyBounds();
+      expectDirtyCovers(backDirty, predicted, back);
+      expect(holds(backDirty, without(keysOf(predicted), keysOf(back)))).toBe(true);
+    });
+  }
 });
 
 describe('half-widths follow pressure', () => {

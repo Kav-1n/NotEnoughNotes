@@ -8,22 +8,6 @@ import { TOOL, type StrokeData, type StrokeStyle, type ToolCode } from './types'
 /** How a line draws. */
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
 
-/**
- * The dash pattern, in pt of the style width `w` (C6 ruling 5): a visible dash of `max(4w, 4)` (round caps
- * included), a visible gap of `max(2w, 2.5)`, a dot pitch (centre to centre) of `max(2w, w + 2)`; round caps and
- * round dots.
- */
-export const DASH_CONFIG = Object.freeze({
-  dashPerWidth: 4,
-  dashMin: 4,
-  gapPerWidth: 2,
-  gapMin: 2.5,
-  dotPitchPerWidth: 2,
-  dotPitchPlus: 2,
-  cap: 'round',
-  dot: 'round',
-} as const);
-
 /** True for the tools that draw dashed and dotted lines: the ballpoint and the fineliner. */
 export function isDashable(tool: ToolCode): boolean {
   return tool === TOOL.ballpoint || tool === TOOL.fineliner;
