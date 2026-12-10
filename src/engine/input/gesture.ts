@@ -58,6 +58,8 @@ export type GestureEffect =
   | { readonly kind: 'release' }
   /** Runs an action with `source: 'gesture'` at a client point. */
   | { readonly kind: 'invoke'; readonly actionId: string; readonly point: Point }
+  /** A 1-finger tap landed on a canvas control at the client point: the router presses it (HF7). */
+  | { readonly kind: 'press'; readonly point: Point }
   // region B12 (timer and installer effects)
   /** Asks for one `tick` at `at` (router clock ms); a later `timer` replaces it and a non-finite `at` cancels it. */
   | { readonly kind: 'timer'; readonly at: number }

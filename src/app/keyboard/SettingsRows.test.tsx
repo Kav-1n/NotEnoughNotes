@@ -7,6 +7,7 @@ import {
   setPencilAction,
   tapChoice,
 } from '@/engine/gestures/prefs';
+import { INPUT_CONFIG } from '@/engine/input/config';
 import { DEFAULT_GESTURES } from '@/model';
 import { parseTrace, type NenTrace, type TraceRecorder } from '@/engine/traces/trace';
 import { createFakeBridge, type FakeBridge } from '@/platform/testing';
@@ -233,6 +234,40 @@ describe('[GEST-3] GestureSettingsSection', () => {
       await services.device.set('palm.penLockoutMs', 200);
     });
     expect(lockout.value).toBe('200');
+  });
+
+  it('[GEST-1] Contact size shows the owner-approved helper line linked via aria-describedby, and no other palm slider has one (HF8)', async () => {
+    const EXPECTED_HINT =
+      'Touches wider than this count as your resting hand while Apple Pencil is on or near the screen, for 1.5 seconds after it lifts, and always when One-finger drag is set to Draw. At other times, flat fingers up to 112 pt can still scroll and zoom, but never tap, select or edit.';
+
+    await renderWith(<GestureSettingsSection />);
+
+    const contactRow = screen.getByTestId('b12-row-palm.contactSizePt');
+    const contactInput = within(contactRow).getByRole('slider');
+    const describedBy = contactInput.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+
+    const hintEl = describedBy ? document.getElementById(describedBy) : null;
+    expect(hintEl).not.toBeNull();
+    expect(contactRow.contains(hintEl)).toBe(true);
+    expect(hintEl?.textContent).toBe(EXPECTED_HINT);
+    expect(within(contactRow).getByText(EXPECTED_HINT)).toBe(hintEl);
+
+    for (const slider of PALM_SLIDERS.slice(1)) {
+      const row = screen.getByTestId(`b12-row-${slider.key}`);
+      const input = within(row).getByRole('slider');
+      expect(input.hasAttribute('aria-describedby')).toBe(false);
+      // SliderRow renders only the Slider wrapper when there is no hint.
+      expect(row.children).toHaveLength(1);
+    }
+  });
+
+  it('[GEST-1] Contact size helper copy stays in sync with INPUT_CONFIG bounds and pen-window default (HF8)', () => {
+    const hint = t('settings.palmContactSizeHint');
+    expect(INPUT_CONFIG.contactSizePt.max).toBe(112);
+    expect(INPUT_CONFIG.penWindowMs.value).toBe(1500);
+    expect(hint).toContain(`${String(INPUT_CONFIG.contactSizePt.max)} pt`);
+    expect(hint).toContain(`${String(INPUT_CONFIG.penWindowMs.value / 1000)} seconds`);
   });
 
   it('writes the HUD switch and shows the touch-details switch only with a Test Pad session', async () => {

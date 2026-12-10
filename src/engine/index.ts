@@ -5,5 +5,7 @@ export type { RenderPageEnv } from './render/renderPage';
 export type { RenderResult } from './render/tileRenderer';
 export { INPUT_CONFIG, clampConfig, resolveInputConfig } from './input/config';
 export type { InputConfigName } from './input/config';
+// The attribute that lets a finger or Pencil tap press a button inside the canvas (HF7).
+export { CANVAS_CONTROL_ATTRIBUTE } from './input/canvasControls';
 export type * from './types';
 export type * from './actions/types';

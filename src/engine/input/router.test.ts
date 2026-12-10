@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageAt, PointerClaim, PointerInterceptor, Tool, ToolPointer } from '../types';
+import { CANVAS_CONTROL_ATTRIBUTE, CONTROL_CLICK_WINDOW_MS } from './canvasControls';
 import { resolveInputConfig } from './config';
 import type {
   GestureConfig,
@@ -29,6 +30,8 @@ interface PointerInit {
   coalesced?: { x: number; y: number; t: number }[];
   predicted?: { x: number; y: number; t: number }[];
   target?: Element;
+  width?: number;
+  height?: number;
 }
 
 function sub(x: number, y: number, t: number): object {
@@ -57,8 +60,8 @@ function firePointer(el: Element, type: string, init: PointerInit = {}): Event {
     tiltX: 0,
     tiltY: 0,
     twist: 0,
-    width: 1,
-    height: 1,
+    width: init.width ?? 1,
+    height: init.height ?? 1,
     shiftKey: false,
     altKey: false,
     timeStamp: init.timeStamp ?? 0,
@@ -1219,5 +1222,554 @@ describe('router: a touch handed to the tool asks for its page with intent (B1b-
     touchAt('pointerdown', 120, 340, 0);
     expect(rig.spy.down).toHaveBeenCalledTimes(1);
     expect(rig.spy.down.mock.calls[0]?.[0]).toMatchObject({ pageId: 'p2', at: { x: 60, y: 170 } });
+  });
+});
+
+describe('HF4c: focused text box 2-finger pinch handover (Rank 4)', () => {
+  function mountFocusedEditable(): HTMLElement {
+    const layer = document.createElement('div');
+    layer.className = 'text-layer';
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.tabIndex = 0;
+    layer.append(editor);
+    rig.viewport.append(layer);
+    editor.focus();
+    return editor;
+  }
+
+  it('keeps 1-finger tap and drag inside a focused text box native', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    firePointer(editor, 'pointerdown', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(editor, 'pointermove', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 140,
+      clientY: 100,
+      timeStamp: 20,
+    });
+    firePointer(editor, 'pointerup', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 140,
+      clientY: 100,
+      timeStamp: 50,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.cam.dragBy).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('promotes the first editable touch at its latest position when a second finger lands for a pinch', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    // Finger 1 lands at x=100, drifts to x=130 before finger 2 lands at x=210.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(editor, 'pointermove', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 130,
+      clientY: 100,
+      timeStamp: 12,
+    });
+    firePointer(editor, 'pointerdown', {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 210,
+      clientY: 100,
+      timeStamp: 16,
+    });
+    // Spread from latest positions (130, 210): distance 80 -> 200.
+    for (let i = 1; i <= 4; i += 1) {
+      firePointer(editor, 'pointermove', {
+        pointerId: 2,
+        pointerType: 'touch',
+        clientX: 130 - i * 15,
+        clientY: 100,
+        timeStamp: 16 + i * 16,
+      });
+      firePointer(editor, 'pointermove', {
+        pointerId: 3,
+        pointerType: 'touch',
+        clientX: 210 + i * 15,
+        clientY: 100,
+        timeStamp: 17 + i * 16,
+      });
+    }
+    firePointer(editor, 'pointerup', {
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 70,
+      clientY: 100,
+      timeStamp: 120,
+    });
+    firePointer(editor, 'pointerup', {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: 270,
+      clientY: 100,
+      timeStamp: 121,
+    });
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    // First zoom anchor should be near the midpoint of (130, 210) = 170, NOT (100, 210) = 155.
+    const firstZoom = rig.cam.zoomAt.mock.calls[0];
+    expect(firstZoom?.[1]).toBeCloseTo(170, 0);
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('promotes the first editable touch when the second finger lands outside the focused box', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    firePointer(editor, 'pointerdown', {
+      pointerId: 4,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 5,
+      pointerType: 'touch',
+      clientX: 220,
+      clientY: 100,
+      timeStamp: 10,
+    });
+    for (let i = 1; i <= 4; i += 1) {
+      firePointer(editor, 'pointermove', {
+        pointerId: 4,
+        pointerType: 'touch',
+        clientX: 100 - i * 15,
+        clientY: 100,
+        timeStamp: 10 + i * 16,
+      });
+      firePointer(rig.viewport, 'pointermove', {
+        pointerId: 5,
+        pointerType: 'touch',
+        clientX: 220 + i * 15,
+        clientY: 100,
+        timeStamp: 11 + i * 16,
+      });
+    }
+    firePointer(editor, 'pointerup', {
+      pointerId: 4,
+      pointerType: 'touch',
+      clientX: 40,
+      clientY: 100,
+      timeStamp: 120,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 5,
+      pointerType: 'touch',
+      clientX: 280,
+      clientY: 100,
+      timeStamp: 121,
+    });
+    expect(rig.cam.begin).toHaveBeenCalledTimes(1);
+    expect(rig.cam.zoomAt).toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+
+  it('clears editableTouches when an editable touch lifts outside the viewport (no ghost finger)', () => {
+    rig = makeRig();
+    const editor = mountFocusedEditable();
+    const chrome = document.createElement('header');
+    document.body.append(chrome);
+    // Finger 1 starts inside focused editable, drags outside, and lifts over chrome.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(chrome, 'pointerup', {
+      pointerId: 10,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 10,
+      timeStamp: 40,
+    });
+    // Subsequent 1-finger tap inside focused editable stays native with 0 live tokens.
+    firePointer(editor, 'pointerdown', {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 110,
+      clientY: 100,
+      timeStamp: 100,
+    });
+    expect(rig.router.liveTokens).toBe(0);
+    firePointer(editor, 'pointerup', {
+      pointerId: 11,
+      pointerType: 'touch',
+      clientX: 110,
+      clientY: 100,
+      timeStamp: 140,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+    // Subsequent 1-finger drag on canvas does not pair with a ghost finger.
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 300,
+      timeStamp: 200,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 200,
+      timeStamp: 230,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 12,
+      pointerType: 'touch',
+      clientX: 200,
+      clientY: 200,
+      timeStamp: 260,
+    });
+    expect(rig.cam.begin).not.toHaveBeenCalled();
+    expect(rig.router.liveTokens).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// HF7: canvas controls (`data-nen-canvas-control`) inside the viewport
+// ---------------------------------------------------------------------------------------------------------------
+
+describe('router: canvas controls (HF7)', () => {
+  let button: HTMLButtonElement;
+  let label: HTMLSpanElement;
+  let clicks: number;
+
+  /** A control below the page (client y < 0 has no page in the rig, like the add-page end card). */
+  function mountControl(r: Rig): void {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute(CANVAS_CONTROL_ATTRIBUTE, '');
+    label = document.createElement('span');
+    label.textContent = 'Add new page';
+    button.append(label);
+    r.viewport.append(button);
+    clicks = 0;
+    button.addEventListener('click', () => {
+      clicks += 1;
+    });
+  }
+
+  /** A platform-style click, as a browser sends one after a tap. */
+  function platformClick(): MouseEvent {
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+    label.dispatchEvent(e);
+    return e;
+  }
+
+  function withElementFromPoint(el: Element | null, run: () => void): void {
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => el });
+    try {
+      run();
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    }
+  }
+
+  it('a pen tap on a control presses it once and never reaches the tool', () => {
+    rig = makeRig();
+    mountControl(rig);
+    const pen = { pointerId: 5, pointerType: 'pen' as const, target: label };
+    firePointer(rig.viewport, 'pointerdown', { ...pen, clientX: 100, clientY: -40, timeStamp: 0 });
+    expect(rig.router.contacts()).toEqual([{ id: 5, type: 'pen', route: 'ignored', startT: 0 }]);
+    firePointer(rig.viewport, 'pointermove', { ...pen, clientX: 106, clientY: -36, timeStamp: 40 });
+    expect(clicks).toBe(0);
+    firePointer(rig.viewport, 'pointerup', { ...pen, clientX: 104, clientY: -38, timeStamp: 120 });
+    expect(clicks).toBe(1);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(rig.spy.move).not.toHaveBeenCalled();
+    expect(rig.spy.up).not.toHaveBeenCalled();
+    expect(rig.router.contacts()).toEqual([]);
+    expect(rig.router.liveTokens).toBe(0);
+    // The platform click that follows the pen tap is dropped; one press, one page.
+    expect(platformClick().defaultPrevented).toBe(true);
+    expect(clicks).toBe(1);
+  });
+
+  it('a pen on a control over a page still never draws', () => {
+    rig = makeRig();
+    mountControl(rig);
+    const pen = { pointerId: 6, pointerType: 'pen' as const, target: label };
+    firePointer(rig.viewport, 'pointerdown', { ...pen, clientX: 100, clientY: 100, timeStamp: 0 });
+    firePointer(rig.viewport, 'pointerup', { ...pen, clientX: 100, clientY: 100, timeStamp: 80 });
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(clicks).toBe(1);
+  });
+
+  it('a pen drag past tap slop or a pen held past the long-press time presses nothing', () => {
+    rig = makeRig();
+    mountControl(rig);
+    const cfg = rig.host.config();
+    const pen = { pointerType: 'pen' as const, target: label };
+    // Drag out and back: the farthest drift counts, not the lift point.
+    firePointer(rig.viewport, 'pointerdown', {
+      ...pen,
+      pointerId: 1,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 0,
+    });
+    firePointer(rig.viewport, 'pointermove', {
+      ...pen,
+      pointerId: 1,
+      clientX: 100 + cfg.tapSlopPt + 1,
+      clientY: -40,
+      timeStamp: 30,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      ...pen,
+      pointerId: 1,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 60,
+    });
+    // Lift past slop with no move in between.
+    firePointer(rig.viewport, 'pointerdown', {
+      ...pen,
+      pointerId: 2,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 1000,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      ...pen,
+      pointerId: 2,
+      clientX: 100,
+      clientY: -40 - cfg.tapSlopPt - 1,
+      timeStamp: 1050,
+    });
+    // A long press.
+    firePointer(rig.viewport, 'pointerdown', {
+      ...pen,
+      pointerId: 3,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 2000,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      ...pen,
+      pointerId: 3,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 2000 + cfg.longPressMs,
+    });
+    expect(clicks).toBe(0);
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    // Their platform clicks are dropped too.
+    platformClick();
+    expect(clicks).toBe(0);
+  });
+
+  it('a pen cancel or a lifecycle exit on a control presses nothing', () => {
+    rig = makeRig();
+    mountControl(rig);
+    const pen = { pointerType: 'pen' as const, target: label };
+    firePointer(rig.viewport, 'pointerdown', {
+      ...pen,
+      pointerId: 1,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 0,
+    });
+    firePointer(rig.viewport, 'pointercancel', {
+      ...pen,
+      pointerId: 1,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 30,
+    });
+    firePointer(rig.viewport, 'pointerdown', {
+      ...pen,
+      pointerId: 2,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 100,
+    });
+    window.dispatchEvent(new Event('blur'));
+    expect(rig.router.contacts()).toEqual([]);
+    firePointer(rig.viewport, 'pointerup', {
+      ...pen,
+      pointerId: 2,
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 130,
+    });
+    expect(clicks).toBe(0);
+  });
+
+  it('a mouse on a control reaches no tool, is not captured and keeps its own platform click', () => {
+    rig = makeRig();
+    mountControl(rig);
+    const capture = vi.fn();
+    Object.defineProperty(rig.viewport, 'setPointerCapture', {
+      configurable: true,
+      value: capture,
+    });
+    const mouse = { pointerId: 1, pointerType: 'mouse' as const, target: label };
+    firePointer(rig.viewport, 'pointerdown', {
+      ...mouse,
+      clientX: 100,
+      clientY: 100,
+      timeStamp: 0,
+    });
+    firePointer(rig.viewport, 'pointerup', { ...mouse, clientX: 100, clientY: 100, timeStamp: 80 });
+    expect(rig.spy.down).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+    // The engine does not press for a mouse; the browser's click does, once.
+    expect(clicks).toBe(0);
+    expect(platformClick().defaultPrevented).toBe(false);
+    expect(clicks).toBe(1);
+  });
+
+  it("a recogniser 'press' clicks the control under the point once and drops the touch's platform click", () => {
+    const pressAt = { x: 100, y: -40 };
+    const recognizer: GestureRecognizer<null> = {
+      initial: () => null,
+      step: (state, input) => ({
+        state,
+        effects: input.kind === 'up' ? [{ kind: 'press', point: pressAt }] : [],
+      }),
+    };
+    rig = makeRig({ recognizer });
+    mountControl(rig);
+    const finger = { pointerId: 21, pointerType: 'touch' as const, target: label };
+    withElementFromPoint(label, () => {
+      firePointer(rig.viewport, 'pointerdown', {
+        ...finger,
+        clientX: 100,
+        clientY: -40,
+        timeStamp: 0,
+      });
+      firePointer(rig.viewport, 'pointerup', {
+        ...finger,
+        clientX: 100,
+        clientY: -40,
+        timeStamp: 90,
+      });
+    });
+    expect(clicks).toBe(1);
+    expect(platformClick().defaultPrevented).toBe(true);
+    expect(clicks).toBe(1);
+    // After the window, a keyboard or VoiceOver click (no contact) presses again.
+    rig.setNow(CONTROL_CLICK_WINDOW_MS + 1);
+    expect(platformClick().defaultPrevented).toBe(false);
+    expect(clicks).toBe(2);
+  });
+
+  it("a 'press' with no control under the point does nothing", () => {
+    const recognizer: GestureRecognizer<null> = {
+      initial: () => null,
+      step: (state, input) => ({
+        state,
+        effects: input.kind === 'up' ? [{ kind: 'press', point: { x: 5, y: 5 } }] : [],
+      }),
+    };
+    rig = makeRig({ recognizer });
+    mountControl(rig);
+    withElementFromPoint(rig.viewport, () => {
+      firePointer(rig.viewport, 'pointerdown', {
+        pointerId: 2,
+        pointerType: 'touch',
+        timeStamp: 0,
+      });
+      firePointer(rig.viewport, 'pointerup', { pointerId: 2, pointerType: 'touch', timeStamp: 50 });
+    });
+    expect(clicks).toBe(0);
+  });
+
+  it('drops the platform click of a touch the engine rejected (pen lockout, palm) on a control', () => {
+    const shield = fakeShield((e) => (e.width > 100 ? 'reject' : 'pass'));
+    rig = makeRig({ palm: shield.shield });
+    mountControl(rig);
+    // Pen lockout: a touch right after a pen stroke is ignored by the router.
+    penStroke(rig, 50);
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 1,
+      clientX: 110,
+      clientY: 110,
+      timeStamp: 60,
+    });
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 30,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 100,
+      target: label,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 30,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 150,
+      target: label,
+    });
+    expect(platformClick().defaultPrevented).toBe(true);
+    // A palm the shield rejects at down.
+    rig.setNow(5000);
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 31,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 5000,
+      width: 115,
+      height: 125,
+      target: label,
+    });
+    firePointer(rig.viewport, 'pointerup', {
+      pointerId: 31,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 5060,
+      target: label,
+    });
+    expect(platformClick().defaultPrevented).toBe(true);
+    expect(clicks).toBe(0);
+  });
+
+  it('a touch that lifts outside the viewport still starts its click window', () => {
+    rig = makeRig();
+    mountControl(rig);
+    const outside = document.createElement('div');
+    document.body.append(outside);
+    firePointer(rig.viewport, 'pointerdown', {
+      pointerId: 40,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: -40,
+      timeStamp: 0,
+      target: label,
+    });
+    rig.setNow(20_000); // past the hold limit: only the lift's window can drop the click now
+    firePointer(outside, 'pointerup', { pointerId: 40, pointerType: 'touch', timeStamp: 20_000 });
+    expect(platformClick().defaultPrevented).toBe(true);
+    rig.setNow(20_000 + CONTROL_CLICK_WINDOW_MS);
+    expect(platformClick().defaultPrevented).toBe(false);
+    expect(clicks).toBe(1);
   });
 });
