@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Engine, EngineExtensionContext, HistoryMeta, PagesApi } from '@/engine';
+import { CANVAS_CONTROL_ATTRIBUTE } from '@/engine';
 import { DEFAULT_PAGE_SIZE, createNotebookHistory, notebookDocId, notebookOf } from '@/model';
 import { createTestServices } from '@/test/services';
 import { registerOutlineSource } from '../custom';
@@ -236,6 +237,12 @@ describe('[PAGE-1][PAGE-2][PAGE-3] Pages UI components', () => {
     const h = await setupUiHarness();
     try {
       render(<AddPageEndCard engine={h.engine} notebookId={h.notebookId} />);
+      // HF7: both buttons are canvas controls, so a finger or Pencil tap inside the canvas presses them.
+      for (const name of [/Add new page/i, /Choose template/i]) {
+        expect(screen.getByRole('button', { name }).hasAttribute(CANVAS_CONTROL_ATTRIBUTE)).toBe(
+          true,
+        );
+      }
       fireEvent.click(screen.getByRole('button', { name: /Add new page/i }));
       await waitFor(() => {
         expect(h.nb.pages.list()).toHaveLength(3);
