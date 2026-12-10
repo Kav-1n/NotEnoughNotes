@@ -10,6 +10,7 @@ export interface SliderProps {
   readonly onChange: (value: number) => void;
   readonly displayValue?: string;
   readonly valueText?: string;
+  readonly describedBy?: string | undefined;
   readonly disabled?: boolean;
   readonly className?: string;
 }
@@ -23,6 +24,7 @@ export function Slider({
   onChange,
   displayValue,
   valueText,
+  describedBy,
   disabled = false,
   className,
 }: SliderProps): JSX.Element {
@@ -45,6 +47,7 @@ export function Slider({
         value={value}
         disabled={disabled}
         aria-valuetext={valueText ?? displayValue}
+        aria-describedby={describedBy}
         onChange={(ev) => {
           onChange(Number(ev.currentTarget.value));
         }}
