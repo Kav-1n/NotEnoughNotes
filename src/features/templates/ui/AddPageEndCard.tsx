@@ -45,10 +45,22 @@ export function AddPageEndCard({ engine }: AddPageEndCardProps): JSX.Element | n
     <div className={styles.endCardWrap} data-testid="add-page-end-card">
       <div className={styles.endCardScale}>
         <div className={styles.endCard} data-end-card-surface="">
-          <Button variant="primary" icon="file-plus" onClick={handleAddPage}>
+          {/* HF7: `data-nen-canvas-control` (the engine's CANVAS_CONTROL_ATTRIBUTE) lets a finger or Pencil tap press
+              these buttons inside the canvas, where the router prevents every touchstart. */}
+          <Button
+            variant="primary"
+            icon="file-plus"
+            onClick={handleAddPage}
+            data-nen-canvas-control=""
+          >
             {t('editor.addPageEndCard')}
           </Button>
-          <Button variant="secondary" icon="notebook" onClick={handleChooseTemplate}>
+          <Button
+            variant="secondary"
+            icon="notebook"
+            onClick={handleChooseTemplate}
+            data-nen-canvas-control=""
+          >
             {t('editor.chooseTemplate')}
           </Button>
         </div>

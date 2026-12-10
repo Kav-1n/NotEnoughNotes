@@ -51,6 +51,8 @@ export interface RecognizerEnv {
   heldDeadlineWithin?(sinceT: number, windowMs: number): number | null;
   /** Touch `id` survived only under relaxed (outside-pen-window) limits: scroll/pan/pinch only (HF4d). */
   relaxed?(id: number): boolean;
+  /** A canvas control (`data-nen-canvas-control`, HF7) is under the client point: a 1-finger tap presses it. */
+  controlAt?(point: Point): boolean;
 }
 
 /** The gesture an action came from; also the `GestureEvent.kind` the installer emits (J8 chips). */
@@ -338,7 +340,10 @@ function flushMulti(x: Ctx): void {
     });
 }
 
-/** The 1-finger tap after its arrival window (J11): Text inserts, else select; empty-canvas double tap zooms. */
+/**
+ * The 1-finger tap after its arrival window (J11): on a canvas control it presses the control (HF7), else Text
+ * inserts, else select; empty-canvas double tap zooms.
+ */
 function fireTap(x: Ctx, at: number, now: number = at): void {
   const { d, env, config } = x;
   const tap = d.tap;
@@ -363,6 +368,14 @@ function fireTap(x: Ctx, at: number, now: number = at): void {
   const pen = env.lastPenAt();
   if (pen >= tap.downT && pen <= at) return;
   flushMulti(x);
+  // HF7: the router prevents every touchstart in the viewport, so a button inside it gets no platform click from a
+  // finger; the tap presses it instead. A press never pairs into a double tap.
+  if (env.controlAt?.(tap.point) === true) {
+    d.lastTap = null;
+    if (env.textEditing()) x.effects.push({ kind: 'blurText' });
+    x.effects.push({ kind: 'press', point: tap.point });
+    return;
+  }
   const empty = env.emptyAt(tap.point);
   const text = env.textTool();
   const prev = d.lastTap;
@@ -807,8 +820,10 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
       if (
         !cancel &&
         !d.moved &&
-        t - k.t0 <= config.tapMaxDurationMs &&
-        drift(k) <= config.tapSlopPt
+        drift(k) <= config.tapSlopPt &&
+        (t - k.t0 <= config.tapMaxDurationMs ||
+          // HF7: a slower deliberate tap still presses a canvas control, up to the long-press time (as a pen tap does).
+          (t - k.t0 < config.longPressMs && x.env.controlAt?.({ x: k.x0, y: k.y0 }) === true))
       ) {
         const heldUntil =
           x.env.heldDeadlineWithin?.(k.t0, Math.min(config.multiFingerArrivalMs, t - k.t0)) ?? null;

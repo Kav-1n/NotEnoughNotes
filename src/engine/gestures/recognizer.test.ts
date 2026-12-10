@@ -1355,3 +1355,129 @@ describe('[GEST-1] random touch streams (fast-check)', () => {
     );
   });
 });
+
+describe('[GEST-1] HF7: a 1-finger tap on a canvas control presses it', () => {
+  /** The add-page end card sits below the last page: no page and empty canvas under it. */
+  function onCard(over: Partial<EnvState> = {}): Driver {
+    const d = driver({ page: (p) => p.y < 500, ...over });
+    d.env.controlAt = (p) => p.y >= 600 && p.y <= 660;
+    return d;
+  }
+
+  it.each(['scroll', 'draw', 'nothing'] as const)(
+    'in %s mode a tap presses the control at the down point, with no tap1 action',
+    (mode) => {
+      const d = onCard({ mode });
+      d.down(1, 300, 630, 0);
+      d.up(1, 60);
+      d.wait(5000);
+      expect(d.log).toEqual([{ kind: 'press', point: { x: 300, y: 630 } }]);
+    },
+  );
+
+  it('blurs a focused text box first, and presses instead of inserting a text box', () => {
+    const d = onCard({ textTool: true, textEditing: true });
+    d.tap(1, 300, 630, 0);
+    d.wait(5000);
+    expect(d.log).toEqual([{ kind: 'blurText' }, { kind: 'press', point: { x: 300, y: 630 } }]);
+  });
+
+  it('two quick taps press twice and never toggle zoom; a press never pairs with a canvas tap', () => {
+    const d = onCard();
+    d.tap(1, 300, 630, 0);
+    d.wait(75);
+    d.tap(2, 302, 630, 150);
+    d.wait(5000);
+    expect(d.kinds()).toEqual(['press', 'press']);
+    d.take();
+    // Canvas tap, then a card tap inside the double-tap window and distance: a press, no zoom.
+    d.tap(3, 300, 590, 10_000);
+    d.wait(10_075);
+    d.tap(4, 300, 610, 10_150);
+    d.wait(20_000);
+    expect(d.kinds()).toEqual(['action', 'press']);
+    d.take();
+    // Card tap, then a canvas tap: the canvas tap selects; it does not pair into a zoom.
+    d.tap(5, 300, 610, 30_000);
+    d.wait(30_075);
+    d.tap(6, 300, 590, 30_150);
+    d.wait(40_000);
+    expect(d.log).toEqual([
+      { kind: 'press', point: { x: 300, y: 610 } },
+      action('tap1', 'selection.selectAt', { x: 300, y: 590 }),
+    ]);
+  });
+
+  it('a Scroll-mode drag that starts on the control scrolls and presses nothing', () => {
+    const d = onCard({ mode: 'scroll' });
+    d.down(1, 300, 630, 0);
+    d.move(1, 300, 560, 20);
+    d.move(1, 300, 480, 40);
+    d.up(1, 60);
+    d.wait(5000);
+    expect(d.kinds()).toContain('claimCamera');
+    expect(d.kinds()).not.toContain('press');
+  });
+
+  it('a Draw-mode drag from the control draws nothing and presses nothing', () => {
+    const d = onCard({ mode: 'draw' });
+    d.down(1, 300, 630, 0);
+    d.move(1, 360, 630, 20);
+    d.up(1, 40);
+    d.wait(5000);
+    expect(d.log).toEqual([{ kind: 'dragEnd', mode: 'nothing' }]);
+  });
+
+  it('a pen between down and fire, a long touch, a cancel, an owned tap and a relaxed touch press nothing', () => {
+    const pen = onCard({ lastPenAt: 30 });
+    pen.tap(1, 300, 630, 0);
+    pen.wait(5000);
+    expect(pen.log).toEqual([]);
+
+    const long = onCard();
+    long.tap(1, 300, 630, 0, CONFIG.longPressMs);
+    long.wait(5000);
+    expect(long.kinds()).not.toContain('press');
+
+    const cancelled = onCard();
+    cancelled.down(1, 300, 630, 0);
+    cancelled.cancel(1, 40);
+    cancelled.wait(5000);
+    expect(cancelled.log).toEqual([]);
+
+    const owned = onCard({ owned: new Set([1]) });
+    owned.tap(1, 300, 630, 0);
+    owned.wait(5000);
+    expect(owned.log).toEqual([]);
+
+    const relaxed = onCard();
+    relaxed.env.relaxed = (id) => id === 1;
+    relaxed.tap(1, 300, 630, 0);
+    relaxed.wait(5000);
+    expect(relaxed.log).toEqual([]);
+  });
+
+  it('a slower deliberate tap still presses the control up to the long-press time; off it, it is no tap', () => {
+    const slow = onCard();
+    slow.tap(1, 300, 630, 0, CONFIG.tapMaxDurationMs + 60);
+    slow.wait(5000);
+    expect(slow.log).toEqual([{ kind: 'press', point: { x: 300, y: 630 } }]);
+
+    const latest = onCard();
+    latest.tap(1, 300, 630, 0, CONFIG.longPressMs - 1);
+    latest.wait(5000);
+    expect(latest.kinds()).toEqual(['press']);
+
+    const canvas = onCard();
+    canvas.tap(1, 300, 590, 0, CONFIG.tapMaxDurationMs + 60);
+    canvas.wait(5000);
+    expect(canvas.log).toEqual([]);
+  });
+
+  it('without the controlAt hook a tap on the same spot selects as before', () => {
+    const d = driver({ page: (p) => p.y < 500 });
+    d.tap(1, 300, 630, 0);
+    d.wait(5000);
+    expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 300, y: 630 })]);
+  });
+});
