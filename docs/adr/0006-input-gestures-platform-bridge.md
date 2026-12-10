@@ -89,9 +89,9 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
     pen lockout, a touch whose tap another feature owns (B5's armed text-box handle) and a system-cancelled touch never
     press; keyboard, VoiceOver (not yet checked on a device), mouse and script clicks pass the filter at any other time.
   - Only the end card's two buttons (`features/templates/ui/AddPageEndCard.tsx`) carry the attribute; a future button
-    inside the viewport needs it too. A control placed over a page also needs a `controlAt` guard before Draw mode's
-    `claimTool` (`engine/gestures/recognizer.ts`): a Draw-mode finger presses the card only because no page lies under
-    it (`docs/notes/HF7.md` decision 2).
+    inside the viewport needs it too. A control placed over a page also needs a `controlAt` guard before the selection
+    interceptor (`engine/input/router.ts`) and Draw mode's `claimTool` (`engine/gestures/recognizer.ts`): the card
+    avoids both only because no page lies under it (`docs/notes/HF7.md` decision 2).
 - **Selections are direct.** In every 1-finger mode, a touch that starts on the current selection (inside its
   bounds or on a handle) moves or transforms it, and a tap on it opens its action bar. Such touches still pass
   through the palm shield (§2) first: they wait out the grazing buffer like any touch, and a move or transform is
@@ -103,7 +103,8 @@ ADR-0002 §5). Times are in ms. Every number is a tunable default with a range (
   `const release = scheduler.beginContact()` (ADR-0002 §3), so background lanes pause while a pen or finger is down.
   `release` is idempotent and is called on palm reclassification (§2), `pointerup` or `pointercancel`, and for every
   open token on `engine.destroy()`, window `blur` and `visibilitychange → hidden`. A lost `pointerup` can therefore
-  never leave the scheduler paused.
+  never leave the scheduler paused. Amended 2026-12-10 (HF7b): a pen or mouse contact on a canvas control (above) takes
+  no token, like an ignored one.
 - Budgets (INK-2): ≤ 4 ms p95 per input event including wet ink; no per-sample allocations beyond the sample
   buffers (pooled). With the diagnostics flag on, the router records input traces (ADR-0002 §1) that replay
   deterministically.
@@ -204,7 +205,7 @@ contacts by the palm shield. Effects are camera changes, action invocations (§5
 | 2/3-finger hold | contacts stay within 12 pt for 600 ms | `touch.hold2/3` → undo/redo, repeated every 120 ms while held; HUD "Undo ×3" |
 | 4-finger tap (P1) | 4 contacts, stationary, same timing | `touch.tap4` → `none` (`view.focusToggle` when enabled) |
 | 1-finger long-press | < 10 pt drift for 450 ms; no pen down, hovering or in cooldown | `touch.longPress1` → `menu.context` |
-| 1-finger tap | ≤ 240 ms, ≤ 12 pt, no second contact within 75 ms | tap action (below) |
+| 1-finger tap | ≤ 240 ms (< 450 ms on a canvas control), ≤ 12 pt, no second contact within 75 ms | tap action (below) |
 | 1-finger double tap on empty canvas | second tap within 300 ms and 24 pt; not in Draw mode | fit-width ↔ previous zoom (ADR-0002 §5) |
 
 - `maxConcurrentFingers` (most contacts down at once) decides the tap kind. A contact that arrives more than 75 ms
@@ -516,8 +517,10 @@ overrides are mirrored in B2w's `keys.ts` (it builds first) and tested equal to 
 overrides (IDB) and synced parameters are clamped to the range on read. Tests import the same constants and cover
 both sides of every boundary (for example 240/241 ms, 12/12.01 pt). Amended 2026-12-09 (HF4b): a stored
 `palm.contactSizePt` below 64 (the pre-HF1 32–56 scale) is dropped on load, so the default applies; stored values of
-64–112 are kept. HF4b's +12 pt and +21 pt margins and its 150 ms window are constants in `engine/palm/shield.ts` for
-now; moving them into `config.ts` is a follow-up.
+64–112 are kept. Amended 2026-12-10 (HF4e): HF4b's +12 pt (`palmGrowthMarginPt`) and +21 pt (`palmLateMarginPt`) move
+margins and 150 ms (`palmGrowthWindowMs`) growth window and HF4c's 10 s (`eventClockReanchorMs`) backward re-anchor
+threshold now live in `engine/input/config.ts` as fixed `{ value, min, max }` entries (`min = max = value`, outside
+`PALM_CONFIG_NAMES`).
 
 ## Options considered
 | Option | Pros | Cons | Verdict |
@@ -626,3 +629,9 @@ now; moving them into `config.ts` is a follow-up.
   Draw-mode `controlAt` guard.
 - 2026-12-10 · C8 (ruling 8) · §5 · added `tool.toggleLock` (*Keep tool selected* for Eraser, Shapes, Text and
   Elements).
+- 2026-12-10 · HF7b · §1, §3 · a pen or mouse contact on a canvas control takes no scheduler token, like an ignored one;
+  a control over a page also needs a `controlAt` guard before the selection interceptor; the 1-finger tap row notes the
+  slower tap (< 450 ms) on a canvas control.
+- 2026-12-10 · HF4e · §11 · HF4b's +12/+21 pt move margins and 150 ms growth window and HF4c's 10 s event-clock
+  re-anchor are fixed `config.ts` entries (`palmGrowthMarginPt`, `palmGrowthWindowMs`, `palmLateMarginPt`,
+  `eventClockReanchorMs`; min = max), not device overrides.
