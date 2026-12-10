@@ -12,6 +12,30 @@ import {
   createThumbnailService,
 } from './thumbnails';
 import { drawSchematicDomItem, extractDomItemColor, handleThumbWorkerRequest } from './worker';
+// region C6
+import {
+  SHAPE_FILL_ALPHA,
+  SHAPE_KIND,
+  dashKit,
+  decodeStroke,
+  fillComposite,
+  fillPolygon,
+  highlighterComposite,
+  loadDashKit,
+  outlineStroke,
+  resolveInkColor,
+  shapeSamples,
+  splitInkHex,
+  traceOutline,
+  withFill,
+  withLineStyle,
+  type LineStyle,
+  type Outline,
+  type ShapeFit,
+  type StrokeData,
+} from '@/ink';
+import { paperTokensFor } from './paper';
+// endregion C6
 
 function makeStrokeBytes(x1: number): Uint8Array {
   return encodeStroke({
@@ -1003,3 +1027,380 @@ describe('E4: thumbnail rendering pauses during active contact and resumes after
     }
   });
 });
+
+// region C6
+/** One paint on a recording context: a `fill` or a `drawImage`, with the state it ran under. */
+interface C6Draw {
+  readonly kind: 'fill' | 'image';
+  /** `moveTo` calls since the last `beginPath`: one per contour. */
+  readonly moves: number;
+  readonly firstMove: readonly unknown[] | null;
+  readonly fillStyle: unknown;
+  readonly alpha: number;
+  readonly blend: unknown;
+}
+
+type C6Context = ReturnType<typeof createRecordingContext>;
+
+/** Replays a recording context's log with its own save/restore stack and lists every fill and drawImage in order. */
+function c6Draws(ctx: C6Context): C6Draw[] {
+  interface PaintState {
+    readonly fillStyle: unknown;
+    readonly alpha: number;
+    readonly blend: unknown;
+  }
+  let state: PaintState = { fillStyle: '#000000', alpha: 1, blend: 'source-over' };
+  const stack: PaintState[] = [];
+  let moves = 0;
+  let firstMove: readonly unknown[] | null = null;
+  const out: C6Draw[] = [];
+  for (const e of ctx.log) {
+    if (e.kind === 'set') {
+      if (e.prop === 'fillStyle') state = { ...state, fillStyle: e.value };
+      else if (e.prop === 'globalAlpha') state = { ...state, alpha: Number(e.value) };
+      else if (e.prop === 'globalCompositeOperation') state = { ...state, blend: e.value };
+      continue;
+    }
+    if (e.method === 'save') stack.push(state);
+    else if (e.method === 'restore') state = stack.pop() ?? state;
+    else if (e.method === 'beginPath') {
+      moves = 0;
+      firstMove = null;
+    } else if (e.method === 'moveTo') {
+      if (moves === 0) firstMove = e.args;
+      moves += 1;
+    } else if (e.method === 'fill') out.push({ kind: 'fill', moves, firstMove, ...state });
+    else if (e.method === 'drawImage')
+      out.push({ kind: 'image', moves: 0, firstMove: null, ...state });
+  }
+  return out;
+}
+
+/** The contours an outline traces: one `moveTo` each. */
+function c6Moves(outline: Outline): number {
+  let n = 0;
+  traceOutline(outline, {
+    moveTo: () => {
+      n += 1;
+    },
+    lineTo: () => undefined,
+    quadraticCurveTo: () => undefined,
+    closePath: () => undefined,
+  });
+  return n;
+}
+
+/** A wavy left-to-right line of 25 samples from x 60 to 300 around `y`. */
+function c6Line(
+  tool: StrokeData['tool'],
+  color: string,
+  y: number,
+  ms: number,
+  width = 2,
+): StrokeData {
+  const n = 25;
+  return {
+    algorithmVersion: 1,
+    tool,
+    style: { color, width, stabiliser: 0, dashed: false, nibAngle: 'auto' },
+    samples: {
+      x: Float64Array.from({ length: n }, (_, i) => 60 + i * 10),
+      y: Float64Array.from({ length: n }, (_, i) => y + 4 * Math.sin(i / 3)),
+      t: Float64Array.from({ length: n }, (_, i) => i * 8),
+    },
+    createdAt: { ms, counter: 0 },
+    pressureMode: 'none',
+  };
+}
+
+/** `c6Line` drawn dashed or dotted. */
+function c6Styled(
+  look: LineStyle,
+  tool: StrokeData['tool'],
+  color: string,
+  y: number,
+  ms: number,
+): StrokeData {
+  const s = c6Line(tool, color, y, ms);
+  return { ...s, style: withLineStyle(s.style, look) };
+}
+
+/** A filled ballpoint rectangle, sampled as the shape tools write it. */
+function c6FilledRect(): StrokeData {
+  const fit: ShapeFit = { kind: SHAPE_KIND.rectangle, params: [200, 300, 120, 60, 0] };
+  const s = shapeSamples(fit, c6Line(TOOL.ballpoint, '#2E86C1FF', 300, 30));
+  if (s === null) throw new Error('no rectangle samples');
+  return { ...s, style: withFill(s.style, true) };
+}
+
+/** The stroke as a thumbnail renderer reads it back from its stored bytes. */
+function c6Stored(s: StrokeData): StrokeData {
+  const decoded = decodeStroke(encodeStroke(s));
+  if (!decoded.ok) throw new Error('stroke did not round-trip');
+  return decoded.stroke;
+}
+
+/** An OffscreenCanvas stand-in whose 2D contexts record into `contexts`, in creation order. */
+function c6FakeOffscreen(contexts: C6Context[]) {
+  return class {
+    width: number;
+    height: number;
+    private rec = createRecordingContext();
+    constructor(w: number, h: number) {
+      this.width = w;
+      this.height = h;
+      contexts.push(this.rec);
+    }
+    getContext() {
+      return this.rec;
+    }
+    convertToBlob() {
+      return Promise.resolve(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
+    }
+  };
+}
+
+describe('[C6 items 3 and 6, B4] thumbnails draw shape fills and dashed or dotted strokes', () => {
+  /** Ink as a light white page resolves it. */
+  const ink = (hex: string, role: 'pen' | 'highlighter' = 'pen'): string =>
+    resolveInkColor(hex, 'light', role, paperTokensFor('white').surface);
+  /** A highlighter, a filled rectangle, a dashed fineliner and a dotted ballpoint, in stroke order. */
+  const strokes = (): StrokeData[] => [
+    c6Line(TOOL.highlighter, '#FCE87AFF', 200, 10, 12),
+    c6FilledRect(),
+    c6Styled('dashed', TOOL.fineliner, '#191820FF', 420, 40),
+    c6Styled('dotted', TOOL.ballpoint, '#E5484DFF', 480, 50),
+  ];
+
+  it('worker: one fill wash after the template and before the highlighter, then the pens with dash kit outlines', async () => {
+    const origOffscreen = globalThis.OffscreenCanvas;
+    const contexts: C6Context[] = [];
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+      c6FakeOffscreen(contexts);
+    try {
+      const input = strokes();
+      await handleThumbWorkerRequest({
+        page: { size: DEFAULT_PAGE_SIZE, paper: 'white', template: { kind: 'lined' } },
+        thumbWidthPx: 280,
+        strokes: input.map((s) => encodeStroke(s)),
+        imageItems: [],
+        domItems: [],
+      });
+      // The worker loaded the kit itself because the page has dashed and dotted strokes.
+      const kit = dashKit();
+      expect(kit).not.toBeNull();
+      if (kit === null) return;
+      const [, rect, dashed, dotted] = input.map(c6Stored);
+      if (rect === undefined || dashed === undefined || dotted === undefined) return;
+
+      // contexts[0] is the page; contexts[1] is the highlighter's scratch canvas.
+      expect(contexts).toHaveLength(2);
+      const page = contexts[0];
+      if (page === undefined) return;
+      const draws = c6Draws(page);
+      const washes = draws.filter((d) => d.kind === 'fill' && d.alpha < 1);
+      expect(washes).toHaveLength(1);
+      const wash = washes[0];
+      if (wash === undefined) return;
+      const rectInk = ink(rect.style.color);
+      expect(wash.blend).toBe(fillComposite('light', rectInk).blend);
+      expect(wash.blend).toBe('multiply');
+      expect(wash.alpha).toBeCloseTo(SHAPE_FILL_ALPHA, 9);
+      expect(wash.fillStyle).toBe(splitInkHex(rectInk).rgb);
+      // The fill is the rectangle's polygon: one contour from its first vertex.
+      const poly = fillPolygon(rect);
+      expect(wash.moves).toBe(1);
+      expect(wash.firstMove).toEqual([poly?.[0]?.x, poly?.[0]?.y]);
+
+      const washAt = draws.indexOf(wash);
+      const imageAt = draws.findIndex((d) => d.kind === 'image');
+      expect(imageAt).toBeGreaterThan(washAt);
+      expect(draws[imageAt]).toMatchObject(highlighterComposite('light'));
+      // After the highlighter: the three pens in stroke order, the rectangle solid and the others as dashes or dots.
+      const pens = draws.slice(imageAt + 1);
+      expect(pens.map((d) => d.kind)).toEqual(['fill', 'fill', 'fill']);
+      expect(pens.map((d) => d.moves)).toEqual([
+        c6Moves(outlineStroke(rect)),
+        c6Moves(kit.dashOutline(dashed)),
+        c6Moves(kit.dashOutline(dotted)),
+      ]);
+      expect(pens[1]?.moves).toBeGreaterThan(c6Moves(outlineStroke(dashed)) + 1);
+      expect(pens[2]?.moves).toBeGreaterThan(c6Moves(outlineStroke(dotted)) + 1);
+      expect(pens.map((d) => d.fillStyle)).toEqual(
+        [rect, dashed, dotted].map((s) => ink(s.style.color)),
+      );
+      expect(pens.every((d) => d.alpha === 1 && d.blend === 'source-over')).toBe(true);
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+    }
+  });
+
+  it('main thread: each fill wash right under its own outline, dash kit outlines, the highlighter last, and the cover is cached', async () => {
+    const { services, frames } = await createTestServices();
+    const origOffscreen = globalThis.OffscreenCanvas;
+    const contexts: C6Context[] = [];
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+      c6FakeOffscreen(contexts);
+    try {
+      const kit = await loadDashKit();
+      expect(kit).not.toBeNull();
+      if (kit === null) return;
+      const input = strokes();
+      const page = makePageEntry('p-c6-main');
+      const docId = pageDocId(page.id);
+      const doc = await services.docStore.open(docId);
+      const acc = pageOf(doc, services.model);
+      acc.ensureMeta({ pageId: page.id, notebookId: 'nb-c6' }, 'local');
+      input.forEach((s, i) => {
+        acc.setStroke(`s${String(i)}`, encodeStroke(s), 'local');
+      });
+      await services.docStore.flush();
+      services.docStore.release(docId);
+
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+      service.requestPage(page);
+      for (let i = 0; i < 40 && service.get(page.id) === null; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(service.get(page.id)).not.toBeNull();
+
+      const [marker, rect, dashed, dotted] = input.map(c6Stored);
+      if (marker === undefined || rect === undefined || dashed === undefined) return;
+      if (dotted === undefined) return;
+      const ctx = contexts.at(-1);
+      if (ctx === undefined) throw new Error('no thumbnail canvas');
+      const draws = c6Draws(ctx);
+      const washAt = draws.findIndex((d) => d.kind === 'fill' && d.blend === 'multiply');
+      expect(washAt).toBeGreaterThanOrEqual(0);
+      const [wash, rectOut, dashOut, dotOut, hl, ...rest] = draws.slice(washAt);
+      expect(rest).toEqual([]);
+      const rectInk = ink(rect.style.color);
+      expect(wash).toMatchObject({ kind: 'fill', moves: 1, fillStyle: splitInkHex(rectInk).rgb });
+      expect(wash?.alpha).toBeCloseTo(SHAPE_FILL_ALPHA, 9);
+      // The rectangle's outline straight after its wash, at full alpha.
+      expect(rectOut).toEqual({
+        kind: 'fill',
+        moves: c6Moves(outlineStroke(rect)),
+        firstMove: rectOut?.firstMove,
+        fillStyle: rectInk,
+        alpha: 1,
+        blend: 'source-over',
+      });
+      expect(dashOut).toMatchObject({
+        moves: c6Moves(kit.styledOutline(dashed)),
+        fillStyle: ink(dashed.style.color),
+        alpha: 1,
+      });
+      expect(dotOut).toMatchObject({
+        moves: c6Moves(kit.styledOutline(dotted)),
+        fillStyle: ink(dotted.style.color),
+        alpha: 1,
+      });
+      expect(dashOut?.moves).toBeGreaterThan(c6Moves(outlineStroke(dashed)) + 1);
+      expect(dotOut?.moves).toBeGreaterThan(c6Moves(outlineStroke(dotted)) + 1);
+      expect(hl).toMatchObject({
+        ...highlighterComposite('light'),
+        moves: c6Moves(outlineStroke(marker)),
+        fillStyle: ink(marker.style.color, 'highlighter'),
+      });
+      service.destroy();
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await services.dispose();
+    }
+  });
+
+  it('when the dash kit cannot load: the worker fails a dashed page, renders a solid one, and the main thread caches no solid copy', async () => {
+    vi.resetModules();
+    vi.doMock('@/ink/dash', () => {
+      throw new Error('offline');
+    });
+    const origOffscreen = globalThis.OffscreenCanvas;
+    (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = c6FakeOffscreen([]);
+    let dispose: (() => Promise<void>) | null = null;
+    try {
+      // A fresh module graph: no dash kit loaded, and its import fails as an offline chunk request does.
+      const [workerMod, thumbsMod, inkMod, servicesMod, modelMod] = await Promise.all([
+        import('./worker'),
+        import('./thumbnails'),
+        import('@/ink'),
+        import('@/test/services'),
+        import('@/model'),
+      ]);
+      const dashedBytes = encodeStroke(c6Styled('dashed', TOOL.fineliner, '#191820FF', 420, 40));
+      const request = (bytes: Uint8Array) => ({
+        page: { size: DEFAULT_PAGE_SIZE, paper: 'white', template: { kind: 'lined' } },
+        thumbWidthPx: 280,
+        strokes: [bytes],
+        imageItems: [],
+        domItems: [],
+      });
+      await expect(workerMod.handleThumbWorkerRequest(request(dashedBytes))).rejects.toThrow(
+        'Dash kit unavailable',
+      );
+      await expect(
+        workerMod.handleThumbWorkerRequest(request(makeStrokeBytes(80))),
+      ).resolves.toMatchObject({ widthPx: 280 });
+      expect(inkMod.dashKit()).toBeNull();
+
+      const { services, frames } = await servicesMod.createTestServices();
+      dispose = () => services.dispose();
+      const dashedPage = makePageEntry('p-c6-offline-dashed');
+      const solidPage = makePageEntry('p-c6-offline-solid');
+      for (const [page, bytes] of [
+        [dashedPage, dashedBytes],
+        [solidPage, makeStrokeBytes(80)],
+      ] as const) {
+        const docId = modelMod.pageDocId(page.id);
+        const doc = await services.docStore.open(docId);
+        const acc = modelMod.pageOf(doc, services.model);
+        acc.ensureMeta({ pageId: page.id, notebookId: 'nb-c6' }, 'local');
+        acc.setStroke('s1', bytes, 'local');
+        await services.docStore.flush();
+        services.docStore.release(docId);
+      }
+      const service = thumbsMod.createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: { ...services.bridge, caps: { ...services.bridge.caps, offscreenCanvas: false } },
+      });
+      service.requestPage(dashedPage);
+      service.requestPage(solidPage);
+      for (let i = 0; i < 40 && service.get(solidPage.id) === null; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      for (let i = 0; i < 6; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      // The solid page renders and is cached; the dashed page is not cached as a solid copy.
+      expect(service.get(solidPage.id)).not.toBeNull();
+      expect(service.get(dashedPage.id)).toBeNull();
+      expect(inkMod.dashKit()).toBeNull();
+      service.destroy();
+    } finally {
+      vi.doUnmock('@/ink/dash');
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = origOffscreen;
+      await dispose?.();
+    }
+  });
+});
+// endregion C6
