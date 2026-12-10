@@ -1184,6 +1184,38 @@ test.describe('B3e — Elements (stickers)', () => {
       }
     };
 
+    const notificationsToast = page
+      .locator('section[aria-label="Notifications"]')
+      .getByTestId('nen-toast-pill');
+
+    const assertToastActionHittable = async (label: string): Promise<void> => {
+      const flag = await page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            document: { documentElement: { getAttribute(k: string): string | null } };
+          }
+        ).document.documentElement.getAttribute('data-sheet-menu-open'),
+      );
+      expect(flag, `${label}: data-sheet-menu-open cleared after close`).toBeNull();
+      const actionBtn = notificationsToast.getByRole('button').first();
+      await expect(actionBtn).toBeVisible();
+      const r = await actionBtn.boundingBox();
+      expect(r, `${label}: toast action box`).not.toBeNull();
+      if (r) {
+        const hitSelf = await actionBtn.evaluate(
+          (el, pt) => {
+            const g = globalThis as unknown as {
+              document: { elementFromPoint(x: number, y: number): unknown };
+            };
+            const hit = g.document.elementFromPoint(pt.x, pt.y);
+            return hit === el || (el as unknown as { contains(n: unknown): boolean }).contains(hit);
+          },
+          { x: r.x + r.width / 2, y: r.y + r.height / 2 },
+        );
+        expect(hitSelf, `${label}: toast action hittable again after menu closes`).toBe(true);
+      }
+    };
+
     // 1. Trigger an action toast ("Saved Element 1 to Elements · Rename") and open Elements card menu while toast is visible
     await invokeAction(page, 'edit.selectAll');
     await invokeAction(page, 'selection.saveAsElement');
@@ -1197,14 +1229,15 @@ test.describe('B3e — Elements (stickers)', () => {
     await elDialog.getByRole('button', { name: 'Options for Element 1', exact: true }).click();
     const cardMenu = page.getByRole('menu', { name: 'Options for Element 1', exact: true });
     await expect(cardMenu).toBeVisible();
-    // Toast remains in the Notifications landmark while menu paints above it
-    await expect(toast).toHaveCount(1);
+    // C4: toast remains inside section[aria-label="Notifications"] while menu paints above it
+    await expect(notificationsToast).toHaveCount(1);
     await assertEveryMenuRowHittable(cardMenu, 'Elements card menu');
 
     await page.keyboard.press('Escape');
     await expect(cardMenu).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(elDialog).toHaveCount(0);
+    await assertToastActionHittable('After Elements card menu closes');
 
     // 2. Trigger a fresh action toast and open PageNavigator "Actions for page 1" while toast is visible
     await invokeAction(page, 'edit.selectAll');
@@ -1219,12 +1252,13 @@ test.describe('B3e — Elements (stickers)', () => {
     await navDialog.getByRole('button', { name: 'Actions for page 1', exact: true }).click();
     const pageMenu = page.getByRole('menu', { name: 'Actions for page 1', exact: true });
     await expect(pageMenu).toBeVisible();
-    await expect(toast).toHaveCount(1);
+    await expect(notificationsToast).toHaveCount(1);
     await assertEveryMenuRowHittable(pageMenu, 'Page navigator page menu');
 
     await page.keyboard.press('Escape');
     await expect(pageMenu).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(navDialog).toHaveCount(0);
+    await assertToastActionHittable('After Page navigator menu closes');
   });
 });

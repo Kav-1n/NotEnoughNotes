@@ -9,6 +9,7 @@ import {
   Popover,
   resetOverlayStack,
   Sheet,
+  useSheetMenuOpen,
 } from './index';
 
 afterEach(() => {
@@ -281,5 +282,36 @@ describe('[APP-1] Q2 overlay accessibility regressions', () => {
     orphan.remove();
     expect(container).toBeTruthy();
     warnSpy.mockRestore();
+  });
+
+  it('useSheetMenuOpen ref-counts overlapping sheet menus before clearing data-sheet-menu-open (Q2d C4)', () => {
+    function Harness({
+      first,
+      second,
+    }: {
+      readonly first: boolean;
+      readonly second: boolean;
+    }): JSX.Element {
+      useSheetMenuOpen(first);
+      useSheetMenuOpen(second);
+      return <div />;
+    }
+
+    const { rerender, unmount } = render(<Harness first={false} second={false} />);
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBeNull();
+
+    // Two menus open -> flag set
+    rerender(<Harness first second />);
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBe('true');
+
+    // One closes -> flag stays set while the second remains open
+    rerender(<Harness first={false} second />);
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBe('true');
+
+    // Both close -> flag removed
+    rerender(<Harness first={false} second={false} />);
+    expect(document.documentElement.getAttribute('data-sheet-menu-open')).toBeNull();
+
+    unmount();
   });
 });

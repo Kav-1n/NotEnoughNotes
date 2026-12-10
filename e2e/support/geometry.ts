@@ -562,6 +562,7 @@ export async function auditPageGeometry(
       nodeType: number;
       tagName: string;
       textContent: string | null;
+      scrollTop: number;
       scrollHeight: number;
       clientHeight: number;
       parentElement: DomElementLike | null;
@@ -705,7 +706,7 @@ export async function auditPageGeometry(
         if (
           !inScrollContainer &&
           (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
-          cur.scrollHeight > cur.clientHeight + 1
+          cur.scrollTop + cur.clientHeight < cur.scrollHeight - 1
         ) {
           inScrollContainer = true;
         }

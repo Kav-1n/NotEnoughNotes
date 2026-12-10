@@ -25,12 +25,13 @@ describe('SegmentedControl one-row-or-one-column layout (Q2c R1)', () => {
 
   it('decides stacked state from container width & probe width, responds to resize & text scale, never flips back while stacked, keeps probe aria-hidden, and supports arrow keys', () => {
     let resizeCb: ResizeObserverCallback | null = null;
+    const observed: Element[] = [];
     class MockResizeObserver {
       constructor(cb: ResizeObserverCallback) {
         resizeCb = cb;
       }
-      observe(): void {
-        // tracked via callback
+      observe(target: Element): void {
+        observed.push(target);
       }
       unobserve(): void {
         // no-op
@@ -58,13 +59,17 @@ describe('SegmentedControl one-row-or-one-column layout (Q2c R1)', () => {
 
     const host = screen.getByTestId('seg-host');
     const group = screen.getByRole('radiogroup', { name: 'Appearance' });
-    const probe = group.querySelector<HTMLElement>('[aria-hidden="true"]');
+    const clip = group.querySelector<HTMLElement>('[aria-hidden="true"]');
+    expect(clip).not.toBeNull();
+    if (!clip) throw new Error('Expected hidden measurement clip wrapper');
+    const probe = clip.firstElementChild as HTMLElement | null;
     expect(probe).not.toBeNull();
     if (!probe) throw new Error('Expected hidden measurement probe');
 
-    // Hidden probe carries no roles and no focusable elements
-    expect(probe.getAttribute('aria-hidden')).toBe('true');
-    expect(probe.querySelectorAll('[role], button, [tabindex]')).toHaveLength(0);
+    // Hidden clip wrapper & probe carry no roles and no focusable elements, and probe is observed (C1 & C5)
+    expect(clip.getAttribute('aria-hidden')).toBe('true');
+    expect(clip.querySelectorAll('[role], button, [tabindex]')).toHaveLength(0);
+    expect(observed).toContain(probe);
 
     Object.defineProperty(host, 'clientWidth', {
       configurable: true,
