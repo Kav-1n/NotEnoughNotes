@@ -328,7 +328,12 @@
     max-width: 100%;
   }
 
-  .rowControl button {
+  .rowControl:has([data-stacked='true']) {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .rowControl button:not([role='radio']):not([role='tab']) {
     max-width: 100%;
     white-space: normal;
     text-align: center;
