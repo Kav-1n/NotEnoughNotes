@@ -20,6 +20,8 @@ export interface WidthPickerProps {
   readonly mode: 'pen' | 'highlighter' | 'eraser';
   readonly onChange: (width: number) => void;
   readonly compact?: boolean;
+  // region C6
+  // endregion C6
 }
 
 export function WidthPicker({
@@ -33,9 +35,13 @@ export function WidthPicker({
   mode,
   onChange,
   compact = false,
+  // region C6
+  // endregion C6
 }: WidthPickerProps): JSX.Element {
   const formatted = value.toFixed(1);
   const strokeColor = color.startsWith('#') ? color.slice(0, 7) : color;
+  // region C6
+  // endregion C6
 
   return (
     <div className={styles.section}>
@@ -108,6 +114,8 @@ export function WidthPicker({
                   strokeWidth={Math.min(28, Math.max(1, value))}
                   strokeLinecap={mode === 'highlighter' ? 'butt' : 'round'}
                   strokeOpacity={mode === 'highlighter' ? 0.48 : 1}
+                  // region C6
+                  // endregion C6
                 />
               </svg>
             )}

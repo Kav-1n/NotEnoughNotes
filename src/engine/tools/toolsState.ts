@@ -138,6 +138,8 @@ export const DEFAULT_TOOLS_STATE: ToolsState = Object.freeze({
   eraser: DEFAULT_ERASER_OPTIONS,
   highlighterStraight: true,
   shapeAngleLock: true,
+  // region C6
+  // endregion C6
   toolLocks: DEFAULT_TOOL_LOCKS,
 });
 
@@ -180,7 +182,9 @@ function parseStrokeStyle(
   const stabiliser = Math.round(clampNumber(raw.stabiliser, 0, 100, fallback.stabiliser));
   const dashed = typeof raw.dashed === 'boolean' ? raw.dashed : fallback.dashed;
   const nibAngle = parseNibAngle(raw.nibAngle, fallback.nibAngle);
+  // region C6
   return Object.freeze({ color, width, stabiliser, dashed, nibAngle });
+  // endregion C6
 }
 
 function widthRangeForTool(toolId: string): { readonly min: number; readonly max: number } {
@@ -271,6 +275,8 @@ export function parseToolsState(raw: unknown): ToolsState {
     typeof raw.shapeAngleLock === 'boolean'
       ? raw.shapeAngleLock
       : DEFAULT_TOOLS_STATE.shapeAngleLock;
+  // region C6
+  // endregion C6
 
   return Object.freeze({
     activeId,
@@ -280,6 +286,8 @@ export function parseToolsState(raw: unknown): ToolsState {
     eraser,
     highlighterStraight,
     shapeAngleLock,
+    // region C6
+    // endregion C6
     toolLocks,
   });
 }

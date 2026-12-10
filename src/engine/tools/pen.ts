@@ -40,6 +40,8 @@ import { createDrawHold, type DrawHoldController } from './drawHold';
 import { readGesturePrefs } from './gesturePrefs';
 import { createHoverPreview } from './hover';
 import { DEFAULT_HOVER_PREVIEW, DEFAULT_PEN_STYLE, DEFAULT_TOOLS_STATE } from './prefs';
+// region C6
+// endregion C6
 
 export const BALLPOINT_ID = 'ballpoint';
 export const FOUNTAIN_ID = 'fountain';
@@ -138,6 +140,8 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
       ctx.overlay.request();
     });
     const paint = (style: StrokeStyle) => ({ color: style.color, tool: code });
+    // region C6
+    // endregion C6
 
     function finishOptions(audioAtDown: AudioRef | null): FinishOptions {
       return audioAtDown === null
@@ -152,7 +156,9 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
       if (c.hold?.snapped) {
         const wetStroke = c.wetMorphStroke ?? c.hold.snappedStroke;
         if (wetStroke !== null) {
+          // region C6
           ctx.wet.draw(c.pageId, outlineStroke(wetStroke), paint(c.style), null);
+          // endregion C6
         }
         return;
       }
@@ -191,7 +197,9 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
         }
         const strokeId = ctx.ids.newId();
         const rawBytes = encodeStroke(raw);
+        // region C6
         const shapeBytes = encodeStroke(snapped);
+        // endregion C6
         // History per A4 F7: raw in run 1, shape replaces under same strokeId in run 2.
         const first = ctx.pages.edit(c.pageId, ctx.strings.strokeLabel, (page) => {
           page.setStroke(strokeId, rawBytes, 'local');
@@ -272,6 +280,8 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           enabled: gestures['snap.enabled'],
           delayMs: gestures['snap.delayMs'],
           angleLock,
+          // region C3
+          // endregion C3
           reducedMotion: ctx.camera.reducedMotion,
           // Nit 18: do not snap when the raw stroke would split into multiple pieces.
           canSnap: () => builder.sampleCount <= MAX_SAMPLES,
@@ -286,7 +296,9 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           },
           onSnap: (_fit, wetStroke, atTime) => {
             c.wetMorphStroke = wetStroke;
+            // region C6
             ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+            // endregion C6
             const lastX = pointsX[pointsX.length - 1] ?? p.at.x;
             const lastY = pointsY[pointsY.length - 1] ?? p.at.y;
             ctx.haptic('alignment', { x: lastX, y: lastY }, p.pageId);
@@ -294,7 +306,9 @@ export function createPenTool(id: PenToolId, code: ToolCode): ToolFactory {
           },
           onAdjust: (_fit, wetStroke) => {
             c.wetMorphStroke = wetStroke;
+            // region C6
             ctx.wet.draw(p.pageId, outlineStroke(wetStroke), paint(style), null);
+            // endregion C6
           },
         });
 

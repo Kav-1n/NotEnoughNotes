@@ -30,6 +30,8 @@ import { inflate } from '@/lib/pure/geometry';
 import { paperTone } from '../builtin/plainBackground';
 import { INPUT_CONFIG } from '../input/config';
 import type { StrokeEndCandidate, StrokeFilterFactory, ToolContext } from '../types';
+// region C6
+// endregion C6
 
 /** The id the filter registers under in `services.strokeFilters`. */
 export const SCRIBBLE_FILTER_ID = 'scribble';
@@ -134,6 +136,8 @@ function fadeOut(
     let d = '';
     try {
       d = pathData(outlineStroke(stroke));
+      // region C6
+      // endregion C6
     } catch {
       // A stroke ink cannot outline was never shown either: nothing to fade.
     }

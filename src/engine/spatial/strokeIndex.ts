@@ -15,6 +15,8 @@ import {
   type StrokeData,
 } from '@/ink';
 import type { Point, Rect } from '@/lib/pure/geometry';
+// region C6
+// endregion C6
 
 /**
  * Index padding in page pt. The spec asks for "strokeBounds + 1 device px"; device px depend on the zoom, so the index
@@ -29,6 +31,8 @@ export interface IndexedStroke extends BBox {
   /** Exact `strokeBounds` (page pt, unpadded). */
   readonly bounds: Rect;
   readonly highlighter: boolean;
+  // region C6
+  // endregion C6
 }
 
 export type UpsertResult =
@@ -107,6 +111,8 @@ export function createStrokeIndex(): StrokeIndex {
       data,
       bounds,
       highlighter: data.tool === TOOL.highlighter,
+      // region C6
+      // endregion C6
     });
     tree.insert(entry);
     byId.set(id, entry);

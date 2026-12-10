@@ -505,6 +505,8 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
         width: existing.width,
         stabiliser: existing.stabiliser,
         ...(existing.nibAngle !== undefined ? { nibAngle: existing.nibAngle } : {}),
+        // region C6
+        // endregion C6
         ...(existing.name !== undefined ? { name: existing.name } : {}),
       },
       newOrder,
@@ -540,6 +542,8 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
           width: existing.width,
           stabiliser: existing.stabiliser,
           ...(existing.nibAngle !== undefined ? { nibAngle: existing.nibAngle } : {}),
+          // region C6
+          // endregion C6
           ...(trimmed.length > 0 ? { name: trimmed } : {}),
         },
         existing.order,
@@ -585,6 +589,8 @@ export function ToolsUiOverlay({ engine, widthClass, hand }: EditorOverlayProps)
           onShapeAngleLockChange={(enabled) => {
             runtime?.settings.setShapeAngleLock?.(enabled);
           }}
+          // region C6
+          // endregion C6
           onShapeLockChange={(locked) => {
             runtime?.settings.setToolLocked?.('shape', locked);
           }}

@@ -259,3 +259,9 @@ export {
 } from './color';
 
 export * from './scribble';
+
+// region C3
+// endregion C3
+
+// region C6
+// endregion C6

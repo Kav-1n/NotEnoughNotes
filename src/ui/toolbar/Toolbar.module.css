@@ -490,6 +490,8 @@
   flex-shrink: 0;
   pointer-events: none;
 }
+/* region C6 */
+/* endregion C6 */
 
 .presetWidthBadge {
   font-family: var(--font-ui);

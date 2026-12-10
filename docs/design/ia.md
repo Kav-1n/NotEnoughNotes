@@ -758,6 +758,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `selection.rotateLeft` | `Rotate left 90°` |
 | `selection.rotateRight` | `Rotate right 90°` |
 | `selection.size` | `Size` |
+| `selection.sizeAndStyle` | `Size and style` |
 | `selection.sizeValue` | `{value}%` |
 | `selection.widthValue` | `{value} pt` |
 | `selection.editShape` | `Edit shape` |

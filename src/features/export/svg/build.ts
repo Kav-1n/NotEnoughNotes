@@ -32,6 +32,8 @@ import { decodePageStrokes, exportInk, highlighterBlend, strokePaint } from '../
 import { SAFE_LINK, drawRun, textItemMat } from '../pdf/text';
 import { dataUri, escapeXml } from './escape';
 import { svgPathData } from './paths';
+// region C6
+// endregion C6
 
 export type SvgBuildResult =
   | {
@@ -201,6 +203,8 @@ export async function buildSvg(
     }
     return out;
   };
+  // region C6
+  // endregion C6
   const highlights = strokeSvg(true);
   if (highlights !== '') {
     const blend = highlighterBlend(page.tone, style);

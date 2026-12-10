@@ -46,6 +46,8 @@ const empty: SelectionSnapshot = Object.freeze({
   highlighterOnly: false,
   penWidth: null,
   inkColor: null,
+  // region C6
+  // endregion C6
   filtersActive: false,
 });
 

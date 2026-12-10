@@ -19,6 +19,8 @@ import type {
   Unsubscribe,
 } from '../types';
 import type { SelectionEnv } from './index';
+// region C6
+// endregion C6
 
 export interface LassoFilters {
   readonly handwriting: boolean;
@@ -132,6 +134,8 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     let penWidth: number | null = null;
     let inkColor: string | null = null;
     let shape: SelectionSnapshot['shape'] = null;
+    // region C6
+    // endregion C6
     const kinds = new Set<string>();
     if (page !== null) {
       const live = new Set(page.strokeIds());
@@ -155,6 +159,8 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
             width: decoded.stroke.style.width,
             color: decoded.stroke.style.color.slice(0, 7),
           });
+          // region C6
+          // endregion C6
         }
       }
       const items = itemIds
@@ -216,6 +222,8 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
       highlighterOnly,
       penWidth,
       inkColor,
+      // region C6
+      // endregion C6
       shape,
       phase,
       preview,
@@ -235,6 +243,8 @@ export function createSelectionState(deps: SelectionStateDeps): SelectionControl
     a.highlighterOnly === b.highlighterOnly &&
     a.penWidth === b.penWidth &&
     a.inkColor === b.inkColor &&
+    // region C6
+    // endregion C6
     a.filtersActive === b.filtersActive &&
     a.shape === b.shape &&
     sameIds(a.strokeIds, b.strokeIds) &&

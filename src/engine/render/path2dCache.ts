@@ -19,6 +19,8 @@ import {
 } from '@/ink';
 import type { Rect } from '@/lib/pure/geometry';
 import type { Ctx2D } from '../types';
+// region C6
+// endregion C6
 
 /** Creates an empty path (`new Path2D()` in browsers; a recording sink in tests). */
 export type PathFactory = () => PathSink;
@@ -29,6 +31,8 @@ export interface CachedPath {
   readonly path: PathSink;
   readonly bbox: Rect;
   readonly createdAt: HlcStamp;
+  // region C6
+  // endregion C6
 }
 
 /** Paper tone the colour is resolved for (`unknown` tones arrive here already mapped to light). */
@@ -116,8 +120,10 @@ export function createPath2DCache(makePath: PathFactory = browserPathFactory): P
       const o = outline();
       if (o === null) return null;
       const path = makePath();
+      // region C6
       traceOutline(o, path);
       const entry: CachedPath = Object.freeze({ path, bbox, createdAt: data.createdAt });
+      // endregion C6
       if (page === undefined) {
         page = new Map();
         pages.set(pageId, page);

@@ -16,6 +16,8 @@ const keys = [
   'tape.lassoFilter',
   'zoomBox.magnification',
   'zoomBox.autoAdvance',
+  // region C4
+  // endregion C4
 ] as const;
 
 export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceSettings {
@@ -107,5 +109,7 @@ export function createEngineDeviceSettings(device: DeviceSettingsStore): DeviceS
     // endregion B7
     // region B10
     // endregion B10
+    // region C4
+    // endregion C4
   };
 }

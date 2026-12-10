@@ -17,6 +17,10 @@ import { isHandwriting, isPen, type LassoFilters, type SelectionController } fro
 import { selectionStrings } from './strings';
 import type { SelectionSnapshot } from '../types';
 import type { SelectionEnv } from './index';
+// region C3
+// endregion C3
+// region C6
+// endregion C6
 
 export const LASSO_AREA_FRACTION = 0.5;
 
@@ -115,6 +119,8 @@ export function hitAt(
       return { itemId: null, strokeId: id };
     }
   }
+  // region C6
+  // endregion C6
   return { itemId: null, strokeId: null };
 }
 
@@ -214,6 +220,8 @@ export function reweightSelection(
   width: number,
   label: string,
 ): boolean {
+  // region C3
+  // endregion C3
   return restyle(
     env,
     ctrl,
@@ -285,3 +293,9 @@ export function commitDuplicateAtDelta(
     label,
   );
 }
+
+// region C3
+// endregion C3
+
+// region C6
+// endregion C6

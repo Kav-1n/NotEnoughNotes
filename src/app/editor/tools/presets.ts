@@ -134,7 +134,9 @@ export function formatPresetWidth(width: number): string {
 }
 
 /** Short secondary text for More menu preset rows: `"{pen} · {width}"` (e.g. `"Ballpoint · 1.5"`). */
+// region C6
 export function buildPresetMoreDetail(preset: Pick<StoredPreset, 'tool' | 'width'>): string {
+  // endregion C6
   return t('toolOptions.presetMoreDetail', {
     pen: presetToolName(preset),
     width: formatPresetWidth(preset.width),
@@ -172,6 +174,8 @@ export function buildPresetAriaLabel(preset: StoredPreset, oneBasedIndex: number
   const pen = presetToolName(preset);
   const color = presetColorName(preset.color, preset.tool);
   const width = t('toolOptions.widthValue', { value: formatPresetWidth(preset.width) });
+  // region C6
+  // endregion C6
   return t('toolOptions.presetAriaLabel', { name, pen, color, width });
 }
 
@@ -181,6 +185,8 @@ export interface PresetComparable {
   readonly width: number;
   readonly stabiliser: number;
   readonly nibAngle?: number | 'auto' | undefined;
+  // region C6
+  // endregion C6
 }
 
 export function presetsEqual(a: PresetComparable, b: PresetComparable): boolean {
@@ -188,6 +194,8 @@ export function presetsEqual(a: PresetComparable, b: PresetComparable): boolean 
   if (a.color.toUpperCase() !== b.color.toUpperCase()) return false;
   if (Math.abs(a.width - b.width) >= 0.01) return false;
   if (a.stabiliser !== b.stabiliser) return false;
+  // region C6
+  // endregion C6
   if (a.tool === TOOL.fountain) {
     return (a.nibAngle ?? 'auto') === (b.nibAngle ?? 'auto');
   }

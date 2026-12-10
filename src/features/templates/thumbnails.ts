@@ -721,7 +721,9 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
                 decoded: Extract<ReturnType<typeof inkMod.decodeStroke>, { ok: true }>,
                 role: 'pen' | 'highlighter',
               ): void => {
+                // region C6
                 const outline = inkMod.outlineStroke(decoded.stroke);
+                // endregion C6
                 targetCtx.beginPath();
                 inkMod.traceOutline(outline, {
                   moveTo(x, y) {

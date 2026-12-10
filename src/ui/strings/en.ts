@@ -1114,6 +1114,8 @@ export const en = {
   // src: docs/design/ia.md §8
   'editor.pageIndicatorZoomA11y': '{current} of {total} · {zoom}%, page navigator',
   // endregion Q2
+  // region C4
+  // endregion C4
 } as const;
 
 export type StringKey = keyof typeof en;

@@ -12,6 +12,8 @@ import type { PointerClaim, ToolPointer } from '../types';
 import { PAN_SLOP_PT } from './constants';
 import type { SelectionController } from './state';
 import type { SelectionEnv } from './index';
+// region C3
+// endregion C3
 
 /** Visible node diameter in pt (the hit zone is 44 x 44 pt). */
 export const NODE_SIZE_PT = 12;
@@ -47,6 +49,8 @@ function rectCorners(fit: ShapeFit): Point[] {
 
 /** The editable vertices in order (a rectangle yields its four corners). */
 export function shapeNodes(fit: ShapeFit): Point[] {
+  // region C3
+  // endregion C3
   if (fit.kind === SHAPE_KIND.ellipse) {
     return [];
   }
@@ -84,6 +88,8 @@ export interface NodeMove {
 
 /** The fit with node `index` moved to `to`. Vertex shapes snap against the previous vertex (next, for the first). */
 export function moveNode(fit: ShapeFit, index: number, to: Point, snap = true): NodeMove | null {
+  // region C3
+  // endregion C3
   if (fit.kind === SHAPE_KIND.rectangle) {
     const corners = rectCorners(fit);
     const opposite = corners[(index + 2) % 4];

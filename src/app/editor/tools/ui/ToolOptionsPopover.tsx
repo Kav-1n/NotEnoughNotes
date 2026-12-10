@@ -32,6 +32,8 @@ import { t } from '@/ui/strings';
 import { ColorPicker } from './ColorPicker';
 import styles from './ToolsUi.module.css';
 import { WidthPicker } from './WidthPicker';
+// region C6
+// endregion C6
 
 export interface ToolOptionsPopoverProps {
   readonly open: boolean;
@@ -61,6 +63,8 @@ export interface ToolOptionsPopoverProps {
   readonly onHighlighterStraightChange: (enabled: boolean) => void;
   readonly onShapeHoldSnapChange: (enabled: boolean) => void;
   readonly onShapeAngleLockChange: (enabled: boolean) => void;
+  // region C6
+  // endregion C6
   readonly onShapeLockChange?: (locked: boolean) => void;
   readonly onSavePreset: () => void;
   readonly onReorderPreset: (id: string, newOrder: string) => void;
@@ -97,6 +101,8 @@ export function ToolOptionsPopover({
   onHighlighterStraightChange,
   onShapeHoldSnapChange,
   onShapeAngleLockChange,
+  // region C6
+  // endregion C6
   onShapeLockChange,
   onSavePreset,
   onReorderPreset,
@@ -120,6 +126,8 @@ export function ToolOptionsPopover({
     snapshot.highlighterStraight ?? DEFAULT_TOOLS_STATE.highlighterStraight;
   const shapeAngleLock = snapshot.shapeAngleLock ?? DEFAULT_TOOLS_STATE.shapeAngleLock;
   const shapeLocked = snapshot.toolLocks?.shape ?? DEFAULT_TOOL_LOCKS.shape;
+  // region C6
+  // endregion C6
 
   const isPen = isPenToolId(toolId) || toolId === 'pen';
   const isHighlighter = toolId === 'highlighter';
@@ -201,6 +209,8 @@ export function ToolOptionsPopover({
               }}
             />
 
+            {/* region C6 */}
+            {/* endregion C6 */}
             <Slider
               label={t('toolOptions.penSmoothing')}
               min={0}
@@ -421,6 +431,8 @@ export function ToolOptionsPopover({
                 onChange={onShapeHoldSnapChange}
               />
             </div>
+            {/* region C6 */}
+            {/* endregion C6 */}
 
             <div className={styles.rowBetween}>
               <span className={styles.rowLabel}>{t('toolOptions.shapeAngleLock')}</span>
@@ -468,6 +480,8 @@ export function ToolOptionsPopover({
                 onStyleChange(activePenId, { width });
               }}
             />
+            {/* region C6 */}
+            {/* endregion C6 */}
           </>
         )}
 
@@ -491,5 +505,7 @@ export function buildPresetValueFromCurrent(snapshot: ToolSettingsSnapshot, acti
     width: style.width,
     stabiliser: style.stabiliser,
     ...(targetId === 'fountain' ? { nibAngle: style.nibAngle } : {}),
+    // region C6
+    // endregion C6
   };
 }

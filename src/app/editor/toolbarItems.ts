@@ -230,6 +230,8 @@ export function toolbarItems(
         menuDetail: buildPresetMoreDetail(entry.preset),
         icon: presetIcon(entry.preset),
         inkColor: inkHex,
+        // region C6
+        // endregion C6
         ...(lowContrastLight && { lowContrastLight: true }),
         ...(lowContrastDark && { lowContrastDark: true }),
         presetKind: 'filled',

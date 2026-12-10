@@ -63,6 +63,10 @@ import {
   StudyTapeGlyph,
   ZoomWindowGlyph,
 } from './customGlyphs';
+// region C3
+// endregion C3
+// region C6
+// endregion C6
 
 /**
  * Icons used only by the editor route. Plain data: `src/ui/strings/registerEditor.ts` registers it into the `Icon`
@@ -133,4 +137,8 @@ export const EDITOR_ICON_MAP = {
   'partial-eraser': PartialEraserGlyph,
   'focus-mode': Maximize,
   minimize: Minimize,
+  // region C3
+  // endregion C3
+  // region C6
+  // endregion C6
 } as const;

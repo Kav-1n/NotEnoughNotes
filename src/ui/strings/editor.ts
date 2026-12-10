@@ -842,6 +842,8 @@ export const editorStrings = {
   // src: docs/task-specs/C8.md §Seams
   'editor.toolUnlockedAnnounce': '{tool} unlocked',
   // endregion C8
+  // src: docs/design/ia.md §8
+  'selection.sizeAndStyle': 'Size and style',
   // region C3
   // endregion C3
   // region C6

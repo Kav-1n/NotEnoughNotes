@@ -29,6 +29,8 @@ import {
   DEFAULT_TOOLS_STATE,
   TOOL_ID_TO_CODE,
 } from './prefs';
+// region C3
+// endregion C3
 
 export const SHAPE_ID = 'shape';
 
@@ -97,6 +99,8 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
     if (c.builder.sampleCount === 0 || ctx.readOnly()) return;
     const { stroke: raw } = c.builder.finish(finishOptions(c.audioAtDown));
     let fit = recognizeShape(raw.samples);
+    // region C3
+    // endregion C3
     if (
       fit !== null &&
       fit.kind === SHAPE_KIND.line &&
@@ -118,7 +122,9 @@ export const createShapeTool: ToolFactory = (ctx: ToolContext): Tool => {
       }
     }
     const fitted = fit !== null ? shapeSamples(fit, raw) : null;
+    // region C6
     const toStore = fitted ?? raw;
+    // endregion C6
     const pieces = splitForStorage(toStore);
     const bytes = pieces.map((piece) => encodeStroke(piece));
     const label = fitted !== null ? ctx.strings.shapeLabel : ctx.strings.strokeLabel;

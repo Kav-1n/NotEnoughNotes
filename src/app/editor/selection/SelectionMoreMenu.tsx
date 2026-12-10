@@ -26,6 +26,10 @@ import { imagesOnly, sizeStepPercent } from './barModel';
 import { actionEnabled, useActionsVersion, useNaturalSize } from './hooks';
 import { placeBeside, type BarRect, type Size } from './placeSelectionBar';
 import styles from './SelectionActionBar.module.css';
+// region C3
+// endregion C3
+// region C6
+// endregion C6
 
 const MENU: ActionContext = { screen: 'editor', source: 'menu' };
 /** The Size Stepper starts at 100% each time More opens: sizes are relative to the selection as it was then. */
@@ -195,6 +199,22 @@ export function SelectionMoreMenu({
     </div>
   ) : undefined;
 
+  const bottomRows: ReactNode[] = [];
+  // region C3
+  // endregion C3
+  // region C6
+  // endregion C6
+  const bottomSlot: ReactNode =
+    bottomRows.length === 0 ? (
+      steppers
+    ) : (
+      <>
+        {steppers}
+        {bottomRows}
+      </>
+    );
+  const bottomSlotLabel = bottomRows.length === 0 ? sizeLabel : t('selection.sizeAndStyle');
+
   const place = placeBeside(
     anchor,
     size ?? { w: 0, h: 0 },
@@ -215,8 +235,8 @@ export function SelectionMoreMenu({
         onClose={onClose}
         label={t('selection.more')}
         groups={groups}
-        bottomSlot={steppers}
-        bottomSlotLabel={sizeLabel}
+        bottomSlot={bottomSlot}
+        bottomSlotLabel={bottomSlotLabel}
       />
     </div>
   );

@@ -497,7 +497,9 @@ export function createTileManager<C extends PoolCanvasElement>(
       const src = deps.source(pageId);
       if (src === null) return;
       const pens = strokes.filter((s) => !s.highlighter);
+      // region C6
       const marks = strokes.filter((s) => s.highlighter);
+      // endregion C6
       for (const gen of gens()) {
         for (const tile of gen.tiles.values()) {
           // A queued redraw may still have a visible canvas. Draw the contact's commit now

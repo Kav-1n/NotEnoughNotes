@@ -24,6 +24,8 @@ import type { ExportColor, ExportPagePlan, ExportStyle } from '../protocol';
 import { strokeCentreline, type Centreline } from './centreline';
 import { ContentWriter } from './content';
 import { writeOutlinePath } from './paths';
+// region C6
+// endregion C6
 
 /** Ink of a stroke as exported: adapted to the page tone as shown, the light-paper ink in print style. */
 export function exportInk(
@@ -104,6 +106,8 @@ export type StrokePaint =
  * against it, and it is the fallback; `bodyOnly` leaves out the pencil's grain holes (other tools have none).
  */
 export function strokePaint(stroke: StrokeData, bodyOnly: boolean): StrokePaint | null {
+  // region C6
+  // endregion C6
   let outline: Outline;
   try {
     outline = outlineStroke(stroke);
@@ -174,6 +178,8 @@ export function highlighterBlend(
   const spec = highlighterComposite(style === 'print' ? 'light' : tone);
   return { mode: spec.blend === 'screen' ? 'Screen' : 'Multiply', alpha: spec.alpha };
 }
+// region C6
+// endregion C6
 
 /** Writes every non-highlighter stroke into `w` in z order, each as its own paint. */
 export function writePens(

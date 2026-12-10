@@ -39,6 +39,8 @@ import {
   parseToolsState,
 } from './prefs';
 import { isLockableToolId, isTransientToolId } from './toolsState';
+// region C6
+// endregion C6
 
 /** Trailing debounce window for `tools.state` device persistence (B3-fix nit 17). */
 export const TOOLS_STATE_DEBOUNCE_MS = 150;
@@ -81,6 +83,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
       eraser: state.eraser,
       highlighterStraight: state.highlighterStraight,
       shapeAngleLock: state.shapeAngleLock,
+      // region C6
+      // endregion C6
       presets,
       customColors,
       usbcPressureSeen,
@@ -189,12 +193,16 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
           ? Math.round(patch.nibAngle * 100) / 100
           : prev.nibAngle;
     const dashed = typeof patch.dashed === 'boolean' ? patch.dashed : prev.dashed;
+    // region C6
     const next: StrokeStyle = Object.freeze({ color, width, stabiliser, dashed, nibAngle });
+    // endregion C6
     if (
       next.color === prev.color &&
       next.width === prev.width &&
       next.stabiliser === prev.stabiliser &&
       next.dashed === prev.dashed &&
+      // region C6
+      // endregion C6
       next.nibAngle === prev.nibAngle
     ) {
       return;
@@ -262,6 +270,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     if (state.shapeAngleLock === enabled) return;
     updateState({ ...state, shapeAngleLock: enabled });
   }
+  // region C6
+  // endregion C6
 
   function markUsbcPressureSeen(): void {
     if (usbcPressureSeen) return;
@@ -304,6 +314,8 @@ export function createToolSettings(options: CreateToolSettingsOptions): ToolSett
     setEraser,
     setHighlighterStraight,
     setShapeAngleLock,
+    // region C6
+    // endregion C6
     markUsbcPressureSeen,
     activePenStyle: () => style(state.penType),
     activePenType: () => state.penType,

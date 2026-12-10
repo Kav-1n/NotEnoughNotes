@@ -402,6 +402,9 @@ export const DEVICE_KEY_SPECS = {
     };
   })(),
   // endregion B7
+  // region C4
+  // C4: selection.smartGuides (boolean, default true)
+  // endregion C4
 } as const satisfies Readonly<Record<string, DeviceKeySpec<unknown>>>;
 
 export type DeviceSettingKey = keyof typeof DEVICE_KEY_SPECS;

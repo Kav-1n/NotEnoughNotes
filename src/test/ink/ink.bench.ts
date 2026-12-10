@@ -416,6 +416,8 @@ describe('Q1 rows', () => {
     },
     BENCH_TIMEOUT_MS,
   );
+  // region C6
+  // endregion C6
 
   test(
     'P-XFORM: bakeTransform + encodeStroke on 1,000 strokes (direct references)',

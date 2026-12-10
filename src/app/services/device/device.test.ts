@@ -42,6 +42,8 @@ const FILLED_OWNER_BLOCKS = new Set([
   'B14',
   'B3x',
   'B7',
+  // region C4
+  // endregion C4
 ]);
 
 const EXPECTED_OWNER_BLOCKS = [
@@ -68,6 +70,7 @@ const EXPECTED_OWNER_BLOCKS = [
   { id: 'B14', mentions: ['pwa.installDismissed', 'pwa.installRemindAfter'] },
   { id: 'B3x', mentions: ['tape.lassoFilter', 'zoomBox.magnification', 'zoomBox.autoAdvance'] },
   { id: 'B7', mentions: ['pdf.pendingImports'] },
+  { id: 'C4', mentions: ['selection.smartGuides'] },
 ] as const;
 
 describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
@@ -104,6 +107,8 @@ describe('src/app/services/device — keys.ts schema & 13 owner blocks', () => {
       'zoomBox.magnification',
       'zoomBox.autoAdvance',
       'pdf.pendingImports',
+      // region C4
+      // endregion C4
     ]);
 
     expect(DEVICE_KEY_SPECS.oneFingerMode.defaultValue).toBe('scroll');
@@ -409,3 +414,6 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
     }
   });
 });
+
+// region C4
+// endregion C4

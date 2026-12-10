@@ -170,6 +170,8 @@ export function ToolbarPresetsSection(): JSX.Element {
         width: target.width,
         stabiliser: target.stabiliser,
         ...(target.nibAngle !== undefined ? { nibAngle: target.nibAngle } : {}),
+        // region C6
+        // endregion C6
         ...(target.name !== undefined ? { name: target.name } : {}),
       },
       orderBetween(before, after),
@@ -189,6 +191,8 @@ export function ToolbarPresetsSection(): JSX.Element {
           width: existing.width,
           stabiliser: existing.stabiliser,
           ...(existing.nibAngle !== undefined ? { nibAngle: existing.nibAngle } : {}),
+          // region C6
+          // endregion C6
           ...(trimmed.length > 0 ? { name: trimmed } : {}),
         },
         existing.order,

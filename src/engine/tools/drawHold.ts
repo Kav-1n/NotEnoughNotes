@@ -30,6 +30,8 @@ import {
 import { scheduleClockTimer, type Clock, type TimerCancel } from '@/lib/clock';
 import { INPUT_CONFIG } from '../input/config';
 import { holdSnapAllowed } from './holdGate';
+// region C3
+// endregion C3
 
 const DEG_TO_RAD = Math.PI / 180;
 const PEN_LOCK_ANGLES = Object.freeze([
@@ -58,6 +60,8 @@ export interface DrawHoldOptions {
   readonly screenScale?: () => number;
   readonly getPoints: () => PointColumns;
   readonly getRawStroke: () => StrokeData;
+  // region C3
+  // endregion C3
   readonly onSnap: (fit: ShapeFit, wetStroke: StrokeData, at: number) => void;
   readonly onAdjust: (fit: ShapeFit, wetStroke: StrokeData, morphProgress: number) => void;
 }
@@ -351,6 +355,8 @@ export function adjustFit(
       };
     }
     case SHAPE_KIND.polyline: {
+      // region C3
+      // endregion C3
       if (p.length < 4) return base;
       const next = [...p];
       next[next.length - 2] = Math.fround(pointer.x);
@@ -417,6 +423,8 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
     if (options.mode === 'straight') {
       return straightLine(pts, HIGHLIGHTER_LOCK_ANGLES, angleTolRad);
     }
+    // region C3
+    // endregion C3
     const fit = recognizeShape(pts);
     if (fit === null) return null;
     if (fit.kind === SHAPE_KIND.line && options.angleLock) {
@@ -450,9 +458,11 @@ export function createDrawHold(options: DrawHoldOptions): DrawHoldController {
       // Nit 16: validate fit BEFORE finishing the builder so a null result never leaves a finished builder.
       if (fit === null || !isValidShape(fit)) return;
       // HF3: only clear shapes bigger than handwriting snap on hold; letters and words stay as written.
+      // region C3
       if (!holdSnapAllowed(fit, pts, options.screenScale?.() ?? 1, options.mode)) return;
       const raw = options.getRawStroke();
       const regenerated = shapeSamples(fit, raw);
+      // endregion C3
       if (regenerated === null) return;
       snapped = true;
       deadZoneExited = false;

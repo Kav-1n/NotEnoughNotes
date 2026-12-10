@@ -121,6 +121,8 @@ export interface PresetValue {
   readonly width: number;
   readonly stabiliser: number;
   readonly nibAngle?: number | 'auto';
+  // region C6
+  // endregion C6
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -190,6 +192,8 @@ export function parsePresets(raw: unknown): readonly StoredPreset[] {
     const width = Math.min(range.max, Math.max(range.min, val.width));
     const stabiliser = Math.round(clampNumber(val.stabiliser, 0, 100, 0));
     const nibAngle = val.nibAngle === undefined ? undefined : parseNibAngle(val.nibAngle, 'auto');
+    // region C6
+    // endregion C6
     const name =
       typeof val.name === 'string' && val.name.trim().length > 0
         ? val.name.trim().slice(0, 64)
@@ -204,6 +208,8 @@ export function parsePresets(raw: unknown): readonly StoredPreset[] {
         stabiliser,
         ...(nibAngle !== undefined ? { nibAngle } : {}),
         ...(name !== undefined ? { name } : {}),
+        // region C6
+        // endregion C6
       }),
     );
   }

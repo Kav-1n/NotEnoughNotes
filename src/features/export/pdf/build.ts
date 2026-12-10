@@ -31,6 +31,8 @@ import { embedSourcePages, loadSource, sourcePageMatrix, type EmbeddedSourcePage
 import { decodePageStrokes, highlighterBlend, highlighterGroupContent, writePens } from './strokes';
 import { writeTemplate } from './template';
 import { writeTextItem, type TextContext } from './text';
+// region C6
+// endregion C6
 
 /** Creator and Producer of every export. */
 export const EXPORT_PRODUCER = 'NotEnoughNotes';
@@ -232,6 +234,8 @@ async function writePage(
   for (const image of page.images) if (!writeImageItem(w, image, res)) items++;
 
   const { strokes, skipped } = decodePageStrokes(page);
+  // region C6
+  // endregion C6
   const highlighters = highlighterGroupContent(strokes, page, style);
   if (highlighters !== null) {
     const group = doc.context.flateStream(highlighters, {

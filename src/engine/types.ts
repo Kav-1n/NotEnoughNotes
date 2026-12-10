@@ -35,6 +35,8 @@ import type {
 } from '@/model';
 import type { PlatformBridge } from '@/platform';
 import type { ActionContext, ActionRegistry } from './actions/types';
+// region C6
+// endregion C6
 
 export type { Point, Rect, Matrix, Unsubscribe };
 
@@ -278,6 +280,8 @@ export interface OverlayApi {
 export interface WetPaint {
   readonly color: string;
   readonly tool: ToolCode;
+  // region C6
+  // endregion C6
 }
 
 export interface WetInkApi {
@@ -298,6 +302,8 @@ export interface ToolSettingsSnapshot {
   readonly eraser?: EraserOptions;
   readonly highlighterStraight?: boolean;
   readonly shapeAngleLock?: boolean;
+  // region C6
+  // endregion C6
   readonly presets?: readonly StoredPreset[];
   readonly customColors?: readonly PaletteSwatch[];
   readonly usbcPressureSeen?: boolean;
@@ -326,6 +332,8 @@ export interface StoredPreset {
   readonly width: number;
   readonly stabiliser: number;
   readonly nibAngle?: number | 'auto';
+  // region C6
+  // endregion C6
 }
 
 export interface ToolsState {
@@ -336,6 +344,8 @@ export interface ToolsState {
   readonly eraser: EraserOptions;
   readonly highlighterStraight: boolean;
   readonly shapeAngleLock: boolean;
+  // region C6
+  // endregion C6
   readonly toolLocks: Readonly<Record<LockableToolId, boolean>>;
 }
 // endregion B3
@@ -350,6 +360,8 @@ export interface ToolSettingsApi {
   setEraser?(patch: Partial<EraserOptions>): void;
   setHighlighterStraight?(enabled: boolean): void;
   setShapeAngleLock?(enabled: boolean): void;
+  // region C6
+  // endregion C6
   markUsbcPressureSeen?(): void;
   activePenStyle?(): StrokeStyle;
   activePenType?(): PenToolId;
@@ -403,6 +415,8 @@ export interface SelectionSnapshot extends SelectionInput {
    * stroke is selected, else the highlighter strokes); `null` when they differ or there are none.
    */
   readonly inkColor: string | null;
+  // region C6
+  // endregion C6
   /** The snapped shape of a single selected shape stroke (vertex handles), else `null`. */
   readonly shape: ShapeFit | null;
   readonly phase: 'idle' | 'lasso' | 'transform' | 'shape' | 'moveHere';

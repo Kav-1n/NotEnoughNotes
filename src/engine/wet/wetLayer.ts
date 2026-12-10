@@ -14,6 +14,8 @@ import {
   type InkTone,
   type PathFactory,
 } from '../render/path2dCache';
+// region C6
+// endregion C6
 
 /** Where a page sits in the wet canvas: device px per pt and the page origin in device px. */
 export interface WetPlacement {
@@ -143,6 +145,8 @@ export function createWetLayer(deps: WetLayerDeps): WetLayer {
       } else {
         fillOutline(ctx, outline, color, makePath);
       }
+      // region C6
+      // endregion C6
     } finally {
       ctx.restore();
     }

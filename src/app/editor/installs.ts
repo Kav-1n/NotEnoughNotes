@@ -51,6 +51,10 @@ import { TapeOptionsPanel, ZoomBoxPane } from './inkExtras'; // B3x
 import { createElementsExtension, ElementsOverlayFill } from './elements'; // B3e
 import { RadialOverlay, ToolsUiOverlay } from './tools';
 import { LASER_ID, PresentOverlay, createLaserTool } from './present';
+// region C3
+// endregion C3
+// region C6
+// endregion C6
 
 function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -272,6 +276,10 @@ function installEditorFeatures(services: AppServices): () => void {
     registerSlotFill('editor.overlay', { id: 'b14p.present', Component: PresentOverlay }),
   );
   // endregion B14p
+  // region C3
+  // endregion C3
+  // region C6
+  // endregion C6
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };

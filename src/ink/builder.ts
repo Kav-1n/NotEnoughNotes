@@ -46,6 +46,8 @@ import {
 } from './sample';
 import { assertValidStroke, isValidAudio, isValidHlc } from './stroke';
 import type { AudioRef, HlcStamp, SampleColumns, StrokeData, StrokeStyle, ToolCode } from './types';
+// region C6
+// endregion C6
 
 /** Builder options. `twistSeen` is `PlatformBridge.caps.twistSeen` (ADR-0006 §8). */
 export interface OutlineBuilderOptions {
@@ -205,6 +207,8 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
   let reported: DirtyState | null = null;
   let rebuilt = false;
   let finished = false;
+  // region C6
+  // endregion C6
 
   function newCore(): InkCore {
     const c = createCore({
@@ -214,7 +218,9 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       nibAngle: style.nibAngle,
       pressureMode: source === 'measured' ? 'measured' : 'simulated',
       hasAngles,
+      // region C6
       trackSamples: false,
+      // endregion C6
     });
     c.commitsEnabled = source !== 'pending';
     return c;
@@ -337,6 +343,8 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
     },
     peek(predicted) {
       invariant(!finished, 'peek after finish');
+      // region C6
+      // endregion C6
       if (core === null || predicted.length === 0 || !canRender({ tool })) {
         shown = render();
         return renderOutline(tool, shown);
@@ -357,10 +365,14 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       return renderOutline(tool, shown);
     },
     current() {
+      // region C6
+      // endregion C6
       shown = render();
       return renderOutline(tool, shown);
     },
     dirtyBounds() {
+      // region C6
+      // endregion C6
       const now = shown ?? render();
       const prev = reported;
       if (
@@ -426,6 +438,8 @@ export function createOutlineBuilder(options: OutlineBuilderOptions): OutlineBui
       };
       finished = true;
       pool.release(buf);
+      // region C6
+      // endregion C6
       return { stroke, outline };
     },
   };

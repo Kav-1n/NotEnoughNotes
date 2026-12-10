@@ -15,6 +15,8 @@ import type { IndexedStroke } from '../spatial/strokeIndex';
 import type { Ctx2D, ItemEnv, ItemKind, PageBackground, PageRecord, TileView } from '../types';
 import type { HighlighterScratch } from './highlighterScratch';
 import { fillPath, inkColor, type CachedPath, type InkTone } from './path2dCache';
+// region C6
+// endregion C6
 
 /** One canvas-layer item with its kind, in z-order. */
 export interface CanvasItem {
@@ -185,6 +187,8 @@ export function createTileRenderer(scratch: HighlighterScratch | null): TileRend
             }
           }
         }
+        // region C6
+        // endregion C6
       } finally {
         ctx.restore();
       }

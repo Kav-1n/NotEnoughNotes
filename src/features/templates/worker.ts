@@ -14,6 +14,8 @@ import {
 import { paperTokensFor, paperTone } from './paper';
 import { createCanvasPathSink, parseTemplateSpec, renderProceduralTemplate } from './procedural';
 import { getPageMarginGeometry, renderMarginExtension, type PageSizePt } from './sizes';
+// region C6
+// endregion C6
 
 export const THUMB_RENDERER_VERSION = 1;
 export const THUMB_DEFAULT_WIDTH_PX = 280;
@@ -106,7 +108,9 @@ function drawDecodedStroke(
   darkPaperHex: string,
   role: 'pen' | 'highlighter',
 ): void {
+  // region C6
   const outline = outlineStroke(stroke);
+  // endregion C6
   const sink = createPathSinkAdapter(ctx);
   ctx.beginPath();
   traceOutline(outline, sink);
@@ -238,6 +242,8 @@ export async function renderThumbnailOffscreen(
     }
   }
 
+  // region C6
+  // endregion C6
   if (highlighters.length > 0) {
     const scratch = new OffscreenCanvas(widthPx, heightPx);
     const sctx = scratch.getContext('2d');

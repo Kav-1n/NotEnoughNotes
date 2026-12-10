@@ -205,6 +205,8 @@ export function ToolbarItemButton({
             <span
               className={styles.presetInkBar}
               style={{ backgroundColor: item.inkColor }}
+              // region C6
+              // endregion C6
               aria-hidden="true"
             />
           ) : null}

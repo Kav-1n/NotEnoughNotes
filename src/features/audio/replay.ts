@@ -27,6 +27,8 @@ import {
   TAP_SEEK_LEAD_IN_MS,
   type AudioService,
 } from './constants';
+// region C6
+// endregion C6
 
 export type ReplayStrokePhase = 'future' | 'active' | 'completed';
 
@@ -351,6 +353,8 @@ export function createReplayController(
 
   function getOrBuildPath(entry: CachedReplayStroke): PathSink | null {
     if (entry.path !== null) return entry.path;
+    // region C6
+    // endregion C6
     const outline = outlineStroke(entry.data);
     const p = makePath();
     traceOutline(outline, p);

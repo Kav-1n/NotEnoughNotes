@@ -204,6 +204,8 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
       stabiliser: preset.stabiliser,
       ...(preset.nibAngle !== undefined ? { nibAngle: preset.nibAngle } : {}),
     });
+    // region C6
+    // endregion C6
     selectTool(toolId);
   }
 
@@ -435,6 +437,8 @@ export function installTools(env: ToolsEnv): ToolsInstall | null {
     if (toolId === FOUNTAIN_ID) {
       return style.nibAngle === (preset.nibAngle ?? 'auto');
     }
+    // region C6
+    // endregion C6
     return true;
   }
 
