@@ -500,8 +500,9 @@ test('[INK-5] eraser precise split, highlighter-only filter, size change, and de
   await expect.poll(() => strokeCount(page)).toBe(2);
   await expect.poll(activeToolId).toBe('eraser');
 
-  // Increase eraser size to 40 pt (radius 20 pt) and swipe the exact same y=235 -> hits and erases y=220 (2 -> 1)
-  await page.getByRole('button', { name: 'Eraser', exact: true }).first().click();
+  // Increase eraser size to 40 pt (radius 20 pt) and swipe the exact same y=235 -> hits and erases y=220 (2 -> 1).
+  // With Return to previous tool off, C8 shows the Eraser as kept selected, so its button is named "Eraser, locked".
+  await page.getByRole('button', { name: 'Eraser, locked', exact: true }).first().click();
   await expect(page.getByRole('dialog', { name: 'Eraser options' })).toBeVisible();
   await page.getByRole('slider', { name: 'Eraser size' }).fill('40');
   await drawPenStroke(

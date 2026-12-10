@@ -466,8 +466,10 @@ test('[GEST-4][TXT-1] Escape ends text editing before anything else, then is lef
   await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
   expect(await lastKey(page)).toEqual({ key: 'Escape', prevented: true });
+  // C8: the Text tool is not kept selected by default, so ending the edit returns to the previous tool.
   expect((await invocations(page)).map((c) => [c.id, c.source])).toEqual([
     ['text.stopEditing', 'keyboard'],
+    ['tool.previous', 'gesture'],
   ]);
 
   await clearInvocations(page);
