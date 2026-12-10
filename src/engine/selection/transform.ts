@@ -10,9 +10,10 @@ import {
   snapBoxEdgeResize,
   snapBoxMove,
   snapThresholdPt,
+  type SnapCandidates,
 } from './guides';
 import { applyMatrixToSelection, commitDuplicateAtDelta } from './ops';
-import type { SelectionController } from './state';
+import type { GuidesUpdate, SelectionController } from './state';
 import { selectionStrings } from './strings';
 import type { SelectionEnv } from './index';
 
@@ -223,19 +224,7 @@ export function startTransformClaim(
   const startClient = { x: p.client.x, y: p.client.y };
   const duplicating = handle === 'move' && p.altKey && !env.status.readOnly();
   const size = env.pages.record(pageId)?.size ?? { w: 1, h: 1 };
-  const candidates =
-    handle !== 'rotate' && env.device?.smartGuides !== false
-      ? collectSnapCandidates({
-          pageId,
-          startBox: bounds,
-          pages: env.pages,
-          hit: env.hit,
-          items: env.items,
-          excludeStrokeIds: sel.strokeIds,
-          excludeItemIds: sel.itemIds,
-          includeStartBox: duplicating,
-        })
-      : null;
+  let candidates: SnapCandidates | null | undefined;
   let matrix: Matrix = IDENTITY;
   let angleDeg: number | null = null;
   let image: string | null = null;
@@ -243,8 +232,8 @@ export function startTransformClaim(
   let moved = false;
   let done = false;
   ctrl.setPhase('transform');
-  const publish = (): void => {
-    ctrl.setPreview({ matrix, angleDeg, image, pageSize: size });
+  const publish = (guidesUpdate?: GuidesUpdate): void => {
+    ctrl.setPreview({ matrix, angleDeg, image, pageSize: size }, guidesUpdate);
   };
   const ids = [...sel.strokeIds, ...sel.itemIds];
   const scale = Math.min(
@@ -271,8 +260,7 @@ export function startTransformClaim(
     unexclude = null;
     if (image !== null) URL.revokeObjectURL(image);
     image = null;
-    ctrl.setGuides(null, []);
-    ctrl.setPreview(null);
+    ctrl.setPreview(null, { pageId: null, guides: [] });
     ctrl.setPhase('idle');
   };
   ctrl.setActiveCancel(() => {
@@ -287,6 +275,23 @@ export function startTransformClaim(
       moved = true;
     }
   };
+  const getCandidates = (): SnapCandidates | null => {
+    if (candidates !== undefined) return candidates;
+    candidates =
+      handle !== 'rotate' && env.device?.smartGuides !== false
+        ? collectSnapCandidates({
+            pageId,
+            startBox: bounds,
+            pages: env.pages,
+            hit: env.hit,
+            items: env.items,
+            excludeStrokeIds: sel.strokeIds,
+            excludeItemIds: sel.itemIds,
+            includeStartBox: duplicating,
+          })
+        : null;
+    return candidates;
+  };
   const computeStep = (
     q: ToolPointer,
   ): {
@@ -295,21 +300,37 @@ export function startTransformClaim(
     readonly dx: number;
     readonly dy: number;
     readonly guides: readonly SelectionGuide[];
+    readonly point: Pt;
   } => {
     const raw = dragMatrix(handle, bounds, start, q.at);
     const rawDx = q.at.x - start.x;
     const rawDy = q.at.y - start.y;
-    if (candidates === null || handle === 'rotate' || env.device?.smartGuides === false) {
-      return { matrix: raw.matrix, angleDeg: raw.angleDeg, dx: rawDx, dy: rawDy, guides: [] };
+    if (!moved || handle === 'rotate' || env.device?.smartGuides === false) {
+      return {
+        matrix: raw.matrix,
+        angleDeg: raw.angleDeg,
+        dx: rawDx,
+        dy: rawDy,
+        guides: [],
+        point: q.at,
+      };
     }
+    const cands = getCandidates();
     const suspended = handle === 'move' ? q.shiftKey : q.altKey;
-    if (suspended) {
-      return { matrix: raw.matrix, angleDeg: raw.angleDeg, dx: rawDx, dy: rawDy, guides: [] };
+    if (cands === null || suspended) {
+      return {
+        matrix: raw.matrix,
+        angleDeg: raw.angleDeg,
+        dx: rawDx,
+        dy: rawDy,
+        guides: [],
+        point: q.at,
+      };
     }
     const thresholdPt = snapThresholdPt(env.camera.zoom());
     if (handle === 'move') {
       const rawBox = { x: bounds.x + rawDx, y: bounds.y + rawDy, w: bounds.w, h: bounds.h };
-      const snapped = snapBoxMove(rawBox, candidates, thresholdPt);
+      const snapped = snapBoxMove(rawBox, cands, thresholdPt);
       const dx = rawDx + snapped.dx;
       const dy = rawDy + snapped.dy;
       return {
@@ -318,15 +339,14 @@ export function startTransformClaim(
         dx,
         dy,
         guides: snapped.guides,
+        point: { x: start.x + dx, y: start.y + dy },
       };
     }
     const [ox, oy] = OPPOSITE[handle];
     const anchor = { x: bounds.x + ox * bounds.w, y: bounds.y + oy * bounds.h };
     if (handle === 'e' || handle === 'w' || handle === 'n' || handle === 's') {
-      const kx = raw.matrix[0];
-      const ky = raw.matrix[3];
-      const rawW = kx * bounds.w;
-      const rawH = ky * bounds.h;
+      const rawW = raw.matrix[0] * bounds.w;
+      const rawH = raw.matrix[3] * bounds.h;
       const rawBox = {
         x: ox === 0 ? anchor.x : anchor.x - rawW,
         y: oy === 0 ? anchor.y : anchor.y - rawH,
@@ -337,12 +357,23 @@ export function startTransformClaim(
         handle === 'e' || handle === 'w'
           ? MIN_RESIZE_SCALE * bounds.w
           : MIN_RESIZE_SCALE * bounds.h;
-      const snapped = snapBoxEdgeResize(rawBox, handle, candidates, thresholdPt, minSizePt);
+      const snapped = snapBoxEdgeResize(rawBox, handle, cands, thresholdPt, minSizePt);
       if (snapped.guides.length === 0) {
-        return { matrix: raw.matrix, angleDeg: null, dx: rawDx, dy: rawDy, guides: [] };
+        return {
+          matrix: raw.matrix,
+          angleDeg: null,
+          dx: rawDx,
+          dy: rawDy,
+          guides: [],
+          point: q.at,
+        };
       }
       const nextKx = handle === 'e' || handle === 'w' ? snapped.box.w / (bounds.w || 1) : 1;
       const nextKy = handle === 'n' || handle === 's' ? snapped.box.h / (bounds.h || 1) : 1;
+      const pt: Pt = {
+        x: handle === 'e' ? snapped.box.x + snapped.box.w : handle === 'w' ? snapped.box.x : q.at.x,
+        y: handle === 's' ? snapped.box.y + snapped.box.h : handle === 'n' ? snapped.box.y : q.at.y,
+      };
       return {
         matrix: scaleAbout(
           Math.max(MIN_RESIZE_SCALE, nextKx),
@@ -353,11 +384,19 @@ export function startTransformClaim(
         dx: rawDx,
         dy: rawDy,
         guides: snapped.guides,
+        point: pt,
       };
     }
-    const snapped = snapBoxCornerResize(bounds, handle, raw.matrix[0], candidates, thresholdPt);
+    const snapped = snapBoxCornerResize(bounds, handle, raw.matrix[0], cands, thresholdPt);
     if (snapped.guides.length === 0) {
-      return { matrix: raw.matrix, angleDeg: null, dx: rawDx, dy: rawDy, guides: [] };
+      return {
+        matrix: raw.matrix,
+        angleDeg: null,
+        dx: rawDx,
+        dy: rawDy,
+        guides: [],
+        point: q.at,
+      };
     }
     return {
       matrix: scaleAbout(snapped.scale, snapped.scale, anchor),
@@ -365,6 +404,10 @@ export function startTransformClaim(
       dx: rawDx,
       dy: rawDy,
       guides: snapped.guides,
+      point: {
+        x: ox === 0 ? snapped.box.x + snapped.box.w : snapped.box.x,
+        y: oy === 0 ? snapped.box.y + snapped.box.h : snapped.box.y,
+      },
     };
   };
   return {
@@ -374,8 +417,7 @@ export function startTransformClaim(
       const step = computeStep(q);
       matrix = step.matrix;
       angleDeg = step.angleDeg;
-      ctrl.setGuides(pageId, step.guides);
-      publish();
+      publish({ pageId, guides: step.guides, point: step.point });
     },
     onPointerUp(q) {
       if (done) return;

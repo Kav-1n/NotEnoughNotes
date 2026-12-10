@@ -42,15 +42,8 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
   const camera = runtime?.camera;
   if (camera === undefined) return null;
   const guidesPageId = snap.guidesPageId ?? snap.pageId;
-  const alignGuides: {
-    readonly key: string;
-    readonly axis: 'x' | 'y';
-    readonly x1: number;
-    readonly y1: number;
-    readonly x2: number;
-    readonly y2: number;
-  }[] = [];
-  if (guidesPageId !== null && snap.guides !== undefined && snap.guides.length > 0) {
+  const guideNodes: JSX.Element[] = [];
+  if (guidesPageId !== null && snap.guides !== undefined) {
     for (let i = 0; i < snap.guides.length; i += 1) {
       const ag = snap.guides[i];
       if (ag === undefined) continue;
@@ -63,35 +56,26 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
         ag.axis === 'x' ? { x: ag.at, y: ag.to } : { x: ag.to, y: ag.at },
       );
       if (p0 !== null && p1 !== null) {
-        alignGuides.push({
-          key: `ag-${ag.axis}-${String(i)}`,
-          axis: ag.axis,
-          x1: p0.x,
-          y1: p0.y,
-          x2: p1.x,
-          y2: p1.y,
-        });
+        guideNodes.push(
+          <line
+            key={`ag-${ag.axis}-${String(i)}`}
+            className={styles.guide}
+            data-guide-axis={ag.axis}
+            x1={p0.x}
+            y1={p0.y}
+            x2={p1.x}
+            y2={p1.y}
+          />,
+        );
       }
     }
   }
   const b = snap.bounds;
   if (snap.empty || b === null || snap.pageId === null) {
-    if (alignGuides.length === 0) return null;
+    if (guideNodes.length === 0) return null;
     return (
       <div className={styles.layer} aria-hidden="true">
-        <svg className={styles.svg}>
-          {alignGuides.map((gl) => (
-            <line
-              key={gl.key}
-              className={styles.guide}
-              data-guide-axis={gl.axis}
-              x1={gl.x1}
-              y1={gl.y1}
-              x2={gl.x2}
-              y2={gl.y2}
-            />
-          ))}
-        </svg>
+        <svg className={styles.svg}>{guideNodes}</svg>
       </div>
     );
   }
@@ -168,17 +152,7 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
         {g0 !== null && g1 !== null && (
           <line className={styles.guide} x1={g0.x} y1={g0.y} x2={g1.x} y2={g1.y} />
         )}
-        {alignGuides.map((gl) => (
-          <line
-            key={gl.key}
-            className={styles.guide}
-            data-guide-axis={gl.axis}
-            x1={gl.x1}
-            y1={gl.y1}
-            x2={gl.x2}
-            y2={gl.y2}
-          />
-        ))}
+        {guideNodes}
         {rotate !== null && (
           <line
             className={styles.stem}

@@ -266,6 +266,8 @@ export interface HitTestApi {
   /** Stroke ids an eraser path of `radiusPt` touches (B1a `strokeTouches`). */
   strokesTouching(pageId: string, path: readonly Point[], radiusPt: number): string[];
   stroke(pageId: string, strokeId: string): StrokeData | null;
+  /** Cached axis-aligned bounds (page pt) from the stroke spatial index, when available (C4). */
+  strokeBounds?(pageId: string, strokeId: string): Rect | null;
   itemsAt(pageId: string, at: Point, tolerancePt: number): ItemRecord[];
 }
 
@@ -408,6 +410,33 @@ export interface SelectionGuide {
   readonly source: 'page' | 'item' | 'stroke';
 }
 
+/** Active external snap session (e.g. focused B5 text-box handles; C4). */
+export interface ExternalSnapSession {
+  snap(
+    frame: {
+      readonly x: number;
+      readonly y: number;
+      readonly w: number;
+      readonly h: number;
+      readonly rot: number;
+    },
+    kind: 'move' | 'start' | 'end',
+    opts: {
+      readonly shiftKey: boolean;
+      readonly altKey: boolean;
+      readonly minWidthPt?: number;
+      readonly point?: Point;
+    },
+  ): {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+    readonly rot: number;
+  };
+  end(): void;
+}
+
 /** The `selection` topic snapshot (B3s item 1). Reference-stable between changes. */
 export interface SelectionSnapshot extends SelectionInput {
   /** Union of the selected strokes' and items' page-pt bounds; `null` when empty. */
@@ -464,7 +493,13 @@ export interface SelectionApi {
    */
   renderSelection(ids: readonly string[], scale: number): Promise<Blob>;
   /** Publishes transient alignment guides from an external move/resize path (e.g. focused B5 text box; C4 ruling 1). */
-  setExternalGuides?(pageId: string | null, guides: readonly SelectionGuide[]): void;
+  setExternalGuides?(pageId: string | null, guides: readonly SelectionGuide[], point?: Point): void;
+  /** Starts an external snap session for a focused B5 text box without importing engine values in `features/text` (C4). */
+  beginExternalSnap?(
+    pageId: string,
+    startBox: Rect,
+    excludeItemIds: readonly string[],
+  ): ExternalSnapSession | null;
 }
 
 /** Where a paste lands; `at` is in page pt. */

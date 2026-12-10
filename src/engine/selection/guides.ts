@@ -1,7 +1,7 @@
 /**
  * Pure alignment-guide math and candidate collection (C4, rulings 2–6, 12, 14).
  */
-import { canRender, decodeStroke, strokeBounds } from '@/ink';
+import { canRender, strokeBounds } from '@/ink';
 import { inflate, union, type Rect } from '@/lib/pure/geometry';
 import { clampConfig, INPUT_CONFIG } from '../input/config';
 import type { HitTestApi, ItemKindRegistry, PagesApi, SelectionGuide } from '../types';
@@ -18,10 +18,6 @@ const TIE_EPS = 1e-9;
 export interface PageMarginGeometry {
   readonly active: boolean;
   readonly baseWidthPt: number;
-  readonly totalWidthPt: number;
-  readonly heightPt: number;
-  readonly marginWidthPt: number;
-  readonly dividerXPt: number;
 }
 
 export interface PageMarginInput {
@@ -43,24 +39,9 @@ export function getPageMarginGeometry(page: PageMarginInput): PageMarginGeometry
     Math.abs(page.size.w - rec.baseWidthPt * 1.5) <= PAGE_MARGIN_TOLERANCE_PT
       ? rec.baseWidthPt
       : null;
-  const { w, h } = page.size;
   return base !== null
-    ? {
-        active: true,
-        baseWidthPt: base,
-        totalWidthPt: w,
-        heightPt: h,
-        marginWidthPt: w - base,
-        dividerXPt: base,
-      }
-    : {
-        active: false,
-        baseWidthPt: w,
-        totalWidthPt: w,
-        heightPt: h,
-        marginWidthPt: 0,
-        dividerXPt: w,
-      };
+    ? { active: true, baseWidthPt: base }
+    : { active: false, baseWidthPt: page.size.w };
 }
 
 /** Page-space snap threshold at camera `zoom`: `selectionSnapPt / zoom`, clamped to 1–12 pt (C4 ruling 2). */
@@ -69,6 +50,22 @@ export function snapThresholdPt(zoom: number): number {
     'selectionSnapPt',
     INPUT_CONFIG.selectionSnapPt.value / (Number.isFinite(zoom) && zoom > 0 ? zoom : 1),
   );
+}
+
+/** Axis-aligned bounding box of a (possibly rotated) frame around its centre (C4 finding 7). */
+export function rotatedFrameBounds(f: {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly rot: number;
+}): Rect {
+  if (f.rot === 0) return { x: f.x, y: f.y, w: f.w, h: f.h };
+  const c = Math.abs(Math.cos(f.rot));
+  const s = Math.abs(Math.sin(f.rot));
+  const w = c * f.w + s * f.h;
+  const h = s * f.w + c * f.h;
+  return { x: f.x + (f.w - w) / 2, y: f.y + (f.h - h) / 2, w, h };
 }
 
 export interface SnapLine {
@@ -84,11 +81,6 @@ export interface SnapCandidates {
   readonly x: readonly SnapLine[];
   readonly y: readonly SnapLine[];
 }
-
-export const EMPTY_SNAP_CANDIDATES: SnapCandidates = Object.freeze({
-  x: Object.freeze([]),
-  y: Object.freeze([]),
-});
 
 export interface CollectSnapCandidatesInput {
   readonly pageId: string;
@@ -165,7 +157,7 @@ export function mergeStrokeClusters(rects: readonly Rect[], gapPt = CLUSTER_MERG
   return [...merged.values()];
 }
 
-/** Collects page, item, and nearby stroke/shape snap lines once at drag start (never on pointermove). */
+/** Collects page, item, and nearby stroke/shape snap lines once per drag (never on pointermove). */
 export function collectSnapCandidates(input: CollectSnapCandidatesInput): SnapCandidates {
   const xLines: SnapLine[] = [];
   const yLines: SnapLine[] = [];
@@ -201,7 +193,7 @@ export function collectSnapCandidates(input: CollectSnapCandidatesInput): SnapCa
     }
   }
 
-  if (page !== null && input.hit !== undefined) {
+  if (input.hit !== undefined) {
     const excluded = new Set(input.excludeStrokeIds);
     const freeBoxes: Rect[] = [];
     for (const id of input.hit.strokesInRect(
@@ -209,16 +201,9 @@ export function collectSnapCandidates(input: CollectSnapCandidatesInput): SnapCa
       inflate(input.startBox, SNAP_SEARCH_RADIUS_PT),
     )) {
       if (excluded.has(id)) continue;
-      let stroke =
-        typeof input.hit.stroke === 'function' ? input.hit.stroke(input.pageId, id) : null;
-      if (stroke === null) {
-        const bytes = page.stroke(id);
-        const decoded = bytes === null ? null : decodeStroke(bytes);
-        if (decoded?.ok !== true) continue;
-        stroke = decoded.stroke;
-      }
-      if (!canRender(stroke)) continue;
-      const rect = strokeBounds(stroke);
+      const stroke = input.hit.stroke(input.pageId, id);
+      if (stroke === null || !canRender(stroke)) continue;
+      const rect = input.hit.strokeBounds?.(input.pageId, id) ?? strokeBounds(stroke);
       if (stroke.shape !== undefined) boxes.push({ rect, source: 'stroke' });
       else freeBoxes.push(rect);
     }
