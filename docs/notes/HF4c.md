@@ -259,5 +259,104 @@ No DOM overlay or UI state remained stuck over `.viewport` in any of the 25 prob
     - `e2e/hf4c-notes-gestures.spec.ts`: **12 passed, 0 failed** (32.9 s) — including Rank 6 on `chromium-landscape` and caret/selection stability on `webkit-landscape`.
     - `e2e/gestures-touch.spec.ts`: **38 passed, 22 skipped, 0 failed** (2.8 m) — including HF4b's 72.9 → 93.8 pt and real-time late-palm rollback proofs.
 
+## Fix round 1
+
+Addressed every must-fix and should-fix finding from `docs/notes/HF4c-review.md` (`00cbc7d` and addendum `19361da`),
+merged `refs/heads/Kav-1n/ipad-hotfix-4d-solo` (`ecd5e991`), and added the held-Pencil > 2 s backstop test from
+`docs/notes/HF4d-review.md` (`6547b0cb`).
+
+### Commits (one per item on `9236e97`)
+
+| Finding | Commit | Summary & tests |
+|---|---|---|
+| Finding 1 (BLOCKER, drop rank 2) | `607e858c` | Reverted `b72bfd0` in `src/engine/input/router.ts` (preserving `lastEventT`/`noteEventClock`) and removed the rank 2 unit and E2E tests. The router's `penDownCount > 0` lockout remains unbounded so a still Pencil never cuts ink or lets a palm scroll. |
+| Finding 2 (MAJOR, rank 4 ghost finger) | `17467df9` | Added `clearEditable(id)` in `src/engine/input/router.ts`, kept `syncWindowListeners()` active while `editableTouches.size > 0`, and cleared editable touches on outside-viewport `pointerup`/`pointercancel` in `onWindowPointer` (after the viewport early return). Fail-first unit test in `router.test.ts` failed `expected 2 to be 0` before fix, passed after. |
+| Findings 3 & 9 (MAJOR/NIT, rank 3) | `6956d039` | Narrowed down-time size-reject cancellation in `src/engine/palm/shield.ts` to `held` touches only (never `live` gestures), chained `lastSizeRejectT = e.t` on suppressed touches, and reported both cancelled held touches and suppressed touches via `deps.onPalm('size', id)`. Fail-first tests in `shieldEngine.test.ts` for P2 (Scroll & Draw), P2b, P2c, and Finding 9: 5 failed before fix, 5 passed after. |
+| Finding 5 (MINOR, rank 6 tap deferral) | `5b396aa6` | Bounded `heldDeadlineWithin` in `src/engine/gestures/recognizer.ts` (`fireTap` and `onLift`) to `Math.min(config.multiFingerArrivalMs, liftT - downT)` so `tap1` defers only for held touches that landed before finger 1's lift. Fail-first P3b test failed `expected 0 to be 1` before fix, passed after; added 76 ms (`m9c`) and 111 ms (`m9d`) bound tests. |
+| Finding 4 (MINOR, rank 4 promotion) | `0e4988aa`, `4aa84b4d` | Promoted `editableTouches` in `src/engine/input/router.ts` with `t: e.timeStamp` and `samples` at the latest position (`tiltX/tiltY/twist: 0`). Added full-engine DOM-path tests in `shieldEngine.test.ts`: 600 ms still finger in Draw mode pinches with 0 strokes, and pre-moved finger 1 zoom factor catches mutant `m7`. |
+| Findings 11, 12, 13 (clock) | `d94c5a29`, `97f926de` | Added `EVENT_CLOCK_REANCHOR_MS = 10_000` backward re-anchor in both `noteEventClock`s (`router.ts`, `shield.ts`), documented why `scheduleGroup` intentionally stays on handling clock `deps.now()` clamped to `[0, grazingMs]`, and added tests for 10-min early stamps (2 failed before fix, passed after), 10-min ahead `tap1` (`m10d`), and 10-min behind late reclassification. |
+| Finding 7 (MINOR, E2E) | `c34fdf58`, `4aa84b4d`, `f5f7584e` | Made rank 6 E2E clock-driven via `page.clock.install()` + `pauseAt(Date.now() + 500)` + `runFor()`, pre-moved finger 1 in rank 4 E2E, and added a 2-page gap pinch test in `e2e/hf4c-notes-gestures.spec.ts`. |
+| Finding 6 (MINOR, rank 5 partial cancel) | Accepted | Stationary-only group discard would require a new router route state (`discarded-until-move`) and exceeds a small safe guard. Proposed 1-line `docs/KNOWN_ISSUES.md` entry: *"If iPadOS cancels a third contact while two pinch fingers are still in the 50 ms grazing buffer, the held group is discarded and the user must lift and pinch again."* |
+| Finding 10 (NIT, note accuracy) | `04699fac` | Corrected overstatements at `:165`, `:187`, and `:242` (marking ticket 172's root cause **(unverified)**) and added the ADR-0006 amendment text below. |
+| HF4d standalone merge + held-Pencil backstop | `a114b21e` | Merged `refs/heads/Kav-1n/ipad-hotfix-4d-solo` (`ecd5e991`) with `--no-ff`. Kept HF4d's 1500 ms pen window and 112 pt camera-only relaxed touches; resolved 5 conflicts (`gestures/index.ts`, `gestures/index.test.ts`, `gestures/recognizer.ts`, `palm/shield.ts`, `palm/shieldEngine.test.ts`). Adjusted 3 HF4d boundary tests in `shield.test.ts` (fresh `rig()` so `-1` does not suppress `+1`), opened the pen window in 8 HF4c strict-size tests in `shieldEngine.test.ts`, updated rank 3 E2E resting palm to `114.6 pt` (`> 112 pt`), and added the HF4d-review held-Pencil backstop test (`Pencil held still > 2 s keeps stroke whole and blocks a 100 pt touch drag from scrolling`, verifying `r.penEvents` is `['down', 'move', 'move', 'up']` and `topPt` unchanged). |
+| Finding 14 (MAJOR, timer order) | `97f926de` | Updated `runDeadlines` to pass tick time `t` into `fireTap(x, next.at, t)` and kept `tap1` deferred while `heldUntil !== null && now <= heldUntil + config.grazingMs` (`fireAt: Math.max(now, heldUntil) + 1`). Added 9 fail-first engine tests in `shieldEngine.test.ts` (grazing timer 2 ms and 10 ms late across staggers 55/60/70/75 ms -> `undo2`; 60 ms late > `grazingMs` -> `tap1` by design: 8 failed before fix, all 9 passed after) and recorded gesture sequence in rank 6 E2E failure messages. |
+
+### Mutant checks (in isolated `/tmp` copies, deleted after run)
+
+| Mutant | Result | Caught by |
+|---|---|---|
+| `m7` (promote editable touch at down point) | **CAUGHT** | `shieldEngine.test.ts` ("zoom factor of a pre-moved finger 1 matches final spread / spread at promotion") |
+| `m9c` (unbounded `heldDeadlineWithin` window) | **CAUGHT** | `shieldEngine.test.ts` (P3b + "fires tap1 at lift (85 ms) when touch 2 lands at 76 ms") |
+| `m9d` (tap defer `heldUntil + 500`) | **CAUGHT** | `shieldEngine.test.ts` ("fires tap1 at heldUntil + 1 (111 ms) after a held touch at 60 ms is rejected at 80 ms") |
+| `m10d` (router gesture timer + tick back to `host.now()`) | **CAUGHT** | `shieldEngine.test.ts` ("fires tap1 promptly when event stamps are 10 minutes ahead of performance.now()") |
+| `m10e` (`reclassifyAsPalm` back to `host.now()`) | Survived (near-equivalent on `gesture` cancel; `recognizer.ts:onLift` ignores `t` on `cancel = true`) | Noted honestly; `reclassifyAsPalm` stays on `eventNow()` for tool-cancel timestamp consistency |
+| `m-clock-reanchor` (drop 10 s backward re-anchor) | **CAUGHT** | `shieldEngine.test.ts` (both Finding 11 10-minute early-timestamp tests) |
+| `m-rank3-no-chain` (drop trailing suppression chaining) | **CAUGHT** | `shieldEngine.test.ts` (P2 Scroll and P2 Draw tests) |
+| `m-f14` (revert `fireTap` bound to `at <= heldUntil`) | **CAUGHT** | `shieldEngine.test.ts` (all 8 late-grazing-timer Finding 14 stagger tests) |
+
+### Verification gates (on `f5f7584e` / `97f926de`)
+
+- `scripts/check-changed.sh -b 9236e97 -V`: **PASS** (Prettier, ESLint `--cache`, `tsc` on `ink`, `worker`, `app`, `node`).
+- `npx vitest run src/engine src/app/keyboard --maxWorkers=2`: **58 files, 1217 passed, 0 failed** (26.85 s).
+- `npx vitest run src/engine/palm/routerInvariants.test.ts --maxWorkers=2`: **5/5 runs passed** (18/18 each) +
+  `NEN_PROP_SEED=1791488126` **passed** (18/18).
+- **Queued E2E gate (`ci-slot.sh`, ticket 199, slot 2, log `/home/kav1nraavii/.local/state/NotEnoughNotes/ci-logs/hf4c-notes-20261210-010402.log`):**
+  - `npm run build:e2e`: **PASS**
+  - `e2e/hf4c-notes-gestures.spec.ts` + `e2e/hf4d-pen-window.spec.ts` + `e2e/gestures-touch.spec.ts` across
+    `chromium-landscape`, `webkit-landscape`, `webkit-portrait`: **56 passed, 22 skipped, 0 failed** (5.7 m).
+  - `e2e/hf4c-notes-gestures.spec.ts -g "staggered 2-finger tap" --repeat-each=10 --project=chromium-landscape`:
+    **10 passed, 0 failed** (17.0 s).
+
+### Proposed ADR-0006 amendment (HF4c, updated for Fix round 1)
+
+Apply to `docs/adr/0006-input-gestures-platform-bridge.md` (bottom-up; rank 2 omitted since `b72bfd0` was reverted;
+reflects findings 3, 5, and 14):
+
+1. **§1, insert after line 39:**
+   > Amended 2026-12-09 (HF4c): input times are event timestamps (`PointerEvent.timeStamp`). Gesture timers, late palm
+   > reclassification and lifecycle ends (blur, hidden page) take the current time as the latest event timestamp plus
+   > the time elapsed since it was handled (re-anchored on backward jumps > 10 s). The grazing buffer ends when
+   > `performance.now()` reaches the touch's timestamp plus the buffer, so a touch handled late waits less, never more
+   > than the buffer.
+2. **§2, insert after line 83:**
+   > Amended 2026-12-09 (HF4c rank 3): a touch that is palm by size at its down drops the touches still in the grazing
+   > buffer that landed at most 75 ms before it. A touch landing within 75 ms after a size palm or after a touch
+   > dropped this way, while any palm is down, is dropped too and counts as palm.
+   > Amended 2026-12-09 (HF4c rank 5): when a touch still in the grazing buffer gets `pointercancel`, the touches
+   > buffered with it are dropped too; none of them is palm.
+3. **§3, insert after line 129:**
+   > Amended 2026-12-09 (HF4c rank 6): a 1-finger tap waits while a touch that landed before its lift, within 75 ms
+   > after its down, is still in the grazing buffer (§2), and fires once that touch leaves the buffer, not before 75 ms
+   > and at most one buffer length after the buffer was due to end. If that touch survives and landed before the lift,
+   > the two make one 2-finger gesture, so a staggered 2-finger tap undoes once.
+   > Amended 2026-12-09 (HF4c rank 4): while a text box is edited, a second touch hands a 1-finger touch that started
+   > in the editor to the palm shield and the recogniser, as if it had started on the canvas, so the two can pinch, pan
+   > or 2-finger tap.
+4. **§3, replace line 156:**
+   `Draw mode or with the Text tool; the first tap is never delayed. No delay beyond the 75 ms arrival window, unless a touch that landed before its lift within it is still in the grazing buffer (§2); then the tap waits until that buffer ends (at most one extra buffer length).`
+5. **§3, replace lines 163–164 (line 165 stays):**
+   `- 1-finger touches that start inside the editor are not preventDefault()ed and reach the recogniser only when a second touch lands (the two then form a 2-finger gesture), so WebKit places the caret and shows selection handles and the loupe. The editor element gets`
+6. **Amendment log, append after line 516:**
+   `- 2026-12-09 · HF4c · §1, §2, §3 · input times are event timestamps (10 s backward re-anchor); a size palm drops buffered touches of a chord that began within 75 ms and chains 75 ms suppression while a palm is down; a system cancel drops the whole grazing group; a 1-finger tap waits for a buffered touch that landed before its lift within 75 ms (bounded to one extra buffer length); a second touch hands a text-box touch to the recogniser.`
+
+### Kavin iPad retest steps
+
+Native WebKit caret/selection/text-menu stability during a focused-text-box pinch and real iPadOS `timeStamp` vs
+`performance.now()` clock drift remain **(unverified)** without a physical iPad. To verify on device:
+
+1. **Focused text box pinch:** tap a text box so the caret and keyboard appear, rest 1 finger inside the box (try both
+   immediate and ~1 s pause, in both Scroll and Draw modes), land a second finger and pinch-zoom. Confirm the page
+   zooms smoothly, no stray stroke is drawn, and the caret/selection handles stay put; then tap/drag with 1 finger
+   inside the box and confirm native caret placement still works, and drag 1 finger out to the top toolbar and lift
+   to confirm no ghost finger remains.
+2. **Switch tools / apps / sleep:** write with Apple Pencil, switch to another tool and back, switch to another iPad
+   app (or lock/unlock the iPad) and back, then scroll, pinch, and 2-finger tap to undo. Confirm gestures still respond
+   immediately without closing Safari.
+3. **Held Pencil + palm:** put the Apple Pencil on the glass, pause motionless for > 2 seconds, rest your palm and try
+   to drag, then continue drawing and lift. Confirm the page did not scroll and the stroke is one unbroken line.
+4. **Staggered 2-finger undo:** draw a stroke, then 2-finger tap casually (slightly staggered). Confirm it undoes
+   reliably without turning into two single taps.
+
+
 
 
