@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { encodeStroke, OUTLINE_FILL_RULE, type PathSink } from '@/ink';
-import type { PageAccessor } from '@/model';
+import type { ItemRecord, PageAccessor } from '@/model';
 import { makeStroke } from '@/test/ink/fixtures';
 import { createRecordingContext, type RecordingContext2D } from '@/test/recordingContext';
-import type { Ctx2D, PageBackground, PageRecord } from '../types';
+import { createItemKindRegistry } from '../registries';
+import type { Ctx2D, ItemKind, PageBackground, PageRecord } from '../types';
 import type { PathFactory } from './path2dCache';
 import { RENDER_CHUNK_PX, renderedPageSize, renderPageToCanvas } from './renderPage';
 
@@ -125,5 +126,84 @@ describe('renderPageToCanvas', () => {
       'done',
     );
     expect(rc.log).toHaveLength(0);
+  });
+
+  it('C2b: draws the prepared flat renders of DOM items over the ink, in z-order, in page pt', () => {
+    const rc = createRecordingContext();
+    const items = createItemKindRegistry();
+    const dom: ItemKind = {
+      kind: 'note',
+      layer: 'dom',
+      bounds: (item) => item.frame,
+      hitTest: () => true,
+      transform: () => ({}),
+      exportPart: () => Promise.reject(new Error('unused')),
+    };
+    items.register(dom);
+    const record = (id: string, z: string): ItemRecord => ({
+      id,
+      kind: 'note',
+      frame: { x: 0, y: 0, w: 10, h: 10, rot: 0 },
+      z,
+      createdAt: { ms: 1, counter: 0 },
+      edits: {},
+    });
+    const accessor = {
+      ...fakeAccessor({ ink: encodeStroke(makeStroke({ x: [10, 50, 90], y: [10, 40, 10] })) }),
+      items: () => [record('top', 'c'), record('bottom', 'a'), record('unprepared', 'b')],
+    };
+    const painted: string[] = [];
+    const painter = (id: string) => (ctx: Ctx2D) => {
+      const { a, d, e, f } = ctx.getTransform();
+      painted.push(`${id}@${String(a)},${String(d)},${String(e)},${String(f)}`);
+      ctx.fillText(id, 0, 0);
+    };
+    renderPageToCanvas(asCtx(rc), PAGE, 1.5, {
+      accessor,
+      background: null,
+      makePath: sink,
+      items,
+      dpr: 2,
+      flat: new Map([
+        ['top', painter('top')],
+        ['bottom', painter('bottom')],
+      ]),
+    });
+    // Bottom first, as the DOM layer stacks them; an item with no painter is skipped; pt → device px at zoom × dpr.
+    expect(painted).toEqual(['bottom@3,3,0,0', 'top@3,3,0,0']);
+    const order = rc.calls().map((c) => c.method);
+    expect(order.indexOf('fillText')).toBeGreaterThan(order.lastIndexOf('fill'));
+    expect(rc.getTransform()).toEqual({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+  });
+
+  it('C2b: never draws a DOM item without a prepared flat render (live tiles, thumbnails)', () => {
+    const rc = createRecordingContext();
+    const items = createItemKindRegistry();
+    const flatRender = () => Promise.reject(new Error('never called'));
+    items.register({
+      kind: 'note',
+      layer: 'dom',
+      bounds: (item) => item.frame,
+      hitTest: () => true,
+      transform: () => ({}),
+      exportPart: () => Promise.reject(new Error('unused')),
+      flatRender,
+    });
+    const accessor = {
+      ...fakeAccessor({}),
+      items: (): ItemRecord[] => [
+        {
+          id: 'n',
+          kind: 'note',
+          frame: { x: 0, y: 0, w: 10, h: 10, rot: 0 },
+          z: 'a',
+          createdAt: { ms: 1, counter: 0 },
+          edits: {},
+        },
+      ],
+    };
+    renderPageToCanvas(asCtx(rc), PAGE, 1, { accessor, background: null, makePath: sink, items });
+    expect(rc.calls('fillText')).toHaveLength(0);
+    expect(rc.calls('save')).toHaveLength(rc.calls('restore').length);
   });
 });

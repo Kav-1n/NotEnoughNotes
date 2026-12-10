@@ -8,6 +8,7 @@ import type { PageAccessor } from '@/model';
 import { createStrokeIndex } from '../spatial/strokeIndex';
 import type {
   Ctx2D,
+  FlatPainter,
   ItemEnv,
   ItemKindRegistry,
   PageBackground,
@@ -41,6 +42,11 @@ export interface RenderPageEnv {
   readonly makePath?: PathFactory;
   /** Highlighter scratch; without one, highlighter strokes are skipped. */
   readonly scratch?: HighlighterScratch | null;
+  /**
+   * Prepared flat renders of DOM-layer items by id (`ItemKind.flatRender`, C2b), drawn over the ink in item order as
+   * the DOM layer sits over the tiles. Only `SelectionApi.renderSelection` passes them; without, DOM items are skipped.
+   */
+  readonly flat?: ReadonlyMap<string, FlatPainter>;
 }
 
 /** Device-px size of a page rendered at `zoom × dpr`. */
@@ -75,10 +81,9 @@ export function renderPageToCanvas(
     }
   }
   const paths = createPath2DCache(env.makePath ?? browserPathFactory);
-  const canvasItems =
-    accessor !== null && env.items !== undefined
-      ? layerItems(accessor.items(), env.items).canvas
-      : [];
+  const split =
+    accessor !== null && env.items !== undefined ? layerItems(accessor.items(), env.items) : null;
+  const canvasItems = split?.canvas ?? [];
   const tone: InkTone =
     env.tone ??
     (env.background !== null && env.background.tone(page) === 'dark' ? 'dark' : 'light');
@@ -118,5 +123,19 @@ export function renderPageToCanvas(
   }
   paths.clear();
   index.clear();
+  const flat = env.flat;
+  if (flat !== undefined && flat.size > 0 && split !== null) {
+    for (const { item } of split.dom) {
+      const paint = flat.get(item.id);
+      if (paint === undefined) continue;
+      ctx.save();
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      try {
+        paint(ctx);
+      } finally {
+        ctx.restore();
+      }
+    }
+  }
   return result;
 }

@@ -2,7 +2,8 @@
  * Tile exclusions (seam added 2026-12-07; `PagesApi.excludeFromTiles`). A stroke or item id is left out of the live
  * editor tiles while at least one holder excludes it: holds are ref-counted per (page, id), so B3s's transform and
  * B8's ink replay can overlap. `onChange(pageId, ids)` fires when an id enters or leaves the excluded set, so the
- * engine re-renders exactly those boxes. Thumbnails and `renderPageToCanvas` never consult this.
+ * engine re-renders exactly those boxes and hides or shows the ids' DOM item hosts (C2b). Thumbnails and
+ * `renderPageToCanvas` never consult this.
  */
 import type { Unsubscribe } from '@/lib/pure/geometry';
 

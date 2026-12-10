@@ -36,6 +36,8 @@ import type {
   Engine,
   EngineDeps,
   EngineExtensionContext,
+  FlatPainter,
+  ItemKind,
   Point,
   SelectionApi,
   ToolFactory,
@@ -560,6 +562,53 @@ describe('engine integration', () => {
     expect(unmounted.sort()).toEqual(['back', 'front']);
   });
 
+  it('hides an excluded DOM item host until its last exclusion ends, and makes a host hidden while excluded (C2b)', async () => {
+    const s = await setup();
+    s.deps.items.register({
+      kind: 'test-kind',
+      layer: 'dom',
+      bounds: (item) => item.frame,
+      hitTest: () => true,
+      transform: () => ({}),
+      exportPart: () => Promise.reject(new Error('Unused in this test')),
+      mount: () => ({ update: () => undefined, unmount: () => undefined }),
+    });
+    const engine = s.make();
+    await s.mount(engine);
+    const runtime = engineRuntime(engine);
+    if (!runtime) throw new Error('Missing engine runtime');
+    const frame = { x: 10, y: 20, w: 20, h: 10, rot: 0 };
+    runtime.pages.edit(s.page.id, 'Items', (page) => {
+      page.createItem({ kind: 'test-kind', id: 'moved', frame, z: 'a' });
+      page.createItem({ kind: 'test-kind', id: 'still', frame, z: 'b' });
+    });
+    const visibility = (id: string) =>
+      s.deps.container.querySelector<HTMLElement>(`.text-layer > [data-item-id="${id}"]`)?.style
+        .visibility;
+    expect(visibility('moved')).toBe('');
+    s.frames.flushAll();
+    s.recorder.reset();
+    // A transform preview and an ink replay can hold the same item.
+    const preview = runtime.pages.excludeFromTiles(s.page.id, ['moved', 'added']);
+    const replay = runtime.pages.excludeFromTiles(s.page.id, ['moved']);
+    expect(visibility('moved')).toBe('hidden');
+    expect(visibility('still')).toBe('');
+    // Tiles never draw a DOM item, so leaving one out repaints no tile.
+    s.frames.flushAll();
+    expect(s.recorder.calls()).toHaveLength(0);
+    // An item that appears while excluded (an undo, a remote edit) gets a hidden host.
+    runtime.pages.edit(s.page.id, 'Items', (page) => {
+      page.createItem({ kind: 'test-kind', id: 'added', frame, z: 'c' });
+    });
+    expect(visibility('added')).toBe('hidden');
+    preview();
+    expect(visibility('added')).toBe('');
+    expect(visibility('moved')).toBe('hidden');
+    replay();
+    expect(visibility('moved')).toBe('');
+    await engine.destroy();
+  });
+
   it('prefetches two DOM pages, opens six lookahead docs, and releases both when scrolling away', async () => {
     const s = await setup();
     for (let i = 1; i < 20; i += 1) s.notebook.pages.create({ id: `page-${String(i)}` });
@@ -956,8 +1005,9 @@ describe('active tool (B1b-fix ruling 1)', () => {
 
 describe('renderSelection (B1b-fix ruling 3)', () => {
   /** Two pages on screen, the top one current, and stroke `picked` on the lower one. */
-  async function twoPages(selection?: SelectionApi) {
+  async function twoPages(selection?: SelectionApi, kinds: readonly ItemKind[] = []) {
     const s = await setup();
+    for (const kind of kinds) s.deps.items.register(kind);
     s.notebook.pages.create({ id: 'lower' });
     if (selection) {
       vi.mocked(installSelection).mockImplementationOnce(() => ({
@@ -984,7 +1034,7 @@ describe('renderSelection (B1b-fix ruling 3)', () => {
       page.setStroke('picked', encodeStroke(makeStroke({ x: [10, 40], y: [20, 50] })));
     });
     expect(written).not.toBeNull();
-    return { s, engine, render };
+    return { s, engine, render, runtime };
   }
 
   /** `toBlob` that holds the callback, as a browser does while it encodes. */
@@ -1052,6 +1102,113 @@ describe('renderSelection (B1b-fix ruling 3)', () => {
     });
     await expect(render(['picked'], 1)).rejects.toThrow('The canvas is tainted');
     expect(canvases.map((canvas) => [canvas.width, canvas.height])).toEqual([[0, 0]]);
+    await engine.destroy();
+  });
+
+  /** A DOM-layer kind, as typed text is, with the given flat render (C2b). */
+  function domKind(kind: string, flatRender?: ItemKind['flatRender']): ItemKind {
+    return {
+      kind,
+      layer: 'dom',
+      bounds: (item) => item.frame,
+      hitTest: () => true,
+      transform: () => ({}),
+      exportPart: () => Promise.reject(new Error('Unused in this test')),
+      mount: () => ({ update: () => undefined, unmount: () => undefined }),
+      ...(flatRender && { flatRender }),
+    };
+  }
+
+  function addItem(
+    runtime: NonNullable<ReturnType<typeof engineRuntime>>,
+    kind: string,
+    id: string,
+    z: string,
+  ): void {
+    runtime.pages.edit('lower', 'Items', (page) => {
+      page.createItem({ kind, id, frame: { x: 30, y: 40, w: 100, h: 30, rot: 0 }, z });
+    });
+  }
+
+  it('draws a DOM item over the ink once its flat render is prepared, in page pt at the image scale (C2b)', async () => {
+    let ready: (paint: FlatPainter | null) => void = () => undefined;
+    const prepare = vi.fn<NonNullable<ItemKind['flatRender']>>(
+      () =>
+        new Promise((resolve) => {
+          ready = resolve;
+        }),
+    );
+    const { s, engine, render, runtime } = await twoPages(undefined, [domKind('note', prepare)]);
+    addItem(runtime, 'note', 'typed', 'a');
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    const image = render(['picked', 'typed'], 2);
+    await settle();
+    // The text is laid out (fonts loaded) first: nothing is drawn or encoded yet.
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const [item, env] = prepare.mock.calls[0] ?? [];
+    expect(item?.id).toBe('typed');
+    expect(env?.pageSize).toEqual(s.notebook.pages.get('lower')?.size);
+    expect(typeof env?.page.textFragment).toBe('function');
+    expect(encodes).toHaveLength(0);
+    expect(s.recorder.calls('fill')).toHaveLength(0);
+    const scales: number[] = [];
+    ready((ctx) => {
+      scales.push(ctx.getTransform().a);
+      ctx.fillText('typed', 0, 0);
+    });
+    await vi.waitFor(() => {
+      expect(encodes).toHaveLength(1);
+    });
+    expect(scales).toEqual([2]);
+    // Ink first, the text over it, then the encode.
+    const order = s.recorder.calls().map((c) => c.method);
+    expect(order.lastIndexOf('fill')).toBeGreaterThan(-1);
+    expect(order.indexOf('fillText')).toBeGreaterThan(order.lastIndexOf('fill'));
+    const encode = encodes[0];
+    if (encode === undefined) throw new Error('The image was not encoded');
+    encode.done(new Blob(['png'], { type: 'image/png' }));
+    await expect(image).resolves.toBeInstanceOf(Blob);
+    expect([encode.canvas.width, encode.canvas.height]).toEqual([0, 0]);
+    await engine.destroy();
+  });
+
+  it('rejects without drawing or encoding when a flat render fails, synchronously or not (C2b)', async () => {
+    const { s, engine, render, runtime } = await twoPages(undefined, [
+      domKind('late', () => Promise.reject(new Error('Text layout failed'))),
+      domKind('throws', () => {
+        throw new Error('Text kind broke');
+      }),
+    ]);
+    addItem(runtime, 'late', 'a', 'a');
+    addItem(runtime, 'throws', 'b', 'b');
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    await expect(render(['picked', 'a'], 1)).rejects.toThrow('Text layout failed');
+    await expect(render(['picked', 'b'], 1)).rejects.toThrow('Text kind broke');
+    expect(encodes).toHaveLength(0);
+    expect(s.recorder.calls('fill')).toHaveLength(0);
+    await engine.destroy();
+  });
+
+  it('draws only the ink when the DOM items have nothing to draw or no flat render (C2b)', async () => {
+    const empty = vi.fn(() => Promise.resolve(null));
+    const { s, engine, render, runtime } = await twoPages(undefined, [
+      domKind('empty', empty),
+      domKind('plain'),
+    ]);
+    addItem(runtime, 'empty', 'a', 'a');
+    addItem(runtime, 'plain', 'b', 'b');
+    const encodes = holdEncodes();
+    s.recorder.reset();
+    const image = render(['picked', 'a', 'b'], 1);
+    await vi.waitFor(() => {
+      expect(encodes).toHaveLength(1);
+    });
+    expect(empty).toHaveBeenCalledTimes(1);
+    expect(s.recorder.calls('fill').length).toBeGreaterThan(0);
+    encodes[0]?.done(new Blob(['png'], { type: 'image/png' }));
+    await expect(image).resolves.toBeInstanceOf(Blob);
     await engine.destroy();
   });
 });

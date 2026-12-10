@@ -69,6 +69,12 @@ export function createPageView(options: PageViewOptions) {
     }
   }
 
+  /** An item left out of the tiles (`excludeFromTiles`) hides its DOM host too (C2b); `''` restores it. */
+  function applyHidden(id: string, element: HTMLElement): void {
+    const visibility = options.isExcluded(id) ? 'hidden' : '';
+    if (element.style.visibility !== visibility) element.style.visibility = visibility;
+  }
+
   function syncItems(changed: ReadonlySet<string>): void {
     if (dom === null) return;
     const kinds = new Map(items.dom.map(({ item, kind }) => [item.id, kind]));
@@ -84,6 +90,7 @@ export function createPageView(options: PageViewOptions) {
           const element = dom.text.ownerDocument.createElement('div');
           element.dataset.itemId = item.id;
           element.style.pointerEvents = 'auto';
+          applyHidden(item.id, element);
           const mount = kind.mount(element, item, env);
           host = { element, kind, mount };
           hosts.set(item.id, host);
@@ -164,6 +171,13 @@ export function createPageView(options: PageViewOptions) {
     refreshItems: () => {
       refreshItems(new Set());
     },
+    /** Hides or shows the DOM hosts of `ids` as their tile exclusion starts or ends (C2b). */
+    syncHidden(ids: readonly string[]): void {
+      for (const id of ids) {
+        const host = hosts.get(id);
+        if (host !== undefined) applyHidden(id, host.element);
+      }
+    },
     refreshEnv() {
       const nextTone = tone();
       const nextReadOnly = options.readOnly();
@@ -178,6 +192,13 @@ export function createPageView(options: PageViewOptions) {
         index.get(id)?.bounds ??
         (item === null ? undefined : deps.items.get(item.kind)?.bounds(item))
       );
+    },
+    /** The tile area an item paints: none for a DOM-layer item, which tiles never draw (C2b). */
+    tileBounds(id: string): Rect | undefined {
+      const item = page.item(id);
+      const kind = item === null ? undefined : deps.items.get(item.kind);
+      if (kind?.layer === 'dom') return undefined;
+      return index.get(id)?.bounds ?? (item === null ? undefined : kind?.bounds(item));
     },
     itemsAt: (at: Point, tolerance: number) =>
       liveItemsInZOrder(page.items())
