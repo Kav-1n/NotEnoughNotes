@@ -173,6 +173,7 @@ export function createController(
     ctx.engine.getSnapshot('toolSettings').toolLocks?.text ?? false;
 
   function returnIfUnlocked(): void {
+    if (session) return;
     if (ctx.tools.activeId() !== 'text') return;
     if (isTextLocked()) return;
     const toolSettings = ctx.engine.getSnapshot('toolSettings');
@@ -252,6 +253,7 @@ export function createController(
     caretAt?: Point,
     created: unknown = null,
   ): Promise<boolean> {
+    pendingDrawReturn = false;
     if (session?.pageId === pageId && session.itemId === itemId) {
       session.editor?.focus(caretAt);
       return true;
@@ -376,11 +378,12 @@ export function createController(
           burst.setComposing(active);
         },
         blur: () => {
-          const touchBlur = touchPointers.size > 0 || _now() - lastTouchUpMs < TOUCH_BLUR_WINDOW_MS;
+          const blurAt = _now();
+          const touchBlur = touchPointers.size > 0 || blurAt - lastTouchUpMs < TOUCH_BLUR_WINDOW_MS;
           const drawTouchDown = drawTouchPointers.size > 0;
           const drawRecentMulti =
             ctx.device.oneFingerMode === 'draw' &&
-            (drawMultiTouch || _now() - lastDrawMultiTouchUpMs < TOUCH_BLUR_WINDOW_MS);
+            (drawMultiTouch || blurAt - lastDrawMultiTouchUpMs < TOUCH_BLUR_WINDOW_MS);
           requestAnimationFrame(() => {
             if (session !== s) return;
             const active = doc().activeElement;
@@ -395,7 +398,11 @@ export function createController(
                 active.closest('.viewport') !== null;
               if (drawTouchDown || drawRecentMulti) {
                 stopEditing('focus', false, true);
-                if (!drawMultiTouch && !drawRecentMulti && focusToPaper && !insideChrome(active)) {
+                const isMulti =
+                  drawMultiTouch ||
+                  drawRecentMulti ||
+                  (ctx.device.oneFingerMode === 'draw' && lastDrawMultiTouchUpMs >= blurAt);
+                if (!isMulti && focusToPaper && !insideChrome(active)) {
                   if (drawTouchPointers.size === 0) returnIfUnlocked();
                   else pendingDrawReturn = true;
                 }

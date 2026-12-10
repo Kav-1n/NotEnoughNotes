@@ -389,11 +389,33 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
 
   // 2) Unlocked + finger stroke on paper -> returns to ballpoint, 1 box, 0 strokes
   const liveBox = page.locator('.text-layer [contenteditable="true"]');
+  const drawTapBox = page.locator('.text-layer [data-item-id]').first();
+  const reenterDrawTap = async (): Promise<{ x: number; y: number }> => {
+    await invokeAction(page, 'view.zoomFit');
+    await expect(drawTapBox).toBeVisible();
+    const box = await drawTapBox.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) throw new Error('DrawTap box missing');
+    expect(box.y).toBeGreaterThanOrEqual(vp.y + 50);
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.y + vp.height - 50);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(liveBox).toBeVisible();
+    await expect(liveBox).toBeFocused();
+    await expect(liveBox).toHaveText('DrawTap');
+    // Empty paper point strictly outside DrawTap and inside viewport
+    const emptyX = Math.min(vp.x + vp.width - 80, Math.max(vp.x + 420, box.x + box.width + 80));
+    const emptyY = Math.min(vp.y + vp.height - 80, Math.max(vp.y + 420, box.y + box.height + 80));
+    return { x: emptyX, y: emptyY };
+  };
+
   await selectTextTool(page);
-  await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(liveBox).toBeVisible();
-  await expect(liveBox).toBeFocused();
-  await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 80, y: 40 }, { steps: 8 });
+  const pt2 = await reenterDrawTap();
+  await fingerDrag(
+    viewport,
+    [{ x: pt2.x - vp.x, y: pt2.y - vp.y }],
+    { x: 80, y: 40 },
+    { steps: 8 },
+  );
   await expect.poll(() => activeToolId(page)).toBe('ballpoint');
   await expect(liveBox).toHaveCount(0);
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
@@ -401,13 +423,11 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
 
   // 3) R14: Unlocked + two-finger pinch & two-finger pan -> keeps Text, 1 box, 0 strokes
   await selectTextTool(page);
-  await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(liveBox).toBeVisible();
-  await expect(liveBox).toBeFocused();
+  const pt3a = await reenterDrawTap();
   await fingerPinch(viewport, {
-    center: { x: 420, y: 420 },
+    center: { x: pt3a.x - vp.x, y: pt3a.y - vp.y },
     startDistance: 120,
-    endDistance: 200,
+    endDistance: 160,
     steps: 6,
   });
   await expect(liveBox).toHaveCount(0);
@@ -415,16 +435,14 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
   expect(await strokeCount(page)).toBe(0);
 
-  await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(liveBox).toBeVisible();
-  await expect(liveBox).toBeFocused();
+  const pt3b = await reenterDrawTap();
   await fingerDrag(
     viewport,
     [
-      { x: 380, y: 420 },
-      { x: 460, y: 420 },
+      { x: pt3b.x - vp.x - 40, y: pt3b.y - vp.y },
+      { x: pt3b.x - vp.x + 40, y: pt3b.y - vp.y },
     ],
-    { x: 0, y: -120 },
+    { x: 0, y: 40 },
     { steps: 6 },
   );
   await expect(liveBox).toHaveCount(0);
@@ -434,19 +452,20 @@ test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing r
 
   // 4) Locked + finger tap & finger stroke on paper -> Text stays, 1 box, 0 strokes
   await invokeAction(page, 'tool.toggleLock', { toolId: 'text' });
-  await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(liveBox).toBeVisible();
-  await expect(liveBox).toBeFocused();
-  await page.touchscreen.tap(vp.x + 420, vp.y + 420);
+  const pt4a = await reenterDrawTap();
+  await page.touchscreen.tap(pt4a.x, pt4a.y);
   await expect(liveBox).toHaveCount(0);
   await expect.poll(() => activeToolId(page)).toBe('text');
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
   expect(await strokeCount(page)).toBe(0);
 
-  await page.mouse.click(vp.x + 190, vp.y + 230);
-  await expect(liveBox).toBeVisible();
-  await expect(liveBox).toBeFocused();
-  await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 80, y: 40 }, { steps: 8 });
+  const pt4b = await reenterDrawTap();
+  await fingerDrag(
+    viewport,
+    [{ x: pt4b.x - vp.x, y: pt4b.y - vp.y }],
+    { x: 80, y: 40 },
+    { steps: 8 },
+  );
   await expect(liveBox).toHaveCount(0);
   await expect.poll(() => activeToolId(page)).toBe('text');
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
