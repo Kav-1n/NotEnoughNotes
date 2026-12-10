@@ -2198,3 +2198,255 @@ a wheel with `deltaX` 400.
 - The native `prefers-reduced-transparency` media query; I set the app's Reduced Transparency attribute instead.
 - Whether a toast can time out while it sits under the scrim.
 - The real cost of C5.
+
+---
+
+# Q2d re-check (4c4709fb..23a74114)
+
+**VERDICT for Q2d (head `23a74114`): PASS.**
+
+- **Reviewer:** claude-opus-5-5 (Claude Opus 5.5), Orca task `task_53cbfd2e4c06`. The builder was the neon builder.
+  Date: 2026-12-10 (UTC).
+- **Change:** branch `Kav-1n/q2b-audit`, re-checked as `git diff 4c4709fb..23a74114`: 9 files, +395/−43.
+  - `ab248a08` is the fix, in `SegmentedControl.tsx` and `Forms.module.css`.
+  - `b70cf907` is the tests: `q2-a11y-audit.spec.ts`, `b3e-elements.spec.ts`, `e2e/support/geometry.ts`,
+    `elements.test.tsx`, `overlays.a11y.test.tsx` and `SegmentedControl.a11y.test.tsx`.
+  - `23a74114` is the docs, the "Q2d" section of `docs/notes/Q2.md`.
+- **Contract:**
+  - the coordinator's Q2d re-check brief and its six checks;
+  - the "Suggested fix" of C1–C6 in "Q2c re-check" above;
+  - the builder's "Q2d" section, `docs/notes/Q2.md:718–780`.
+- **Scope:** the six items, the new tests, the builder's shots, and regressions in the fit decision and the toast
+  flag. I did not redo the checks of the Q2c re-check.
+- **`npm run ci`:** not run, and no queued run; release CI runs held both heavy slots.
+  - Every run was direct: one spec and one project per command, Playwright `--workers` 1 or 2 and Vitest
+    `--maxWorkers=2`, under `nice -n 10` and `timeout`, on port 5896.
+  - Probes and mutants ran in `/tmp` copies of head and of base `4c4709fb`, which I deleted at the end.
+- **Evidence kept:** no new shots. I opened the builder's 7 shots in `.shots/Q2d/` and left them as they are.
+
+## Summary (Q2d)
+
+**PASS: 0 blockers, 0 majors, 2 minors and 3 nits.**
+
+- **C1 is fixed.** Each probe now sits in an `aria-hidden` clipping box.
+  - At 320 pt the Export & share sheet body has no sideways scroll at 100 or 200 %, and Paper & template has none
+    at 100 %. What is left is what base `fce462a` already had: 99 px in Paper & template at 200 % and 3 px in Pen
+    options.
+  - The fit decision is the same as at `4c4709fb` in all 32 cells I compared, and the probe stays out of the
+    accessibility tree.
+- **C2, C4 and C6 are fixed**, and C3 is left as the brief allows: no shadow token casts upwards.
+- **C5 is fixed, with a weakness (D1, minor).**
+  - The probe observer replaces the MutationObserver and the font listeners. It re-measures on a label, font or
+    text-size change, and not on an equal options array.
+  - But when nothing else resizes, it sees a text-size change only through a 0.1 px change from the inherited
+    `letter-spacing`. With it, it raises a "ResizeObserver loop completed with undelivered notifications" page
+    error, which base does not; without it, it misses the change.
+- **The test comments and the note blame the wrong rules for the 99 px and the 3 px (D2, minor).** The bounds are
+  1 px looser than the figures they quote (D3), the custom pen is not covered (D4), and one comment is stale (D5).
+- **No copy, token or dependency change.** Head merges with train 13 (`3cba0837`) with no conflicts.
+
+## Findings (Q2d)
+
+### D1. minor: the probe observer sees a text-size change only through `letter-spacing`, and can raise a loop error
+
+- **File:line:** `src/ui/primitives/SegmentedControl.tsx:80–112`, `remeasure()`, which writes px `fontSize`,
+  `lineHeight`, paddings and `gap` into the probe items (`:96–104`); and `:124–129`, the observer, which now also
+  watches the probe.
+- **What is wrong:**
+  - `remeasure()` pins the probe items' type in px, so a text-size change alone barely moves the probe. T5 measured
+    the probes in the same task as a text-size step, before any callback could run: Pencil & touch's two probes
+    went 323.1 → 323.0 and 233.6 → 233.5 px, and Toolbar's three moved by 0.1–0.2 px.
+  - That 0.1 px comes from `body { letter-spacing: var(--text-body-ls) }` (`src/design/global.css:32`,
+    `-0.005em`), which resolves to px on `body` and is inherited by the probe. With `body` letter-spacing set to 0,
+    T6 measured no change at all (349.53 and 252.95 px before and after).
+  - So when the measuring container and the group keep their size, the text-size re-measure that C5 asks for rests
+    on a letter-spacing token. T6 froze the containers, set that letter-spacing to 0 and stepped Pencil & touch
+    from 110 to 105 %: the observer never fired, and "Writing hand" stayed stacked where a fresh mount puts it on
+    one row, in 2 of 2 runs.
+  - When the probe is the only element that changed, the callback writes the new px font size into it, and the
+    probe changes size again inside its own callback. The browser then skips it and fires "ResizeObserver loop
+    completed with undelivered notifications". The skipped notification arrives one frame later, and the layout
+    ends right.
+  - T3 freezes each group's measuring container at its size and steps the text down. Head raised the error in 4 of
+    4 runs, and base `4c4709fb`, which watched no probe, in 0 of 4. Live stacking equalled a fresh mount in both.
+  - In the real Settings layout the containers also resize, so the probe is not the shallowest target. T1 (5 %
+    steps, 100 → 150 → 100 %) and T4 (T3 without the freeze, 3 runs) raised no error.
+  - No code in `src/` listens for `error` on `window`, so users see nothing. But the E2E error guard fails a test on
+    this page error. A group whose container keeps its size on a text-size change will fail any test that changes
+    the text size while it is on screen.
+- **Evidence:** probes T3–T6 on `webkit-landscape` at 320 pt ("Runs (Q2d)"). Each failed T3 run's
+  `error-context.md` reads "Unexpected pageerror (1): : ResizeObserver loop completed with undelivered
+  notifications."
+- **Suggested fix:** do not write to an observed element from its own callback.
+  - Observe a separate hidden sentinel instead of the probe: for example a `<span>` in the clip box with the joined
+    labels in inherited, unpinned type, which resizes on label, font and text-size changes. Keep writing only to the
+    probe, which is then not observed.
+  - Or give the probe its type from CSS (the segment classes plus the caller's `className`), so it needs no px sync.
+  - Calling `remeasure` through `requestAnimationFrame` from the callback also stops the error, at the cost of one
+    frame.
+  - Add a test: freeze a group's container, change the text size, and expect a re-measure and no page error.
+
+### D2. minor: the test comments and the note give the wrong cause for the 99 px and the 3 px
+
+- **File:line:** `e2e/q2-a11y-audit.spec.ts:1686–1687` (Paper & template) and `:1717` (Pen options), and
+  `docs/notes/Q2.md:772–773` and `:777–779`.
+- **What is wrong:**
+  - Paper & template at 200 %: the test comment and the note blame "the template/size grid". The 99 px is the
+    "Line spacing" stepper. `.stepper` has `flex-shrink: 0` (`src/ui/primitives/Forms.module.css:214–223`) and
+    `.stepperVal` has `min-width: 56px` and the monospace face (`:257–260`). So "−College (34 pt)+" is 357 px wide
+    and ends 99 px past the 278 px body (`scrollWidth` 377).
+  - Pen options: the note blames a "swatch-ring overhang", and the test comment names no cause. A ring (a shadow or
+    an outline) adds no scroll range. The 3 px is the swatch grid itself: six 44 px columns and five 4 px gaps make
+    284 px in the 278 px body, centred (`src/app/editor/tools/ui/ToolsUi.module.css:33–39`). So "Deep Teal" and
+    "Espresso" end 3 px past the right edge.
+  - The brief asks the comments to name the real cause, so that a later fix goes to the right rule.
+- **Evidence:** probe B1 at 320 pt listed every element that ends past the body's edge. The other boxes past the
+  edge are probes, which the clip now hides. Shot `sheet-paper-320-200-panned.png` shows the 99 px pan.
+- **Suggested fix:** correct the two comments and the note. Both causes have small CSS fixes, worth a follow-up
+  ("Outside this round (Q2d)").
+
+### D3. nit: the allowed overflow is 1 px over the base figures, and the messages say otherwise
+
+- **File:line:** `e2e/q2-a11y-audit.spec.ts:1704–1707` (Paper & template at 200 %) and `:1722–1725` (Pen options).
+- **What is wrong:**
+  - The bounds are `toBeLessThanOrEqual(100)` and `toBeLessThanOrEqual(4)`, but the messages say "<= 99 px" and
+    "<= 3 px", which are the base figures.
+  - These two cases do not assert `scrollLeftAfterPan`, which the other cases do.
+- **Suggested fix:** assert `<= 99` and `<= 3`, or keep the 1 px of slack and say so in the message; and assert the
+  pan against the same figure.
+
+### D4. nit: the custom pen's 26 px is not covered, though the note says the old overflows are asserted
+
+- **File:line:** `docs/notes/Q2.md:777–779`, and the Pen options block at `e2e/q2-a11y-audit.spec.ts:1717–1730`.
+- **What is wrong:** the note lists "26 px on custom pen at 200%" among the overflows "asserted against their
+  pre-existing bounds", but the test opens Pen options only with the default pen. A probe leak in the custom pen's
+  layout would not be caught.
+- **Suggested fix:** add the custom pen at 200 % with a bound of 26 px, or reword the note.
+
+### D5. nit: a comment still names the removed MutationObserver
+
+- **File:line:** `src/ui/primitives/SegmentedControl.a11y.test.tsx:136`, "MutationObserver fires asynchronously;
+  also verify ResizeObserver path".
+- **Suggested fix:** reword it for the probe observer.
+
+## Q2c items: status (Q2d)
+
+| Item | Status | Evidence |
+|---|---|---|
+| C1: clip the probe | fixed | `SegmentedControl.tsx:175` and `Forms.module.css:76–82`. F1 found the clip in all 72 group snapshots: `aria-hidden="true"`, `overflow: hidden`, `position: absolute`, `visibility: hidden`, the probe inside, and no focusable or role element in it. B1: Paper & template 0 px at 100 %, 99 px at 200 %, Pen options 3 px at both, as at base |
+| C1: the 320 pt test at 100 and 200 % | done, with D2–D4 | `q2-a11y-audit.spec.ts:1563`. Export & share at both sizes and Paper & template at 100 %: overflow ≤ 1 px and `scrollLeft` 0 after a 400 px wheel. Paper & template at 200 % and Pen options: the base figure plus 1 px |
+| C2: `min-width: 0` on the stacked label | fixed | `Forms.module.css:72–74`. The test checks each Format radio at 200 %, and the shots show "NotEnoughNotes" broken inside its segment |
+| C3: a shadow token | left, as the brief allows | all five `--shadow-*` tokens (`tokens.css:117–121`, `:411–415`) cast downwards; `Q2.md:728` says so |
+| C4: the toast while a menu is open, and after | fixed | `b3e-elements.spec.ts`: one Notifications landmark, holding the toast, while each menu is open; after each closes, `data-sheet-menu-open` is gone and the toast action wins `elementFromPoint`. Unit tests for the ref count (`overlays.a11y.test.tsx`) and for Escape (`elements.test.tsx`); mutant B is caught |
+| C5: a probe observer | fixed, with D1 | `SegmentedControl.tsx:114–135`: no MutationObserver or font listener is left, and the effect is keyed on `optionSignature`. My unit probe: an equal new options array keeps the observer and does not re-measure; a new label makes a new observer and re-measures |
+| C6: exempt only with scroll left below | fixed | `geometry.ts:709`; mutant C is caught |
+| No copy, token or dependency change | met | `git diff --stat 4c4709fb..23a74114 -- package.json package-lock.json src/ui/strings/ public/ src/design/` is empty, and no CSS diff adds a custom property |
+
+## The six checks (Q2d)
+
+1. **The fit decision is unchanged, and the probe stays silent.**
+   - F1 recorded every group's stacking in Settings (General, Pencil & touch, Gestures, Toolbar) at 320, 507, 744
+     and 1024 pt and at 100 and 200 %, at head and at `4c4709fb`: 32 cells and 72 group snapshots, no difference.
+   - Every clip box is `aria-hidden="true"` with nothing focusable in it.
+   - T1 stepped the text by 5 % from 100 to 150 % and back at 320 and 507 pt: live stacking always matched a fresh
+     mount.
+2. **The bounds are the base figures plus 1 px (D3), and the comments name the wrong causes (D2).** Both causes are
+   worth a follow-up, with small CSS fixes ("Outside this round (Q2d)").
+3. **C5 re-measures as asked, with D1.**
+   - Text size: yes (T1, and T3 with frozen containers), but only through `letter-spacing` when nothing else
+     resizes.
+   - Font: swapping `--font-ui` to a monospace face live matched a fresh mount at 320 and 507 pt, at 100 and 150 %
+     (FT). A real web-font load is unverified.
+   - Label: a new observer and a re-measure (`getComputedStyle` calls 7 → 14, and the probe shows the new text).
+   - Equal options array: the same observer, no disconnect, no re-measure.
+4. **The mid-word wrap is acceptable.**
+   - At 320 pt and 200 %, "NotEnoughNotes" is about 226 px wide and the segment has about 182 px beside its icon, so
+     the word must break somewhere. Breaking inside it is the right last resort, and nothing spills.
+   - A nicer break, as a follow-up: a `<wbr>` between "NotEnough" and "Notes" when the label is rendered (the same
+     visible text, so no copy change), or the icon above the label in stacked segments. `hyphens: auto` will not
+     help with a made-up word.
+5. **The shots:** under "Screenshots (Q2d)".
+6. **My mutants:** A, B and C under "Fail-first and mutant proofs (Q2d)"; all three are caught.
+
+## Screenshots (Q2d)
+
+The builder's 7 shots in `.shots/Q2d/`, all opened, all at 320 pt:
+
+- `export-format-320-200.png` and `sheet-export-320-200-panned.png` are the same file (md5 `7959bbc1…`): Export &
+  share at 200 %. The heading is on two lines. Format is stacked: PDF selected, then "NotEnoughN / otes / notebook /
+  (.nen)" beside its icon, inside the group. Appearance follows, Prepare export is pinned at the bottom, and there
+  is no sideways pan.
+- `sheet-export-320-100-panned.png`: Format stacked, with "(.nen)" wrapping at the space; the Appearance cards;
+  Page range stacked (All (2) selected, Current (1)). No pan.
+- `sheet-paper-320-100-panned.png`: Apply to stacked (This page, All pages, New page default), the paper swatches
+  in two columns (White selected, Ivory, Mist, Slate, OLED), the helper text and Done. No pan.
+- `sheet-paper-320-200-panned.png`: the body is panned by about 99 px. The label and the segments lose their first
+  letters ("to", "his page", "ll pages", "ew page default"), the left column of swatches is cut, and an empty band
+  shows at the right. This is the pre-existing 99 px, and a user can pan the same way.
+- `sheet-pen-320-100-panned.png`: pen type on one row (Ballpoint selected, Fountain, Fineliner, Pencil), palette on
+  one row (Curated, Color-blind safe, Custom), and the 6 × 2 swatch grid from edge to edge, wider than the other
+  controls, with the selected ring touching the left edge. The Light/Dark toggle is below.
+- `sheet-pen-320-200-panned.png`: the heading "Pen options" on two lines, pen type in V1's 2 × 2 grid with icons
+  above labels, and palette stacked (Curated in view). No visible pan.
+
+## Fail-first and mutant proofs (Q2d)
+
+| Mutant | Change | Run | Result |
+|---|---|---|---|
+| A | `SegmentedControl.tsx:128`: the probe is not observed | `SegmentedControl.a11y.test.tsx` | caught at `:72`: "expected [ …(2) ] to include <div class=_segMeasure…>" |
+| B | `src/ui/overlays/landmarks.ts:92`: the cleanup clears `data-sheet-menu-open` without checking the count | `overlays.a11y.test.tsx` and `elements.test.tsx` | caught by "useSheetMenuOpen ref-counts overlapping sheet menus before clearing data-sheet-menu-open (Q2d C4)": "expected null to be 'true'". The 26 elements tests still pass |
+| C | `e2e/support/geometry.ts:709`: the guard inverted (`>=`) | `q2-a11y-audit.spec.ts` on `webkit-slim` | caught: 1 failed, 5 passed (1.5 min). The Settings test (`:600`) reports the edge band on "Move up Shapes", "Move down Shapes" and "Shapes" |
+
+- Putting back the Q2c guard would still pass, because C6 only narrows the exemption, and no test pins the
+  narrowing. That is fine for a test helper.
+- I did not rerun the builder's C1 and C2 proofs (`Q2.md:759–765`). The new test passing at head, F1 and B1 cover
+  the same ground.
+- Each mutant ran in the `/tmp` copy of head and was reverted, checked with `diff`, before the next.
+
+## Runs (Q2d)
+
+| Run | Where | Result |
+|---|---|---|
+| The audit (`q2-a11y-audit.spec.ts`) on `webkit-slim` | worktree at head | 6 passed (1.3 min) |
+| The audit on `chromium-landscape` | worktree at head | 7 passed (1.3 min) |
+| `b3e-elements.spec.ts` on `webkit-slim` | worktree at head | 2 passed (32.8 s) |
+| `npx vitest run src/ui/primitives src/ui/overlays src/app/editor/elements src/app/pwa --maxWorkers=2` | worktree at head | 13 files, 129 tests passed (9.6 s) |
+| `check-changed.sh -b 4c4709fb` | worktree at head | PASS; `vitest related` ran 165 files: 2057 passed and 2 expected failures (6 min 42 s) |
+| Probes F1 (fit grid and clip), T1 (text-size sweep), FT (font swap), FL (web-font load) and B1 (what overflows) | `/tmp` copy of head, `webkit-landscape` | data complete for F1, T1, FT and B1. T1 failed only on my probe's own reload (a `[keymap] load failed` console error); FL timed out (see "Unverified (Q2d)") |
+| Probes F1 and T3 | head copy, then a `/tmp` copy of base `4c4709fb` | F1: no difference. T3: failed at head on the loop error (D1), passed at base |
+| T3 three more times | head copy, base copy | head: 3 of 3 failed on the loop error. Base: 2 passed, 1 failed on the probe's reload error, no loop error |
+| T4 (T3 without the freeze) | head copy ×3, base copy ×2 | no loop error; 2 and 1 runs failed on the probe's reload error |
+| T5 (probe widths straight after a step) and T6 (T3 with `body` letter-spacing 0) | head copy | T5: 1 passed (8.5 s). T6: 2 passed (8.0 s), no page error, the re-measure missed (D1); two earlier attempts were spoiled by my probe's navigation |
+| My unit probe (observer count, `getComputedStyle` calls, equal options and a new label) | head copy | passed |
+| Mutants | head copy, one at a time | "Fail-first and mutant proofs (Q2d)" |
+| `git merge-tree --write-tree 23a74114 Kav-1n/train-13` (`3cba0837`) | worktree | exit 0, no conflicts |
+
+## Outside this round (Q2d)
+
+- **The 99 px in Paper & template at 200 %** (D2): the "Line spacing" stepper cannot shrink. A possible fix, not
+  tried: `max-width: 100%` and `flex-shrink: 1` on `.stepper`, with `min-width: 0` and wrapping on `.stepperVal`;
+  or the stepper under its label in narrow rows. The shot shows that a user can pan this sheet today.
+- **The 3 px in Pen options** (D2): six 44 px swatches and five 4 px gaps need 284 px. To keep the 44 pt targets,
+  the gap can shrink to fit, for example `column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1))`, which
+  gives 2.8 px at 278 px (not tried).
+- **The custom pen's 26 px at 200 %** (D4): I did not look for its cause.
+- **Still open from earlier rounds:** the items under "Outside this round (Q2c)" above.
+
+## Checked and fine (Q2d)
+
+- **The clip does not change the measurement.** `.segmented` has `position: relative`, so the clip's `inset: 0`
+  gives the probe the same containing-block width as before. `.segMeasure` keeps `width: max-content` and
+  `white-space: nowrap`, and `overflow: hidden` changes neither `scrollWidth` nor the bounding box. F1 agrees.
+- **C2 touches only stacked groups:** the rule is `.segmentedStacked .segBtn > span`.
+- **C4's tests check what the brief asks**, at 320 pt, with both menus, and the ref count has its own unit test.
+- **The `geometry.ts` change** (`:565` and `:709`) only adds `scrollTop` to the snapshot and narrows the exemption.
+- **The worktree** was clean apart from the gitignored `.shots/`, and the `dist-e2e` I tested was built from head.
+
+## Unverified (Q2d)
+
+- A real web-font load. FL, which held the `woff2` requests, timed out waiting for the Settings pane; FT covers the
+  font-metric path.
+- Whether any real container keeps its size on a text-size change (D1). None in Settings did; I did not check the
+  sheets and popovers.
+- The probes ran on WebKit only; the audit also ran on Chromium. There was no iPad.
+- The CSS fixes under "Outside this round (Q2d)" are not tried.
