@@ -657,3 +657,56 @@ describe('entry guard (P1 slice B)', () => {
     expect(entryChains(host, ['src/main.tsx'], ['src/storage/purge.ts'])).toEqual([]);
   });
 });
+
+/**
+ * T14l editor closure guard: on-demand editor modules that must stay out of the editor route's
+ * static import closure (`src/app/editor/index.tsx`). Each is loaded dynamically on first use
+ * (or warmed at idle after the first frame).
+ */
+export const EDITOR_ROOTS: readonly string[] = ['src/app/editor/index.tsx'];
+
+export const MUST_STAY_OUT_OF_EDITOR: readonly string[] = [
+  'src/features/templates/thumbnails.ts',
+  'src/app/editor/hud/DiagnosticsHud.tsx',
+  'src/app/editor/hud/touchDetails.ts',
+  'src/app/editor/tools/ui/ColorPicker.tsx',
+  'src/features/images/ingest.ts',
+  'src/features/images/header.ts',
+  'src/features/images/strip.ts',
+  'src/features/recognition/convert.ts',
+  'src/features/search/extension.ts',
+  'src/features/search/find.ts',
+  'src/features/search/highlights.ts',
+  'src/features/search/sources.ts',
+  'src/features/search/text.ts',
+];
+
+describe('editor closure guard (T14l)', () => {
+  it('keeps on-demand editor modules out of the editor static closure', () => {
+    const host = repoHost();
+    expect(entryChains(host, EDITOR_ROOTS, MUST_STAY_OUT_OF_EDITOR)).toEqual([]);
+  });
+
+  it('names the chain when an editor module statically imports a lazy feature', () => {
+    const files: Record<string, string> = {
+      'src/app/editor/index.tsx': "import { x } from './installs';\nexport const e = x;",
+      'src/app/editor/installs.ts':
+        "import { ColorPicker } from './tools/ui/ColorPicker';\nexport const x = ColorPicker;",
+      'src/app/editor/tools/ui/ColorPicker.tsx': 'export const ColorPicker = 1;',
+    };
+    const host: SourceHost = {
+      read: (f) => files[f] ?? '',
+      exists: (f) => f in files,
+    };
+    expect(
+      entryChains(host, ['src/app/editor/index.tsx'], ['src/app/editor/tools/ui/ColorPicker.tsx']),
+    ).toEqual([
+      'src/app/editor/tools/ui/ColorPicker.tsx is in the library entry: src/app/editor/index.tsx -> src/app/editor/installs.ts -> src/app/editor/tools/ui/ColorPicker.tsx',
+    ]);
+    files['src/app/editor/installs.ts'] =
+      "import type { ColorPicker } from './tools/ui/ColorPicker';\nexport type X = typeof ColorPicker;";
+    expect(
+      entryChains(host, ['src/app/editor/index.tsx'], ['src/app/editor/tools/ui/ColorPicker.tsx']),
+    ).toEqual([]);
+  });
+});
