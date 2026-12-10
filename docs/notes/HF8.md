@@ -61,13 +61,13 @@
 
 ## Owner retest steps (iPad, finger only)
 
-Perform the same check in both the **Home Screen web app** and a **Safari tab**:
+Corrected by the coordinator after `docs/notes/HF8-review.md` finding 1: Settings opens only from the Library sidebar,
+and a plain text line looks the same in a Safari tab and in the Home Screen app, so one of the two is enough.
 
-1. Open NotEnoughNotes on the iPad (no Apple Pencil needed; finger only).
-2. Tap the **Settings** gear icon (bottom-left of the Library sidebar, or top toolbar inside a notebook).
-3. Tap **Gestures** in the Settings sidebar (or list in narrow Split View).
-4. Scroll down to the **Advanced** section and tap **Palm rejection (advanced)** to expand it.
-5. Under the **Contact size** slider (`88 pt` by default), confirm this exact helper line appears cleanly wrapped with no overlap or cutoff:
+1. In the Library, tap **Settings** at the bottom of the sidebar (in portrait, tap **Open sidebar** at the top left
+   first).
+2. Tap **Gestures**, scroll to **Advanced** and tap **Palm rejection (advanced)**.
+3. Under **Contact size** (`88 pt` by default), the line reads as approved and wraps with nothing cut off or covered:
    > Touches wider than this count as your resting hand while Apple Pencil is on or near the screen, for 1.5 seconds after it lifts, and always when One-finger drag is set to Draw. At other times, flat fingers up to 112 pt can still scroll and zoom, but never tap, select or edit.
-6. Confirm the other 7 sliders below it (**Pen lockout** through **Draw-mode handover**) have no extra helper text.
-7. Rotate between landscape and portrait, and check both **Light** and **Dark** appearance (Settings › General & appearance) to verify readability and contrast.
+4. None of the other 7 sliders (**Pen lockout** to **Draw-mode handover**) has a line under it.
+5. Rotate the iPad, switch to **Dark** in Settings › General & appearance, and look at the line again.
