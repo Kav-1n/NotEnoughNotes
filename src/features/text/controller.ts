@@ -427,7 +427,9 @@ export function createController(
     readonly t: number;
   } | null = null;
   const onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') touchPointers.add(e.pointerId);
+    if (e.pointerType === 'touch' && ctx.device.oneFingerMode !== 'draw') {
+      touchPointers.add(e.pointerId);
+    }
     if (!session) return;
     if (session.handles?.armed()) {
       if (insideUi(e.target)) return;
@@ -481,7 +483,10 @@ export function createController(
     }
     if (placing?.id === e.pointerId) placing = null;
   };
-  const onVisibility = (): void => session?.burst.end();
+  const onVisibility = (): void => {
+    session?.burst.end();
+    if (doc().hidden) touchPointers.clear();
+  };
   doc().addEventListener('pointerdown', onPointerDown, true);
   doc().addEventListener('pointerup', onPointerUp, true);
   doc().addEventListener('pointercancel', onPointerCancel, true);

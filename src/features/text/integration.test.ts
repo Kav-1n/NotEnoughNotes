@@ -1582,6 +1582,90 @@ describe('[TXT-1] C8 text tool lock on stopEditing', () => {
       });
       expect(h.controller.editing()).toBeNull();
       expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 6) R12: touch pointerdown -> pointercancel -> blur 50 ms later keeps Text (kills MCX)
+      nowMs = 6_000;
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 220, y: 220 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 76,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      viewport.dispatchEvent(
+        new PointerEvent('pointercancel', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 76,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      nowMs = 6_050;
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('text');
+
+      // 7) R12: lost touch pointerup cleared on visibilitychange (page hidden) -> later blur returns to ballpoint
+      nowMs = 7_000;
+      await h.controller.insertAt({ x: 240, y: 240 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 77,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      let isHidden = true;
+      vi.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
+      document.dispatchEvent(new Event('visibilitychange'));
+      isHidden = false;
+      nowMs = 7_300;
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+
+      // 8) R11: oneFingerMode === 'draw' -> touch down + blur to body returns to ballpoint
+      nowMs = 8_000;
+      (h.s.deps.device as { oneFingerMode: 'scroll' | 'draw' | 'none' }).oneFingerMode = 'draw';
+      await h.s.deps.actions.invoke('tool.select:text', { screen: 'editor', source: 'toolbar' });
+      await h.controller.insertAt({ x: 260, y: 260 });
+      expect(h.controller.editing()).not.toBeNull();
+      viewport.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 78,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      (blurCb as (() => void) | null)?.();
+      await flushRaf();
+      expect(h.controller.editing()).toBeNull();
+      expect(h.engine.getSnapshot('tool').activeId).toBe('ballpoint');
+      viewport.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: 78,
+          pointerType: 'touch',
+          button: 0,
+        }),
+      );
     } finally {
       await h.engine.destroy();
       h.off();

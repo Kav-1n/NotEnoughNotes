@@ -353,6 +353,69 @@ test('[TXT-1] R9: one-finger scroll while editing unlocked Text ends the edit an
   await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
 });
 
+async function setDevice(page: Page, key: string, value: unknown): Promise<void> {
+  await page.evaluate(
+    async ([k, v]) => {
+      const g = globalThis as unknown as {
+        __nen: {
+          services: { services: { device: { set(a: string, b: unknown): Promise<void> } } };
+        };
+      };
+      await g.__nen.services.services.device.set(k, v);
+    },
+    [key, value] as const,
+  );
+}
+
+test('[TXT-1] R11: Draw with finger on — finger tap and stroke while editing return when unlocked and stay when locked', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await setDevice(page, 'oneFingerMode', 'draw');
+  const viewport = page.locator('.viewport');
+  const vp = await viewport.boundingBox();
+  expect(vp).not.toBeNull();
+  if (!vp) return;
+
+  // 1) Unlocked + finger tap on paper -> returns to ballpoint, 1 box, 0 strokes
+  await selectTextTool(page);
+  await insertBoxAt(page, 180, 220);
+  await page.keyboard.type('DrawTap');
+  await page.touchscreen.tap(vp.x + 420, vp.y + 420);
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  expect(await strokeCount(page)).toBe(0);
+
+  // 2) Unlocked + finger stroke on paper -> returns to ballpoint, 1 box, 0 strokes
+  await selectTextTool(page);
+  await page.mouse.click(vp.x + 190, vp.y + 230);
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toBeVisible();
+  await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 80, y: 40 }, { steps: 8 });
+  await expect.poll(() => activeToolId(page)).toBe('ballpoint');
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  expect(await strokeCount(page)).toBe(0);
+
+  // 3) Locked + finger tap & finger stroke on paper -> Text stays, 1 box, 0 strokes
+  await invokeAction(page, 'tool.toggleLock', { toolId: 'text' });
+  await page.mouse.click(vp.x + 190, vp.y + 230);
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toBeVisible();
+  await page.touchscreen.tap(vp.x + 420, vp.y + 420);
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  expect(await strokeCount(page)).toBe(0);
+
+  await page.mouse.click(vp.x + 190, vp.y + 230);
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toBeVisible();
+  await fingerDrag(viewport, [{ x: 420, y: 460 }], { x: 80, y: 40 }, { steps: 8 });
+  await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
+  await expect.poll(() => activeToolId(page)).toBe('text');
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  expect(await strokeCount(page)).toBe(0);
+});
+
 test('[INK-5] @layout toolbar lock badge and Keep tool selected menu fit inside viewport (including right dock)', async ({
   page,
 }) => {
