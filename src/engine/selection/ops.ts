@@ -325,7 +325,9 @@ export function fillSelection(
   on: boolean,
   label: string,
 ): boolean {
-  return restyleWhereChanged(env, ctrl, label, (s) => (canFill(s) ? withFill(s.style, on) : s.style));
+  return restyleWhereChanged(env, ctrl, label, (s) =>
+    canFill(s) ? withFill(s.style, on) : s.style,
+  );
 }
 
 /** Sets `lineStyle` on every selected dashable stroke (ballpoint, fineliner; C6 item 11) in ONE run. */

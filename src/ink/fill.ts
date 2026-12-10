@@ -6,7 +6,12 @@
  * open kinds and other tools never draw a fill, even with the bit set (a later freehand fill takes a new bit).
  */
 import type { Point } from '@/lib/pure/geometry';
-import { highlighterComposite, splitInkHex, type HighlighterCompositeSpec, type PaperMode } from './color';
+import {
+  highlighterComposite,
+  splitInkHex,
+  type HighlighterCompositeSpec,
+  type PaperMode,
+} from './color';
 import { shapeVertices } from './shapes';
 import { SHAPE_KIND, TOOL, type StrokeData, type StrokeStyle } from './types';
 
@@ -20,9 +25,7 @@ export function canFill(stroke: Pick<StrokeData, 'tool' | 'shape'>): boolean {
     return false;
   }
   const t = stroke.tool;
-  return (
-    t === TOOL.ballpoint || t === TOOL.fountain || t === TOOL.fineliner || t === TOOL.pencil
-  );
+  return t === TOOL.ballpoint || t === TOOL.fountain || t === TOOL.fineliner || t === TOOL.pencil;
 }
 
 /** True when the stroke draws a fill: its `filled` bit is set and it `canFill`. */

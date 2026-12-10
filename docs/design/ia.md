@@ -712,6 +712,13 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `toolOptions.presetCustomColor` | `custom color` |
 | `toolOptions.presetSavedAnnounce` | `Saved as preset {n}` |
 | `toolOptions.presetDuplicateAnnounce` | `Already saved as preset {n}` |
+| `toolOptions.shapeAutoFill` | `Auto-fill closed shapes` |
+| `toolOptions.lineStyle` | `Line style` |
+| `toolOptions.lineSolid` | `Solid` |
+| `toolOptions.lineDashed` | `Dashed` |
+| `toolOptions.lineDotted` | `Dotted` |
+| `toolOptions.presetAriaLabelStyled` | `{name}: {pen}, {lineStyle}, {color}, {width}` |
+| `toolOptions.presetMoreDetailStyled` | `{pen} · {lineStyle} · {width}` |
 | `color.obsidian` | `Obsidian` |
 | `color.graphite` | `Graphite` |
 | `color.lavender` | `Lavender` |
@@ -784,6 +791,10 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `selection.cropExpand` | `Expand crop` |
 | `selection.filterStudyTape` | `Study Tape` |
 | `selection.addToElements` | `Add to Elements` |
+| `selection.fill` | `Fill shape` |
+| `selection.lineSolid` | `Solid line` |
+| `selection.lineDashed` | `Dashed line` |
+| `selection.lineDotted` | `Dotted line` |
 | `text.formatDone` | `Done` |
 | `text.formatBar` | `Text formatting` |
 | `text.bold` | `Bold` |

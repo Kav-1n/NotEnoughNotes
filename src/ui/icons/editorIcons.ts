@@ -66,6 +66,7 @@ import {
 // region C3
 // endregion C3
 // region C6
+import { PaintBucket, SquareDashed } from 'lucide-react';
 // endregion C6
 
 /**
@@ -140,5 +141,7 @@ export const EDITOR_ICON_MAP = {
   // region C3
   // endregion C3
   // region C6
+  'paint-bucket': PaintBucket,
+  'square-dashed': SquareDashed,
   // endregion C6
 } as const;

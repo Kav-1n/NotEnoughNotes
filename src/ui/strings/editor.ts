@@ -847,5 +847,27 @@ export const editorStrings = {
   // region C3
   // endregion C3
   // region C6
+  // src: docs/design/screens/03-tool-options.md §2.5
+  'toolOptions.shapeAutoFill': 'Auto-fill closed shapes',
+  // src: docs/task-specs/C6.md §9
+  'toolOptions.lineStyle': 'Line style',
+  // src: docs/task-specs/C6.md §9
+  'toolOptions.lineSolid': 'Solid',
+  // src: docs/task-specs/C6.md §9
+  'toolOptions.lineDashed': 'Dashed',
+  // src: docs/task-specs/C6.md §9
+  'toolOptions.lineDotted': 'Dotted',
+  // src: docs/task-specs/C6.md §10
+  'toolOptions.presetAriaLabelStyled': '{name}: {pen}, {lineStyle}, {color}, {width}',
+  // src: docs/task-specs/C6.md §10
+  'toolOptions.presetMoreDetailStyled': '{pen} · {lineStyle} · {width}',
+  // src: docs/task-specs/C6.md §11
+  'selection.fill': 'Fill shape',
+  // src: docs/task-specs/C6.md §11
+  'selection.lineSolid': 'Solid line',
+  // src: docs/task-specs/C6.md §11
+  'selection.lineDashed': 'Dashed line',
+  // src: docs/task-specs/C6.md §11
+  'selection.lineDotted': 'Dotted line',
   // endregion C6
 } as const;

@@ -78,7 +78,11 @@ export function lineStyleOf(stroke: Pick<StrokeData, 'tool' | 'style'>): LineSty
 export function withLineStyle(style: StrokeStyle, lineStyle: LineStyle): StrokeStyle {
   const dashed = lineStyle === 'dashed';
   const dotted = lineStyle === 'dotted';
-  if (style.dashed === dashed && (style.dotted === true) === dotted && (dotted || !('dotted' in style))) {
+  if (
+    style.dashed === dashed &&
+    (style.dotted === true) === dotted &&
+    (dotted || !('dotted' in style))
+  ) {
     return style;
   }
   const { dotted: _dotted, ...rest } = style;
@@ -379,7 +383,15 @@ function pushAt(sp: DashSpine, k: number, at: number, cl: Centreline): void {
  * Appends the centreline of `[a, b]` (0 ≤ a ≤ b ≤ length) on the first `n` spine points to `cl`, starting the segment
  * search at `from`; returns the segment of `a` (the next search start).
  */
-function collect(sp: DashSpine, n: number, a: number, b: number, from: number, cl: Centreline, first: boolean): number {
+function collect(
+  sp: DashSpine,
+  n: number,
+  a: number,
+  b: number,
+  from: number,
+  cl: Centreline,
+  first: boolean,
+): number {
   if (n === 1) {
     cl.push(sp.x[0] ?? 0, sp.y[0] ?? 0, sp.r[0] ?? 0);
     return 0;
@@ -406,7 +418,16 @@ function disc(out: OutlineBuffer, x: number, y: number, r: number): void {
 }
 
 /** Pushes the outer arc of a join at (cx, cy) from unit normal (ax, ay) to (bx, by), radius r. */
-function arc(out: OutlineBuffer, cx: number, cy: number, r: number, ax: number, ay: number, bx: number, by: number): void {
+function arc(
+  out: OutlineBuffer,
+  cx: number,
+  cy: number,
+  r: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): void {
   const phi = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
   const k = Math.max(1, Math.ceil((Math.abs(phi) * CAP_SEGMENTS) / Math.PI));
   const c = Math.cos(phi / k);
@@ -659,7 +680,9 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
 
   const markAt = (j: number, length: number): DashMark => {
     const a = j * unit;
-    return dotted ? { a, b: a, dot: true } : { a, b: Math.min(a + lengths.dash, length), dot: false };
+    return dotted
+      ? { a, b: a, dot: true }
+      : { a, b: Math.min(a + lengths.dash, length), dot: false };
   };
 
   return {
@@ -717,7 +740,10 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
         const bounds = vertexBounds(tail.points, 0, tail.length / 2);
         dirty = unionOrNull(
           dirty,
-          unionOrNull(unionOrNull(tailBounds, bounds), unionOrNull(neighbours, unionOrNull(lastEven, lastOdd))),
+          unionOrNull(
+            unionOrNull(tailBounds, bounds),
+            unionOrNull(neighbours, unionOrNull(lastEven, lastOdd)),
+          ),
         );
         tailBounds = bounds;
         shownTail = tail.points.slice(0, tail.length);
@@ -735,7 +761,9 @@ export function createDashStream(width: number, dotted: boolean): DashStream {
 /** One outline: `first`'s contours in order, then `middle`'s, then `last`'s backwards. */
 function assemble(first: OutlineBuffer, middle: OutlineBuffer, last: OutlineBuffer): Outline {
   const points = new Float64Array(first.length + middle.length + last.length);
-  const contours = new Uint32Array(first.contours.length + middle.contours.length + last.contours.length);
+  const contours = new Uint32Array(
+    first.contours.length + middle.contours.length + last.contours.length,
+  );
   points.set(first.points.subarray(0, first.length));
   contours.set(first.contours);
   let at = first.length;

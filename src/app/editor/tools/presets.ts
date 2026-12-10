@@ -135,7 +135,18 @@ export function formatPresetWidth(width: number): string {
 
 /** Short secondary text for More menu preset rows: `"{pen} · {width}"` (e.g. `"Ballpoint · 1.5"`). */
 // region C6
-export function buildPresetMoreDetail(preset: Pick<StoredPreset, 'tool' | 'width'>): string {
+export function buildPresetMoreDetail(
+  preset: Pick<StoredPreset, 'tool' | 'width' | 'lineStyle'>,
+): string {
+  if (preset.lineStyle !== undefined) {
+    return t('toolOptions.presetMoreDetailStyled', {
+      pen: presetToolName(preset),
+      lineStyle: t(
+        preset.lineStyle === 'dotted' ? 'toolOptions.lineDotted' : 'toolOptions.lineDashed',
+      ),
+      width: formatPresetWidth(preset.width),
+    });
+  }
   // endregion C6
   return t('toolOptions.presetMoreDetail', {
     pen: presetToolName(preset),
@@ -175,6 +186,12 @@ export function buildPresetAriaLabel(preset: StoredPreset, oneBasedIndex: number
   const color = presetColorName(preset.color, preset.tool);
   const width = t('toolOptions.widthValue', { value: formatPresetWidth(preset.width) });
   // region C6
+  if (preset.lineStyle !== undefined) {
+    const lineStyle = t(
+      preset.lineStyle === 'dotted' ? 'toolOptions.lineDotted' : 'toolOptions.lineDashed',
+    );
+    return t('toolOptions.presetAriaLabelStyled', { name, pen, lineStyle, color, width });
+  }
   // endregion C6
   return t('toolOptions.presetAriaLabel', { name, pen, color, width });
 }
@@ -186,6 +203,8 @@ export interface PresetComparable {
   readonly stabiliser: number;
   readonly nibAngle?: number | 'auto' | undefined;
   // region C6
+  /** Absent is solid (C6 item 10). */
+  readonly lineStyle?: 'dashed' | 'dotted' | undefined;
   // endregion C6
 }
 
@@ -195,6 +214,7 @@ export function presetsEqual(a: PresetComparable, b: PresetComparable): boolean 
   if (Math.abs(a.width - b.width) >= 0.01) return false;
   if (a.stabiliser !== b.stabiliser) return false;
   // region C6
+  if ((a.lineStyle ?? 'solid') !== (b.lineStyle ?? 'solid')) return false;
   // endregion C6
   if (a.tool === TOOL.fountain) {
     return (a.nibAngle ?? 'auto') === (b.nibAngle ?? 'auto');
