@@ -273,7 +273,12 @@ interface PenCase {
   readonly drafts: () => Samples[];
   /** PDF-2's family (`null`: the pencil, outside the budget, R9). */
   readonly family: 'variable' | 'uniform' | null;
-  /** What this corpus measured with B7g's refit (2026-12-09), per stroke: bytes in the file, and decoded. */
+  /**
+   * What this corpus measured per stroke (bytes in the file, and decoded), re-measured on the merged tree: B7g's refit
+   * with HF4a's outlines (2026-12-10). HF4a's round caps at sharp reversals and closer outline points grew the
+   * ballpoint by 15 %, the fountain by 24 % and the pencil by 17 %, shrank the fineliner by 4 to 12 % and left the
+   * highlighter as it was.
+   */
   readonly measured: { readonly bytes: number; readonly content: number };
 }
 
@@ -284,8 +289,8 @@ const HIGHLIGHTER: Pen = { tool: TOOL.highlighter, color: '#ffe066ff', width: 16
 const PENCIL: Pen = { tool: TOOL.pencil, color: '#4a4a4aff', width: 2 };
 
 /**
- * The bench's pens (the fineliner also at its default 2 pt) on this corpus. Of the 100 strokes, 90 fineliner words at
- * 1.5 pt, 45 at 2 pt, all 100 straight swipes and 94 wavy ones are stroked centrelines; the rest are filled outlines.
+ * The bench's pens (the fineliner also at its default 2 pt) on this corpus. Of the 100 strokes, 95 fineliner words at
+ * 1.5 pt, 68 at 2 pt, all 100 straight swipes and 94 wavy ones are stroked centrelines; the rest are filled outlines.
  */
 const CASES: readonly PenCase[] = [
   {
@@ -293,28 +298,28 @@ const CASES: readonly PenCase[] = [
     pen: BALLPOINT,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 284.2, content: 822.9 },
+    measured: { bytes: 326.5, content: 965.1 },
   },
   {
     name: 'fountain 2.5 pt words',
     pen: FOUNTAIN,
     drafts: words,
     family: 'variable',
-    measured: { bytes: 241.6, content: 697.2 },
+    measured: { bytes: 300.3, content: 880.8 },
   },
   {
     name: 'fineliner 1.5 pt words',
     pen: FINELINER,
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 120.8, content: 333.3 },
+    measured: { bytes: 115.8, content: 321.4 },
   },
   {
     name: 'fineliner 2 pt words',
     pen: { ...FINELINER, width: 2 },
     drafts: words,
     family: 'uniform',
-    measured: { bytes: 204.9, content: 579.5 },
+    measured: { bytes: 179.9, content: 510.1 },
   },
   {
     name: 'highlighter 16 pt straight swipes',
@@ -335,7 +340,7 @@ const CASES: readonly PenCase[] = [
     pen: PENCIL,
     drafts: words,
     family: null,
-    measured: { bytes: 282.3, content: 819.5 },
+    measured: { bytes: 331.5, content: 980.3 },
   },
 ];
 
@@ -417,7 +422,11 @@ interface MixCase {
   readonly name: string;
   readonly mix: ToolMix;
   readonly family: 'variable' | 'uniform';
-  /** What this corpus measured with B7g's refit (2026-12-09), per stroke: bytes in the file, and decoded. */
+  /**
+   * What this corpus measured per stroke (bytes in the file, and decoded), re-measured on the merged tree: B7g's refit
+   * with HF4a's outlines (2026-12-10). The variable mix grew by 8 %, to 19.5 B (about 4 %) under PDF-2's 520 B; the
+   * uniform mix shrank by 3 %.
+   */
   readonly measured: { readonly bytes: number; readonly content: number };
 }
 
@@ -429,7 +438,7 @@ const MIXES: readonly MixCase[] = [
       [TOOL.fountain, 0.3],
     ],
     family: 'variable',
-    measured: { bytes: 463.3, content: 1276.7 },
+    measured: { bytes: 500.5, content: 1385.2 },
   },
   {
     name: 'uniform mix: fineliner 70 %, highlighter 30 %',
@@ -438,7 +447,7 @@ const MIXES: readonly MixCase[] = [
       [TOOL.highlighter, 0.3],
     ],
     family: 'uniform',
-    measured: { bytes: 329.1, content: 892.0 },
+    measured: { bytes: 319.2, content: 865.0 },
   },
 ];
 
