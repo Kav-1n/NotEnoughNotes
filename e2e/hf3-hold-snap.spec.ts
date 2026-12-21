@@ -406,7 +406,7 @@ async function expectStaysAsDrawn(
 }
 
 /**
- * Upper bound for "the pulse goes away". The pulse lives 280 ms (its removal timer, `tipPulse.ts`), but both stamps come
+ * Upper bound for "the pulse goes away". The pulse lives 280 ms (it is removed when its Web Animation finishes, `tipPulse.ts:143-152`; the clock timer at `:123-128` is only the fallback without the Web Animations API), but both stamps come
  * from page timers and MutationObserver callbacks, which run hundreds of ms late under load (train 13's CI saw 607 ms on
  * webkit-landscape). 2 s is still about 7x the lifetime, so a pulse that lingers or is never removed fails here (and in
  * the 5 s poll above), while one that is merely late does not.

@@ -271,6 +271,8 @@ interface InkComparison {
   readonly directMatchRatio: number;
   readonly edgeTolerantMatchRatio: number;
   readonly moveToUpGapMs?: number;
+  /** `performance.now()` stamp of the pen lift (`pointerup`), page clock. */
+  readonly endStamp?: number;
 }
 
 /**
@@ -486,6 +488,7 @@ async function measureWetVsCommitted(
   return {
     ...compareWetAndCommittedInk(decodePng(wetPng), decodePng(committedPng)),
     moveToUpGapMs,
+    endStamp,
   };
 }
 
@@ -582,7 +585,24 @@ test('[HF2] settled tiles map 1:1 to device pixels at fit width, non-grid zoom, 
       `over ${String(zoomCmp.unionInkPixels)} ink pixels (gap=${(zoomCmp.moveToUpGapMs ?? 0).toFixed(1)} ms)`,
   ).toBeGreaterThanOrEqual(0.95);
 
-  // 3. Scroll by a fractional amount (two-finger pan avoids the post-pen single-finger palm window).
+  // 3. Scroll by a fractional amount. The pen lift above sets `penBusyUntil = endStamp + penLockoutMs` (300 ms,
+  // `src/engine/input/router.ts:444`) and the router ignores every touch before it (`:667`), two-finger pans
+  // included, so a pan that starts earlier does nothing (ticket 204 on chromium-landscape: `Received: 0`).
+  // Wait on the page clock until the lockout has passed (plus 20 ms of margin) before the drag.
+  const penLiftStamp = zoomCmp.endStamp;
+  if (penLiftStamp === undefined)
+    throw new Error('measureWetVsCommitted returned no pen lift stamp');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (globalThis as unknown as { performance: { now(): number } }).performance.now(),
+        ),
+      {
+        message: 'pen lockout (300 ms after the pen lift) has passed',
+      },
+    )
+    .toBeGreaterThan(penLiftStamp + 320);
   const beforeTop = (await editorViewport(page))?.topPt ?? 0;
   await fingerDrag(
     viewport,

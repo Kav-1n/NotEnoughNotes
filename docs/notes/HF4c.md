@@ -312,7 +312,7 @@ merged `refs/heads/Kav-1n/ipad-hotfix-4d-solo` (`ecd5e991`), and added the held-
 Apply to `docs/adr/0006-input-gestures-platform-bridge.md` (bottom-up; rank 2 omitted since `b72bfd0` was reverted;
 reflects findings 3, 5, and 14). T14t: the line numbers below are those of the integration head `7de5092e` (HF4c review,
 finding 21); the first draft cited the release 1 blob (`bdf55093`). The amendment has since been applied, so the ADR
-itself now holds this text:
+itself holds the review's R7 revision of this text (`docs/notes/HF4c-review.md`):
 
 1. **§1, insert after line 39:**
    > Amended 2026-12-09 (HF4c): input times are event timestamps (`PointerEvent.timeStamp`). Gesture timers, late palm

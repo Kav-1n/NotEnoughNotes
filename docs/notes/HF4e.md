@@ -197,7 +197,7 @@ Date: 2026-12-10 (UTC). Same branch `Kav-1n/ipad-hotfix-4e`, starting from `e142
      frame. During `rollback(c, true)`, `easeFrame` updates the camera for `120 ms`, cancelling and rescheduling
      `SETTLE_MS` on each frame, so `snapshot('viewport')` does not update until `120 ms (ease) + 120 ms (SETTLE_MS)`
      `>= 240 ms` (longer under WebKit load).
-   - `settledTopPt()` (`e2e/gestures-touch.spec.ts:798-807`) read `prev` immediately (~10 ms after reject) and waited
+   - `settledTopPt()` (`e2e/gestures-touch.spec.ts:798-807` at `e142df24`, `798-810` at `29267e42`) read `prev` immediately (~10 ms after reject) and waited
      only `250 ms`. Whenever `ease + SETTLE_MS` exceeded ~260 ms, `cur` read the same pre-settle cached snapshot as
      `prev`, `|cur - prev| === 0 < 0.01` matched early, and the helper returned the stale pre-rollback `topPt`.
    - No product race exists; the coordinator can drop the temporary KNOWN_ISSUES entry proposed in finding 1.

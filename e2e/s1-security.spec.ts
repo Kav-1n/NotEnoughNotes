@@ -1030,9 +1030,12 @@ test.describe('S1 security journey, service workers blocked', () => {
     // pending waits at once (`src/lib/scheduler/index.ts`), so the library can start its lazy `thumbs` chunk
     // (`src/features/templates/thumbnails.ts`) just before the navigation cancels it, and WebKit reports that
     // cancelled load as a pageerror (C3 gate, ticket 235; docs/KNOWN_ISSUES.md). The old document is
-    // gone and every probe checks the next one, so only this exact load and reason is allowed.
+    // gone and every probe checks the next one, so only this exact load and reason is allowed. Playwright
+    // WebKit turns the console error into a pageerror and splits its text at the first colon
+    // (`splitErrorMessage`), so the guard sees "Cannot load http: /localhost:<port>/assets/..." (a space after
+    // `http:` and one slash), not the URL as WebKit wrote it.
     errorGuard.allowPageError(
-      /Cannot load http:\/\/localhost:\d+\/assets\/thumbs-[\w-]+\.js due to access control checks\.?$/,
+      /^Cannot load http: \/+localhost:\d+\/assets\/thumbs-[\w.-]+\.js due to access control checks\.?$/,
     );
     const origin = appOrigin(baseURL);
     const armed = await arm(page, context, origin, { blockOutside: true });
