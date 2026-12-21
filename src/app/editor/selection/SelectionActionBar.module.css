@@ -257,9 +257,14 @@
 /*
  * The edge fade over rows scrolled out of view (`data-fade`, as the swatches' D2.2). The menu is its own glass, so a
  * mask would also fade its border and clip its shadow; instead a band of the menu's own surface colour sticks to each
- * edge that hides rows, fading to clear. It passes taps through, and its negative margin cancels its height and the
- * menu's 2 pt gap, so it adds no height. Opaque in every glass mode, including Increase Contrast. It sits one layer
- * above the rows' positioned parts (the Line style segments, the Fill switch) inside the anchor's stacking context.
+ * edge that hides rows, fading to clear. It passes taps through. Opaque in every glass mode, including Increase
+ * Contrast. It sits one layer above the rows' positioned parts (the Line style segments, the Fill switch) inside the
+ * anchor's stacking context.
+ *
+ * WebKit and Blink stick a box inside the scroller's padding, so each band's inset and its outer margin are minus the
+ * menu's 6 pt padding: the band starts at the menu's very edge, over the padding, at every scroll offset, and ends
+ * one band in, on the line where the scroll padding stops a focused row. Its outer and inner margins together cancel
+ * its height and the menu's 2 pt gap, so it adds no height and moves no row (C6b review minor 1).
  */
 .menuAnchor > .moreMenu[data-fade='top']::before,
 .menuAnchor > .moreMenu[data-fade='both']::before,
@@ -275,15 +280,17 @@
 
 .menuAnchor > .moreMenu[data-fade='top']::before,
 .menuAnchor > .moreMenu[data-fade='both']::before {
-  top: 0;
-  margin-block-end: calc(-1 * (var(--space-6) + var(--space-0-5)));
+  top: calc(-1 * var(--space-1-5));
+  margin-block-start: calc(-1 * var(--space-1-5));
+  margin-block-end: calc(var(--space-1-5) - var(--space-6) - var(--space-0-5));
   background: linear-gradient(to bottom, var(--glass-bg), transparent);
 }
 
 .menuAnchor > .moreMenu[data-fade='bottom']::after,
 .menuAnchor > .moreMenu[data-fade='both']::after {
-  bottom: 0;
-  margin-block-start: calc(-1 * (var(--space-6) + var(--space-0-5)));
+  bottom: calc(-1 * var(--space-1-5));
+  margin-block-start: calc(var(--space-1-5) - var(--space-6) - var(--space-0-5));
+  margin-block-end: calc(-1 * var(--space-1-5));
   background: linear-gradient(to top, var(--glass-bg), transparent);
 }
 /* endregion C6b */
