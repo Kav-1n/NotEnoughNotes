@@ -29,7 +29,7 @@ import { Icon } from '@/ui/icons';
 import { Popover, type AnchorRect, type WritingHand } from '@/ui/overlays';
 import { Button, IconButton, SegmentedControl, Slider, Switch } from '@/ui/primitives';
 import { t } from '@/ui/strings';
-import { LazyColorPicker } from './LazyColorPicker';
+import { ColorPicker } from './ColorPicker';
 import styles from './ToolsUi.module.css';
 import { WidthPicker } from './WidthPicker';
 // region C6
@@ -202,7 +202,7 @@ export function ToolOptionsPopover({
               )}
             </div>
 
-            <LazyColorPicker
+            <ColorPicker
               mode="pen"
               value={penStyle.color}
               customColors={customColors}
@@ -343,7 +343,7 @@ export function ToolOptionsPopover({
           <>
             <p className={styles.caption}>{t('toolOptions.drawsBehindInk')}</p>
 
-            <LazyColorPicker
+            <ColorPicker
               mode="highlighter"
               value={hlStyle.color}
               customColors={customColors}
@@ -487,7 +487,7 @@ export function ToolOptionsPopover({
               </div>
             )}
 
-            <LazyColorPicker
+            <ColorPicker
               mode="pen"
               compact
               value={penStyle.color}

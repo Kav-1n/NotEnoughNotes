@@ -26,7 +26,7 @@ export {
   RADIAL_ORBIT_PT,
 } from './placeRadial';
 export { ToolsUiOverlay, RadialOverlay } from './ui/ToolsOverlay';
-export { warmColorPicker } from './ui/LazyColorPicker';
+export { ColorPicker } from './ui/ColorPicker';
 export { WidthPicker } from './ui/WidthPicker';
 export { ToolOptionsPopover, buildPresetValueFromCurrent } from './ui/ToolOptionsPopover';
 export { DockPopover, type PuckCornerSetting } from './ui/DockPopover';

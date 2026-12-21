@@ -15,7 +15,7 @@ import {
 import { toCoveredColor } from '@/engine/tape';
 import { useServices } from '@/app/services';
 import type { SlotMap } from '@/app/slots';
-import { LazyColorPicker } from '@/app/editor/tools/ui/LazyColorPicker';
+import { ColorPicker } from '@/app/editor/tools/ui/ColorPicker';
 import { WidthPicker } from '@/app/editor/tools/ui/WidthPicker';
 import { Button } from '@/ui/primitives';
 import { t } from '@/ui/strings';
@@ -55,7 +55,7 @@ export function TapeOptionsPanel({
     <div className={styles.panel}>
       <p className={styles.hint}>{t('editor.tapeOptionsHint')}</p>
 
-      <LazyColorPicker
+      <ColorPicker
         mode="pen"
         value={toCoveredColor(tapeStyle.color)}
         customColors={customColors}

@@ -688,7 +688,6 @@ export const MUST_STAY_OUT_OF_EDITOR: readonly string[] = [
   'src/features/templates/thumbnails.ts',
   'src/app/editor/hud/DiagnosticsHud.tsx',
   'src/app/editor/hud/touchDetails.ts',
-  'src/app/editor/tools/ui/ColorPicker.tsx',
   'src/features/images/ingest.ts',
   'src/features/images/header.ts',
   'src/features/images/strip.ts',
@@ -758,8 +757,8 @@ describe('editor closure and kit guard (C6b + T14l)', () => {
     const files: Record<string, string> = {
       'src/app/editor/index.tsx': "import { x } from './installs';\nexport const e = x;",
       'src/app/editor/installs.ts':
-        "import { ColorPicker } from './tools/ui/ColorPicker';\nexport const x = ColorPicker;",
-      'src/app/editor/tools/ui/ColorPicker.tsx': 'export const ColorPicker = 1;',
+        "import { createConvertController } from '@/features/recognition/convert';\nexport const x = createConvertController;",
+      'src/features/recognition/convert.ts': 'export const createConvertController = 1;',
     };
     const host: SourceHost = {
       read: (f) => files[f] ?? '',
@@ -769,19 +768,19 @@ describe('editor closure and kit guard (C6b + T14l)', () => {
       entryChains(
         host,
         ['src/app/editor/index.tsx'],
-        ['src/app/editor/tools/ui/ColorPicker.tsx'],
+        ['src/features/recognition/convert.ts'],
         'the editor chunk',
       ),
     ).toEqual([
-      'src/app/editor/tools/ui/ColorPicker.tsx is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/installs.ts -> src/app/editor/tools/ui/ColorPicker.tsx',
+      'src/features/recognition/convert.ts is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/installs.ts -> src/features/recognition/convert.ts',
     ]);
     files['src/app/editor/installs.ts'] =
-      "import type { ColorPicker } from './tools/ui/ColorPicker';\nexport type X = typeof ColorPicker;";
+      "import type { ConvertController } from '@/features/recognition/convert';\nexport type X = ConvertController;";
     expect(
       entryChains(
         host,
         ['src/app/editor/index.tsx'],
-        ['src/app/editor/tools/ui/ColorPicker.tsx'],
+        ['src/features/recognition/convert.ts'],
         'the editor chunk',
       ),
     ).toEqual([]);
