@@ -19,7 +19,11 @@ import {
 } from '@/engine/registries';
 import type { EngineDeps, ItemEnv, OverlayApi } from '@/engine/types';
 import { createEngine, engineRuntime } from '@/engine/core/engine';
-import { registerTouchVerdicts, type TouchVerdict } from '@/engine/gestures/touchVerdicts';
+import {
+  registerTouchVerdicts,
+  touchVerdict,
+  type TouchVerdict,
+} from '@/engine/gestures/touchVerdicts';
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createTextTool } from './tool';
@@ -1013,6 +1017,60 @@ describe('B5 fix round: remote delete, unmount, invalid, touch', () => {
       off();
     });
   }
+
+  it('[TXT-1][GEST-1] T14h: an armed resize pill ignores a palm and a relaxed touch; a fingertip tap sets the width, in one Undo step', async () => {
+    const { h, env } = await withEnv();
+    const id = itemId(h);
+    const record = (): ItemRecord => {
+      const rec = env.page.item(id);
+      if (!rec) throw new Error('no item');
+      return rec;
+    };
+    const pill = (): Element => {
+      const el = document.querySelector('[data-handle="end"]');
+      if (!el) throw new Error('no pill');
+      return el;
+    };
+    const before = record();
+    // A new box sizes itself to its text until a width is set.
+    expect(before).toMatchObject({ kind: 'text', autoWidth: true });
+    pill().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBe('end');
+    // A palm (125 pt), then a relaxed touch (93.8 pt: scroll and pan only, HF4d): neither changes the box.
+    for (const [pointerId, size, verdict] of [
+      [61, 125, 'palm'],
+      [62, 93.8, 'relaxed'],
+    ] as const) {
+      touchDown(h, pointerId, size);
+      expect(touchVerdict(h.overlay(), pointerId)).toBe(verdict);
+      touchUp(h, pointerId);
+      await h.settle();
+      expect(record()).toMatchObject({ frame: before.frame, autoWidth: true });
+      expect(pill().getAttribute('aria-pressed')).toBe('true');
+      expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBe('end');
+    }
+    // A fingertip tap moves the right edge to the tap's page x; the left edge stays (the box is not rotated).
+    const tapX = engineRuntime(h.engine)?.pages.pageAt({ x: 401, y: 500 })?.at.x;
+    if (tapX === undefined) throw new Error('the tap is off the page');
+    touchDown(h, 63, 30);
+    expect(touchVerdict(h.overlay(), 63)).toBe('finger');
+    touchUp(h, 63);
+    await h.settle();
+    const after = record();
+    expect(after.frame.x).toBeCloseTo(before.frame.x, 6);
+    expect(after.frame.y).toBeCloseTo(before.frame.y, 6);
+    expect(after.frame.x + after.frame.w).toBeCloseTo(tapX, 6);
+    expect(after.frame.w).toBeGreaterThan(before.frame.w + 100);
+    expect(after).toMatchObject({ autoWidth: false });
+    expect(pill().getAttribute('aria-pressed')).toBe('false');
+    expect(textStateOf(h.engine)?.getSnapshot().handleArmed).toBeNull();
+    // One Undo puts the width and the auto width back.
+    h.engine.history.undo();
+    await h.settle();
+    expect(record()).toMatchObject({ frame: before.frame, autoWidth: true });
+  });
 
   it("ruling 5: 'invalid' content stops editing without stamping", async () => {
     const { h, env } = await withEnv();
