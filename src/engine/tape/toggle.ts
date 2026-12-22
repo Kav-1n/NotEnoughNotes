@@ -76,14 +76,37 @@ export function setAllTapeRevealed(page: PageAccessor, revealed: boolean): numbe
   return changed;
 }
 
+/** What a stroke record is to Study Tape. */
+type TapeState = 'covered' | 'revealed' | 'other';
+
+/**
+ * Tape state per stored record. The reveal actions' `enabled()` runs on every editor render, so it must not decode the
+ * page each time. Records are replaced, never edited in place (`setStroke` stores a copy), so the array itself is the
+ * key and no change (edit, undo, sync, restore, page switch) can leave an entry stale.
+ */
+const tapeStates = new WeakMap<Uint8Array, TapeState>();
+
+function tapeStateOf(bytes: Uint8Array): TapeState {
+  let state = tapeStates.get(bytes);
+  if (state === undefined) {
+    const decoded = decodeStroke(bytes);
+    state =
+      !decoded.ok || !canRender(decoded.stroke) || decoded.stroke.tool !== TOOL.tape
+        ? 'other'
+        : isTapeRevealed(decoded.stroke)
+          ? 'revealed'
+          : 'covered';
+    tapeStates.set(bytes, state);
+  }
+  return state;
+}
+
 /** True when `page` has at least one valid tool-6 stroke in the given reveal state. */
 export function pageHasTapeInState(page: PageAccessor, revealed: boolean): boolean {
+  const wanted: TapeState = revealed ? 'revealed' : 'covered';
   for (const id of page.strokeIds()) {
     const bytes = page.stroke(id);
-    if (bytes === null) continue;
-    const decoded = decodeStroke(bytes);
-    if (!decoded.ok || !canRender(decoded.stroke) || decoded.stroke.tool !== TOOL.tape) continue;
-    if (isTapeRevealed(decoded.stroke) === revealed) return true;
+    if (bytes !== null && tapeStateOf(bytes) === wanted) return true;
   }
   return false;
 }
