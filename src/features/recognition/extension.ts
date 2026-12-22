@@ -45,7 +45,9 @@ export function createConvertExtension(deps: ConvertDeps) {
 
     const canStartNow = (): boolean => {
       if (real !== null) return real.canStart();
-      return !host.readOnly() && hasWritingStroke(host.selection.get(), host.hit);
+      if (host.readOnly()) return false;
+      const selection = host.selection.get();
+      return selection.phase === 'idle' && hasWritingStroke(selection, host.hit);
     };
 
     const checkEnabled = (): void => {

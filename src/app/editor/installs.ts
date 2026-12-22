@@ -28,10 +28,10 @@ import {
   ZOOM_BOX_FILTER_ID,
 } from '@/engine/zoomBox'; // B3x
 import { install as installAudio } from '@/features/audio';
-import { install as installImages, warmImageIngest } from '@/features/images';
-import { ensureThumbnailService, installTemplatesEditor } from '@/features/templates'; // B4
-import { installSearchEditor, warmFind } from '@/features/search'; // B10
-import { installRecognitionEditor, warmConvert } from '@/features/recognition'; // B10
+import { install as installImages } from '@/features/images';
+import { installTemplatesEditor } from '@/features/templates'; // B4
+import { installSearchEditor } from '@/features/search'; // B10
+import { installRecognitionEditor } from '@/features/recognition'; // B10
 import { openExport } from '@/features/export/boot'; // B7
 import { installPdfEditor } from '@/features/pdf'; // B7
 import { install as installText } from '@/features/text';
@@ -61,7 +61,10 @@ import { createFillDashExtension, FILL_DASH_EXTENSION_ID } from './selection/fil
 // endregion C6
 // region T14l
 import { scheduleIdleWarm } from './lazyWarm';
-import { warmColorPicker } from './tools';
+import { warmImageIngest } from '@/features/images';
+import { ensureThumbnailService } from '@/features/templates';
+import { warmFind } from '@/features/search';
+import { warmConvert } from '@/features/recognition';
 // endregion T14l
 
 function installEditorFeatures(services: AppServices): () => void {
@@ -297,14 +300,7 @@ function installEditorFeatures(services: AppServices): () => void {
   // region T14l
   cleanups.push(
     scheduleIdleWarm(
-      () =>
-        Promise.all([
-          ensureThumbnailService(),
-          warmColorPicker(),
-          warmImageIngest(),
-          warmConvert(),
-          warmFind(),
-        ]),
+      () => Promise.all([ensureThumbnailService(), warmImageIngest(), warmConvert(), warmFind()]),
       {
         idle: services.idle,
         scheduler: services.scheduler,

@@ -160,6 +160,7 @@ describe('[INK-7] TapeOptionsPanel', () => {
     );
 
     expect(screen.getByText('Tap a strip to reveal or hide it.')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Color-blind safe' })).toBeTruthy();
     const revealBtn = screen.getByRole('button', { name: 'Reveal all tape' });
     const hideBtn = screen.getByRole('button', { name: 'Hide all tape' });
     expect((revealBtn as HTMLButtonElement).disabled).toBe(false);

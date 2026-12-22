@@ -353,7 +353,9 @@ export function createImagesExtension(
     ): Promise<void> {
       const mod = await loadImageIngest();
       if (mod === null) {
-        for (const file of files) deps.onImportError?.(file.name ?? 'image');
+        if (readOnly() || ctx.pages.bounds(target.pageId) === null) return;
+        for (const file of files)
+          deps.onImportError?.(file.name === undefined || file.name === '' ? 'image' : file.name);
         return;
       }
       await mod.insertImageFiles(insertEnv, files, target);

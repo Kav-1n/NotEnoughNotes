@@ -28,17 +28,17 @@ const SELECTION: SelectionSnapshot = {
   filtersActive: false,
 };
 
-function setup() {
+function setup(status = { readOnly: false }, selection = SELECTION) {
   const actions = createActionRegistry();
   const engine = {
-    getSnapshot: () => ({ readOnly: false }),
+    getSnapshot: () => status,
     subscribe: () => () => undefined,
   } as unknown as Engine;
   const stroke = makeStroke({ tool: TOOL.ballpoint, x: [0, 5, 10], y: [0, 8, 2] });
   const ctx = {
     engine,
     actions,
-    selection: { get: () => SELECTION, set: vi.fn(), subscribe: () => () => undefined },
+    selection: { get: () => selection, set: vi.fn(), subscribe: () => () => undefined },
     hit: { stroke: () => stroke },
     pages: {
       page: () => null,
@@ -70,7 +70,46 @@ function setup() {
 describe('[T14l] lazy handwriting conversion', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.doUnmock('./convert');
     vi.resetModules();
+  });
+
+  it('matches the real controller across selection phases and read-only changes before attachment', async () => {
+    const { createConvertExtension } = await import('./extension');
+    const { createConvertController } = await import('./convert');
+    const { convertControllerOf } = await import('./convertBinding');
+    const selection = { ...SELECTION };
+    const status = { readOnly: false };
+    const h = setup(status, selection);
+    const ext = createConvertExtension(h.deps)(h.ctx);
+    const real = createConvertController(
+      { ...h.ctx, readOnly: () => status.readOnly, subscribeStatus: () => () => undefined },
+      h.deps,
+      vi.fn(),
+    );
+    for (const readOnly of [false, true]) {
+      status.readOnly = readOnly;
+      for (const phase of ['idle', 'lasso', 'transform', 'shape', 'moveHere'] as const) {
+        selection.phase = phase;
+        expect(convertControllerOf(h.engine)?.canStart()).toBe(real.canStart());
+        expect(h.actions.get('selection.convertToText')?.enabled(TOOLBAR)).toBe(real.canStart());
+      }
+    }
+    real.destroy();
+    ext.destroy();
+  });
+
+  it('starts synchronously when already warm', async () => {
+    const { createConvertExtension } = await import('./extension');
+    const { loadConvert } = await import('./convertLoader');
+    const { convertControllerOf } = await import('./convertBinding');
+    await loadConvert();
+    const h = setup();
+    const ext = createConvertExtension(h.deps)(h.ctx);
+    const controller = convertControllerOf(h.engine);
+    controller?.start();
+    expect(controller?.getSnapshot().phase).toBe('offer');
+    ext.destroy();
   });
 
   it('keeps convert unloaded until invoked, runs once when loaded, and recovers from failed load', async () => {
@@ -120,8 +159,11 @@ describe('[T14l] lazy handwriting conversion', () => {
     expect(peekConvert()).toBeNull();
     expect(startSpy).not.toHaveBeenCalled();
 
-    // Second invoke succeeds and starts conversion once.
-    await h.actions.invoke('selection.convertToText', TOOLBAR);
+    // Both taps arrive before the retry's dynamic import can resolve.
+    const first = h.actions.invoke('selection.convertToText', TOOLBAR);
+    const second = h.actions.invoke('selection.convertToText', TOOLBAR);
+    expect(startSpy).not.toHaveBeenCalled();
+    await Promise.all([first, second]);
     expect(attempts).toBe(2);
     expect(peekConvert()).not.toBeNull();
     expect(startSpy).toHaveBeenCalledTimes(1);
