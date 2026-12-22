@@ -8,6 +8,9 @@
  *   of its rows and its room, and it scrolls only past the room.
  * - At 320 × 800 the menu scrolls, the edges hiding rows fade (`data-fade`), and focus brings each row clear of the
  *   fade: the arrow keys, Home and End in the menu, and focus moving into the size and style rows below it.
+ * - Each fade starts at the menu's very edge, over its padding, and ends one band (the scroll padding) in; at either
+ *   end of the scroll neither fade covers the focus ring of the first or last row. On 51dc0558 the bands stuck 6 pt
+ *   inside the menu's padding, so a strip of the row scrolled out showed crisp above the top one (C6b review minor 1).
  * - At 320 × 800 every bar control fits; Add to Elements (and Duplicate, when it has to) move to a first group of More,
  *   with their labels, and work from there.
  * - A dashed and a dotted arrow draw both heads whole, from the tip to each barb end, while their shafts stay dashed
@@ -213,8 +216,10 @@ interface MenuLayout {
   readonly fade: string;
   /** The fade band's height (px), which the scroller keeps clear of focused rows (`scroll-padding-block`). */
   readonly band: number;
-  /** The scroller's padding box (client px). */
+  /** The scroller's padding box and border box (client px), and how far it is scrolled (px). */
   readonly box: Box;
+  readonly frame: Box;
+  readonly scrollTop: number;
   readonly viewport: { readonly w: number; readonly h: number };
   /** Every row's target (menu items and the controls of the rows below them), in order. */
   readonly rows: readonly (Box & { readonly name: string })[];
@@ -224,6 +229,7 @@ interface MenuLayout {
 
 /** The DOM members the page functions below read (the e2e project builds without the DOM library). */
 interface DomEl {
+  readonly scrollTop: number;
   readonly scrollHeight: number;
   readonly clientHeight: number;
   readonly scrollWidth: number;
@@ -255,6 +261,9 @@ interface DomWindow {
     readonly borderTopWidth: string;
     readonly borderBottomWidth: string;
     readonly scrollPaddingTop: string;
+    readonly outlineStyle: string;
+    readonly outlineWidth: string;
+    readonly outlineOffset: string;
   };
   readonly innerWidth: number;
   readonly innerHeight: number;
@@ -296,6 +305,8 @@ function menuLayout(page: Page): Promise<MenuLayout> {
       fade: scroller.dataset.fade ?? 'unset',
       band: parseFloat(css.scrollPaddingTop) || 0,
       box,
+      frame: { top: r.top, bottom: r.bottom, left: r.left, right: r.right },
+      scrollTop: scroller.scrollTop,
       viewport: { w: g.innerWidth, h: g.innerHeight },
       rows: targets.map(boxOf),
       focused: active !== null && targets.includes(active) ? boxOf(active) : null,
@@ -333,6 +344,149 @@ function expectFocusedClear(m: MenuLayout): void {
   expect(row.bottom, row.name).toBeLessThanOrEqual(bottom + 1);
 }
 // endregion selection and menu
+
+// region C6b fix
+/**
+ * Paints the More menu's fade bands solid magenta, paint only (no box moves), so that a screenshot shows where each
+ * band is: a pseudo-element has no client rect, and the bands pass hits through.
+ */
+const BAND_PROBE = `
+  [id$='-more'] > [data-fade='top']::before,
+  [id$='-more'] > [data-fade='both']::before,
+  [id$='-more'] > [data-fade='bottom']::after,
+  [id$='-more'] > [data-fade='both']::after {
+    background: rgb(255, 0, 255) !important;
+  }
+`;
+
+/** A painted fade band (client px): its outer edge, at the menu's edge, and its inner edge, over the rows. */
+interface Band {
+  readonly outer: number;
+  readonly inner: number;
+}
+
+interface Bands {
+  readonly top: Band | null;
+  readonly bottom: Band | null;
+  /** How many bands are painted. */
+  readonly count: number;
+}
+
+/** The fade bands painted across the middle half of the More menu's width (with `BAND_PROBE` applied). */
+async function paintedBands(page: Page, m: MenuLayout): Promise<Bands> {
+  const x = Math.floor(m.frame.left);
+  const y = Math.floor(m.frame.top);
+  const clip = { x, y, width: Math.ceil(m.frame.right) - x, height: Math.ceil(m.frame.bottom) - y };
+  const png = await page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
+  const scan = await page.evaluate(async (b64) => {
+    interface Context2d {
+      drawImage(image: unknown, x: number, y: number): void;
+      getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray };
+    }
+    const g = globalThis as unknown as {
+      atob(data: string): string;
+      Blob: new (parts: unknown[], options: { type: string }) => unknown;
+      createImageBitmap(blob: unknown): Promise<{ width: number; height: number; close(): void }>;
+      document: {
+        createElement(tag: 'canvas'): {
+          width: number;
+          height: number;
+          getContext(kind: '2d', options: { willReadFrequently: boolean }): Context2d | null;
+        };
+      };
+    };
+    const bytes = Uint8Array.from(g.atob(b64), (ch) => ch.charCodeAt(0));
+    const bitmap = await g.createImageBitmap(new g.Blob([bytes], { type: 'image/png' }));
+    const canvas = g.document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (ctx === null) throw new Error('no 2D canvas');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const x0 = Math.round(canvas.width / 4);
+    const x1 = Math.round((canvas.width * 3) / 4);
+    // A PNG row is band where nine in ten of its middle pixels are magenta; each run is [first row, past its last).
+    const runs: [number, number][] = [];
+    let start = -1;
+    for (let row = 0; row <= canvas.height; row += 1) {
+      let hits = 0;
+      for (let col = x0; row < canvas.height && col < x1; col += 1) {
+        const o = (row * canvas.width + col) * 4;
+        if ((data[o] ?? 0) > 200 && (data[o + 1] ?? 255) < 80 && (data[o + 2] ?? 0) > 200)
+          hits += 1;
+      }
+      const band = hits >= 0.9 * (x1 - x0);
+      if (band && start < 0) start = row;
+      if (!band && start >= 0) {
+        runs.push([start, row]);
+        start = -1;
+      }
+    }
+    return { height: canvas.height, runs };
+  }, png.toString('base64'));
+  const scale = scan.height / clip.height;
+  const mid = (m.box.top + m.box.bottom) / 2;
+  const spans = scan.runs.map(([a, b]) => ({ top: y + a / scale, bottom: y + b / scale }));
+  const first = spans.find((s) => s.top < mid);
+  const last = [...spans].reverse().find((s) => s.bottom > mid);
+  return {
+    top: first === undefined ? null : { outer: first.top, inner: first.bottom },
+    bottom: last === undefined ? null : { outer: last.bottom, inner: last.top },
+    count: spans.length,
+  };
+}
+
+/** The band covers the menu's padding on its edge: its outer edge on the padding box's `edge`, its inner one `depth` in. */
+function expectBandAtEdge(band: Band | null, edge: number, depth: number, label: string): void {
+  expect(band, label).not.toBeNull();
+  if (band === null) return;
+  const at = (v: number): string => v.toFixed(2);
+  expect(
+    Math.abs(band.outer - edge),
+    `${label}: the band's outer edge at ${at(band.outer)}, the menu's edge at ${at(edge)}`,
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(band.inner - (edge + depth)),
+    `${label}: the band's inner edge at ${at(band.inner)}, one band in at ${at(edge + depth)}`,
+  ).toBeLessThanOrEqual(1);
+}
+
+/** The focused control's focus ring (client px): its box grown by the outline's offset and width. */
+function focusRing(page: Page): Promise<Box & { readonly name: string; readonly drawn: boolean }> {
+  return page.evaluate(() => {
+    const g = globalThis as unknown as DomWindow;
+    const el = g.document.activeElement;
+    if (el === null) throw new Error('nothing has focus');
+    const css = g.getComputedStyle(el);
+    const drawn = css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0;
+    const grow = drawn ? parseFloat(css.outlineOffset) + parseFloat(css.outlineWidth) : 0;
+    const r = el.getBoundingClientRect();
+    const name = el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '';
+    return {
+      top: r.top - grow,
+      bottom: r.bottom + grow,
+      left: r.left - grow,
+      right: r.right + grow,
+      name,
+      drawn,
+    };
+  });
+}
+
+/** The focused control's ring shows whole: drawn, inside the menu's padding box, and clear of each painted band. */
+async function expectRingClear(page: Page, m: MenuLayout, bands: Bands): Promise<void> {
+  const ring = await focusRing(page);
+  expect(ring.drawn, `${ring.name} draws a focus ring`).toBe(true);
+  expect(ring.top, ring.name).toBeGreaterThanOrEqual(m.box.top - 0.5);
+  expect(ring.bottom, ring.name).toBeLessThanOrEqual(m.box.bottom + 0.5);
+  if (bands.top !== null) expect(bands.top.inner, ring.name).toBeLessThanOrEqual(ring.top + 0.5);
+  if (bands.bottom !== null) {
+    expect(bands.bottom.inner, ring.name).toBeGreaterThanOrEqual(ring.bottom - 0.5);
+  }
+}
+// endregion C6b fix
 
 // region arrow heads
 interface Pt {
@@ -493,6 +647,75 @@ test.describe('C6b: More menu room, narrow selection bar, solid arrow heads', ()
       menu?.closest('[id$="-more"]')?.firstElementChild?.scrollTo({ top: 0 });
     });
     await expect.poll(async () => (await menuLayout(page)).fade).toBe('bottom');
+  });
+
+  test('[T14o] in a short window each More menu fade covers the menu padding from its very edge, and neither covers the first or last row’s focus ring at the ends of the scroll @layout @slim-only', async ({
+    page,
+  }) => {
+    const { pageId } = await openSeeded(page, { [ARROW_ID]: arrowBytes(480, 'dotted') });
+    await selectOne(page, pageId, (SHAFT.x0 + SHAFT.x1) / 2, 480, ARROW_ID);
+    await openMore(page);
+    await expect.poll(async () => (await menuLayout(page)).fade).toBe('bottom');
+    await page.addStyleTag({ content: BAND_PROBE });
+
+    // The top of the scroll, with the first row focused from the keyboard: no top band, and the bottom one covers the
+    // menu's bottom padding.
+    const items = moreMenu(page).locator('[role^="menuitem"]:not([disabled])');
+    await items.first().focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+    await expect
+      .poll(async () => {
+        const m = await menuLayout(page);
+        return m.scrollTop <= 1 && m.fade === 'bottom';
+      })
+      .toBe(true);
+    const top = await menuLayout(page);
+    const atTop = await paintedBands(page, top);
+    expect(atTop.top).toBeNull();
+    expect(atTop.count).toBe(1);
+    expectBandAtEdge(
+      atTop.bottom,
+      top.box.bottom,
+      -top.band,
+      'scrolled to the top, the bottom band',
+    );
+    await expectRingClear(page, top, atTop);
+
+    // The end of the scroll, with focus on the last row's control (the checked Dotted radio): no bottom band, and the
+    // top one covers the menu's top padding, so nothing of the rows scrolled out shows above it.
+    const dotted = page
+      .getByRole('radiogroup', { name: 'Line style' })
+      .getByRole('radio', { name: 'Dotted' });
+    await dotted.focus();
+    await expect(dotted).toBeFocused();
+    await expect
+      .poll(async () => {
+        const m = await menuLayout(page);
+        return m.scrollTop >= m.scrollHeight - m.clientHeight - 1 && m.fade === 'top';
+      })
+      .toBe(true);
+    const end = await menuLayout(page);
+    const atEnd = await paintedBands(page, end);
+    expect(atEnd.bottom).toBeNull();
+    expect(atEnd.count).toBe(1);
+    expectBandAtEdge(atEnd.top, end.box.top, end.band, 'scrolled to the end, the top band');
+    await expectRingClear(page, end, atEnd);
+
+    // Halfway: both bands, each from the menu's edge.
+    await page.evaluate(() => {
+      const g = globalThis as unknown as DomWindow;
+      const menu = g.document.querySelector('[role="menu"][aria-label="More selection actions"]');
+      const scroller = menu?.closest('[id$="-more"]')?.firstElementChild;
+      scroller?.scrollTo({ top: Math.round((scroller.scrollHeight - scroller.clientHeight) / 2) });
+    });
+    await expect.poll(async () => (await menuLayout(page)).fade).toBe('both');
+    const mid = await menuLayout(page);
+    const atMid = await paintedBands(page, mid);
+    expect(atMid.count).toBe(2);
+    expectBandAtEdge(atMid.top, mid.box.top, mid.band, 'halfway, the top band');
+    expectBandAtEdge(atMid.bottom, mid.box.bottom, -mid.band, 'halfway, the bottom band');
   });
 
   test('[T14p] at 320 pt every selection bar control fits, and Add to Elements works from the top of More @layout @slim-only', async ({
