@@ -257,7 +257,12 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     readonly activeElement: DomEl | null;
   };
-  getComputedStyle(el: DomEl): {
+  getComputedStyle(
+    el: DomEl,
+    pseudo?: string,
+  ): {
+    readonly backgroundColor: string;
+    readonly backgroundImage: string;
     readonly borderTopWidth: string;
     readonly borderBottomWidth: string;
     readonly scrollPaddingTop: string;
@@ -647,6 +652,35 @@ test.describe('C6b: More menu room, narrow selection bar, solid arrow heads', ()
       menu?.closest('[id$="-more"]')?.firstElementChild?.scrollTo({ top: 0 });
     });
     await expect.poll(async () => (await menuLayout(page)).fade).toBe('bottom');
+  });
+
+  test('[T14o] both fades match the More surface in system dark with Increase Contrast @layout @slim-only', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'dark', contrast: 'more' });
+    const { pageId } = await openSeeded(page, { [ARROW_ID]: arrowBytes(480, 'dotted') });
+    await selectOne(page, pageId, (SHAFT.x0 + SHAFT.x1) / 2, 480, ARROW_ID);
+    await openMore(page);
+    await expect.poll(async () => (await menuLayout(page)).fade).toBe('bottom');
+    await page.evaluate(() => {
+      const g = globalThis as unknown as DomWindow;
+      const menu = g.document.querySelector('[id$="-more"] > [data-fade]');
+      if (!menu) throw new Error('no More menu');
+      menu.scrollTo({ top: (menu.scrollHeight - menu.clientHeight) / 2 });
+    });
+    await expect.poll(async () => (await menuLayout(page)).fade).toBe('both');
+    const { surface, gradients } = await page.evaluate(() => {
+      const g = globalThis as unknown as DomWindow;
+      const menu = g.document.querySelector('[id$="-more"] > [data-fade]');
+      if (!menu) throw new Error('no More menu');
+      return {
+        surface: g.getComputedStyle(menu).backgroundColor,
+        gradients: ['::before', '::after'].map(
+          (pseudo) => g.getComputedStyle(menu, pseudo).backgroundImage,
+        ),
+      };
+    });
+    for (const gradient of gradients) expect(gradient).toContain(surface);
   });
 
   test('[T14o] in a short window each More menu fade covers the menu padding from its very edge, and neither covers the first or last row’s focus ring at the ends of the scroll @layout @slim-only', async ({

@@ -249,9 +249,21 @@
  * shows every row whenever that room allows. The scroll padding keeps a focused row clear of the edge fades.
  */
 .menuAnchor > .moreMenu {
+  --more-surface: var(--glass-bg);
   max-height: none;
   min-height: 0;
   scroll-padding-block: var(--space-6);
+}
+
+/* Match the overlay menu directly: system dark can keep --glass-bg at normal contrast. */
+@media (prefers-contrast: more) {
+  .menuAnchor > .moreMenu {
+    --more-surface: var(--glass-hc-bg);
+  }
+}
+
+:root[data-contrast='more'] .menuAnchor > .moreMenu {
+  --more-surface: var(--glass-hc-bg);
 }
 
 /*
@@ -283,7 +295,7 @@
   top: calc(-1 * var(--space-1-5));
   margin-block-start: calc(-1 * var(--space-1-5));
   margin-block-end: calc(var(--space-1-5) - var(--space-6) - var(--space-0-5));
-  background: linear-gradient(to bottom, var(--glass-bg), transparent);
+  background: linear-gradient(to bottom, var(--more-surface), transparent);
 }
 
 .menuAnchor > .moreMenu[data-fade='bottom']::after,
@@ -291,7 +303,7 @@
   bottom: calc(-1 * var(--space-1-5));
   margin-block-start: calc(var(--space-1-5) - var(--space-6) - var(--space-0-5));
   margin-block-end: calc(-1 * var(--space-1-5));
-  background: linear-gradient(to top, var(--glass-bg), transparent);
+  background: linear-gradient(to top, var(--more-surface), transparent);
 }
 /* endregion C6b */
 
