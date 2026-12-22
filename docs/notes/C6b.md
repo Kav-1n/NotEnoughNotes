@@ -106,7 +106,7 @@ Every head row uses the full room.
   `Overlays.module.css:150` stays as it is. More's ContextMenu gets `className={styles.moreMenu}`, and only
   `.menuAnchor > .moreMenu` sets `max-height: none; min-height: 0`. The anchor's inline `max-height` from
   `placeBeside` (the room on its side) then bounds it, because the menu is a flex column child of the anchor. A unit
-  test pins the class and the CSS rule; the other menus are untouched.
+  test pins the class. `e2e/c6b-menu-arrows.spec.ts` verifies the uncapped rendered height.
 - **The cue.** The swatch fade masks its scroller (`mask-image`). More is its own glass, with a border and a shadow,
   so a mask would fade them too. Instead, a sticky band of the menu's own surface colour, `var(--glass-bg)` fading to
   transparent and `--space-6` (24 pt) high, sits on each edge that hides rows. `data-fade` is `top`, `bottom`,
@@ -470,3 +470,30 @@ Finger and Pencil, once in the Home Screen app and once in a Safari tab:
 6. With a keyboard, open More and use the arrows, Home, End and Tab. Each focused row scrolls clear of the fades.
 7. Draw a dashed and a dotted arrow, close the app, reopen it cold: the heads are solid within a moment of the page
    appearing. Toggle a head off and on in More, undo, redo, recolour and move the arrow: the heads stay solid.
+
+## 13. Fix round, 2026-12-22
+
+Reviewed the interrupted commit `4f93b9dd` against all three findings in
+`Kav-1n/c6b-review:docs/notes/C6b-review.md`.
+
+1. **Minor 1, padding strip.** The sticky bands now offset the 6 pt menu padding. Their paired margins cancel
+   the band height and the flex gap, preserving row positions. The earlier fail-first run recorded in
+   `4f93b9dd` measured a 5.98 px gap on `51dc0558`. The new WebKit slim test paints the bands to measure
+   both edges at the start, middle and end of scrolling and checks the first and last focus rings.
+2. **Nit 2, worker size.** Deferred as the review's optional follow-up (§10.3). Extracting the head parser
+   would also require changing how workers obtain head ranges through the lazy arrow kit. That exceeds this
+   small CSS fix. Prefer the pure parser extraction over custom chunk rules in a separate change.
+3. **Nit 3, coverage wording.** Corrected §4.2 to distinguish the unit class assertion from the browser
+   height check.
+
+**Verification on 4f93b9dd** (only this note changed afterwards). Minor 1 passed on WebKit slim, including
+both focus rings. No additional production or test changes were needed.
+
+- `npm run format:check`, `npm run typecheck` (four projects) and `npm run lint` passed.
+- `npx vitest run --maxWorkers=2` on the ten test files changed since `1590bcc3` passed 204/204.
+- Queued `npm run build` and `npm run build:e2e` passed. Vite warned about mixed static and dynamic
+  imports of dash and template operations, plus large production chunks. `npm run check:bundle` passed
+  with library 195.6 KB gz, editor **248.4 / 250 KB gz**, precache 10.13 MB. Budgets unchanged.
+- Queued `E2E_PORT=4971 npx playwright test e2e/{c6b-menu-arrows,c3-arrows,c6-fill-dash}.spec.ts --workers=2 --reporter=list`
+  with no project filter. 35 passed, 10 skipped, zero failures. This covers the menu height, edge fades,
+  More at 320 pt and whole heads on dashed and dotted arrows. The screenshots in §8 predate this fix.
