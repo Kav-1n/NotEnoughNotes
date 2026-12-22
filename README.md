@@ -1,11 +1,42 @@
 # NotEnoughNotes
 
-*Made by Kav1n*
+_Made by Kav1n_
 
-A note-taking app for iPad built around Apple Pencil handwriting. Planned features: Google Drive sync, offline
-editing, PDF annotation, audio notes and handwriting search.
+NotEnoughNotes is an iPad notebook for classes, reading and fieldwork. Write with Apple Pencil, sketch a diagram beside your notes or mark up a handout as you read.
 
-> Status: in development. See [`docs/STATUS.md`](docs/STATUS.md).
+**[Open NotEnoughNotes](https://notenoughnotes.pages.dev)** in Safari on your iPad. To install it, tap **Share** → **Add to Home Screen** → **Add**. Open it from the new icon and let it load once while you're online.
+
+![Handwritten leaf anatomy notes with a labelled sketch and the writing toolbar](docs/images/readme/leaf.png)
+
+## Take notes your way
+
+- **Writing.** Switch between pen, highlighter and eraser. Use the lasso to move a sketch.
+- **Pages and paper.** Choose lined, grid, dotted or blank paper. Duplicate pages and change their order.
+- **Text and images.** Type in a text box or add a photo and crop it on the page.
+- **Audio.** Allow microphone access to record while you write. Play the recording back in your notebook.
+
+![Notebook library with coloured covers for a set of study notebooks](docs/images/readme/library.png)
+
+## Read and review
+
+- **PDFs.** Import a handout, write directly on it and export a PDF with your annotations.
+- **Search.** Find notebooks by title or tag. Search typed notes and PDFs with selectable text.
+
+![A PDF lab worksheet with handwritten answers about seedling growth](docs/images/readme/lab.png)
+
+![Library search showing matching biology notes](docs/images/readme/search.png)
+
+## Keep your work
+
+- **Offline.** Keep writing without a connection. Changes save on your device. Export a backup before clearing site data.
+- **Sync and backup.** Export and restore a library backup from Settings. Google Drive sync is optional and requires a build with Google sign-in configured and a Google account.
+- **Accessibility.** Use keyboard shortcuts and skip links to navigate. The app follows your reduced motion preference.
+
+![Dark mode with handwritten field notes comparing sun and shade](docs/images/readme/dark.png)
+
+<img src="docs/images/readme/split.png" width="420" alt="Narrow Split View with a two-column library and search field">
+
+Screenshots use sample notes in Chromium at iPad screen sizes. Apple Pencil input was simulated. These captures don't verify handwriting feel or Safari behaviour on a physical iPad.
 
 ## For contributors and agents
 Start with [`AGENTS.md`](AGENTS.md), then [`docs/STATUS.md`](docs/STATUS.md).
