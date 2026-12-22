@@ -44,9 +44,22 @@ test('one Library visit precaches cold editor panels for offline use', async ({
   );
   await page.goto('./');
   await waitForAppReady(page);
-  const id = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const g = globalThis as unknown as {
       navigator: { serviceWorker: { ready: Promise<unknown> } };
+    };
+    await g.navigator.serviceWorker.ready;
+  });
+  // Seed only after reload so navigation cannot cancel the outgoing Library's cover request.
+  const failed: string[] = [];
+  page.on('requestfailed', (request) => {
+    if (request.url().includes('/assets/')) failed.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await waitForAppReady(page);
+  const id = await page.evaluate(async () => {
+    const g = globalThis as unknown as {
       __nen: {
         services: {
           seedNotebook(input: {
@@ -57,18 +70,10 @@ test('one Library visit precaches cold editor panels for offline use', async ({
         };
       };
     };
-    await g.navigator.serviceWorker.ready;
     return (
       await g.__nen.services.seedNotebook({ pages: 3, strokesPerPage: 1, title: 'Offline panels' })
     ).notebookId;
   });
-  const failed: string[] = [];
-  page.on('requestfailed', (request) => {
-    if (request.url().includes('/assets/')) failed.push(request.url());
-  });
-  await context.setOffline(true);
-  await page.reload();
-  await waitForAppReady(page);
   await page.goto('./#/n/' + encodeURIComponent(id));
   await expect(page.locator('.viewport canvas.tile.ink').first()).toBeVisible();
   await checkFirstFrame(page);
