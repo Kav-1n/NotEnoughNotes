@@ -199,6 +199,36 @@ describe('idempotence over the risky scripts (T14u)', () => {
   });
 });
 
+describe('splitting a normalised word again (T14u)', () => {
+  /** A segmenter that cuts the inputs in `cuts` into the given parts and leaves any other input as one word. */
+  function cutting(cuts: Readonly<Record<string, readonly string[]>>) {
+    return {
+      segment(input: string) {
+        let index = 0;
+        return (cuts[input] ?? [input]).map((segment) => {
+          const part = { segment, index, isWordLike: true };
+          index += segment.length;
+          return part;
+        });
+      },
+    };
+  }
+
+  it('cuts a part again until each part segments to itself', () => {
+    // `㌕` normalises to `キロクラム`; no real input needing a second cut is known, hence the stand-in segmenter.
+    setSegmenterForTests(cutting({ キロクラム: ['キロ', 'クラム'], クラム: ['ク', 'ラム'] }));
+    const once = processText('㌕');
+    expect(once).toEqual(['キロ', 'ク', 'ラム']);
+    expect(processText(once.join(' '))).toEqual(once);
+  });
+
+  it('keeps the cut in context of a word that normalisation leaves alone', () => {
+    // As a dictionary segmenter may: one word inside the text, two words when it stands alone.
+    setSegmenterForTests(cutting({ '漢字 x': ['漢字', ' ', 'x'], 漢字: ['漢', '字'] }));
+    expect(sourceWords('漢字 x')[0]?.terms).toEqual(['漢字']);
+  });
+});
+
 describe('snippets', () => {
   it('highlights a compatibility character for a query typed in any form (T14u)', () => {
     const text = 'Maß: 5 ㌥ gelten';

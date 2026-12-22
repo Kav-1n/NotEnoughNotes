@@ -1416,6 +1416,11 @@ the coordinator moves them to **Resolved**.
   `min(460px, calc(100vw - (2 * var(--size-edge-band))))`, 280 pt at 320 pt
   (`src/app/editor/selection/SelectionActionBar.module.css:23`, `.bar`). Live since B3s, so in release 3 (`2b08bdda`)
   too; a fix (task C6b, T14p) is in progress for train 14.
+- (T14u) Search: words with Thai or Lao marks or Khmer signs can be indexed as short fragments (`เครื่อง` →
+  `เค`,`รอง`), so a query can also match a page holding the pieces in different words; a Khmer word inside a sentence
+  may not be found when typed alone (`ខ្មែរ` in `ភាសាខ្មែរ`, also before T14u). `processText` is not idempotent for a
+  lone U+3099 beside a non-decomposing number such as `৴` (without `Intl.Segmenter`) or U+19DA; no realistic text
+  does this (`docs/notes/T14u-review.md`).
 
 ## Platform constraints to track (from early research; verify in Phase 1)
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).

@@ -482,7 +482,8 @@ describe('search indexer', () => {
     const modified = handle.services.library.accessor.notebooks.get(kana)?.modified ?? {};
     await writeRecord(handle.services.store, {
       v: 1,
-      indexVersion: INDEX_VERSION - 1,
+      // Literal on purpose: version 1 is the tokenizer before T14u, so lowering INDEX_VERSION fails this test.
+      indexVersion: 1,
       notebookId: kana,
       modified,
       index: old.serialize(kana) ?? '',
