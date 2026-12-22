@@ -180,6 +180,19 @@ describe('minimalPanPinch', () => {
     expect(slow.effects.at(-1)).toEqual({ kind: 'release' });
   });
 
+  it('never flings out of a pinch with one finger planted, when the other lifts first', () => {
+    const r = run([
+      ...twoDown,
+      { kind: 'move', t: 10, contacts: [c(1, 100, 100), c(2, 220, 100)] },
+      { kind: 'move', t: 20, contacts: [c(1, 100, 100), c(2, 240, 100)] },
+      { kind: 'move', t: 30, contacts: [c(1, 100, 100), c(2, 260, 100)] },
+      { kind: 'move', t: 40, contacts: [c(1, 100, 100), c(2, 280, 100)] },
+      { kind: 'up', id: 2, t: 45, contacts: [c(1, 100, 100)] },
+    ]);
+    expect(r.state.phase).toBe('ended');
+    expect(r.effects.at(-1)).toEqual({ kind: 'release' });
+  });
+
   it('ends on pen down, on a third finger and on cancel, and ignores leftovers until all fingers lift', () => {
     const pen = run([
       ...twoDown,

@@ -24,6 +24,8 @@ interface Sample {
   readonly t: number;
   readonly x: number;
   readonly y: number;
+  /** Finger distance. */
+  readonly d: number;
 }
 
 export interface PanPinchState {
@@ -91,7 +93,9 @@ function release(state: PanPinchState, t: number, config: GestureConfig): Gestur
     const dt = last.t - first.t;
     const vx = (last.x - first.x) / dt;
     const vy = (last.y - first.y) / dt;
-    if (Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs) {
+    // A pinch with one finger planted drags the centroid at half the other's speed: that is no pan to fling.
+    const pinching = Math.abs(last.d - first.d) > Math.hypot(last.x - first.x, last.y - first.y);
+    if (!(state.zooming && pinching) && Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs) {
       return [{ kind: 'momentum', vx, vy }];
     }
   }
@@ -157,7 +161,7 @@ function step(
             lastDist: d,
             zooming: false,
             pinchSteps: pinched ? 1 : 0,
-            samples: [{ t: input.t, x: c.x, y: c.y }],
+            samples: [{ t: input.t, x: c.x, y: c.y, d }],
           },
           effects: [{ kind: 'claimCamera', ids: state.start.map((s) => s.id) }],
         };
@@ -177,7 +181,7 @@ function step(
       const dx = c.x - state.lastCx;
       const dy = c.y - state.lastCy;
       if (dx !== 0 || dy !== 0) effects.push({ kind: 'pan', dx, dy });
-      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y }].filter(
+      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y, d }].filter(
         (s) => input.t - s.t <= config.momentumWindowMs,
       );
       return {
