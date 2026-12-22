@@ -5,6 +5,7 @@ import { setColorScheme, setReducedMotion, settleTransitions } from './support/m
 import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
 import { expect, test, type BrowserContext, type TestInfo } from './support/test.ts';
+import { ctrlWheel } from './support/zoom.ts';
 
 interface DomRect {
   readonly top: number;
@@ -969,35 +970,9 @@ test('[PAGE-2] AddPageEndCard keeps physical size, 44pt hits, font size and geom
       });
     const cur = await readLiveZoom();
     const deltaY = targetZoom === 'min' ? 600 : -Math.log(targetZoom / cur) / 0.01;
-    await targetPage.locator('.viewport').evaluate((raw, dy) => {
-      const el = raw as unknown as DomEl;
-      const rect = el.getBoundingClientRect();
-      const WheelEventCtor = (
-        globalThis as unknown as {
-          WheelEvent: new (
-            type: string,
-            init: {
-              bubbles?: boolean;
-              cancelable?: boolean;
-              ctrlKey?: boolean;
-              deltaY?: number;
-              clientX?: number;
-              clientY?: number;
-            },
-          ) => unknown;
-        }
-      ).WheelEvent;
-      el.dispatchEvent(
-        new WheelEventCtor('wheel', {
-          bubbles: true,
-          cancelable: true,
-          ctrlKey: true,
-          deltaY: dy,
-          clientX: rect.left + rect.width / 2,
-          clientY: rect.top + rect.height / 2,
-        }),
-      );
-    }, deltaY);
+    const box = await targetPage.locator('.viewport').boundingBox();
+    if (!box) throw new Error('No viewport box');
+    await ctrlWheel(targetPage, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, deltaY);
     await expect
       .poll(async () => {
         const z = await readLiveZoom();
