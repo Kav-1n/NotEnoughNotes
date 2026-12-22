@@ -147,6 +147,50 @@ describe('createTileManager', () => {
     expect(after.some((c) => first.has(c))).toBe(false);
   });
 
+  it('starts no old-scale tiles after a far zoom-out, so the sharp generation swaps in (zoom thrash)', () => {
+    // Room for 64 canvases: the view at either end fits, the old scale over the whole page does not.
+    const t = setup(TILE_PX * TILE_PX * 4 * 64);
+    const view = (zoom: number, settled: boolean) => {
+      const visible = { x: 0, y: 0, w: Math.min(600, 1200 / zoom), h: Math.min(800, 1600 / zoom) };
+      t.tiles.update({
+        zoom,
+        dpr: 1,
+        settled,
+        pages: [{ pageId: 'p1', size: PAGE.size, visible, margin: FULL }],
+      });
+    };
+    view(8, true);
+    t.run();
+    view(2, false);
+    t.renderer.renderBase.mockClear();
+    t.run(100);
+    expect(t.renderer.renderBase).not.toHaveBeenCalled();
+    view(2, true);
+    for (let i = 0; i < 20 && t.tiles.scale() !== 2; i++) {
+      t.run(4);
+      view(2, false);
+    }
+    expect(t.tiles.scale()).toBe(2);
+    // 1200 × 1600 device px: 3 × 4 tiles, nothing drawn at the old scale on the way.
+    t.run();
+    expect(t.renderer.renderBase).toHaveBeenCalledTimes(12);
+  });
+
+  it('drops a pending generation as soon as the zoom changes again', () => {
+    const t = setup();
+    const page = { pageId: 'p1', size: PAGE.size, visible: FULL, margin: null };
+    t.tiles.update({ zoom: 1, dpr: 1, settled: true, pages: [page] });
+    t.run();
+    t.tiles.update({ zoom: 1.5, dpr: 1, settled: true, pages: [page] });
+    t.renderer.renderBase.mockClear();
+    t.tiles.update({ zoom: 1.25, dpr: 1, settled: false, pages: [page] });
+    t.run();
+    // Only the shown generation's coverage; nothing at the abandoned 1.5.
+    expect(t.renderer.renderBase).not.toHaveBeenCalled();
+    expect(t.tiles.scale()).toBe(1);
+    expect(t.tiles.pendingVisible()).toBe(0);
+  });
+
   it('invalidates only tiles meeting the rect (grown by one device px)', () => {
     const t = setup();
     t.tiles.update({

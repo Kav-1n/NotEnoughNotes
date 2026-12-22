@@ -4,8 +4,8 @@
  * viewport) and `prefetch` lane (the half-viewport margin), time-sliced by the scheduler's frame budget, and keeps
  * every canvas in the shared LRU pool.
  *
- * Zoom changes use generations: while a gesture runs, the current generation keeps drawing at its scale (the browser
- * scales its canvases with the `.world` transform); once the engine reports a settled new scale, a pending generation
+ * Zoom changes use generations: while a gesture runs, the current generation keeps drawing visible tiles at its scale
+ * (the browser scales its canvases with the `.world` transform), up to `STALE_FILL_LIMIT`; once the engine reports a settled new scale, a pending generation
  * renders detached and is swapped in atomically when all of its visible tiles are drawn, so the page never flashes
  * blank or half-sharp. The first generation attaches tile by tile.
  */
@@ -20,6 +20,13 @@ import { arrowKit, dashKit, lineStyleOf, loadArrowKit, loadDashKit, needsArrowKi
 // endregion C6
 
 export const TILE_PX = 512;
+
+/**
+ * A shown generation this many times finer than the camera (zoomed far out mid-gesture) starts no new tiles: covering
+ * the view takes the square of it (4× at 2), all thrown away at the swap, and from about 4× on it overflows the pool,
+ * whose evictions then re-queue visible tiles forever, so the sharp generation never arrives.
+ */
+const STALE_FILL_LIMIT = 2;
 
 /**
  * Device-pixel offset from a page's unsnapped world origin to the nearest whole device pixel at
@@ -419,7 +426,22 @@ export function createTileManager<C extends PoolCanvasElement>(
     for (const w of ready) w();
   }
 
-  function cover(gen: Generation<C>, view: TileViewport): void {
+  /**
+   * What a generation may start for this view: everything at its own scale; only visible tiles while the camera has
+   * another zoom; nothing (`keep` its tiles) once a sharp generation is rendering, or when far too fine for the view.
+   */
+  function coverMode(gen: Generation<C>, scale: number): 'all' | 'visible' | 'keep' {
+    if (gen.scale === scale) return 'all';
+    return pending !== null || gen.scale > scale * STALE_FILL_LIMIT ? 'keep' : 'visible';
+  }
+
+  function cover(gen: Generation<C>, view: TileViewport, mode: 'all' | 'visible' | 'keep'): void {
+    // Tiles never drawn are dropped, not left queued ahead of the sharp ones.
+    if (mode === 'keep') {
+      for (const tile of [...gen.tiles.values()]) {
+        if (tile.state === 'queued' && !tile.placed) forget(tile);
+      }
+    }
     const visible = new Set<string>();
     for (const page of view.pages) {
       const snapX = page.origin !== undefined ? pageSnapOffsetPx(page.origin.x, gen.scale) : 0;
@@ -435,9 +457,9 @@ export function createTileManager<C extends PoolCanvasElement>(
           for (let col = range.c0; col <= range.c1; col++) {
             const key = `${page.pageId}:${String(col)}:${String(row)}`;
             if (lane === 'prefetch' && visible.has(key)) continue;
-            if (lane === 'visible') visible.add(key);
             let tile = gen.tiles.get(key);
             if (tile === undefined) {
+              if (mode === 'keep' || (mode === 'visible' && lane === 'prefetch')) continue;
               tile = {
                 key,
                 pageId: page.pageId,
@@ -454,8 +476,10 @@ export function createTileManager<C extends PoolCanvasElement>(
                 placed: false,
               };
               gen.tiles.set(key, tile);
+              if (lane === 'visible') visible.add(key);
               enqueue(tile, lane);
             } else {
+              if (lane === 'visible') visible.add(key);
               if (tile.snapX !== snapX || tile.snapY !== snapY) {
                 tile.snapX = snapX;
                 tile.snapY = snapY;
@@ -487,14 +511,15 @@ export function createTileManager<C extends PoolCanvasElement>(
         if (pending !== null) dropGen(pending);
         pending = makeGen(view.zoom, view.dpr);
       }
-    } else if (view.settled && pending !== null && current.scale === scale) {
-      // Settled back at the shown scale: the pending generation is obsolete.
+    }
+    if (pending !== null && pending.scale !== scale) {
+      // Zoomed again before the swap (or back to the shown scale): the pending generation is obsolete.
       dropGen(pending);
       pending = null;
     }
-    cover(current, view);
+    cover(current, view, coverMode(current, scale));
     if (pending !== null) {
-      cover(pending, view);
+      cover(pending, view, 'all');
       maybePromote();
     }
     settleWaiters();
