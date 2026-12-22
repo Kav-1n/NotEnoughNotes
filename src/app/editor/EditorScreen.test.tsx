@@ -43,8 +43,10 @@ interface ChromeMoreProps {
   readonly moreOpen?: boolean;
   readonly onMoreOpenChange?: (open: boolean) => void;
   readonly onActivate?: (id: string, anchorRect: AnchorRect) => void;
+  readonly onZoomChange?: (percent: number) => void;
 }
 let chrome: ChromeMoreProps = {};
+let cameraZoom = 1.5;
 
 vi.mock('./mountEngine', () => ({
   mountEngine(options: Record<string, unknown>) {
@@ -67,7 +69,7 @@ vi.mock('./mountEngine', () => ({
         },
       } as unknown as Engine,
       runtime: {
-        camera: { zoom: () => 1.5 },
+        camera: { zoom: () => cameraZoom },
         footer: document.createElement('div'),
         pages: { scrollToPage: vi.fn() },
       },
@@ -112,6 +114,7 @@ let services: AppServices;
 
 beforeEach(async () => {
   chrome = {};
+  cameraZoom = 1.5;
   sessions.length = 0;
   mountCalls.length = 0;
   pageUnavailable = false;
@@ -145,6 +148,23 @@ function screenFor(pageId?: string) {
 }
 
 describe('EditorScreen', () => {
+  it('zooms the way the More stepper was pressed, even before the shown percentage catches up', async () => {
+    render(screenFor());
+    await act(() => Promise.resolve());
+    const invoke = vi.spyOn(services.actions, 'invoke');
+    // A first tap zoomed to 187.5 %; the stepper still shows 150 %, so a second + asks for 175 %.
+    cameraZoom = 1.875;
+    act(() => {
+      chrome.onZoomChange?.(175);
+    });
+    expect(invoke).toHaveBeenLastCalledWith('view.zoomIn', expect.anything());
+    cameraZoom = 1.2;
+    act(() => {
+      chrome.onZoomChange?.(125);
+    });
+    expect(invoke).toHaveBeenLastCalledWith('view.zoomOut', expect.anything());
+  });
+
   it('passes the ?page= route value to the engine mount', async () => {
     render(screenFor('pg-7'));
     await act(() => Promise.resolve());
