@@ -1300,11 +1300,13 @@ export function createRouter(options: RouterOptions): Router {
       gestureScale = 1;
       return;
     }
-    if (e.type !== 'gesturechange' || anyTouchDown()) return;
+    if (e.type !== 'gesturechange') return;
     const scale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
     const factor = scale / gestureScale;
+    // Kept up to date under a touch too (the pointer pinch owns it), so a late event replays nothing.
     gestureScale = scale;
-    if (factor !== 1) host.camera.zoomAt(factor, ge.clientX ?? 0, ge.clientY ?? 0);
+    if (factor !== 1 && !anyTouchDown())
+      host.camera.zoomAt(factor, ge.clientX ?? 0, ge.clientY ?? 0);
   };
   listenAny('gesturestart', gestureEvent, { passive: false });
   listenAny('gesturechange', gestureEvent, { passive: false });

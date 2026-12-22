@@ -804,6 +804,16 @@ describe('router: touch, wheel and mouse', () => {
     ]);
   });
 
+  it('WebKit gesture events during a touch never replay their whole scale once the fingers are up', () => {
+    const t = { pointerId: 9, pointerType: 'touch' as const, clientX: 50, clientY: 50 };
+    fireSimple(rig.viewport, 'gesturestart', { scale: 1 });
+    firePointer(rig.viewport, 'pointerdown', { ...t, timeStamp: 0 });
+    fireSimple(rig.viewport, 'gesturechange', { scale: 2, clientX: 50, clientY: 50 });
+    firePointer(rig.viewport, 'pointerup', { ...t, timeStamp: 10 });
+    fireSimple(rig.viewport, 'gesturechange', { scale: 2, clientX: 50, clientY: 50 });
+    expect(rig.cam.zoomAt).not.toHaveBeenCalled();
+  });
+
   it('middle mouse pans; left mouse draws', () => {
     const m = { pointerId: 2, pointerType: 'mouse' as const };
     firePointer(rig.viewport, 'pointerdown', {
