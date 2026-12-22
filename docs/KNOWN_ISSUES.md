@@ -905,6 +905,18 @@ the coordinator moves them to **Resolved**.
   and 675.4 / 740.9 ms on the pencil page at load 13 to 16 (p95 976.7 and 676.7 ms at load 3 to 5), with about the same
   tile work (1,176 and 1,316 tile mutations, against 1,240 and 1,320 in Q1's run; Q1 note, follow-up 2). HF2's fix round
   made the bench's settle check read the new tile layout (`coverage()`, `e2e/perf/drivers.ts:481`; HF2 review F2).
+- (ZOOM-SMOOTH) Pinch settle after the old-scale tile fix: 830 to 837 ms p50 on the 3,000-stroke page and about
+  610 ms on the pencil page at load 1 to 2, still over 250 ms, with long tasks up to about 120 ms (canvas raster).
+  Design for the rest: `docs/notes/ZOOM-SMOOTH.md` section 2.
+- (ZOOM-SMOOTH) The fast pinch-in Fit-Width snap counts almost any moving pinch as fast (it uses the momentum
+  threshold, 0.05 pt/ms), so pinching out past fit width snaps back unless the fingers stop first. Owner decision;
+  workaround: Settings → Gestures → Fast pinch-in fits width off.
+- (ZOOM-SMOOTH) The camera clamps on every pinch step, so the focal point drifts when a pinch touches an edge (about
+  1,160 px at the top of a notebook for out-and-back in one gesture).
+- (ZOOM-SMOOTH) `tape.revealAll` / `tape.hideAll` `enabled()` decode every stroke of the current page on each editor
+  re-render: about 38 ms per written stroke on a 3,000-stroke page.
+- (ZOOM-SMOOTH) Ctrl+wheel or a trackpad pinch over the toolbar zooms the browser page, not the notebook (read from
+  code only).
 - (B2, Q1) `runBlobGc` (`src/storage/blobGc.ts:253`) takes 727 ms p50 and 738 ms p95 per sweep of 21 notebooks with no
   blobs (node, Q1's queued run): it sweeps every notebook and page each time, so the cost grows with the library. In
   follow-up 1, two runs a minute apart with the code unchanged gave 972 and 744 ms p50, and in follow-up 2 (train 12)
