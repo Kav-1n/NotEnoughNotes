@@ -281,6 +281,17 @@ describe('createTileManager', () => {
     expect(worst).toBeLessThan(0.01);
   });
 
+  it('shows the coarse layer where the view runs past the old tiles while the sharp ones render', () => {
+    const { t, view, blank } = pinchRig();
+    view(6, true);
+    t.run();
+    view(2, false);
+    view(2, true);
+    // Nothing of the sharp generation is drawn yet.
+    expect(blank(2)).toBe(0);
+    expect(t.tiles.scale()).toBe(12);
+  });
+
   it('a stroke committed where only the coarse layer covers is drawn on it', () => {
     const { t, view } = pinchRig();
     view(4, true);

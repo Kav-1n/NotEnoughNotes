@@ -114,3 +114,64 @@ Writing and panning had no long task (over 50 ms).
 | Rerun after `7b2f4cfd`: `b4-pages`, `b7-pdf`, `b10-search`, `hf4a`, `b5-text`, `hf6`, `hf7`, `c2b`, `editor-core` | 206 passed |
 
 The two browser probes behind section 2 and section 3 were temporary specs and are not committed.
+
+## 7. Fix 1: review finding M1 and the Low (2026-12-23)
+
+Branch `Kav-1n/zoom-smooth-fix1` (from the T14d tip, with the review `c387f34c` merged). This replaces the section 2
+trade-off "paper colour around the old coverage".
+
+**Change (`src/engine/render/tiles.ts`, `core/dom.ts`):** a coarse generation of each mounted page, at no more than
+1 device px per pt, sits under the sharp tiles. It renders on the `prefetch` lane after a settle, which never runs under
+a finger or the Pencil, and only when the page reaches past its prefetched margin. It is put on screen only when a
+zoom-out leaves part of the view without an old tile, and taken off at the swap. A gesture that finds it missing renders
+it on the `visible` lane. An evicted old-scale tile is no longer redrawn while the layer covers it, so the two cannot
+take each other's canvases for ever. The 6× to fit thrash and late sharpening stay fixed. It costs about 7 MB of the
+250 MB tile pool per mounted iPad page.
+
+**Blank share of the page in view** (worst frame, slow pinch of 180 moves to about 100 %, 3,000-stroke page,
+`perf-chromium` / `perf-webkit`, sampled from the canvases in the DOM):
+
+| From | Original `7bdd8f4f` | Reviewed `e9c6eed1` | Fix `4800f3c7` |
+|---|---|---|---|
+| 300 % | 2 % / 2 % | 24 % / 8 % | 0 % / 0 % |
+| 600 % | 2 % / 0 % | 73 % / 45 % | 0 % / 0 % |
+
+Screenshots taken mid-gesture show filled, soft content to the edges around a sharp centre.
+
+**Pinch bench** (`P-PAN`, `perf-chromium`, reviewed and fix alternated, two rounds, load 1.0 to 6):
+
+| | Reviewed r1 / r2 | Fix r1 / r2 |
+|---|---|---|
+| Settle p50, 3,000 strokes, ms | 827 / 831 | 811 / 810 |
+| Settle p50, pencil page, ms | 618 / 591 | 614 / 593 |
+| Frame p95, both pages, ms | 16.7–16.8 | 16.7–16.8 |
+
+Original, from the first round of the same day: settle 1,051 / 992 ms (3,000 strokes), 634 / 621 ms (pencil).
+
+The first two versions of this fix put frame p95 at 33 ms (about 10 % of frames over 20 ms): one rendered the layer
+during the pinch, the other showed it for small pinch-outs the old tiles still covered.
+
+**Large zoom-out** (same probe as section 2, 3,000 strokes, 3 runs):
+
+| Time to sharp after fingers up | Original | Reviewed | Fix |
+|---|---|---|---|
+| From about 2×–4× zoom (240 px travel) | 1,045–1,160 ms | 875–884 ms | 839–892 ms |
+| From 7×–8× (640 px travel) | 4,469–5,047 ms | 657–675 ms | 601–630 ms |
+| Long tasks, 640 px travel | 77–84 | 4 | 4–5 |
+
+Runs end at slightly different zooms (pinch snap), as before. Raw output and screenshots: `.shots/zoom-fix/out`
+(original and reviewed builds), `out2` (the second version), `out3` (final), ignored by git.
+
+**Checks:** `typecheck`, `lint`, `format:check` pass; `src/engine` unit tests 1,412 passed, 2 skipped; `check:bundle`
+passes, editor chunk **249.4 of 250 KB** (0.6 KB left), library entry 195.6 KB. Gesture, ink, palm, editor, page, PDF,
+search, text and tool-lock specs on all default projects: 356 passed, 89 skipped, 4 failed.
+- `c2b-text-canvas.spec.ts:1199` (50 ms preview budget) and `hf4d-pen-window.spec.ts:97`: both also fail on the base
+  `16998271` in five repeats.
+- `b5-text.spec.ts:51` and `:215`: WebKit cancelled the lazy `search` chunk during a reload (page error). They passed in
+  the two earlier runs and were not rerun.
+- `c8-tool-lock.spec.ts:370` failed in earlier runs, not this one; it also fails on the base.
+
+Not measured: a real iPad (headless has no GPU), and memory on a long notebook at low zoom.
+
+**iPad step:** on a full page, pinch in to about 600 %, then pinch out very slowly. The page around should stay filled
+(soft is expected), and turn sharp within about a second of lifting.
