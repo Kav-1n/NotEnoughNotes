@@ -22,8 +22,7 @@ export function createEngineDom(container: HTMLElement, label: string) {
     position: 'relative',
     flex: '1 1 0',
     minHeight: '0',
-    // Not `hidden`: the browser may scroll a hidden box to show the text caret, moving the canvas behind the camera.
-    overflow: 'clip',
+    overflow: 'hidden',
     touchAction: 'none',
   });
   const world = layer(doc, 'div', 'world');
