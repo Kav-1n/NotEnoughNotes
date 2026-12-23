@@ -730,6 +730,22 @@ async function titleCutOff(page: Page, section: string, scalePct: number): Promi
 
 const LONG_TITLES = ['general', 'toolbar', 'recognition'] as const;
 
+test.describe('Leftovers 15: long Settings titles', () => {
+  test('[APP-1] @layout @slim-only titles are shown in full at 200 % text on wider screens', async ({
+    page,
+  }) => {
+    for (const width of [545, 700, 820]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const section of LONG_TITLES) {
+        expect
+          .soft(await titleCutOff(page, section, 200), `${section} at ${String(width)} pt`)
+          .toBeLessThanOrEqual(1);
+      }
+    }
+    await resetTextScale(page);
+  });
+});
+
 test.describe('Leftovers 15: 320 pt at normal text size', () => {
   test('[APP-1] @layout @slim-only long Settings titles are shown in full at 320 pt', async ({
     page,

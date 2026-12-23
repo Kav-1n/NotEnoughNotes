@@ -136,9 +136,8 @@
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* A title that does not fit beside its buttons wraps; it is never cut off. */
+  overflow-wrap: break-word;
 }
 
 .detailBody {
@@ -178,12 +177,6 @@
   padding-inline: var(--size-edge-band);
   border-block-end: 1px solid var(--border-subtle);
   background: var(--bg-app);
-}
-
-/* A title that does not fit between Back and Done wraps instead of being cut off ("Handwriting search" at 320 pt). */
-.stackHeader .detailTitle {
-  white-space: normal;
-  overflow-wrap: break-word;
 }
 
 @container (max-width: 16em) {
