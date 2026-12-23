@@ -75,3 +75,20 @@ test('the Find bar and shortcut filter have one clear button each', async ({ pag
   const filter = page.getByRole('searchbox', { name: 'Filter keyboard shortcuts' });
   await expectOneClearButton(page, filter);
 });
+
+test('Escape in the licences search empties it and keeps focus; the next one is Done', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/about');
+  await waitForAppReady(page);
+  await page.getByTestId('settings-licenses-toggle').click();
+  const field = page.getByRole('searchbox');
+  await field.fill('react');
+  await field.press('Escape');
+  await expect(field).toHaveValue('');
+  await expect(field).toBeFocused();
+  await expect(page).toHaveURL(/#\/settings\/about$/);
+
+  await field.press('Escape');
+  await expect(page).not.toHaveURL(/#\/settings/);
+});

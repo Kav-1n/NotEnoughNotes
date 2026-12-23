@@ -105,6 +105,14 @@ export default function AboutSection(): JSX.Element {
                 onChange={setQuery}
                 placeholder={tSettings('settings.licensesSearch')}
                 label={tSettings('settings.licensesSearch')}
+                onKeyDown={(event) => {
+                  // Escape empties the search and stays; with nothing to empty it runs Done (Settings ruling 15).
+                  if (event.key === 'Escape' && query) {
+                    event.stopPropagation();
+                    event.preventDefault();
+                    setQuery('');
+                  }
+                }}
               />
             </div>
 
