@@ -306,6 +306,8 @@ test.describe('[GEST-1] Contact size palm rejection helper line (HF8)', () => {
 
     // 320 pt Split View (light + dark, default + 200% text) + screenshot at 200%
     await page.setViewportSize({ width: 320, height: 820 });
+    // The narrow layout replaces the Settings sheet; measure only once it has.
+    await expect(page.getByTestId('settings-stack')).toBeVisible();
     if ((await details.getAttribute('open')) === null) {
       await details.locator('summary').click();
       await expect(details).toHaveAttribute('open', '');
