@@ -217,6 +217,34 @@ describe('minimalPanPinch', () => {
     expect(r.effects.at(-1)).toMatchObject({ kind: 'momentum' });
   });
 
+  it.each([
+    [40, 40],
+    [100, 80],
+    [100, 150],
+  ])('glides after a pinch of %i pt a finger ends in a %i pt flick', (spread, flick) => {
+    // Apart along x, then both right together: finger 1 comes back towards where it started.
+    const apart: GestureInput[] = [1, 2, 3, 4].map((i) => ({
+      kind: 'move',
+      t: i * 100,
+      contacts: [c(1, 100 - (i * spread) / 4, 100), c(2, 200 + (i * spread) / 4, 100)],
+    }));
+    const across: GestureInput[] = [1, 2, 3, 4].map((i) => ({
+      kind: 'move',
+      t: 500 + i * 16,
+      contacts: [
+        c(1, 100 - spread + (i * flick) / 4, 100),
+        c(2, 200 + spread + (i * flick) / 4, 100),
+      ],
+    }));
+    const r = run([
+      ...twoDown,
+      ...apart,
+      ...across,
+      { kind: 'up', id: 2, t: 570, contacts: [c(1, 100 - spread + flick, 100)] },
+    ]);
+    expect(r.effects.at(-1)).toMatchObject({ kind: 'momentum' });
+  });
+
   it('ends on pen down, on a third finger and on cancel, and ignores leftovers until all fingers lift', () => {
     const pen = run([
       ...twoDown,

@@ -108,7 +108,10 @@ function release(state: PanPinchState, t: number, config: GestureConfig): Gestur
     const pinching = Math.abs(last.d - first.d) > Math.hypot(last.x - first.x, last.y - first.y);
     // Nor is one moving across the planted finger, where the distance barely changes.
     const flung = Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs;
-    if (flung && !planted(state.start, last.pair) && !(state.zooming && pinching)) {
+    // Both since the start and over these samples: after a pinch a flick's travel can cancel one finger's, and one
+    // event a finger can leave a single step of each in the window.
+    const still = planted(state.start, last.pair) && planted(first.pair, last.pair);
+    if (flung && !still && !(state.zooming && pinching)) {
       return [{ kind: 'momentum', vx, vy }];
     }
   }
