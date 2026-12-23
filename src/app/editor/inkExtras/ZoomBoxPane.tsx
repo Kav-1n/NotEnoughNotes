@@ -128,6 +128,27 @@ function measureToolbarTopInset(paneEl: HTMLElement): number {
   return maxBottom;
 }
 
+/** CSS size of the overview canvas: the whole page fitted inside the wrap. */
+function fitOverview(
+  wrap: HTMLElement,
+  page: { readonly w: number; readonly h: number },
+): { readonly zoom: number; readonly cssW: number; readonly cssH: number } | null {
+  const availW = Math.max(120, wrap.clientWidth - 16);
+  const availH = Math.max(60, wrap.clientHeight - 8);
+  const zoom = Math.min(availW / page.w, availH / page.h);
+  if (!(zoom > 0) || !Number.isFinite(zoom)) return null;
+  return {
+    zoom,
+    cssW: Math.max(1, Math.round(page.w * zoom)),
+    cssH: Math.max(1, Math.round(page.h * zoom)),
+  };
+}
+
+function sizeCanvasCss(canvas: HTMLCanvasElement, cssW: number, cssH: number): void {
+  canvas.style.width = `${String(cssW)}px`;
+  canvas.style.height = `${String(cssH)}px`;
+}
+
 export function ZoomBoxPane({ engine }: SlotMap['editor.dockedPane']): JSX.Element | null {
   const services = useServices();
   const autoAdvanceId = useId();
@@ -239,6 +260,18 @@ export function ZoomBoxPane({ engine }: SlotMap['editor.dockedPane']): JSX.Eleme
     };
   }, [snap.open]);
 
+  // The frame is placed in % of the stage, which the canvas sizes: give the canvas its page size before the first
+  // paint, not at the first (debounced) draw, or the frame shows against the default 300×150 canvas.
+  const pageW = snap.pageSize?.w ?? 0;
+  const pageH = snap.pageSize?.h ?? 0;
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const wrap = wrapRef.current;
+    if (!snap.open || !canvas || !wrap || pageW <= 0 || pageH <= 0) return;
+    const fit = fitOverview(wrap, { w: pageW, h: pageH });
+    if (fit !== null) sizeCanvasCss(canvas, fit.cssW, fit.cssH);
+  }, [snap.open, pageW, pageH]);
+
   // Persistent overview renderer + one background per mount and page (rulings 8, 16).
   const overviewRendererRef = useRef<OverviewRenderer | null>(null);
   const bgRef = useRef<{ readonly key: string; readonly bg: PageBackground } | null>(null);
@@ -292,13 +325,9 @@ export function ZoomBoxPane({ engine }: SlotMap['editor.dockedPane']): JSX.Eleme
     const pageInfo = ctrl.currentPage();
     if (pageInfo === null) return;
     const { record, accessor } = pageInfo;
-    const availW = Math.max(120, wrap.clientWidth - 16);
-    const availH = Math.max(60, wrap.clientHeight - 8);
-    const zoom = Math.min(availW / record.size.w, availH / record.size.h);
-    if (!(zoom > 0) || !Number.isFinite(zoom)) return;
-
-    const cssW = Math.max(1, Math.round(record.size.w * zoom));
-    const cssH = Math.max(1, Math.round(record.size.h * zoom));
+    const fit = fitOverview(wrap, record.size);
+    if (fit === null) return;
+    const { zoom, cssW, cssH } = fit;
     const dpr =
       typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     const widthPx = Math.max(1, Math.ceil(cssW * dpr));
@@ -308,8 +337,7 @@ export function ZoomBoxPane({ engine }: SlotMap['editor.dockedPane']): JSX.Eleme
       canvas.width = widthPx;
       canvas.height = heightPx;
     }
-    canvas.style.width = `${String(cssW)}px`;
-    canvas.style.height = `${String(cssH)}px`;
+    sizeCanvasCss(canvas, cssW, cssH);
 
     const visibleCtx = canvas.getContext('2d');
     if (visibleCtx === null) return;
