@@ -854,6 +854,28 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     if (!destroyed && frame === null) frame = frames.request(drawFrame);
   }
 
+  /**
+   * The canvas box is never left scrolled. The browser scrolls it by itself to show a focused control, the caret or a
+   * find-in-page match, which would move the page behind the camera's back, so the same move is made as a camera pan.
+   * (`overflow: clip` would stop it, but then nothing below the page could be brought into view.)
+   */
+  function panInsteadOfScroll(): void {
+    const { scrollLeft, scrollTop } = dom.viewport;
+    if (scrollLeft === 0 && scrollTop === 0) return;
+    dom.viewport.scrollLeft = 0;
+    dom.viewport.scrollTop = 0;
+    camera.panBy(scrollLeft, scrollTop);
+  }
+
+  /** The browser cannot scroll back above or left of the box, so focus moving there is brought into view here. */
+  function revealFocusBefore(event: FocusEvent): void {
+    const rect = (event.target as Element).getBoundingClientRect();
+    const box = dom.viewport.getBoundingClientRect();
+    if (rect.bottom > box.top && rect.right > box.left) return;
+    const { x, y, width: w, height: h } = rect;
+    camera.reveal({ x, y, w, h }, { marginPx: 24, measuredOnScreen: true });
+  }
+
   function measure(): void {
     const { left, top, width, height } =
       host.measure?.(dom.viewport) ?? dom.viewport.getBoundingClientRect();
@@ -1232,6 +1254,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     win.addEventListener('resize', measure);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     resize?.observe(dom.viewport);
+    dom.viewport.addEventListener('scroll', panInsteadOfScroll);
+    dom.viewport.addEventListener('focusin', revealFocusBefore);
     const onMotion = () => {
       cameraModel.setReducedMotion(motion?.matches ?? false);
       requestFrame();
@@ -1240,6 +1264,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     cleanup.push(() => {
       win.removeEventListener('resize', measure);
       resize?.disconnect();
+      dom.viewport.removeEventListener('scroll', panInsteadOfScroll);
+      dom.viewport.removeEventListener('focusin', revealFocusBefore);
       motion?.removeEventListener('change', onMotion);
     });
     updateTiles(true);

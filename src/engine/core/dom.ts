@@ -48,7 +48,9 @@ export function createEngineDom(container: HTMLElement, label: string) {
     element.dataset.pageId = id;
     element.setAttribute('role', 'group');
     element.setAttribute('aria-label', label);
-    Object.assign(element.style, { position: 'absolute', overflow: 'hidden' });
+    // `clip`, not `hidden`: a hidden box can still be scrolled by the browser, which would move ink and text off the
+    // page's own coordinates.
+    Object.assign(element.style, { position: 'absolute', overflow: 'clip' });
     const ink = layer(doc, 'div', 'page-ink');
     Object.assign(ink.style, { position: 'absolute', inset: '0' });
     ink.setAttribute('role', 'img');

@@ -414,3 +414,73 @@ test('[TXT-2] several characters arriving within one frame scroll the caret into
   expect(caret.top).toBeGreaterThanOrEqual(0);
   expect(caret.bottom).toBeLessThanOrEqual(caret.inner);
 });
+
+test('[TXT-2] a native scroll of the canvas box becomes a camera pan', async ({ page }) => {
+  await newBox(page, 'Anchor');
+  await page.keyboard.press('Escape');
+  const box = page.locator('.viewport');
+  const anchor = page.locator('.text-layer [data-item-id]').first();
+  const sheet = page.locator('.page').first();
+  const tops = async () => ({
+    text: (await anchor.boundingBox())?.y ?? NaN,
+    page: (await sheet.boundingBox())?.y ?? NaN,
+  });
+  const scrollTop = () => box.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
+  const scrollTo = (y: number) =>
+    box.evaluate((el, top) => {
+      (el as unknown as { scrollTop: number }).scrollTop = top;
+    }, y);
+  const before = await tops();
+  // What WebKit does by itself while typing, and every browser does for focus and find-in-page.
+  await scrollTo(100);
+  await expect.poll(scrollTop).toBe(0);
+  // The same move, made by the camera: text and page stay 100 px up, together (1 px of pixel snapping).
+  await expect
+    .poll(async () => Math.abs((await tops()).text - (before.text - 100)))
+    .toBeLessThan(1);
+  expect(Math.abs((await tops()).page - (before.page - 100))).toBeLessThan(1);
+  // The pointer agrees: a tap on the moved text opens that box and makes no other.
+  await selectTextTool(page);
+  const at = (await anchor.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(anchor.locator('[contenteditable="true"]')).toBeFocused();
+  await expect(page.locator('.text-layer [data-item-id]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // A page box cannot be scrolled at all: ink and text would leave the page's own coordinates.
+  expect(
+    await sheet.evaluate((raw) => {
+      interface Box {
+        readonly ownerDocument: { createElement(tag: string): Box };
+        readonly style: { cssText: string };
+        scrollTop: number;
+        append(child: Box): void;
+        remove(): void;
+      }
+      const el = raw as unknown as Box;
+      const tall = el.ownerDocument.createElement('div');
+      tall.style.cssText = 'position:absolute;top:0;width:1px;height:5000px';
+      el.append(tall);
+      el.scrollTop = 100;
+      const scrolled = el.scrollTop;
+      tall.remove();
+      return scrolled;
+    }),
+  ).toBe(0);
+
+  // Focus moving to something above the box, which no native scroll can reach, brings it back into view.
+  await scrollTo(600);
+  await expect.poll(scrollTop).toBe(0);
+  const top = (await box.boundingBox())?.y ?? 0;
+  await expect.poll(async () => (await tops()).text).toBeLessThan(top - 40);
+  // Made focusable here, as a link in a text box is.
+  await anchor.evaluate((el) => {
+    const focusable = el as unknown as {
+      tabIndex: number;
+      focus(o: { preventScroll: boolean }): void;
+    };
+    focusable.tabIndex = -1;
+    focusable.focus({ preventScroll: true });
+  });
+  await expect.poll(async () => (await tops()).text).toBeGreaterThanOrEqual(top);
+});
