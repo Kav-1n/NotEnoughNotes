@@ -245,6 +245,15 @@
   min-height: 44px;
 }
 
+/* T14j: a slot button with a long label wraps inside itself instead of running off a 320 pt screen. Only its width
+   is capped (leaving room for the row's own label), so a button that fits is laid out as before. */
+.rowBetween > button:not([role='switch']) {
+  max-width: calc(100% - 2rem);
+  white-space: normal;
+  text-align: center;
+  padding-block: var(--space-1-5);
+}
+
 .rowLabel {
   font-size: var(--text-footnote-size);
   color: var(--text-primary);

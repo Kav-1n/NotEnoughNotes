@@ -664,4 +664,32 @@ test.describe('T14j review: stable and reachable layouts', () => {
       await resetTextScale(page);
     }
   });
+
+  test('[APP-1] @layout @slim-only Slot 6: a long toolbar slot button stays on screen at 320 pt', async ({
+    page,
+  }) => {
+    // Opened before the editor, so unregistered tools carry the longer "(unavailable)" label.
+    await page.goto('./#/settings/toolbar');
+    await waitForAppReady(page);
+    const pane = page.getByTestId('settings-pane-toolbar');
+    const nav = page.getByTestId('settings-nav-toolbar');
+    await expect(nav.or(pane)).toBeVisible();
+    if (await nav.isVisible()) await nav.click();
+    await expect(pane).toBeVisible();
+    await expect(pane.getByRole('button', { name: /unavailable/i }).first()).toBeVisible();
+    for (const button of await pane.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      expect
+        .soft((box?.x ?? 0) + (box?.width ?? 0), `${await button.innerText()} right edge`)
+        .toBeLessThanOrEqual(320.5);
+    }
+    // Where the long label already fits (375 pt), it stays on one line.
+    await page.setViewportSize({ width: 375, height: 800 });
+    await settleTransitions(page);
+    const slot = await pane
+      .getByRole('button', { name: /unavailable/i })
+      .last()
+      .boundingBox();
+    expect(slot?.height ?? 0, 'slot button stays one line at 375 pt').toBeLessThanOrEqual(45);
+  });
 });
