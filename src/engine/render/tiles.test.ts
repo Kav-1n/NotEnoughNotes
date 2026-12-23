@@ -195,8 +195,9 @@ describe('createTileManager', () => {
       const h = Math.min(size.h, (size.h / zoom) * factor);
       return { x: (size.w - w) / 2, y: (size.h - h) / 2, w, h };
     };
-    const view = (zoom: number, settled: boolean): void => {
-      const page = { pageId: 'p1', size, visible: clip(zoom, 1), margin: clip(zoom, 2) };
+    const view = (zoom: number, settled: boolean, idle = true): void => {
+      const margin = idle ? clip(zoom, 2) : null;
+      const page = { pageId: 'p1', size, visible: clip(zoom, 1), margin };
       t.tiles.update({ zoom, dpr: 2, settled, pages: [page] });
     };
     /** Share of the visible page under no drawn canvas. */
@@ -236,6 +237,37 @@ describe('createTileManager', () => {
     expect(t.tiles.scale()).toBe(2);
     expect([...t.placed.values()].some((p) => p.under)).toBe(false);
     expect(blank(1)).toBe(0);
+  });
+
+  it('the coarse layer is drawn in idle time, off screen, so a pinch-out renders none of it', () => {
+    const { t, view } = pinchRig();
+    view(6, true);
+    t.run();
+    expect(rendered(t.renderer, 1)).toBeGreaterThan(0);
+    expect([...t.placed.values()].some((p) => p.under)).toBe(false);
+    t.renderer.renderBase.mockClear();
+    for (let f = 1; f <= 90; f++) {
+      view(6 ** (1 - f / 90), false);
+      t.run(2);
+    }
+    expect(rendered(t.renderer, 1)).toBe(0);
+    expect([...t.placed.values()].some((p) => p.under)).toBe(true);
+  });
+
+  it('a pinch-out that finds no coarse layer renders it on the way', () => {
+    const { t, view, blank } = pinchRig();
+    view(6, true, false);
+    t.run();
+    expect(rendered(t.renderer, 1)).toBe(0);
+    let worst = 0;
+    for (let f = 1; f <= 90; f++) {
+      const zoom = 6 ** (1 - f / 90);
+      view(zoom, false);
+      t.run(2);
+      worst = Math.max(worst, blank(zoom));
+    }
+    // Under 1 %: with no margin tiles the old scale itself lags a frame at two tiles a frame.
+    expect(worst).toBeLessThan(0.01);
   });
 
   it('a stroke committed where only the coarse layer covers is drawn on it', () => {

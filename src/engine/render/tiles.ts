@@ -9,8 +9,9 @@
  * renders detached and is swapped in atomically when all of its visible tiles are drawn, so the page never flashes
  * blank or half-sharp. The first generation attaches tile by tile.
  *
- * A zoom-out soon leaves the old coverage behind, so a coarse generation of the whole pages renders under the shown one
- * while the camera moves, and goes once the sharp tiles are up.
+ * A zoom-out soon leaves the old coverage behind, so a coarse generation of the whole pages sits under the shown one.
+ * It renders in idle time (the `prefetch` lane never runs under a finger) and is put on screen only while the camera
+ * zooms out; a gesture that finds it missing renders it on the `visible` lane.
  */
 import type { Rect } from '@/lib/pure/geometry';
 import type { Lane, Scheduler } from '@/lib/scheduler';
@@ -31,7 +32,7 @@ export const TILE_PX = 512;
  */
 const STALE_FILL_LIMIT = 2;
 
-/** The shown generation this much finer than the camera starts the coarse layer, before its coverage runs out. */
+/** The shown generation this much finer than the camera shows the coarse layer, before its coverage runs out. */
 const UNDER_RATIO = 1.25;
 
 /**
@@ -134,6 +135,20 @@ interface Generation<C extends PoolCanvasElement> {
   attached: boolean;
 }
 
+/** The page reaches beyond its wanted coverage, so a zoom-out would show parts that have no tile. */
+function outrunsMargin({ margin: m, size }: TilePageView): boolean {
+  return m !== null && (m.x > 0 || m.y > 0 || m.x + m.w < size.w || m.y + m.h < size.h);
+}
+
+/** The view asking for whole pages, `now` (the visible lane) or in idle time. */
+function wholePages(view: TileViewport, now: boolean): TileViewport {
+  const pages = view.pages.map((p) => {
+    const all = { x: 0, y: 0, w: p.size.w, h: p.size.h };
+    return { ...p, visible: now ? all : null, margin: now ? null : all };
+  });
+  return { ...view, pages };
+}
+
 function meets(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
@@ -171,6 +186,7 @@ export function createTileManager<C extends PoolCanvasElement>(
   let current: Generation<C> | null = null;
   let pending: Generation<C> | null = null;
   let under: Generation<C> | null = null;
+  let underShown = false;
   /** `zoom × dpr` at the last update. */
   let cameraScale = 0;
   const byPoolKey = new Map<string, Tile<C>>();
@@ -225,7 +241,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     else tile.ink = null;
     // A tile at a scale the camera has left is not redrawn when the coarse layer covers for it: the two would take
     // each other's canvases for ever.
-    const covered = under !== null && tile.gen === current && tile.gen.scale !== cameraScale;
+    const covered = underShown && tile.gen === current && tile.gen.scale !== cameraScale;
     if (covered || !tile.gen.visible.has(tile.key)) {
       // Whatever survives of the pair is dropped too: a tile renders and shows both layers together.
       forget(tile);
@@ -313,6 +329,7 @@ export function createTileManager<C extends PoolCanvasElement>(
 
   function place(tile: Tile<C>): void {
     if (tile.placed || tile.base === null || tile.ink === null) return;
+    if (tile.gen === under && !underShown) return;
     const host = deps.host(tile.pageId);
     if (host === null) return;
     const rect: Rect =
@@ -431,13 +448,21 @@ export function createTileManager<C extends PoolCanvasElement>(
     next.attached = true;
     for (const tile of next.tiles.values()) if (tile.state === 'drawn') place(tile);
     if (old !== null) dropGen(old);
-    dropUnder();
+    hideUnder();
   }
 
-  function dropUnder(): void {
-    if (under === null) return;
-    dropGen(under);
-    under = null;
+  function showUnder(): void {
+    if (underShown || under === null) return;
+    underShown = true;
+    for (const tile of under.tiles.values()) if (tile.state === 'drawn') place(tile);
+  }
+
+  /** Takes the coarse layer off screen; its canvases stay for the next zoom-out. */
+  function hideUnder(): void {
+    if (!underShown || under === null) return;
+    underShown = false;
+    under.visible = new Set();
+    for (const tile of under.tiles.values()) unplace(tile);
   }
 
   function settleWaiters(): void {
@@ -541,33 +566,36 @@ export function createTileManager<C extends PoolCanvasElement>(
       dropGen(pending);
       pending = null;
     }
+    // First: coarse tiles a gesture still needs queue ahead of old-scale ones.
+    updateUnder(current, view, scale);
     cover(current, view, coverMode(current, scale));
-    if (
-      under === null &&
-      pending === null &&
-      !view.settled &&
-      current.scale > scale * UNDER_RATIO
-    ) {
-      // 1 device px per pt at most: a few canvases a page, soft when seen but never bare paper.
-      under = makeGen(Math.min(1, current.scale / 2) / view.dpr, view.dpr);
-    }
-    if (under !== null) {
-      if (view.settled && current.scale === scale && genReady(current)) dropUnder();
-      else {
-        const pages = view.pages.map((p) => ({
-          ...p,
-          visible: { x: 0, y: 0, w: p.size.w, h: p.size.h },
-          margin: null,
-        }));
-        // No new coarse tiles while the sharp ones render.
-        cover(under, { ...view, pages }, pending === null ? 'visible' : 'keep');
-      }
-    }
     if (pending !== null) {
       cover(pending, view, 'all');
       maybePromote();
     }
     settleWaiters();
+  }
+
+  function updateUnder(shown: Generation<C>, view: TileViewport, scale: number): void {
+    // 1 device px per pt at most: a few canvases a page, soft when seen but never bare paper.
+    const make = (s: number): Generation<C> => makeGen(Math.min(1, s / 2) / view.dpr, view.dpr);
+    if (view.settled) {
+      if (view.pages.some(outrunsMargin)) {
+        // Made again when the camera has zoomed far enough in for a finer one.
+        if (under !== null && under.scale < Math.min(1, scale / 2) * 0.99) {
+          dropGen(under);
+          under = null;
+          underShown = false;
+        }
+        under ??= make(scale);
+        cover(under, wholePages(view, false), 'all');
+      }
+      if (pending === null && shown.scale === scale && genReady(shown)) hideUnder();
+    } else if (underShown || shown.scale > scale * UNDER_RATIO) {
+      under ??= make(shown.scale);
+      showUnder();
+      cover(under, wholePages(view, true), 'visible');
+    }
   }
 
   function grow(rect: Rect, scale: number): Rect {
@@ -661,6 +689,7 @@ export function createTileManager<C extends PoolCanvasElement>(
       current = null;
       pending = null;
       under = null;
+      underShown = false;
       queues.visible.clear();
       queues.prefetch.clear();
       const ready = waiters;
