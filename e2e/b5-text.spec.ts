@@ -413,4 +413,10 @@ test('[TXT-2] several characters arriving within one frame scroll the caret into
   });
   expect(caret.top).toBeGreaterThanOrEqual(0);
   expect(caret.bottom).toBeLessThanOrEqual(caret.inner);
+  // Nor can the browser scroll the canvas box itself to show the caret, which WebKit did while typing.
+  const scrolled = await page.locator('.viewport').evaluate((el) => {
+    el.scrollTop = 100;
+    return el.scrollTop;
+  });
+  expect(scrolled).toBe(0);
 });
