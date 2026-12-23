@@ -314,7 +314,7 @@ test.describe('[GEST-1] Contact size palm rejection helper line (HF8)', () => {
     expectCleanLayout(await probeContactHint(page), 'light 320x820 default');
 
     await setRootTextSize(page, '200%');
-    await scrollContactIntoView(page, 'start');
+    await scrollContactIntoView(page, 'center');
     // At 320 pt + 200% text, unrelated controls elsewhere on the Gestures sheet can widen the page;
     // verify the Palm details card and Contact size row themselves fit inside 320 pt with zero clipping.
     expectCleanLayout(await probeContactHint(page), 'light 320x820 200%', false);

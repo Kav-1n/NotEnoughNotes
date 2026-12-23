@@ -224,6 +224,22 @@ test('[GEST-1] HF4d: 104.2 pt and 93.8->104.2 pt scroll and pinch 10x outside th
   }
 
   // 5. After a pen stroke, a 104.2 pt landing inside the 1500 ms pen window is rejected as a size palm.
+  // T14q (docs/notes/T14t.md, fix round 1): steps 1-4 leave the camera wherever the flings carried it, maybe still
+  // gliding. A pen line at a fixed y could then land in the 24 pt gap between pages (no page: the stroke is dropped),
+  // or on a page below the one at the top of the viewport, which `strokeCount` does not count. Either way it read 0.
+  // So first scroll to the top with one large wheel step: it cancels any momentum (`camera.ts` panBy) and puts page 1,
+  // the current page, under `cy - 60`. (Earlier touches are applied by now: step 4 waited for its last zoom. A wheel sent
+  // while the palm shield still holds a touch, up to `grazingMs`, would run before that touch's fling.)
+  // `snapshot('viewport')` follows 120 ms after the camera, hence the poll.
+  await vp.evaluate((el) => {
+    const g = globalThis as unknown as {
+      WheelEvent: new (type: string, init: Record<string, unknown>) => unknown;
+    };
+    (el as unknown as { dispatchEvent: (ev: unknown) => boolean }).dispatchEvent(
+      new g.WheelEvent('wheel', { deltaY: -1_000_000, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect.poll(async () => (await view(page)).topPt).toBe(0);
   await penLine(page, cy - 60);
   await expect.poll(() => strokeCount(page)).toBe(1);
   await page.waitForTimeout(400); // past 300 ms lockout, inside 1500 ms pen window

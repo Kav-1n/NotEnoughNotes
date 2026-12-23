@@ -1,7 +1,7 @@
 /**
  * HF3: the draw-and-hold snap replaces only clear shapes bigger than handwriting (`src/engine/tools/holdGate.ts`), and
  * on the web, where there are no haptics, a snap shows one lavender pulse at the Pencil tip
- * (`src/engine/overlay/tipPulse.ts`) that is gone within 600 ms.
+ * (`src/engine/overlay/tipPulse.ts`) that is gone within `PULSE_GONE_MS` (2 s).
  *
  * The glyphs are copied from the HF3 unit corpus (`src/test/ink/handwritingCorpus.ts`, itself built on table (c) of the
  * O1 investigation): that module imports the recogniser through the `@/` alias, so the spec carries its own copy.
@@ -406,8 +406,16 @@ async function expectStaysAsDrawn(
 }
 
 /**
+ * Upper bound for "the pulse goes away". The pulse lives 280 ms (it is removed when its Web Animation finishes, `tipPulse.ts:143-152`; the clock timer at `:123-128` is only the fallback without the Web Animations API), but both stamps come
+ * from page timers and MutationObserver callbacks, which run hundreds of ms late under load (train 13's CI saw 607 ms on
+ * webkit-landscape). 2 s is still about 7x the lifetime, so a pulse that lingers or is never removed fails here (and in
+ * the 5 s poll above), while one that is merely late does not.
+ */
+const PULSE_GONE_MS = 2_000;
+
+/**
  * Draws `points` (held at the end) and checks the snap: one more stroke, exactly one `holdShape` event and exactly one
- * pulse, centred within 2 px of the tip, removed within 600 ms, `aria-hidden` and `pointer-events: none`.
+ * pulse, centred within 2 px of the tip, removed within `PULSE_GONE_MS`, `aria-hidden` and `pointer-events: none`.
  */
 async function expectSnapsWithPulse(
   ctx: Context,
@@ -446,7 +454,7 @@ async function expectSnapsWithPulse(
     2,
   );
   expect((pulse.removed ?? Infinity) - pulse.added, `${label}: pulse gone`).toBeLessThanOrEqual(
-    600,
+    PULSE_GONE_MS,
   );
   expect(pulse.ariaHidden, label).toBe('true');
   expect(pulse.pointerEvents, label).toBe('none');

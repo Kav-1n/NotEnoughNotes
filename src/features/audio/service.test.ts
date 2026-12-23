@@ -1159,6 +1159,88 @@ describe('src/features/audio/service — codec order, clockFor, pause/resume, S1
     }
   });
 
+  it('T13a (T12a-review m2): fractional startMs re-seals stay one segment, and three byte-identical derived-start segments recover as three (positions claimed after every seal)', async () => {
+    const h = await createTestServices();
+    try {
+      const nb = h.services.library.accessor.notebooks.create({ title: 'T13a identical' });
+      const nbDocId = notebookDocId(nb.id);
+      const nbDoc = await h.services.docStore.open(nbDocId);
+      const nbAcc = notebookOf(nbDoc, h.services.model);
+      nbAcc.ensureMeta({ notebookId: nb.id }, 'system');
+      const bytes = new Uint8Array([9, 8, 7, 6, 5]);
+      const row = (recId: string, segIdx: number, startMs: number): Promise<void> =>
+        writeRecChunk(h.services.store, [recId, segIdx, 0], {
+          notebookId: nb.id,
+          mime: 'audio/mp4',
+          startMs,
+          durationMs: 1_000,
+          createdAtMs: h.clock.now(),
+          data: bytes,
+        });
+      const rowsLeft = () =>
+        h.services.store.tx(['recChunks'], 'readonly', (tx) => tx.objectStore('recChunks').count());
+
+      // (1) Mutation 2: identity compares the ROUNDED start. 2000.4 and 2000.2 both round to 2000,
+      // so the second seal is the same segment (without Math.round it would append a duplicate).
+      nbAcc.recordings.create({ id: 'rec_round', title: 'Round' }, AUDIO_ORIGIN);
+      const sealAt = (startMs: number) =>
+        sealSegmentFromChunks({
+          store: h.services.store,
+          blobStore: h.services.blobStore,
+          docStore: h.services.docStore,
+          notebook: nbAcc,
+          recordingId: 'rec_round',
+          segmentIndex: 1,
+          startMs,
+          durationMs: 1_000,
+          mime: 'audio/mp4',
+        });
+      await row('rec_round', 1, 2_000.4);
+      expect((await sealAt(2_000.4))?.alreadySealed).toBe(false);
+      await row('rec_round', 1, 2_000.2);
+      expect((await sealAt(2_000.2))?.alreadySealed).toBe(true);
+      expect(nbAcc.recordings.get('rec_round')?.segments.map((s) => s.startMs)).toEqual([2_000]);
+      expect(await rowsLeft()).toBe(0);
+
+      // (2) Mutations 5 and 6: three never-sealed segments, identical bytes, stored startMs 0 (a
+      // legacy raw-Blob row normalizes to 0), so every start is derived and identity is "first
+      // unclaimed segment with this hash". Every appended position must be claimed, and with the
+      // right index, or a later segment matches an earlier one and its audio is dropped.
+      nbAcc.recordings.create({ id: 'rec_raw3', title: 'Raw3' }, AUDIO_ORIGIN);
+      for (const segIdx of [0, 1, 2]) await row('rec_raw3', segIdx, 0);
+      let done = false;
+      const p = runAudioBootRecovery({
+        store: h.services.store,
+        docStore: h.services.docStore,
+        blobStore: h.services.blobStore,
+        library: h.services.library.accessor,
+        model: h.services.model,
+        scheduler: h.services.scheduler,
+        clock: h.clock,
+        ids: h.services.ids,
+        locks: null,
+      }).finally(() => {
+        done = true;
+      });
+      const isDone = (): boolean => done;
+      while (!isDone()) {
+        h.frames.step((ms) => {
+          h.clock.advance(ms);
+        }, 60);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      await p;
+      expect(nbAcc.recordings.get('rec_raw3')?.segments.map((s) => s.startMs)).toEqual([
+        0, 1_000, 2_000,
+      ]);
+      expect(await rowsLeft()).toBe(0);
+
+      h.services.docStore.release(nbDocId);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it('m2, m3, m4, n1, n2, n4: blocked 2nd-segment play pauses politely at boundary, empty boot skips runtime load, 0-chunk stop trashes row, resume announces distinctly, and partial chunks keep real elapsed ms', async () => {
     const h = await createTestServices();
     try {

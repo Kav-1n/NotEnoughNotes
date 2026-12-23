@@ -611,6 +611,9 @@ export async function sealSegmentFromChunks(
   const existingIdx = existingRec?.segments.findIndex((s, i) => isSame(s, i, sha256)) ?? -1;
   const existingSeg = existingIdx >= 0 ? (existingRec?.segments[existingIdx] ?? null) : null;
 
+  // Index of a segment this seal appends, read in the same synchronous run as the push (before the
+  // flush and delete awaits below) so a remote Yjs op landing during them cannot shift it (T13a n2).
+  let appendedIdx = -1;
   if (existingSeg === null) {
     // Step 2 (D5, D6): Register asset in `nb:<id>` BEFORE appending segment reference, with AUDIO_ORIGIN
     opts.notebook.registerAsset(
@@ -637,6 +640,10 @@ export async function sealSegmentFromChunks(
       },
       AUDIO_ORIGIN,
     );
+    appendedIdx = Math.max(
+      0,
+      (opts.notebook.recordings.get(opts.recordingId)?.segments.length ?? 1) - 1,
+    );
   }
 
   // Step 4 (A12): Await durable op-log commit BEFORE deleting `recChunks` rows
@@ -650,10 +657,7 @@ export async function sealSegmentFromChunks(
     // Best-effort post-flush cleanup; segment is already durably committed.
   }
 
-  const segmentPosition =
-    existingSeg !== null
-      ? existingIdx
-      : Math.max(0, (opts.notebook.recordings.get(opts.recordingId)?.segments.length ?? 1) - 1);
+  const segmentPosition = existingSeg !== null ? existingIdx : appendedIdx;
   return {
     sha256,
     bytes: segmentBlob.size,

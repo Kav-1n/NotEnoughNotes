@@ -540,7 +540,16 @@ test('[APP-1] Library, editor, tool options, sheet and menus pass axe WCAG 2.2 A
 
 test('[SET-1][APP-1] Inter Variable FontFace loads and all three wordmark variants keep pinned radii and colours', async ({
   page,
+  errorGuard,
 }) => {
+  // T14q: this test leaves the Library with `page.goto` while the idle `appKeyboard-*.js` load can still be in
+  // flight. WebKit cancels that request, B14's `vite:preloadError` handler resolves the import with `undefined`, and
+  // `lazyKeymap.ts` logs "[keymap] load failed" with the TypeError below (train 12 and 13 CI; docs/KNOWN_ISSUES.md,
+  // the "(B14, tests)" entries). The old document is gone, so only this exact error is allowed; the test checks the
+  // fonts and wordmarks of the pages it opens next.
+  errorGuard.allowConsoleError(
+    /\[keymap\] load failed[\s\S]*Cannot destructure property 'installAppKeyboard' from null or undefined value/,
+  );
   await setColorScheme(page, 'light');
   await page.setViewportSize({ width: 1180, height: 820 });
 
