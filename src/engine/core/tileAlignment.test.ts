@@ -442,10 +442,11 @@ describe('HF2: engine settled tiles and wet placement match exact scale and snap
               .slice(tileCallsBefore)
               .map((c) => c.args as number[])
               .filter((args) => args[0] !== 1 || args[3] !== 1 || args[4] !== 0 || args[5] !== 0);
+            // The coarse zoom-out layer renders after them, at its own scale.
             if (tileTransforms.length > 0) {
-              const [ta, , , td] = tileTransforms[tileTransforms.length - 1] ?? [];
-              expect(ta).toBeCloseTo(expectedScale, 9);
-              expect(td).toBeCloseTo(expectedScale, 9);
+              const exact = (v: number | undefined): boolean =>
+                Math.abs((v ?? 0) - expectedScale) < 5e-10;
+              expect(tileTransforms.some(([ta, , , td]) => exact(ta) && exact(td))).toBe(true);
             }
 
             // Read the actual placed tiles from the engine's DOM (no formula recomputation).

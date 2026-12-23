@@ -76,6 +76,8 @@ export const INPUT_CONFIG = Object.freeze({
   doubleTapDistancePt: entry(24),
   /** Source: ADR-0006 §3 (hold-to-repeat interval). */
   holdRepeatMs: entry(120),
+  /** Source: T14d (a 2-finger hold ends once the fingers' distance or midpoint has moved this far). */
+  holdStillPt: entry(4),
   /** Source: ADR-0006 §3 (long press; passed to U1 `FocusPuck`). */
   longPressMs: entry(450),
   /** Source: ADR-0006 §3 (long-press drift). */

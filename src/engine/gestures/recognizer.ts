@@ -224,6 +224,18 @@ function drift(k: Track): number {
   return Math.hypot(k.x - k.x0, k.y - k.y0);
 }
 
+/**
+ * A 2-finger hold needs still fingers (T14d): neither their distance nor their midpoint has left where they landed by
+ * more than `holdStillPt`. Anything further is a slow pinch or pan, long before it passes the pinch or pan slop.
+ */
+function creeping(tracks: readonly Track[], config: GestureConfig): boolean {
+  const [a, b] = tracks;
+  if (a === undefined || b === undefined) return false;
+  const apart = Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(a.x0 - b.x0, a.y0 - b.y0);
+  const midpoint = Math.hypot(a.x + b.x - a.x0 - b.x0, a.y + b.y - a.y0 - b.y0) / 2;
+  return Math.max(Math.abs(apart), midpoint) > config.holdStillPt;
+}
+
 function centroid(points: readonly Point[]): Point {
   if (points.length === 0) return { x: 0, y: 0 };
   let x = 0;
@@ -642,7 +654,7 @@ function joinScroll(x: Ctx, k: Track, t: number, n: number): void {
     lastDist: Math.hypot(a.x - b.x, a.y - b.y),
     zooming: false,
     pinchSteps: 0,
-    samples: [{ t, x: cx, y: cy }],
+    samples: [{ t, x: cx, y: cy, d: Math.hypot(a.x - b.x, a.y - b.y), pair: [a, b] }],
   };
   d.phase = 'panPinch';
   d.distances = [{ t, d: d.pan.lastDist }];
@@ -716,7 +728,10 @@ function onMove(x: Ctx, input: Extract<GestureInput, { kind: 'move' }>): void {
       return;
     }
     case 'holding':
-      if (d.tracks.some((k) => drift(k) > config.tapSlopPt)) {
+      if (
+        d.tracks.some((k) => drift(k) > config.tapSlopPt) ||
+        (d.hold?.n === 2 && creeping(d.tracks, config))
+      ) {
         d.hold = null;
         d.phase = 'done';
       }
@@ -766,6 +781,8 @@ function moveMulti(x: Ctx, t: number): void {
     d.moved = true;
     d.hold = null;
   }
+  // Drops the hold only: the fingers are still a tap, and the pan or pinch starts at its own slop.
+  if (d.hold?.n === 2 && creeping(d.tracks, config)) d.hold = null;
   if (d.pan === null) return;
   const r = minimalPanPinch.step(d.pan, { kind: 'move', t, contacts: d.tracks }, config);
   d.pan = r.state;

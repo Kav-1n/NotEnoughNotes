@@ -328,9 +328,11 @@ function NotebookEditor({
   }
 
   function zoom(next: number): void {
-    const camera = mounted.current?.runtime.camera;
-    if (!camera) return;
-    const action = next > Math.round(camera.zoom() * 100) ? 'view.zoomIn' : 'view.zoomOut';
+    const editor = mounted.current;
+    if (!editor) return;
+    // Against the percentage the stepper shows, which trails the camera until it settles.
+    const shown = Math.round(editor.engine.getSnapshot('viewport').zoom * 100);
+    const action = next > shown ? 'view.zoomIn' : 'view.zoomOut';
     void services.actions.invoke(action, { screen: 'editor', source: 'menu' });
   }
   return (

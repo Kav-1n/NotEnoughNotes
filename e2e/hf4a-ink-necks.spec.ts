@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { editorViewport, openNotebook, strokeCount } from './support/editor.ts';
 import { expect, test, type Locator, type Page, type TestInfo } from './support/test.ts';
+import { ctrlWheel } from './support/zoom.ts';
 
 const TARGET_PROJECTS = ['chromium-landscape', 'webkit-landscape'] as const;
 const WHEEL_ZOOM_FACTOR = 0.01;
@@ -85,23 +86,7 @@ async function zoomTo(page: Page, viewport: Locator, target: number, at: Point):
   const from = (await editorViewport(page))?.zoom;
   if (from === undefined) throw new Error('No viewport');
   const deltaY = -Math.log(target / from) / WHEEL_ZOOM_FACTOR;
-  await viewport.evaluate(
-    (el, p) => {
-      const g = globalThis as unknown as { WheelEvent: new (type: string, init: object) => object };
-      const node = el as unknown as { dispatchEvent(event: object): boolean };
-      node.dispatchEvent(
-        new g.WheelEvent('wheel', {
-          bubbles: true,
-          cancelable: true,
-          ctrlKey: true,
-          deltaY: p.deltaY,
-          clientX: p.x,
-          clientY: p.y,
-        }),
-      );
-    },
-    { x: at.x, y: at.y, deltaY },
-  );
+  await ctrlWheel(page, at, deltaY);
   await expect
     .poll(async () => Math.abs(((await editorViewport(page))?.zoom ?? 0) / target - 1))
     .toBeLessThan(0.02);

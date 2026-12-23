@@ -905,6 +905,16 @@ the coordinator moves them to **Resolved**.
   and 675.4 / 740.9 ms on the pencil page at load 13 to 16 (p95 976.7 and 676.7 ms at load 3 to 5), with about the same
   tile work (1,176 and 1,316 tile mutations, against 1,240 and 1,320 in Q1's run; Q1 note, follow-up 2). HF2's fix round
   made the bench's settle check read the new tile layout (`coverage()`, `e2e/perf/drivers.ts:481`; HF2 review F2).
+- (ZOOM-SMOOTH) Pinch settle after the old-scale tile fix: 830 to 837 ms p50 on the 3,000-stroke page and about
+  610 ms on the pencil page at load 1 to 2, still over 250 ms, with long tasks up to about 120 ms (canvas raster).
+  Design for the rest: `docs/notes/ZOOM-SMOOTH.md` section 2.
+- (ZOOM-SMOOTH) The fast pinch-in Fit-Width snap counts almost any moving pinch as fast (it uses the momentum
+  threshold, 0.05 pt/ms), so pinching out past fit width snaps back unless the fingers stop first. Owner decision;
+  workaround: Settings → Gestures → Fast pinch-in fits width off.
+- (ZOOM-SMOOTH) The camera clamps on every pinch step, so the focal point drifts when a pinch touches an edge (about
+  1,160 px at the top of a notebook for out-and-back in one gesture).
+- (ZOOM-SMOOTH) Ctrl+wheel or a trackpad pinch over the toolbar zooms the browser page, not the notebook (read from
+  code only).
 - (B2, Q1) `runBlobGc` (`src/storage/blobGc.ts:253`) takes 727 ms p50 and 738 ms p95 per sweep of 21 notebooks with no
   blobs (node, Q1's queued run): it sweeps every notebook and page each time, so the cost grows with the library. In
   follow-up 1, two runs a minute apart with the code unchanged gave 972 and 744 ms p50, and in follow-up 2 (train 12)
@@ -1377,19 +1387,11 @@ the coordinator moves them to **Resolved**.
   With Scroll a pinch keeps the edit, and with Nothing so does a one-finger drag (`docs/notes/C8.md:182`, `:362-371`).
   Keeping the edit through a scroll needs a recognizer change (`src/engine/gestures/recognizer.ts:740-747`, `:570-574`),
   planned as a later task. In train 13 with C8's tool lock; not in a release yet.
-- (B12, C8 re-check 6) A pinch that starts slowly can undo instead of zooming. Two fingers held still for 0.6 s are the
-  two-finger hold, bound to Undo by default (`src/model/prefs.ts:65`, `hold.delayMs` 600 at `:69`): it undoes one step,
-  then one more every 0.12 s until a finger moves more than 12 pt or lifts, and the pinch does not zoom until the
-  fingers lift and land again (`src/engine/gestures/recognizer.ts:420-463`, armed at `:676-678`, ended at `:718-723`;
-  `src/engine/input/config.ts:72`, `:78`). While a text box is being edited with One-finger drag on canvas set to Draw,
-  the first finger ends the edit, so a 0.6 s hold undoes the typing and, 0.12 s later, the text box too; with Scroll the
-  same touches keep the edit and undo nothing (`docs/notes/C8-review.md:1890-1901`). Redo brings the changes back one
-  step at a time (in one WebKit run with 600 ms frames, the one Redo tried brought nothing back; three reruns did not
-  repeat it, unverified). Workaround: start the pinch moving, or use Redo. Turning off Hold to repeat undo and redo in
-  Settings, Gestures avoids it; a longer Hold delay (up to 1.2 s) makes it rarer
-  (`src/app/keyboard/SettingsRows.tsx:421-442`; `src/engine/gestures/prefs.ts:127-130`; `src/model/prefs.ts:82`). This
-  is the designed gesture, not C8 code, and it is in release 2 (`4323cc3`) too; it will be weighed with the later
-  recognizer task (C8's amended ruling 10, `docs/notes/C8-review.md:888-890`).
+- (B12, T14d) Two fingers that rest completely still for 0.6 s and then pinch still undo one step, and the pinch does
+  not zoom until they lift and land again: up to that moment this is the two-finger hold (PRD gesture map). A creep
+  slower than about 7 pt/s of finger distance reads as still too. While a text box is edited with One-finger drag on
+  Draw, such a hold undoes the typing. Workaround: start the pinch moving, or use Redo; Settings, Gestures can turn the
+  hold off or lengthen its delay.
 - (C3, C6) A dashed or dotted arrow draws its heads with the same dashes or dots as its shaft. Drawing the heads solid
   (C3 item 11, C6 item 12) is T14m, in progress in task C6b for train 14: the dash pass should skip the ranges from
   `arrowKit()?.arrowHeadRanges` and must not import `src/ink/shapes/arrow.ts` statically (`docs/notes/C3.md:504-513`;
@@ -1428,6 +1430,10 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+
+- (B12, C8 re-check 6; fixed by T14d) A pinch or pan that started slowly (under 8 pt in the first 0.6 s) fired the
+  two-finger hold and undid instead of zooming. The hold now ends once the finger distance or midpoint has moved more
+  than 4 pt (`docs/notes/T14d.md`). Not in a release yet.
 - (B3, C6) Auto-Fill Closed Shapes was not built: codec v1 bit 7 `filled` existed since C6a (ADR-0003 §3 amendment), but
   nothing drew a fill or set one. Closed by C6 (`ca8a127b`; merged into train 14 as `1590bcc3`, 2026-12-10; not in a
   release yet): closed recognised shapes (triangle, rectangle, ellipse, polygon) drawn with the ballpoint, fountain pen,

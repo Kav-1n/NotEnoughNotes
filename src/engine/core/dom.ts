@@ -63,8 +63,8 @@ export function createEngineDom(container: HTMLElement, label: string) {
     element.append(ink, text);
     world.insertBefore(element, footer);
     const host: TilePageHost<HTMLCanvasElement> = {
-      place(canvas, tileLayer, rect) {
-        canvas.className = `tile ${tileLayer}`;
+      place(canvas, tileLayer, rect, under) {
+        canvas.className = `tile ${tileLayer}${under === true ? ' under' : ''}`;
         const sx = canvas.width > 0 ? rect.w / canvas.width : 1;
         const sy = canvas.height > 0 ? rect.h / canvas.height : 1;
         Object.assign(canvas.style, {
@@ -75,7 +75,7 @@ export function createEngineDom(container: HTMLElement, label: string) {
           height: `${String(canvas.height)}px`,
           transformOrigin: '0 0',
           transform: `translate(${String(rect.x)}px, ${String(rect.y)}px) scale(${String(sx)}, ${String(sy)})`,
-          zIndex: tileLayer === 'ink' ? '1' : '0',
+          zIndex: String((tileLayer === 'ink' ? 1 : 0) - (under === true ? 2 : 0)),
           pointerEvents: 'none',
         });
         ink.append(canvas);

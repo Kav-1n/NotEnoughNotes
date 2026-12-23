@@ -65,6 +65,7 @@ import {
   syncUntilSynced,
 } from './sync/app.ts';
 import { ACCOUNT_A, createSyncWorld, type FakeDriveFile, type SyncWorld } from './sync/routes.ts';
+import { ctrlWheel } from './support/zoom.ts';
 
 const CHROMIUM = ['chromium-landscape'] as const;
 const WITH_WEBKIT = ['chromium-landscape', 'webkit-landscape'] as const;
@@ -256,36 +257,7 @@ async function liveZoom(page: Page): Promise<number> {
 /** Ctrl + wheel (trackpad pinch) to `target` zoom, anchored at a client point. */
 async function wheelZoomTo(page: Page, target: number, anchor: Point): Promise<void> {
   const deltaY = -Math.log(target / (await liveZoom(page))) / 0.01;
-  await page.locator('.viewport').evaluate(
-    (el, init) => {
-      const Ctor = (
-        globalThis as unknown as {
-          WheelEvent: new (
-            type: string,
-            init: {
-              bubbles: boolean;
-              cancelable: boolean;
-              ctrlKey: boolean;
-              deltaY: number;
-              clientX: number;
-              clientY: number;
-            },
-          ) => unknown;
-        }
-      ).WheelEvent;
-      (el as unknown as { dispatchEvent(event: unknown): boolean }).dispatchEvent(
-        new Ctor('wheel', {
-          bubbles: true,
-          cancelable: true,
-          ctrlKey: true,
-          deltaY: init.deltaY,
-          clientX: init.x,
-          clientY: init.y,
-        }),
-      );
-    },
-    { deltaY, x: anchor.x, y: anchor.y },
-  );
+  await ctrlWheel(page, anchor, deltaY);
   await expect.poll(async () => Math.abs((await liveZoom(page)) - target)).toBeLessThanOrEqual(0.1);
 }
 

@@ -27,7 +27,7 @@ import type { Clock, TimerCancel } from '@/lib/clock';
 import { scheduleClockTimer } from '@/lib/clock';
 import type { Point, Unsubscribe } from '@/lib/pure/geometry';
 import type { PageAt, PointerClaim, PointerInterceptor, Tool, ToolPointer } from '../types';
-import { WHEEL_ZOOM_FACTOR } from '../camera/constants';
+import { WHEEL_ZOOM_FACTOR, WHEEL_ZOOM_MAX_DELTA } from '../camera/constants';
 import { canvasControlAt, canvasControlOf, createCanvasControls } from './canvasControls';
 import { createContactTokens } from './contacts';
 import type {
@@ -1300,11 +1300,13 @@ export function createRouter(options: RouterOptions): Router {
       gestureScale = 1;
       return;
     }
-    if (e.type !== 'gesturechange' || anyTouchDown()) return;
+    if (e.type !== 'gesturechange') return;
     const scale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
     const factor = scale / gestureScale;
+    // Kept up to date under a touch too (the pointer pinch owns it), so a late event replays nothing.
     gestureScale = scale;
-    if (factor !== 1) host.camera.zoomAt(factor, ge.clientX ?? 0, ge.clientY ?? 0);
+    if (factor !== 1 && !anyTouchDown())
+      host.camera.zoomAt(factor, ge.clientX ?? 0, ge.clientY ?? 0);
   };
   listenAny('gesturestart', gestureEvent, { passive: false });
   listenAny('gesturechange', gestureEvent, { passive: false });
@@ -1318,7 +1320,8 @@ export function createRouter(options: RouterOptions): Router {
       let dx = e.deltaX * unit;
       let dy = e.deltaY * unit;
       if (e.ctrlKey || e.metaKey) {
-        host.camera.zoomAt(Math.exp(-dy * WHEEL_ZOOM_FACTOR), e.clientX, e.clientY);
+        const delta = Math.max(-WHEEL_ZOOM_MAX_DELTA, Math.min(WHEEL_ZOOM_MAX_DELTA, dy));
+        host.camera.zoomAt(Math.exp(-delta * WHEEL_ZOOM_FACTOR), e.clientX, e.clientY);
         return;
       }
       if (e.shiftKey && dx === 0) {

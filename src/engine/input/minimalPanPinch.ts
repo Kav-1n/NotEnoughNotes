@@ -24,6 +24,10 @@ interface Sample {
   readonly t: number;
   readonly x: number;
   readonly y: number;
+  /** Finger distance. */
+  readonly d: number;
+  /** The two tracked contacts. */
+  readonly pair: readonly GestureContact[];
 }
 
 export interface PanPinchState {
@@ -81,6 +85,15 @@ function tracked(
   return out;
 }
 
+/** One finger has barely left where it started, next to how far the other went. */
+function planted(start: readonly GestureContact[], contacts: readonly GestureContact[]): boolean {
+  const [a = 0, b = 0] = tracked(start, contacts).map((k, i) => {
+    const from = start[i] ?? k;
+    return Math.hypot(k.x - from.x, k.y - from.y);
+  });
+  return Math.min(a, b) * 4 < Math.max(a, b);
+}
+
 function release(state: PanPinchState, t: number, config: GestureConfig): GestureEffect[] {
   if (state.phase !== 'active') return [];
   const window = config.momentumWindowMs;
@@ -91,7 +104,14 @@ function release(state: PanPinchState, t: number, config: GestureConfig): Gestur
     const dt = last.t - first.t;
     const vx = (last.x - first.x) / dt;
     const vy = (last.y - first.y) / dt;
-    if (Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs) {
+    // A pinch with one finger planted drags the centroid at half the other's speed: that is no pan to fling.
+    const pinching = Math.abs(last.d - first.d) > Math.hypot(last.x - first.x, last.y - first.y);
+    // Nor is one moving across the planted finger, where the distance barely changes.
+    const flung = Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs;
+    // Both since the start and over these samples: after a pinch a flick's travel can cancel one finger's, and one
+    // event a finger can leave a single step of each in the window.
+    const still = planted(state.start, last.pair) && planted(first.pair, last.pair);
+    if (flung && !still && !(state.zooming && pinching)) {
       return [{ kind: 'momentum', vx, vy }];
     }
   }
@@ -157,7 +177,7 @@ function step(
             lastDist: d,
             zooming: false,
             pinchSteps: pinched ? 1 : 0,
-            samples: [{ t: input.t, x: c.x, y: c.y }],
+            samples: [{ t: input.t, x: c.x, y: c.y, d, pair }],
           },
           effects: [{ kind: 'claimCamera', ids: state.start.map((s) => s.id) }],
         };
@@ -177,7 +197,7 @@ function step(
       const dx = c.x - state.lastCx;
       const dy = c.y - state.lastCy;
       if (dx !== 0 || dy !== 0) effects.push({ kind: 'pan', dx, dy });
-      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y }].filter(
+      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y, d, pair }].filter(
         (s) => input.t - s.t <= config.momentumWindowMs,
       );
       return {

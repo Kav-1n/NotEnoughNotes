@@ -180,6 +180,71 @@ describe('minimalPanPinch', () => {
     expect(slow.effects.at(-1)).toEqual({ kind: 'release' });
   });
 
+  it('never flings out of a pinch with one finger planted, when the other lifts first', () => {
+    const r = run([
+      ...twoDown,
+      { kind: 'move', t: 10, contacts: [c(1, 100, 100), c(2, 220, 100)] },
+      { kind: 'move', t: 20, contacts: [c(1, 100, 100), c(2, 240, 100)] },
+      { kind: 'move', t: 30, contacts: [c(1, 100, 100), c(2, 260, 100)] },
+      { kind: 'move', t: 40, contacts: [c(1, 100, 100), c(2, 280, 100)] },
+      { kind: 'up', id: 2, t: 45, contacts: [c(1, 100, 100)] },
+    ]);
+    expect(r.state.phase).toBe('ended');
+    expect(r.effects.at(-1)).toEqual({ kind: 'release' });
+  });
+
+  it('never flings when one finger is planted and the other moves across it', () => {
+    const moves: GestureInput[] = [1, 2, 3, 4, 5, 6].map((i) => ({
+      kind: 'move',
+      t: i * 10,
+      contacts: [c(1, 100, 100), c(2, 200, 100 + i * 5)],
+    }));
+    const r = run([...twoDown, ...moves, { kind: 'up', id: 2, t: 65, contacts: [c(1, 100, 100)] }]);
+    expect(r.effects.some((e) => e.kind === 'pan')).toBe(true);
+    expect(r.effects.at(-1)).toEqual({ kind: 'release' });
+  });
+
+  it('still flings a two-finger flick that arrives one finger at a time', () => {
+    const moves: GestureInput[] = [1, 2, 3, 4, 5, 6].flatMap((i): GestureInput[] => [
+      { kind: 'move', t: i * 16, contacts: [c(1, 100, 100 + i * 15), c(2, 200, 85 + i * 15)] },
+      { kind: 'move', t: i * 16 + 1, contacts: [c(1, 100, 100 + i * 15), c(2, 200, 100 + i * 15)] },
+    ]);
+    const r = run([
+      ...twoDown,
+      ...moves,
+      { kind: 'up', id: 2, t: 100, contacts: [c(1, 100, 190)] },
+    ]);
+    expect(r.effects.at(-1)).toMatchObject({ kind: 'momentum' });
+  });
+
+  it.each([
+    [40, 40],
+    [100, 80],
+    [100, 150],
+  ])('glides after a pinch of %i pt a finger ends in a %i pt flick', (spread, flick) => {
+    // Apart along x, then both right together: finger 1 comes back towards where it started.
+    const apart: GestureInput[] = [1, 2, 3, 4].map((i) => ({
+      kind: 'move',
+      t: i * 100,
+      contacts: [c(1, 100 - (i * spread) / 4, 100), c(2, 200 + (i * spread) / 4, 100)],
+    }));
+    const across: GestureInput[] = [1, 2, 3, 4].map((i) => ({
+      kind: 'move',
+      t: 500 + i * 16,
+      contacts: [
+        c(1, 100 - spread + (i * flick) / 4, 100),
+        c(2, 200 + spread + (i * flick) / 4, 100),
+      ],
+    }));
+    const r = run([
+      ...twoDown,
+      ...apart,
+      ...across,
+      { kind: 'up', id: 2, t: 570, contacts: [c(1, 100 - spread + flick, 100)] },
+    ]);
+    expect(r.effects.at(-1)).toMatchObject({ kind: 'momentum' });
+  });
+
   it('ends on pen down, on a third finger and on cancel, and ignores leftovers until all fingers lift', () => {
     const pen = run([
       ...twoDown,

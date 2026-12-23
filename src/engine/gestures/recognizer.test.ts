@@ -982,14 +982,33 @@ describe('[GEST-1][HIST-1] 2- and 3-finger hold (HIST-1)', () => {
   it.each([
     [12, 2],
     [12.01, 1],
-  ])('a %f pt drift while holding gives %i steps (tapSlopPt 12)', (dx, steps) => {
+  ])('a %f pt drift in a 3-finger hold gives %i steps (tapSlopPt 12)', (dx, steps) => {
     const d = driver();
-    hold(d);
-    d.wait(610);
-    d.move(1, 50 + dx, 100, 620);
-    d.wait(730);
+    hold(d, 3);
+    d.wait(620);
+    d.move(1, 50 + dx, 100, 630);
+    d.wait(740);
     expect(d.actions()).toHaveLength(steps);
   });
+
+  // Fingers at (50, 100) and (100, 100): one moving along x changes the distance, both moving along y the midpoint.
+  it.each([
+    ['distance', 4, 0, 2],
+    ['distance', 4.01, 0, 1],
+    ['midpoint', 0, 4, 2],
+    ['midpoint', 0, 4.01, 1],
+  ])(
+    'a 2-finger hold: %s moved %f/%f pt gives %i steps (holdStillPt 4)',
+    (_what, dx, dy, steps) => {
+      const d = driver();
+      hold(d);
+      d.wait(610);
+      d.move(1, 50 - dx, 100 + dy, 620);
+      if (dy !== 0) d.move(2, 100, 100 + dy, 621);
+      d.wait(730);
+      expect(d.actions()).toHaveLength(steps);
+    },
+  );
 
   it('a third finger while holding ends the hold', () => {
     const d = driver();
@@ -1022,6 +1041,99 @@ describe('[GEST-1][HIST-1] 2- and 3-finger hold (HIST-1)', () => {
     pan.move(1, 50, 120, 100);
     pan.wait(5000);
     expect(pan.actions()).toEqual([]);
+  });
+});
+
+describe('[GEST-1][HIST-1] a 2-finger hold needs still fingers (T14d)', () => {
+  /** Touch noise in pt, repeating; small against every slop. */
+  const NOISE = [0, 0.6, -0.4, 0.3, -0.7, 0.5, -0.2, 0.4] as const;
+  const noise = (i: number): number => NOISE[i % NOISE.length] ?? 0;
+
+  /**
+   * Fingers 1 (x 300) and 2 (x 500) as an iPad reports them: one event per finger every 16.7 ms, each moving along x at
+   * its own speed (pt/s) from `from` to `to` ms, with noise.
+   */
+  function trace(d: Driver, v1: number, v2: number, from: number, to: number): void {
+    for (let i = Math.ceil(from / 16.7); i * 16.7 <= to; i += 1) {
+      const t = i * 16.7;
+      const s = (t - from) / 1000;
+      d.move(1, 300 + v1 * s + noise(i), 400 + noise(i + 3), t);
+      d.move(2, 500 + v2 * s + noise(i + 5), 400 + noise(i + 1), t + 1);
+    }
+  }
+
+  function land(d: Driver): void {
+    d.down(1, 300, 400, 0);
+    d.down(2, 500, 400, 10);
+  }
+
+  const zooms = (d: Driver): boolean => d.kinds().includes('zoom');
+
+  it.each([
+    ['apart', -5, 5],
+    ['together', 5, -5],
+    ['apart with one finger planted', 0, 10],
+  ])('a pinch that starts slowly, %s, zooms and undoes nothing', (_name, v1, v2) => {
+    const d = driver();
+    land(d);
+    trace(d, v1, v2, 17, 2500);
+    d.wait(2600);
+    expect(d.actions()).toEqual([]);
+    expect(zooms(d)).toBe(true);
+  });
+
+  it('a slow two-finger pan undoes nothing and pans', () => {
+    const d = driver();
+    land(d);
+    trace(d, 9, 9, 17, 2000);
+    d.wait(2100);
+    expect(d.actions()).toEqual([]);
+    expect(d.kinds()).toContain('pan');
+  });
+
+  it('a pinch that stops again before the pan slop undoes nothing', () => {
+    const d = driver();
+    land(d);
+    trace(d, -15, 15, 17, 200);
+    d.wait(5000);
+    expect(d.actions()).toEqual([]);
+  });
+
+  it('a pause in the middle of a running pinch undoes nothing', () => {
+    const d = driver();
+    land(d);
+    trace(d, -40, 40, 17, 400);
+    d.wait(5000);
+    expect(d.actions()).toEqual([]);
+    expect(zooms(d)).toBe(true);
+  });
+
+  it('in Draw with a text box edited, a slow pinch undoes no typing', () => {
+    const d = driver({ mode: 'draw', textEditing: true });
+    // The router hands the first finger back from the draw stroke when the second one lands.
+    d.handBack({ id: 1, x: 300, y: 400, t: 0 }, { id: 2, x: 500, y: 400, t: 10 });
+    trace(d, -5, 5, 17, 2500);
+    d.wait(2600);
+    expect(d.actions()).toEqual([]);
+    expect(zooms(d)).toBe(true);
+  });
+
+  it('a deliberate hold with still, noisy fingers keeps repeating Undo', () => {
+    const d = driver();
+    land(d);
+    trace(d, 0, 0, 17, 900);
+    d.wait(900);
+    expect(d.actions().map((a) => a.detail?.count)).toEqual([1, 2, 3]);
+  });
+
+  it('a slow pinch after the hold has fired stops the repeats', () => {
+    const d = driver();
+    land(d);
+    d.wait(610);
+    trace(d, -10, 10, 620, 2000);
+    d.wait(5000);
+    // The fingers part at 20 pt/s from where they were at 610 ms: at most two more steps before that reads as a pinch.
+    expect(d.actions().length).toBeLessThanOrEqual(3);
   });
 });
 

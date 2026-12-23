@@ -38,5 +38,11 @@ export const ZOOM_STEP = 1.25;
  */
 export const WHEEL_ZOOM_FACTOR = 0.01;
 
+/**
+ * The largest wheel delta one event may zoom by: one `ZOOM_STEP`. A mouse-wheel notch reports about 100 px, which
+ * uncapped is 2.7×; a trackpad pinch stays far below the cap.
+ */
+export const WHEEL_ZOOM_MAX_DELTA = Math.log(ZOOM_STEP) / WHEEL_ZOOM_FACTOR;
+
 /** Duration of a smooth `scrollToPage` (ms); instant under reduced motion. */
 export const SMOOTH_SCROLL_MS = 300;

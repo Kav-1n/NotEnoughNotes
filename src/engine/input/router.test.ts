@@ -784,6 +784,36 @@ describe('router: touch, wheel and mouse', () => {
     expect([cx, cy]).toEqual([10, 20]);
   });
 
+  it('one mouse-wheel notch with Ctrl zooms one step, not 2.7 times', () => {
+    const notch = {
+      deltaX: 0,
+      deltaMode: 0,
+      clientX: 10,
+      clientY: 20,
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+    };
+    fireSimple(rig.viewport, 'wheel', { ...notch, deltaY: -100 });
+    fireSimple(rig.viewport, 'wheel', { ...notch, deltaY: 120 });
+    fireSimple(rig.viewport, 'wheel', { ...notch, deltaY: -3, deltaMode: 1 });
+    expect(rig.cam.zoomAt.mock.calls.map(([f]) => f)).toEqual([
+      expect.closeTo(1.25, 9),
+      expect.closeTo(0.8, 9),
+      expect.closeTo(1.25, 9),
+    ]);
+  });
+
+  it('WebKit gesture events during a touch never replay their whole scale once the fingers are up', () => {
+    const t = { pointerId: 9, pointerType: 'touch' as const, clientX: 50, clientY: 50 };
+    fireSimple(rig.viewport, 'gesturestart', { scale: 1 });
+    firePointer(rig.viewport, 'pointerdown', { ...t, timeStamp: 0 });
+    fireSimple(rig.viewport, 'gesturechange', { scale: 2, clientX: 50, clientY: 50 });
+    firePointer(rig.viewport, 'pointerup', { ...t, timeStamp: 10 });
+    fireSimple(rig.viewport, 'gesturechange', { scale: 2, clientX: 50, clientY: 50 });
+    expect(rig.cam.zoomAt).not.toHaveBeenCalled();
+  });
+
   it('middle mouse pans; left mouse draws', () => {
     const m = { pointerId: 2, pointerType: 'mouse' as const };
     firePointer(rig.viewport, 'pointerdown', {

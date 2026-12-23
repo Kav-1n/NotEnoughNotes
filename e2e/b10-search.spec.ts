@@ -35,6 +35,7 @@ import {
   type Page,
   type TestInfo,
 } from './support/test.ts';
+import { ctrlWheel } from './support/zoom.ts';
 
 interface LockPart {
   readonly name: string;
@@ -724,7 +725,7 @@ async function zoomTo(page: Page, target: number, at: Point): Promise<void> {
   const from = (await editorViewport(page))?.zoom;
   if (from === undefined) throw new Error('No viewport');
   const deltaY = -Math.log(target / from) / WHEEL_ZOOM_FACTOR;
-  await wheelAt(page, at, { ctrlKey: true, deltaY });
+  await ctrlWheel(page, at, deltaY);
   await expect
     .poll(async () => Math.abs(((await editorViewport(page))?.zoom ?? 0) / target - 1))
     .toBeLessThan(0.02);
