@@ -1059,10 +1059,6 @@ the coordinator moves them to **Resolved**.
   `src/features/audio/ui/Audio.module.css:836-839` (`.selectorMenuItem`) and
   `src/features/images/ui/Images.module.css:128-132` (`.handle`): each an outline at −2 px offset; the halo stays (T12b
   note).
-- (T12b) Search fields show two clear buttons: WebKit always draws the native `::-webkit-search-cancel-button` next to
-  SearchField's own ×, and Chromium does so while the field is focused, where it also covers the end of a long query.
-  Only `src/app/settings/Settings.module.css:497` hides it (the licences search). Hiding it in `SearchField` would also
-  give the hint 10 to 16 px more room (T12b note).
 - (H2) At 320 px, when the public pages' header nav wraps below the brand, "About" sits 12 px (0.75rem) right of the
   left edge: `.nav-links a` has `padding: 0.25rem 0.75rem` (`public/legal.css:187-199`), which the footer offsets with
   `margin-inline-start: -0.75rem` (`:383-385`) and the header does not. Fix: the same margin on
@@ -1135,12 +1131,8 @@ the coordinator moves them to **Resolved**.
   Settings nav labels "General & appearance" and "Handwriting search" at 744–1024 pt; the One-finger drag segments
   "Scroll (recommended)" and "Nothing" at 507 and 744 pt, and "Scroll (recommended)" at 834 pt; and the toolbar position
   segments at 507–1024 pt. Seen at Q2b's head and at its base `58055a3` alike (Q2b review, outside Q2b). The Q2b
-  re-check adds the "System setting" selects and the pane titles ("Ges…") at 200 %. At 320 and 375 pt, even at 100 %
-  text, the Settings detail header ends its title in an ellipsis ("General & ap…" at 320 pt, "General & appeara…" at
-  375 pt): `.detailTitle` does not wrap (`src/app/settings/Settings.module.css:132-142`). Q2's review accepted the
-  ellipsis (`docs/notes/Q2-review.md:1052`, `:1056-1057`). V1's slim Settings baselines
-  (`settings-general-{light,dark}-webkit-slim.png`, 320×800) show "General & ap…", so a fix must shoot them again (V1
-  review, nit 9).
+  re-check adds the "System setting" selects and the pane titles ("Ges…") at 200 %. Since LEFTOVERS-15 the Settings section titles wrap instead of
+  ending in an ellipsis, at every width and text size; the other labels in this entry are as they were.
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
   (`src/features/text/ui/TextToolOptions.tsx:48`), shown in the editor and in Settings → Toolbar & presets
@@ -1209,15 +1201,6 @@ the coordinator moves them to **Resolved**.
   finding, not a regression (unchanged product code, and no tile work in any measured pan). Coordinator decision:
   proposal 2 (start the settle clock when the camera stops and report the glide on its own), as a bench follow-up after
   train 12 (Q1 note, follow-up 2, deferred item 11).
-- (Q2b) At 320 pt with 100 % text, the Settings → Toolbar & presets radial slot rows are wider than their card: the
-  "Slot 6" button ("Next preset or color (unavailable)") runs past the card's right edge, its label cut off, and the
-  "Slot 6" label wraps to two lines (`q2-a11y/.shots/Q2b-fix/seg-320-toolbar-100-light.png`); in the Q2b re-check's shot
-  the rows sit about 28 pt further left, so Slot 6 ends at the card's edge (x 40.2–299.2 in a card at 20–300) and the
-  "Slot N" labels are cut off at the left ("ot 2"). At 150 % the buttons' right ends are cut off. Each slot row puts the
-  label and the button at either end (`.rowBetween`, `src/app/editor/tools/ui/ToolsUi.module.css:240-246`; rows at
-  `src/app/editor/tools/settings/index.tsx:385-397`), and `Button` neither wraps nor shrinks (`white-space: nowrap`,
-  `flex-shrink: 0`, `src/ui/primitives/Button.module.css:19-20`). Older than Q2b (the re-check found head and base the
-  same); a layout follow-up.
 - (Q2b) Opened from the Library, Settings → Toolbar & presets labels every radial slot as unavailable
   ("Highlighter (unavailable)", "Undo (unavailable)" and so on; `settings.radialUnavailable`,
   `src/ui/strings/en.ts:503`), because the editor's actions are not registered there and the label falls back when
@@ -1392,17 +1375,6 @@ the coordinator moves them to **Resolved**.
   slower than about 7 pt/s of finger distance reads as still too. While a text box is edited with One-finger drag on
   Draw, such a hold undoes the typing. Workaround: start the pinch moving, or use Redo; Settings, Gestures can turn the
   hold off or lengthen its delay.
-- (C3, C6) A dashed or dotted arrow draws its heads with the same dashes or dots as its shaft. Drawing the heads solid
-  (C3 item 11, C6 item 12) is T14m, in progress in task C6b for train 14: the dash pass should skip the ranges from
-  `arrowKit()?.arrowHeadRanges` and must not import `src/ink/shapes/arrow.ts` statically (`docs/notes/C3.md:504-513`;
-  `docs/task-specs/C6.md:146-147`). In train 14; not in a release yet.
-- (C3, C6) The selection's More menu is capped at `min(60vh, calc(var(--vv-height, 100dvh) - 96px))`
-  (`src/ui/overlays/Overlays.module.css:150`), 492 pt on an 820 pt landscape screen. With C6's Fill shape and Line style
-  rows the menu nears that cap at 1180×820, and C6's note says C3's Arrowheads row will hit it too
-  (`docs/notes/C6.md:396-398`). A menu taller than the cap shows its last rows only after a scroll, with nothing to say
-  it scrolls (C6 review minor 4, `docs/notes/C6-review.md:49-52`). T14o (task C6b, in progress for train 14) lets the
-  More menu use the room on its side, with a scroll cue where it still does not fit. The older (B3s) entry on the menu
-  capped above the bar is related. In train 14; not in a release yet.
 - (C6) Until the dash code has loaded, dashed and dotted strokes draw solid and then redraw dashed. The load starts when
   the editor opens and is never awaited; how long it takes was not measured. If it cannot load, they stay solid with no
   message until the next editor open tries again. The line style itself is kept in the note either way; library
@@ -1412,12 +1384,6 @@ the coordinator moves them to **Resolved**.
   train 13) that rewrites the presets, for example to reorder or rename one, drops it, and that preset draws solid
   again; presets are a preference, not note data (`docs/task-specs/C6.md:137`, `:297-298`; `docs/notes/C6.md:163`,
   `:399-400`). In train 14; not in a release yet.
-- (B3s) At 320 pt Split View the selection action bar's More button can sit partly past the right edge of the screen;
-  seen in C3's 320 pt shots, not measured (`docs/notes/C3.md:559-561`, item 8). The bar can hold up to seven 44 pt
-  controls (`src/app/editor/selection/SelectionActionBar.tsx:125-146`) against its max-width of
-  `min(460px, calc(100vw - (2 * var(--size-edge-band))))`, 280 pt at 320 pt
-  (`src/app/editor/selection/SelectionActionBar.module.css:23`, `.bar`). Live since B3s, so in release 3 (`2b08bdda`)
-  too; a fix (task C6b, T14p) is in progress for train 14.
 - (T14u) Search: words with Thai or Lao marks or Khmer signs can be indexed as short fragments (`เครื่อง` →
   `เค`,`รอง`), so a query can also match a page holding the pieces in different words; a Khmer word inside a sentence
   may not be found when typed alone (`ខ្មែរ` in `ភាសាខ្មែរ`, also before T14u). `processText` is not idempotent for a
@@ -1430,6 +1396,17 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+
+- (T12b; fixed in train 14) Search fields showed two clear buttons. `SearchField` now hides the native one
+  (`src/ui/primitives/Forms.module.css`). Not in a release yet.
+- (C3, C6; fixed by T14m in train 14) Dashed and dotted arrows drew their heads with the same dashes as the shaft. The
+  heads are now solid (`src/ink/dashHeads.ts`). Not in a release yet.
+- (C3, C6; fixed by T14o in train 14) The selection's More menu was capped at 60 % of the height with nothing to say it
+  scrolled. It now uses the room on its side and shows a fade where it still does not fit. Not in a release yet.
+- (B3s; fixed by T14p in train 14) At 320 pt the selection action bar's More button could sit partly off screen. Not
+  in a release yet.
+- (Q2b; fixed by T14j in train 14) At 320 pt the Settings radial "Slot 6" button ran past its card. Checked again in
+  LEFTOVERS-15 at 100, 150 and 200 % text, Chromium and WebKit. Not in a release yet.
 
 - (B12, C8 re-check 6; fixed by T14d) A pinch or pan that started slowly (under 8 pt in the first 0.6 s) fired the
   two-finger hold and undid instead of zooming. The hold now ends once the finger distance or midpoint has moved more
