@@ -509,6 +509,12 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
     await page.keyboard.press('Escape');
     await expect(navDialog).toHaveCount(0);
 
+    // Back to the top first. The focus walk above leaves the canvas panned to "Add new page", which moves with the page:
+    // where it rests depends on the scroll position, and the edge-band rule below is meant for fixed controls.
+    await page.mouse.move(width / 2, 400);
+    await page.mouse.wheel(0, -4000);
+    await settleTransitions(page);
+
     // 7. Find bar (⌘F): axe in light & dark, then Escape
     const mod = await page.evaluate(async () => {
       const { __nen } = globalThis as unknown as Q2Window;
