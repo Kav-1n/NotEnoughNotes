@@ -91,39 +91,6 @@ async function penLine(page: Page, y: number): Promise<void> {
   await drawPenStroke(page, canvas(page), points);
 }
 
-/**
- * The y (in canvas coordinates) at the middle of the tallest stretch of a page that is visible in the canvas, at
- * least 80 px from the canvas edges; throws when no page has such a stretch. Pages sit 24 pt apart, and a pen that
- * lands in that gap draws nothing.
- */
-async function visiblePageMidY(page: Page): Promise<number> {
-  const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('no canvas');
-  const spans = await page.evaluate(() => {
-    const g = globalThis as unknown as {
-      document: {
-        querySelectorAll(sel: string): ArrayLike<{
-          getBoundingClientRect(): { top: number; bottom: number };
-        }>;
-      };
-    };
-    return Array.from(g.document.querySelectorAll('.viewport .page'), (el) => {
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom };
-    });
-  });
-  let best: { top: number; bottom: number } | null = null;
-  for (const sp of spans) {
-    const top = Math.max(sp.top, box.y + 80);
-    const bottom = Math.min(sp.bottom, box.y + box.height - 80);
-    if (bottom > top && (best === null || bottom - top > best.bottom - best.top)) {
-      best = { top, bottom };
-    }
-  }
-  if (best === null) throw new Error('no page is visible in the canvas');
-  return Math.round((best.top + best.bottom) / 2 - box.y);
-}
-
 // HF4d: outside the 1500 ms pen window in Scroll mode, flat fingers up to 112 pt (104.2 pt step) scroll and pinch
 // reliably 10x each, while inside the window 104.2 pt is rejected, palm-before-pen rolls back, and relaxed touches
 // never trigger undo holds or move selections.
@@ -257,63 +224,23 @@ test('[GEST-1] HF4d: 104.2 pt and 93.8->104.2 pt scroll and pinch 10x outside th
   }
 
   // 5. After a pen stroke, a 104.2 pt landing inside the 1500 ms pen window is rejected as a size palm.
-  // T14q: two things made this step flaky (docs/notes/T14t.md, fix round 1). (a) `snapshot('viewport')` lags the
-  // camera by the engine's 120 ms settle debounce (`engine.ts` SETTLE_MS), so it can read the same stale value
-  // twice while momentum from the flings above is still gliding; the live `.viewport .world` transform follows the
-  // camera on every drawn frame, so wait for that to hold still first, then for the snapshot to catch up.
-  // (b) Depending on where the flings leave the camera, `cy - 60` can fall in the 24 pt gap between two pages,
-  // where the router finds no page under the pen (`router.ts:720`) and drops the stroke (0 strokes for 15 s).
-  // So the pen line is drawn at the middle of the largest visible page span, not at a fixed y.
-  const liveWorld = (): Promise<string> =>
-    page.evaluate(() => {
-      const g = globalThis as unknown as {
-        document: { querySelector(sel: string): { style: { transform: string } } | null };
-      };
-      return g.document.querySelector('.viewport .world')?.style.transform ?? '';
-    });
-  const twoFrames = (): Promise<unknown> =>
-    page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          const g = globalThis as unknown as {
-            requestAnimationFrame(cb: () => void): number;
-          };
-          g.requestAnimationFrame(() => {
-            g.requestAnimationFrame(() => {
-              resolve(null);
-            });
-          });
-        }),
+  // T14q (docs/notes/T14t.md, fix round 1): steps 1-4 leave the camera wherever the flings carried it, maybe still
+  // gliding. A pen line at a fixed y could then land in the 24 pt gap between pages (no page: the stroke is dropped),
+  // or on a page below the one at the top of the viewport, which `strokeCount` does not count. Either way it read 0.
+  // So first scroll to the top with one large wheel step: it cancels any momentum (`camera.ts` panBy) and puts page 1,
+  // the current page, under `cy - 60`. (Earlier touches are applied by now: step 4 waited for its last zoom. A wheel sent
+  // while the palm shield still holds a touch, up to `grazingMs`, would run before that touch's fling.)
+  // `snapshot('viewport')` follows 120 ms after the camera, hence the poll.
+  await vp.evaluate((el) => {
+    const g = globalThis as unknown as {
+      WheelEvent: new (type: string, init: Record<string, unknown>) => unknown;
+    };
+    (el as unknown as { dispatchEvent: (ev: unknown) => boolean }).dispatchEvent(
+      new g.WheelEvent('wheel', { deltaY: -1_000_000, bubbles: true, cancelable: true }),
     );
-  let lastWorld = '';
-  await expect
-    .poll(
-      async () => {
-        await twoFrames();
-        const cur = await liveWorld();
-        const stable = cur !== '' && cur === lastWorld;
-        lastWorld = cur;
-        return stable;
-      },
-      { message: 'camera transform holds still' },
-    )
-    .toBe(true);
-  let lastView = '';
-  await expect
-    .poll(
-      async () => {
-        await twoFrames();
-        const v = await view(page);
-        const cur = `${v.topPt.toFixed(2)}|${v.zoom.toFixed(4)}`;
-        const stable = cur === lastView;
-        lastView = cur;
-        return stable;
-      },
-      { message: 'viewport snapshot caught up with the camera' },
-    )
-    .toBe(true);
-  const penY = await visiblePageMidY(page);
-  await penLine(page, penY);
+  });
+  await expect.poll(async () => (await view(page)).topPt).toBe(0);
+  await penLine(page, cy - 60);
   await expect.poll(() => strokeCount(page)).toBe(1);
   await page.waitForTimeout(400); // past 300 ms lockout, inside 1500 ms pen window
   const topInWindow = (await view(page)).topPt;

@@ -234,11 +234,9 @@ test('[IMG-1] paste onto a focused text box adds an image beside it; the text st
   await selectTextTool(page);
   await insertBoxAt(page, 200, 200);
   await page.keyboard.type('Meeting notes');
-  // T14f: the text layer can hold a second, empty contenteditable (the helper's strict locator would
-  // then throw), so scope to the live editor (`role="textbox"`; the empty one is ProseMirror's paste buffer) holding the text this test typed.
-  const editable = page
-    .locator('.text-layer [role="textbox"][contenteditable="true"]')
-    .filter({ hasText: 'Meeting notes' });
+  // T14f: the text layer can hold a second, empty contenteditable (ProseMirror's paste buffer, which has no role), so
+  // scope to the live editor. Not by its text: a wiped box must fail on the text, not as a missing element.
+  const editable = page.locator('.text-layer [role="textbox"][contenteditable="true"]');
   await pasteFiles(page, [await makeImage(page)]);
   await expectImageCount(page, 1);
   await expect(editable).toHaveText('Meeting notes');
@@ -254,10 +252,8 @@ test('[IMG-1] dropping an image onto a text box adds it beside the box without t
   await selectTextTool(page);
   await insertBoxAt(page, 200, 200);
   await page.keyboard.type('Keep me');
-  // T14f: scope to the box this test typed into (see the paste test above).
-  const editable = page
-    .locator('.text-layer [role="textbox"][contenteditable="true"]')
-    .filter({ hasText: 'Keep me' });
+  // T14f: the live editor only (see the paste test above).
+  const editable = page.locator('.text-layer [role="textbox"][contenteditable="true"]');
   const box = await editable.boundingBox();
   if (box === null) throw new Error('no box');
   const prevented = await dropFiles(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, [

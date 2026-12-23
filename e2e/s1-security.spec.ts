@@ -1035,7 +1035,7 @@ test.describe('S1 security journey, service workers blocked', () => {
     // (`splitErrorMessage`), so the guard sees "Cannot load http: /localhost:<port>/assets/..." (a space after
     // `http:` and one slash), not the URL as WebKit wrote it.
     errorGuard.allowPageError(
-      /^Cannot load http: \/+localhost:\d+\/assets\/thumbs-[\w.-]+\.js due to access control checks\.?$/,
+      /^Cannot load http: \/localhost:\d+\/assets\/thumbs-[\w-]+\.js due to access control checks\.$/,
     );
     const origin = appOrigin(baseURL);
     const armed = await arm(page, context, origin, { blockOutside: true });
