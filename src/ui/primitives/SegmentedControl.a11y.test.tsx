@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import styles from './Forms.module.css';
 import { SegmentedControl, segmentedFitsOnOneRow } from './SegmentedControl';
 
 afterEach(() => {
@@ -173,6 +174,8 @@ describe('SegmentedControl stacked layout stability (T14j)', () => {
     };
   }
 
+  const stackedClass = styles.segmentedStacked ?? '';
+
   it('never changes layout because of its own stacked state, even when stacked CSS restyles segments', () => {
     const triggerResize = stubResizeObserver();
     const realGetComputedStyle = window.getComputedStyle.bind(window);
@@ -181,7 +184,8 @@ describe('SegmentedControl stacked layout stability (T14j)', () => {
       const real = realGetComputedStyle(el, pseudo);
       const group = el.closest('[role="radiogroup"]');
       if (el.tagName !== 'BUTTON' || !group) return real;
-      const stacked = group.hasAttribute('data-stacked');
+      // Either hook a stylesheet could use: the stacked class or the attribute.
+      const stacked = group.hasAttribute('data-stacked') || group.classList.contains(stackedClass);
       return {
         display: 'inline-flex',
         flexDirection: stacked ? 'column' : 'row',
@@ -210,6 +214,7 @@ describe('SegmentedControl stacked layout stability (T14j)', () => {
       seen.push(group.getAttribute('data-stacked'));
     }
     expect(seen).toEqual(['true', 'true', 'true', 'true']);
+    expect(stackedClass).not.toBe('');
   });
 
   it('adds word-break points to camelCase labels only while stacked, without changing the text', () => {

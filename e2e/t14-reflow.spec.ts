@@ -628,4 +628,40 @@ test.describe('T14j review: stable and reachable layouts', () => {
       await resetTextScale(page);
     }
   });
+
+  test('[APP-1][TOOL-1] @layout @slim-only R1: a re-measure keeps a scrolled tool sheet where it is', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    await openEraserOptions(page);
+    const body = page.locator('[class*="sheetBody"]').first();
+    const scrollTop = (): Promise<number> =>
+      body.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
+    try {
+      for (const [width, pct] of [
+        [320, 100],
+        [320, 200],
+        [375, 150],
+      ] as const) {
+        await page.setViewportSize({ width, height: 800 });
+        await setTextScale(page, pct);
+        await body.evaluate((rawEl) => {
+          const el = rawEl as unknown as { scrollTop: number; scrollHeight: number };
+          el.scrollTop = el.scrollHeight;
+        });
+        const before = await scrollTop();
+        expect(before, `sheet scrolls at ${String(width)} pt ${String(pct)}%`).toBeGreaterThan(0);
+        // One point narrower and back: every segmented control measures again.
+        await page.setViewportSize({ width: width - 1, height: 800 });
+        await settleTransitions(page);
+        await page.setViewportSize({ width, height: 800 });
+        await settleTransitions(page);
+        expect
+          .soft(await scrollTop(), `scroll position kept at ${String(width)} pt ${String(pct)}%`)
+          .toBeGreaterThanOrEqual(before - 2);
+      }
+    } finally {
+      await resetTextScale(page);
+    }
+  });
 });

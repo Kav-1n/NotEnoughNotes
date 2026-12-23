@@ -66,6 +66,45 @@ function innerContentWidth(el: HTMLElement): number {
 }
 
 /**
+ * Copies the one-row segment typography/padding/direction onto the probe (so caller `className` overrides are
+ * measured accurately) and reports an explicit CSS grid override (V1's 2x2 pen-type grid under large text).
+ *
+ * The fit decision must not depend on its own result, or the control can flip back and forth, and stylesheet rules
+ * may restyle segments while stacked. So the styles come from a throwaway copy of the control without the stacked
+ * state, placed in the hidden, clipped measure box. The control on screen is never changed: un-stacking it, even for
+ * one synchronous read, shortens the sheet and clamps its scroll position.
+ */
+function readOneRowStyles(
+  group: HTMLElement,
+  probe: HTMLElement,
+  sampleBtn: HTMLButtonElement | null,
+): { isGrid: boolean } {
+  const copy = group.cloneNode(false) as HTMLElement;
+  if (styles.segmentedStacked) copy.classList.remove(styles.segmentedStacked);
+  copy.removeAttribute('data-stacked');
+  copy.style.position = 'absolute';
+  const sampleCopy = sampleBtn?.cloneNode(true) as HTMLElement | undefined;
+  if (sampleCopy) copy.append(sampleCopy);
+  probe.parentElement?.append(copy);
+  const isGrid = getComputedStyle(copy).display === 'grid';
+  if (sampleCopy && !isGrid) {
+    const bcs = getComputedStyle(sampleCopy);
+    for (const child of Array.from(probe.children)) {
+      if (child instanceof HTMLElement) {
+        child.style.flexDirection = bcs.flexDirection;
+        child.style.paddingLeft = bcs.paddingLeft;
+        child.style.paddingRight = bcs.paddingRight;
+        child.style.fontSize = bcs.fontSize;
+        child.style.lineHeight = bcs.lineHeight;
+        child.style.gap = bcs.gap;
+      }
+    }
+  }
+  copy.remove();
+  return { isGrid };
+}
+
+/**
  * Inserts zero-width `<wbr />` break opportunities at camelCase word boundaries (2+ lowercase letters
  * followed by an uppercase + lowercase letter, e.g. "NotEnoughNotes" -> "Not<wbr/>Enough<wbr/>Notes")
  * so narrow stacked segments wrap between words rather than mid-word, while keeping `textContent`
@@ -101,35 +140,7 @@ export function SegmentedControl<T extends string>({
     const group = groupRef.current;
     const probe = measureRef.current;
     if (!group || !probe) return;
-    // The decision must not depend on its own result, or the control can flip back and forth: stylesheet rules
-    // (ours or a caller's) may restyle segments while stacked. So read everything from the one-row form, by taking
-    // the stacked state off for the length of this synchronous read. Nothing is painted or laid out in between.
-    const stackedClass = styles.segmentedStacked ?? '';
-    const stackedAttr = group.getAttribute('data-stacked');
-    const hadClass = stackedClass !== '' && group.classList.contains(stackedClass);
-    if (hadClass) group.classList.remove(stackedClass);
-    if (stackedAttr !== null) group.removeAttribute('data-stacked');
-    // Explicit CSS grid overrides (e.g. V1's 2x2 pen-type grid under large text) are respected.
-    const isGrid = getComputedStyle(group).display === 'grid';
-    // Sync probe item typography/padding/direction from a real segment so custom className
-    // overrides (e.g. compact icon-above-label buttons) are measured accurately.
-    const sampleBtn = btnRefs.current[0];
-    if (sampleBtn && !isGrid) {
-      const bcs = getComputedStyle(sampleBtn);
-      for (const child of Array.from(probe.children)) {
-        if (child instanceof HTMLElement) {
-          child.style.flexDirection = bcs.flexDirection;
-          child.style.paddingLeft = bcs.paddingLeft;
-          child.style.paddingRight = bcs.paddingRight;
-          child.style.fontSize = bcs.fontSize;
-          child.style.lineHeight = bcs.lineHeight;
-          child.style.gap = bcs.gap;
-        }
-      }
-    }
-    if (hadClass) group.classList.add(stackedClass);
-    if (stackedAttr !== null) group.setAttribute('data-stacked', stackedAttr);
-
+    const { isGrid } = readOneRowStyles(group, probe, btnRefs.current[0] ?? null);
     if (isGrid) {
       setStacked(false);
       return;
