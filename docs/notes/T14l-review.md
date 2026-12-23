@@ -378,3 +378,79 @@ only in those copies and were never committed. For the merge checks I moved `/tm
   `/tmp`, so my copies, temp specs, crops, logs and perf files are gone (none was committed; the numbers above were
   taken from them before the outage). On Dec 21 I removed the two copies' stale worktree entries with
   `git worktree remove --force /tmp/T14l-base` and `git worktree remove --force /tmp/T14l-head`.
+
+## Re-check 1
+
+- **Range:** `a24cc67f..d252f7e6` (`bd9c4133` rescued, `83cc17df` Codex, `d252f7e6` Claude). Branch `Kav-1n/t14l-recheck`.
+- **Reviewer:** Claude Sonnet 5.6 (Orca worker), who wrote none of the range. **Date:** 2026-12-22/23 UTC.
+- **Verdict: PASS WITH NITS** (0 blocker, 0 major, 0 minor, 3 nit). The major is fixed. No product code changed here.
+
+### First review findings
+
+| # | Finding | State | Evidence |
+|---|---|---|---|
+| 1 | major: cold picker shifts the popover | **Fixed** | The picker is a static import again, so there is no load to wait for. With `a24cc67f`'s picker sources put back, the new unit tests fail for Pen, Highlighter, Shapes and Tape, each run alone. The browser test fails there too (below). |
+| 2 | minor: cold Convert enabled during a drag | **Fixed** | Removing `selection.phase === 'idle'` fails the parity test (1 failed of 228). |
+| 3 | minor: call sites untested | **Fixed** | Mutations caught: two cold taps not coalesced (Convert, Find); empty-name fallback (3 failed); read-only/missing-page guard (2); insert run twice (picker, paste, drop); navigator request removed (1). See nit R2 for what is not caught. |
+| 4 | minor: chunk and total JS accounting | **Fixed** | Note §5 has the table and marks `fullInstall.ts` test-only. My build: 157 manifest JS files, 2,385.44 KB gz, as in §13. |
+| 5 | minor: ADR-0007 proposal stale | **Fixed** | Note §10 sits inside Lazy kits, updates Caps to 230.8 KB (matches my `check:bundle`) and adds the log line. |
+| 6 | nit: Convert split is two commits | **Still open, accepted** | `f032cc72` and `4bf73da0` are both in the history; §13 says why (no rewrite of rescued history). |
+| 7 | nit: failed-load toast | **Fixed** | Mutations above. See nit R3 for the wording, which is a separate point. |
+| 8 | nit: guard names and label | **Fixed** | Old name remains only in this review. Adding `import './convert';` to `convertLoader.ts` fails the guard (1 of 28). |
+| 9 | nit: imports outside the region | **Fixed** | The four warm imports are in `// region T14l`. |
+
+### Breaking the lazy parts
+
+Temp spec, service workers blocked so chunk requests could be held or answered 404, `chromium-landscape` and
+`webkit-landscape`: 20 of 20 passed. The spec was not committed.
+
+- **Slow chunk, two presses:** one Find bar, field focused; Escape returns focus to the canvas.
+- **Leave before the load ends:** no stray Find bar on return, no console or page error.
+- **Slow image chunk, paste then drop:** nothing inserted until the chunk lands, then exactly two images.
+- **Failed chunk, then repaired:** Find, image paste and thumbnails each made one new request and worked, in both
+  engines.
+- **Thumbnails, navigator closed before the load ends:** they appear on reopening.
+- **Offline first use:** all 10 lazy JS and CSS files of the production build are listed in `dist/sw.js`. I did not
+  rerun the offline browser spec; §13 records it passing on this source (Chromium).
+- **Newer version under an open tab:** simulated only by the 404 above, not by a real two-version update.
+- **Keyboard focus on first open:** Find from the More menu focuses the field when cold. When warm, focus stays on the
+  More button.
+- **Image drop, HUD, Convert:** drop is covered above; the HUD and a cold Convert were not driven in the browser (unit
+  tests only).
+
+### Nits
+
+- **R1. The first-frame browser test is a weak guard.** With the old lazy picker restored (`ToolOptionsPopover`,
+  `LazyColorPicker`, `tools/index.ts`, `TapeOptionsPanel`, `installs.ts` from `a24cc67f`), `e2e/t14-lazy.spec.ts`
+  "cold Pen" failed 5 of 15: `webkit-portrait` 4/5, `webkit-landscape` 1/5, `chromium-landscape` 0/5. At the head it
+  passed 15 of 15. So it does fail there, but by timing; the unit tests are the reliable guard. Possible fix
+  (untried): block service workers and delay any `ColorPicker-*.js` request in that test.
+- **R2. "Closed while loading" is untested for Find and Convert.** Removing the `destroyed` checks after the load in
+  `src/features/search/lazyExtension.ts` (both), and in `src/features/recognition/extension.ts`, leaves all tests
+  passing (178 and 228). The code is right today. Fix: destroy the extension with the import pending, resolve it, and
+  assert nothing mounts or starts.
+- **R3. A failed ingest chunk blames the file.** `src/features/images/extension.ts` calls `onImportError`, so the toast
+  reads "Couldn't import "a.jpg" — the file appears damaged or unsupported." although the file is fine. A retry works.
+  A truthful message needs a new string.
+
+### Observations (no finding)
+
+- Paste, then leave the notebook while the image chunk is still loading: the image is not added and nothing says so.
+  It needs a load slower than the user's exit. Not compared with the base.
+- A chunk that fails while online shows the existing "updated in another tab" banner; the idle warm can now trigger it
+  without a tap.
+- More → Find leaving focus on the More button when warm is probably the base behaviour (the base opened Find in the
+  same synchronous way; inferred, not run).
+- By reading only: `clearThumbnailRuntime` can leave a resolved-null pending promise if it runs during a load. The app
+  registers its factory at boot and clears it only at teardown, so no app path reaches this.
+
+### Checks
+
+- `npx vitest run --maxWorkers=2 src/app/editor src/features/images src/features/recognition src/features/search
+  src/features/templates src/lib src/test/security scripts/catalogue-guards.test.ts`: 104 files, 1,183 tests passed.
+- Unit mutations as listed, each reverted.
+- One `heavy.sh` job (ticket 176): `npm run build` and `check:bundle` PASS (initial 195.6 KB of 200, editor 230.8 KB
+  of 250, precache 10.14 MB of 12, 403 files); `build:e2e`; first-frame runs (R1); probe spec 20/20.
+- Typecheck, lint, Prettier and the 232-test browser run were not repeated (same source as §13).
+- Dry merges of `d252f7e6` with `git merge-tree --write-tree`: `Kav-1n/train-14` (`7bdd8f4f`) clean, `83b551c1`;
+  `6db261ea` clean, `90799e70`; `ba533f60` clean, `c0cace1a`.
