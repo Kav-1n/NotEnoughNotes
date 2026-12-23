@@ -29,6 +29,10 @@ export function setActiveThumbnailService(service: ThumbnailService | null): voi
   notifyServiceListeners();
 }
 
+export function hasThumbnailServiceFactory(): boolean {
+  return thumbnailServiceFactory !== null;
+}
+
 export function setThumbnailServiceFactory(
   factory: (() => Promise<ThumbnailService>) | null,
 ): void {

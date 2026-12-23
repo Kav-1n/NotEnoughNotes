@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, onTestFinished, describe, expect, it, vi } from 'vitest';
 import { createEmitter } from '@/lib/emitter';
 import { createScheduler } from '@/lib/scheduler';
 import { notebookDocId, notebookOf, prefsOf } from '@/model';
@@ -21,6 +21,7 @@ import { selectionExtension } from '@/engine/selection';
 import { cleanup } from '@testing-library/react';
 import { t } from '@/ui/strings';
 import { blobOf, createFakeCodec, makeJpeg, makePng } from './__fixtures__/images';
+import * as loader from './ingestLoader';
 import type { ImagesController } from './extension';
 import { imagesControllerOf, imagesStateOf, install } from './index';
 
@@ -224,6 +225,7 @@ async function boot(
     failDecode: (blob) => blob.size === opts.failDecodeSize,
   });
   const onImportError = vi.fn();
+  const onImportNotLoaded = vi.fn();
   let captured: EngineExtensionContext | null = null;
   s.deps.extensions.register('probe', (c) => {
     captured = c;
@@ -242,10 +244,15 @@ async function boot(
     bridge: s.bridge,
     codec,
     onImportError,
+    onImportNotLoaded,
     ...(opts.requestBlob === undefined ? {} : { requestBlob: opts.requestBlob }),
   });
   const engine = s.make();
   await s.mount(engine);
+  onTestFinished(async () => {
+    await engine.destroy();
+    off();
+  });
   const ctx = (): EngineExtensionContext => {
     if (captured === null) throw new Error('no ctx');
     return captured;
@@ -294,6 +301,7 @@ async function boot(
     blobs,
     codec,
     onImportError,
+    onImportNotLoaded,
   };
 }
 
@@ -307,6 +315,90 @@ describe('images integration (real engine)', () => {
     h.off();
     expect(h.s.deps.items.get('image')).toBeUndefined();
   });
+
+  it.each(['picker', 'paste', 'drop'])(
+    '%s waits for ingest, reports failure per file and retries once',
+    async (source) => {
+      const h = await boot();
+      const ingest = await import('./ingest');
+      const load = vi.spyOn(loader, 'loadImageIngest').mockResolvedValue(ingest);
+      const file = (name: string) =>
+        blobOf(makePng({ width: 300, height: 200, colourType: 6 }), 'image/png', name);
+      const submit = (files: File[]) => {
+        const overlay = h.ctx().overlay.element;
+        if (source === 'picker') {
+          h.s.bridge.setPickFilesResult(files);
+          return h.s.deps.actions.invoke('image.insert', ACTX);
+        }
+        if (source === 'paste') {
+          overlay.ownerDocument.dispatchEvent(
+            Object.assign(new Event('paste', { cancelable: true }), {
+              clipboardData: { getData: () => '', files, types: ['Files'] },
+            }),
+          );
+        } else {
+          overlay.parentElement?.dispatchEvent(
+            Object.assign(new Event('drop', { cancelable: true, bubbles: true }), {
+              clientX: 100,
+              clientY: 100,
+              dataTransfer: {
+                files,
+                items: files.map((f) => ({ kind: 'file', type: f.type })),
+                dropEffect: 'none',
+              },
+            }),
+          );
+        }
+        return Promise.resolve();
+      };
+      load.mockResolvedValueOnce(null);
+      await submit([file(''), file('named.png')]);
+      await h.settle();
+      expect(h.onImportNotLoaded.mock.calls).toEqual([['image'], ['named.png']]);
+      expect(h.onImportError).not.toHaveBeenCalled();
+      expect(h.blobs.size).toBe(0);
+      expect(h.images()).toHaveLength(0);
+      let finish!: (value: typeof ingest) => void;
+      load.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const pending = submit([file('retry.png')]);
+      await h.settle();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(h.blobs.size).toBe(0);
+      finish(ingest);
+      await pending;
+      await h.settle();
+      expect(h.images()).toHaveLength(1);
+      await submit([file('warm.png')]);
+      await h.settle();
+      expect(h.images()).toHaveLength(2);
+      expect(h.onImportNotLoaded).toHaveBeenCalledTimes(2);
+      expect(h.onImportError).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['read-only', 'missing page'])(
+    'skips a late load error for a %s target',
+    async (reason) => {
+      const h = await boot();
+      vi.spyOn(loader, 'loadImageIngest').mockImplementationOnce(() => {
+        if (reason === 'missing page') vi.spyOn(h.ctx().pages, 'bounds').mockReturnValue(null);
+        else
+          vi.spyOn(h.engine, 'getSnapshot').mockReturnValue({
+            ...h.engine.getSnapshot('status'),
+            readOnly: true,
+          });
+        return Promise.resolve(null);
+      });
+      h.s.bridge.setPickFilesResult([blobOf(new Uint8Array([1]), 'image/png', 'lost.png')]);
+      await h.s.deps.actions.invoke('image.insert', ACTX);
+      expect(h.onImportNotLoaded).not.toHaveBeenCalled();
+      expect(h.blobs.size).toBe(0);
+    },
+  );
 
   it('image.insert picks files, stores them, selects the result and is one undo step', async () => {
     const h = await boot();

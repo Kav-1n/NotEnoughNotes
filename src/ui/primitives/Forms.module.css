@@ -333,6 +333,14 @@
   box-shadow: none;
 }
 
+/* SearchField has its own labelled clear button, so the engines' second one is removed (Escape still clears). */
+.fieldInput[type='search']::-webkit-search-cancel-button {
+  /* `appearance: none` alone leaves WebKit's button drawn. */
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
 .fieldInput::placeholder {
   color: var(--text-tertiary);
 }

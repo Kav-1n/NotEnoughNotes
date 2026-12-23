@@ -37,7 +37,9 @@ import { parsePresets } from '@/engine/tools/prefs';
 import { normalizeHex8 } from '@/engine/tools/toolsState';
 import { backupFileName } from '@/features/export/backup/writer';
 import { exportFileName, sanitizeTitle } from '@/features/export/filename';
-import { decodeAndNormalizeImage, readImageHeader, stripImageMetadata } from '@/features/images';
+import { decodeAndNormalizeImage } from '@/features/images/ingest';
+import { readImageHeader } from '@/features/images/header';
+import { stripImageMetadata } from '@/features/images/strip';
 import {
   GPS_MARKER,
   blobOf,

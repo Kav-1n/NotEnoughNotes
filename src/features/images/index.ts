@@ -36,9 +36,7 @@ export function loadImagesUi(): Promise<typeof UiModule> {
 
 export { imagesStateOf } from './state';
 export type { ImagesController } from './extension';
-export { insertImageFiles, decodeAndNormalizeImage } from './ingest';
-export { readImageHeader } from './header';
-export { stripImageMetadata } from './strip';
+export { loadImageIngest as warmImageIngest } from './ingestLoader';
 export type { ImageHeaderInfo } from './header';
 export type { ImagesDeps, ImagesSnapshot, CropSessionState } from './types';
 export {

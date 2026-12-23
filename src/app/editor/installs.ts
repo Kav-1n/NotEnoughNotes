@@ -59,6 +59,13 @@ import { ARROWS_EXTENSION_ID, createArrowsExtension } from './selection/arrows';
 import { loadDashKit } from '@/ink';
 import { createFillDashExtension, FILL_DASH_EXTENSION_ID } from './selection/fillDash';
 // endregion C6
+// region T14l
+import { scheduleIdleWarm } from './lazyWarm';
+import { warmImageIngest } from '@/features/images';
+import { ensureThumbnailService } from '@/features/templates';
+import { warmFind } from '@/features/search';
+import { warmConvert } from '@/features/recognition';
+// endregion T14l
 
 function installEditorFeatures(services: AppServices): () => void {
   const cleanups: (() => void)[] = [];
@@ -212,6 +219,14 @@ function installEditorFeatures(services: AppServices): () => void {
           icon: 'triangle-exclamation-point',
         });
       },
+      onImportNotLoaded: (filename) => {
+        showToast({
+          key: 'state.importNotLoaded',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
       // B11w Deliverable 4: the cache asks once per missing hash, for an image item it is rendering.
       requestBlob: async (sha256) => {
         await requestSyncBlob(sha256, 'visible');
@@ -290,6 +305,17 @@ function installEditorFeatures(services: AppServices): () => void {
   void loadDashKit();
   cleanups.push(services.extensions.register(FILL_DASH_EXTENSION_ID, createFillDashExtension));
   // endregion C6
+  // region T14l
+  cleanups.push(
+    scheduleIdleWarm(
+      () => Promise.all([ensureThumbnailService(), warmImageIngest(), warmConvert(), warmFind()]),
+      {
+        idle: services.idle,
+        scheduler: services.scheduler,
+      },
+    ),
+  );
+  // endregion T14l
   return () => {
     for (const cleanup of cleanups.reverse()) cleanup();
   };

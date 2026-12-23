@@ -40,7 +40,11 @@ import {
 import { Badge } from '@/ui/primitives/Badge';
 import { formatNumber, t } from '@/ui/strings';
 import { getOutlineSources, subscribeOutlineSources, type OutlineEntry } from '../custom';
-import { getActiveThumbnailService } from '../runtime';
+import {
+  ensureThumbnailService,
+  getActiveThumbnailService,
+  subscribeThumbnailServiceReady,
+} from '../runtime';
 import { setBookmarkLabel } from '../operations';
 import { resolvePaperId } from '../paper';
 import { parseTemplateSpec } from '../procedural';
@@ -132,10 +136,18 @@ function PageThumbnailCard({
     ev: DragEvent<HTMLElement>,
   ) => void;
 }): JSX.Element {
-  const service = getActiveThumbnailService();
+  const service = useSyncExternalStore(
+    subscribeThumbnailServiceReady,
+    getActiveThumbnailService,
+    getActiveThumbnailService,
+  );
 
   useEffect(() => {
-    service?.requestPage(page);
+    if (service) {
+      service.requestPage(page);
+    } else {
+      void ensureThumbnailService();
+    }
   }, [service, page]);
 
   const thumb = useSyncExternalStore(
@@ -549,12 +561,22 @@ export function PageNavigator({
     setScrollTop(scroller.scrollTop);
   }, [open, activeMeasuredPitch, modeKey, cols]);
 
+  const thumbService = useSyncExternalStore(
+    subscribeThumbnailServiceReady,
+    getActiveThumbnailService,
+    getActiveThumbnailService,
+  );
+
   // Nit R17: ensure LRU holds max(64, 2 * window card count) at the current width class.
   useEffect(() => {
     if (!open) return;
+    if (!thumbService) {
+      void ensureThumbnailService();
+      return;
+    }
     const windowCardCount = (visibleRowCount + 2 * overscanRows + 1) * cols;
-    getActiveThumbnailService()?.setMinEntries(Math.max(64, 2 * windowCardCount));
-  }, [open, visibleRowCount, overscanRows, cols]);
+    thumbService.setMinEntries(Math.max(64, 2 * windowCardCount));
+  }, [open, thumbService, visibleRowCount, overscanRows, cols]);
 
   // Ruling 10: measure actual context menu height after mount so computePopoverPosition keeps every row in view.
   useLayoutEffect(() => {

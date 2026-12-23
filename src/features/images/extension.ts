@@ -22,7 +22,9 @@ import {
   FULL_CROP,
   type CropHandle,
 } from './crop';
-import { acceptedImageMime, acceptsImageTypes, insertImageFiles, type InsertEnv } from './ingest';
+import { acceptedImageMime, acceptsImageTypes } from './accept';
+import type { InsertEnv } from './ingest';
+import { loadImageIngest } from './ingestLoader';
 import type { ImageHost, ImagesRuntime } from './runtime';
 import { bindImages, createImagesState, type ImagesState } from './state';
 import type { CropSessionState, ImagesDeps } from './types';
@@ -341,13 +343,33 @@ export function createImagesExtension(
       return { pageId: id, at: { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 } };
     }
 
+    async function insertFiles(
+      files: readonly (Blob & { readonly name?: string })[],
+      target: {
+        readonly pageId: string;
+        readonly at: { readonly x: number; readonly y: number };
+        readonly besideItemId: string | null;
+      },
+    ): Promise<void> {
+      const mod = await loadImageIngest();
+      if (mod === null) {
+        if (readOnly() || ctx.pages.bounds(target.pageId) === null) return;
+        for (const file of files)
+          deps.onImportNotLoaded?.(
+            file.name === undefined || file.name === '' ? 'image' : file.name,
+          );
+        return;
+      }
+      await mod.insertImageFiles(insertEnv, files, target);
+    }
+
     async function pickAndInsert(point: { x: number; y: number } | undefined): Promise<void> {
       if (readOnly()) return;
       const files = await deps.bridge.pickFiles({ accept: [...IMAGE_MIME_TYPES], multiple: true });
       if (files.length === 0) return;
       const target = insertTarget(point);
       if (target === null) return;
-      await insertImageFiles(insertEnv, files, { ...target, besideItemId: null });
+      await insertFiles(files, { ...target, besideItemId: null });
     }
 
     // --- z order ------------------------------------------------------------------------------------------------
@@ -444,7 +466,7 @@ export function createImagesExtension(
         // A pasted file reports the type `Files` (clipboard `types`); each file is then filtered by its own MIME.
         accepts: (types) => types.includes('Files') || acceptsImageTypes(types),
         async paste(files, target) {
-          await insertImageFiles(insertEnv, files, target);
+          await insertFiles(files, target);
         },
       }),
     );
@@ -476,7 +498,7 @@ export function createImagesExtension(
         if (hit === null) return;
         const box = (event.target as Element | null)?.closest('[data-item-id]') ?? null;
         const besideItemId = box?.getAttribute('data-item-id') ?? null;
-        void insertImageFiles(insertEnv, files, { pageId: hit.pageId, at: hit.at, besideItemId });
+        void insertFiles(files, { pageId: hit.pageId, at: hit.at, besideItemId });
       };
       viewport.addEventListener('dragover', onDragOver, true);
       viewport.addEventListener('drop', onDrop, true);

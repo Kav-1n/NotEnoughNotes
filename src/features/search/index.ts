@@ -6,7 +6,7 @@
 import type { EngineExtensionFactory } from '@/engine/types';
 import type { ModelContext } from '@/model';
 import type { DocStore, LocalStore } from '@/storage';
-import { createFindExtension } from './extension';
+import { createLazyFindExtension } from './lazyExtension';
 import type { SearchClient } from './types';
 import type * as UiModule from './ui';
 import { ensureSearch } from './wire';
@@ -24,7 +24,8 @@ export {
   type FindController,
   type FindHit,
   type FindSnapshot,
-} from './find';
+} from './findBinding';
+export { loadFindExtension as warmFind } from './findLoader';
 export type {
   FindPage,
   FindResult,
@@ -64,7 +65,7 @@ export function installSearchEditor(services: SearchEditorServices): () => void 
   if (search === undefined) return () => undefined;
   return services.extensions.register(
     'b10.find',
-    createFindExtension({
+    createLazyFindExtension({
       search,
       docStore: services.docStore,
       store: services.store,

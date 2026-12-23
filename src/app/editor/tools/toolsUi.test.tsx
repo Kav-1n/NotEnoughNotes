@@ -30,8 +30,8 @@ import { createTestServices } from '@/test/services';
 import { OverlayHost } from '@/ui/overlays';
 import { Icon } from '@/ui/icons';
 import type { ToolbarItem } from '@/ui/toolbar';
+import { ColorPicker } from './ui/ColorPicker';
 import {
-  ColorPicker,
   DockPopover,
   HoverPreviewRows,
   RADIAL_DIAMETER_PT,
@@ -274,53 +274,63 @@ describe('B3 Settings exports (ToolbarPresetsSection, HoverPreviewRows, WritingH
 });
 
 describe('B3 ToolOptionsPopover & RadialQuickMenu', () => {
-  it('Pen popover renders Color-blind safe without Okabe-Ito text, USB-C caption, and Fountain nib angle', () => {
-    const snap: ToolSettingsSnapshot = {
-      ...DEFAULT_TOOLS_STATE,
-      penType: 'fountain',
-      styles: {
-        ...DEFAULT_TOOLS_STATE.styles,
-        fountain: { ...DEFAULT_PEN_STYLE, nibAngle: 45 },
-      },
-      presets: [],
-      customColors: [],
-      usbcPressureSeen: true,
-    };
+  it.each(['fountain', 'highlighter', 'shape'] as const)(
+    '%s opens with its picker on the first render',
+    (toolId) => {
+      const snap: ToolSettingsSnapshot = {
+        ...DEFAULT_TOOLS_STATE,
+        penType: 'fountain',
+        styles: {
+          ...DEFAULT_TOOLS_STATE.styles,
+          fountain: { ...DEFAULT_PEN_STYLE, nibAngle: 45 },
+        },
+        presets: [],
+        customColors: [],
+        usbcPressureSeen: true,
+      };
 
-    render(
-      <OverlayHost>
-        <ToolOptionsPopover
-          open
-          onClose={() => undefined}
-          toolId="fountain"
-          anchorRect={{ left: 100, top: 60, right: 144, bottom: 104, width: 44, height: 44 }}
-          hand="right"
-          compact={false}
-          snapshot={snap}
-          snapEnabled
-          onPenTypeChange={() => undefined}
-          onStyleChange={() => undefined}
-          onEraserChange={() => undefined}
-          onHighlighterStraightChange={() => undefined}
-          onShapeHoldSnapChange={() => undefined}
-          onShapeAngleLockChange={() => undefined}
-          onSavePreset={() => undefined}
-          onReorderPreset={() => undefined}
-          onDeletePreset={() => undefined}
-          onAddCustomColor={() => undefined}
-          onDeleteCustomColor={() => undefined}
-          onStartPipette={() => undefined}
-          onClearPage={() => undefined}
-          canClearPage={false}
-        />
-      </OverlayHost>,
-    );
+      render(
+        <OverlayHost>
+          <ToolOptionsPopover
+            open
+            onClose={() => undefined}
+            toolId={toolId}
+            anchorRect={{ left: 100, top: 60, right: 144, bottom: 104, width: 44, height: 44 }}
+            hand="right"
+            compact={false}
+            snapshot={snap}
+            snapEnabled
+            onPenTypeChange={() => undefined}
+            onStyleChange={() => undefined}
+            onEraserChange={() => undefined}
+            onHighlighterStraightChange={() => undefined}
+            onShapeHoldSnapChange={() => undefined}
+            onShapeAngleLockChange={() => undefined}
+            onSavePreset={() => undefined}
+            onReorderPreset={() => undefined}
+            onDeletePreset={() => undefined}
+            onAddCustomColor={() => undefined}
+            onDeleteCustomColor={() => undefined}
+            onStartPipette={() => undefined}
+            onClearPage={() => undefined}
+            canClearPage={false}
+          />
+        </OverlayHost>,
+      );
 
-    expect(screen.getByText('Velocity width active for USB-C Pencil')).toBeTruthy();
-    expect(screen.getByLabelText('Nib angle')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Color-blind safe' }));
-    expect(document.body.textContent).not.toContain('Okabe-Ito');
-  });
+      if (toolId === 'shape') {
+        expect(screen.getByRole('radiogroup', { name: 'Color palette' })).toBeTruthy();
+        return;
+      }
+      expect(screen.getByRole('tab', { name: 'Custom' })).toBeTruthy();
+      if (toolId === 'highlighter') return;
+      const tab = screen.getByRole('tab', { name: 'Color-blind safe' });
+      expect(screen.getByText('Velocity width active for USB-C Pencil')).toBeTruthy();
+      expect(screen.getByLabelText('Nib angle')).toBeTruthy();
+      fireEvent.click(tab);
+      expect(document.body.textContent).not.toContain('Okabe-Ito');
+    },
+  );
 
   it('Shapes popover renders Hold to snap, Auto-fill closed shapes and Snap angle lock in that order, and toggles Auto-fill', () => {
     const onHoldSnap = vi.fn();

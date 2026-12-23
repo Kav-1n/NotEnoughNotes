@@ -8,6 +8,12 @@ import { OverlayHost, resetOverlayStack } from '@/ui/overlays';
 import * as strings from '@/ui/strings';
 import { createTemplatesExtensionFactory } from '../extension';
 import { templatesControllerOf } from '../state';
+import {
+  clearThumbnailRuntime,
+  setThumbnailServiceFactory,
+  ensureThumbnailService,
+} from '../runtime';
+import type { ThumbnailService } from '../thumbnails';
 import { PageNavigator } from './PageNavigator';
 
 afterEach(() => {
@@ -132,6 +138,63 @@ async function setupNavigatorHarness(pageCount: number) {
   if (!controller) throw new Error('missing templates controller');
   return { engine, ctx, controller, notebookId, pageIds, services };
 }
+
+it('retries thumbnails on reopen, requests visible pages when ready and reuses the warm service', async () => {
+  const { engine, ctx, controller, notebookId, pageIds } = await setupNavigatorHarness(1);
+  const requestPage = vi.fn();
+  const service = {
+    requestPage,
+    get: () => null,
+    subscribe: () => () => undefined,
+    setMinEntries: vi.fn(),
+    destroy: vi.fn(),
+  } as unknown as ThumbnailService;
+  let finish!: (value: ThumbnailService) => void;
+  const pending = new Promise<ThumbnailService>((resolve) => {
+    finish = resolve;
+  });
+  const factory = vi
+    .fn<() => Promise<ThumbnailService>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(pending);
+  setThumbnailServiceFactory(factory);
+  const open = () =>
+    render(
+      <PageNavigator
+        engine={engine}
+        ctx={ctx}
+        controller={controller}
+        notebookId={notebookId}
+        widthClass="regular"
+        hand="right"
+        open
+        tab="pages"
+        gridOpen={false}
+      />,
+    );
+  try {
+    const first = open();
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(await ensureThumbnailService()).toBeNull();
+    first.unmount();
+    const retry = open();
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(requestPage).not.toHaveBeenCalled();
+    await act(async () => {
+      finish(service);
+      await pending;
+    });
+    expect(requestPage).toHaveBeenCalledWith(expect.objectContaining({ id: pageIds[0] }));
+    retry.unmount();
+    requestPage.mockClear();
+    const warm = open();
+    expect(requestPage).toHaveBeenCalledTimes(1);
+    expect(factory).toHaveBeenCalledTimes(2);
+    warm.unmount();
+  } finally {
+    clearThumbnailRuntime({ factory });
+  }
+});
 
 describe('[PAGE-2] Q2 PageNavigator accessibility & drag-reorder regressions', () => {
   it('uses catalogue key toolOptions.clearPage as fallback when page.clear has no title', async () => {

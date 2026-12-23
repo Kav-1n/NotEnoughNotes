@@ -670,7 +670,7 @@ export const KIT_GEOMETRY: readonly string[] = ['src/ink/dash.ts', 'src/ink/shap
 /**
  * The editor route's chunk roots: the module the router loads lazily for the editor
  * (`registerScreen('editor', { load: () => import('@/app/editor') })` in `src/app/compose.ts`) and the editor installs
- * that compose loads with it (`import('@/app/editor/installs')`), which start both kits.
+ * that compose loads with it (`import('@/app/editor/installs')`), which start both kits and idle-warm T14l chunks.
  */
 export const EDITOR_ROOTS = ['src/app/editor/index.tsx', 'src/app/editor/installs.ts'] as const;
 /** Each kit loader and the geometry module it may reach only through `import()`. */
@@ -679,7 +679,27 @@ const KIT_LOADERS = [
   ['src/ink/shapes/arrowKit.ts', 'src/ink/shapes/arrow.ts'],
 ] as const;
 
-describe('kit guard (C6b)', () => {
+/**
+ * T14l editor closure guard: on-demand editor modules that must stay out of `EDITOR_ROOTS`'s
+ * static import closure. Each is loaded dynamically on first use (or warmed at idle after the
+ * editor's first frame).
+ */
+export const MUST_STAY_OUT_OF_EDITOR: readonly string[] = [
+  'src/features/templates/thumbnails.ts',
+  'src/app/editor/hud/DiagnosticsHud.tsx',
+  'src/app/editor/hud/touchDetails.ts',
+  'src/features/images/ingest.ts',
+  'src/features/images/header.ts',
+  'src/features/images/strip.ts',
+  'src/features/recognition/convert.ts',
+  'src/features/search/extension.ts',
+  'src/features/search/find.ts',
+  'src/features/search/highlights.ts',
+  'src/features/search/sources.ts',
+  'src/features/search/text.ts',
+];
+
+describe('editor closure and kit guard (C6b + T14l)', () => {
   it('keeps the dash and arrow geometry out of the library entry', () => {
     expect(entryChains(repoHost(), INITIAL_ROOTS, KIT_GEOMETRY)).toEqual([]);
   });
@@ -688,6 +708,14 @@ describe('kit guard (C6b)', () => {
     const host = repoHost();
     for (const root of EDITOR_ROOTS) expect(host.exists(root)).toBe(true);
     expect(entryChains(host, EDITOR_ROOTS, KIT_GEOMETRY, 'the editor chunk')).toEqual([]);
+  });
+
+  it('keeps on-demand editor modules out of the editor static closure', () => {
+    const host = repoHost();
+    for (const root of EDITOR_ROOTS) expect(host.exists(root)).toBe(true);
+    expect(entryChains(host, EDITOR_ROOTS, MUST_STAY_OUT_OF_EDITOR, 'the editor chunk')).toEqual(
+      [],
+    );
   });
 
   it('each kit loader reaches its geometry through import() only', () => {
@@ -723,5 +751,38 @@ describe('kit guard (C6b)', () => {
       'src/ink/dash.ts is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/EditorScreen.tsx -> src/engine/render/tiles.ts -> src/ink/dash.ts',
       'src/ink/shapes/arrow.ts is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/EditorScreen.tsx -> src/engine/render/tiles.ts -> src/ink/shapes/arrow.ts',
     ]);
+  });
+
+  it('names the chain when an editor module statically imports a lazy feature', () => {
+    const files: Record<string, string> = {
+      'src/app/editor/index.tsx': "import { x } from './installs';\nexport const e = x;",
+      'src/app/editor/installs.ts':
+        "import { createConvertController } from '@/features/recognition/convert';\nexport const x = createConvertController;",
+      'src/features/recognition/convert.ts': 'export const createConvertController = 1;',
+    };
+    const host: SourceHost = {
+      read: (f) => files[f] ?? '',
+      exists: (f) => f in files,
+    };
+    expect(
+      entryChains(
+        host,
+        ['src/app/editor/index.tsx'],
+        ['src/features/recognition/convert.ts'],
+        'the editor chunk',
+      ),
+    ).toEqual([
+      'src/features/recognition/convert.ts is in the editor chunk: src/app/editor/index.tsx -> src/app/editor/installs.ts -> src/features/recognition/convert.ts',
+    ]);
+    files['src/app/editor/installs.ts'] =
+      "import type { ConvertController } from '@/features/recognition/convert';\nexport type X = ConvertController;";
+    expect(
+      entryChains(
+        host,
+        ['src/app/editor/index.tsx'],
+        ['src/features/recognition/convert.ts'],
+        'the editor chunk',
+      ),
+    ).toEqual([]);
   });
 });

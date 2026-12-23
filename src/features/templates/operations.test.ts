@@ -25,7 +25,8 @@ import {
 } from './custom';
 import { clearActiveEditorRuntime, setActiveTemplatesRuntime } from './editorRuntime';
 import { createTemplatesExtensionFactory } from './extension';
-import { getActiveTemplatesRuntime, getActiveThumbnailService, install } from './index';
+import { getActiveTemplatesRuntime, getActiveThumbnailService } from './index';
+import { install } from './fullInstall';
 import { setActiveThumbnailService } from './runtime';
 import type { ThumbnailService } from './thumbnails';
 import {
