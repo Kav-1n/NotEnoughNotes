@@ -134,3 +134,86 @@ They pass on head and fail on base.
 | `git merge-tree` with `Kav-1n/c6b-menu-arrows` (`6db261ea`) | no conflict |
 | `git merge-tree` with `Kav-1n/t14-lazy` (`83cc17df`) | no conflict |
 | Q2d test, head / base | pass / fail |
+
+## Re-check of the fix round (`c710b95c`, 2026-12-23)
+
+**Verdict: PASS WITH NITS.** Both blockers and all three majors are fixed. One new minor: the Eraser sheet loses a little
+scroll position when it re-measures. Reviewer: claude-sonnet-5-6, branch `Kav-1n/t14j-recheck`. No product code changed.
+
+### Earlier findings
+
+| Finding | Status | Where, and what was seen |
+|---|---|---|
+| B1 layout loop | **fixed** | `SegmentedControl.tsx:104-131` reads styles with the stacked state off; `Forms.module.css:63-70` has no column layout or gap. Sweep below: no flip. |
+| B2 Library clipped | **fixed** | `Library.module.css:1-7` (clip removed), `Overlays.module.css:471, 498, 514, 518-525`. See "Library at 200 %". |
+| M1 1e hang | **fixed** | `e2e/t14-reflow.spec.ts:227-235` turns the card off. The spec passed 7 of 7 (one run, so not a flake measurement). |
+| M2 icons above labels | **fixed** | Gone with the column layout; guard at `e2e/t14-reflow.spec.ts:551`. |
+| M3 rows wrap at 100 % | **fixed** | `ToolsUi.module.css:431-451` wraps only at large text; guard at `e2e/t14-reflow.spec.ts:573`. |
+| T1 unguarded parts | **mostly** | `<wbr />` has a unit test, select width a browser test (`:360`). The toolbar row wrap was not mutated again. New gap in R2. |
+| N1 comment wording | not changed | `SegmentedControl.tsx:69`. Harmless. |
+
+### B1: live sweep
+
+Export, Eraser, Pen and Paper sheets, WebKit, each left open while the window width changed (540 down to 320 pt in 3 pt
+steps and back, at 100, 125, 150 and 200 %) and while the text size changed (100 to 200 % and back, at 320, 375, 414,
+480 and 820 pt). 2,556 steps with 112 stacked/unstacked switches recorded: no control changed twice for one step, none
+changed while idle, and no ResizeObserver loop error. The author's B1 test also passes on `chromium-landscape` and
+`webkit-landscape`. The old `remeasure()` fails the new unit test.
+
+### New findings
+
+**R1 (minor): the Eraser sheet jumps up when it re-measures.** `SegmentedControl.tsx:110`. Scroll the sheet to the
+bottom, then resize the window by 1 pt and back: it moves from 259 to 213 px (320 pt, 100 %), 496 to 431 (320 pt,
+200 %), 282 to 235 (375 pt, 150 %). `1590bcc3` holds its position, and so does a copy of `c710b95c` without the two
+removal lines, so the cause is the temporary removal of the stacked state (the one-row form is shorter and the scroll
+position is clamped). Export and Eraser at 414 pt did not move. Suggested fix, **not tried**: save the scrolling
+ancestor's `scrollTop` before the read and restore it after.
+
+**R2 (nit):** removing only `group.classList.remove(stackedClass)` (`SegmentedControl.tsx:110`) leaves all 4 unit tests
+passing. The real stacked CSS is keyed on that class; the test's stand-in keys on `data-stacked`.
+
+### Library at 200 %
+
+Checked at 320, 375 and 507 pt, 150 and 200 %: empty, and with a folder, a tag and two long-named notebooks; plus the
+New menu, More menu, sidebar and a card menu at 320 pt 200 %. The document never pans sideways, and every control of the
+empty Library is on screen. On `1590bcc3` it panned 45 to 100 px.
+
+Still cut off, **the same on `1590bcc3`**: one long notebook title, "All notebooks" and a long folder name (ellipsis) in
+the sidebar, and a long tag chip that runs past the sidebar's edge. Trash and search results were not checked.
+
+### Normal text size
+
+Every scroll position of Paper, Export, Pen, Pen Custom, Eraser, Highlighter, Shapes, five Settings panes, About and the
+Library, `1590bcc3` against `c710b95c`, at 320, 507, 820 and 1180 pt: 98 screenshots, 83 identical.
+
+- Paper (320, 507, 820, 1180) and Toolbar (all four widths): 16 to 64 edge pixels, at most 9 of 255.
+- Export at 320 pt: one 16×16 px patch (at most 41 of 255) in the stacked label, not visible by eye.
+- Shapes popover: identical at 820 and 1180 pt; at 820 pt 200 % it wraps and scrolls to its last row.
+- Highlighter and Shapes options did not open in my script at 320 or 507 pt on either build, so they are unchecked
+  there. 375 pt was not compared.
+
+### Tests against `1590bcc3`
+
+No test is weaker. In `e2e/q2-a11y-audit.spec.ts` the pen bound at 100 % is `<= 4` px again, as on `1590bcc3`; at 200 % it
+is tighter (`<= 1` and no pan, was `<= 4`), Paper at 200 % is tighter (`<= 1`, was `<= 100`), and the custom pen check is
+new. No other existing test file changed except those of this task.
+
+### The two older 320 pt defects
+
+- **`Kav-1n/c6b-menu-arrows` (`6db261ea`) does not fix Slot 6.** Its T14p More button is in the lasso selection bar
+  (`SelectionActionBar`), not the Settings radial palette.
+- **No overlap:** the two branches change no file in common, so no rule in common.
+  `git merge-tree --write-tree c710b95c 6db261ea` exits 0.
+- **Pen 3 px:** move the `.swatchGrid` `column-gap` line (`ToolsUi.module.css:434-436`) out of the container query. Tried
+  by injecting the CSS: overflow 3 px to 0. The swatches shift by a few px at 320 pt.
+- **Slot 6:** it shows with the long "(unavailable)" label (Settings opened before the editor); with a short label the
+  button ends at x=283 and fits. Smallest change, **not tried**: let `.rowBetween > button:not([role='switch'])` shrink
+  and wrap its text at every size, without `flex-wrap` on the row. The first round's unconditional row wrap did fix it
+  but also moved the row at 375 pt.
+
+### Checks
+
+Typecheck 4 of 4; ESLint and Prettier on changed files pass; Vitest `src/ui`, export, settings, library: 78 files, 718
+tests pass; `t14-reflow` (`webkit-slim`) 7 pass; Q2d passes. Screenshots and logs: `.shots/T14j-recheck/`,
+`.shots/review/re/` (gitignored). The first of two heavy jobs hit its probe time limit before the screenshots; the second
+(under 4 minutes) took those.
