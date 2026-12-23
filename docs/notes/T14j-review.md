@@ -217,3 +217,80 @@ Typecheck 4 of 4; ESLint and Prettier on changed files pass; Vitest `src/ui`, ex
 tests pass; `t14-reflow` (`webkit-slim`) 7 pass; Q2d passes. Screenshots and logs: `.shots/T14j-recheck/`,
 `.shots/review/re/` (gitignored). The first of two heavy jobs hit its probe time limit before the screenshots; the second
 (under 4 minutes) took those.
+
+## Check of the second fix round (`0681931a..c0104289`, 2026-12-23)
+
+**Verdict: FIX NEEDED** (1 major, 2 nits). The sheet jump and Slot 6 are fixed. The way the jump was fixed lets the
+stacked styles reach the measurement again. Reviewer: claude-sonnet-5-6, branch `Kav-1n/t14j-check2`. No product code
+changed.
+
+### R3 (major): colour tabs stay stacked after the window widens
+
+`src/ui/primitives/SegmentedControl.tsx` `readOneRowStyles` appends the throwaway copy inside the real group
+(`probe.parentElement`). The copy has no stacked class, but its ancestor still does, so descendant rules such as
+`.segmentedStacked .segBtn` (`Forms.module.css:63`) still match the copied button. That rule outranks
+`.colorTabStrip button` and gives 12 px side padding where the row has 8 px, so a stacked control measures wider than
+the same control in a row.
+
+Same width and text size, opened there against opened at 320 pt and widened (Pen options, "Color palette", widths 356
+to 468 pt in 8 pt steps, WebKit):
+
+| Text | `c0104289`: opens as a row, but stays stacked after widening | `0681931a` |
+|---|---|---|
+| 115 % | 356, 364, 372, 396, 404, 412 pt | none |
+| 125 % | 372, 380, 412, 420, 428 pt | none |
+| 150 % | 468 pt | none |
+
+On an iPad this follows a Split View drag and lasts until the popover is reopened. The tabs stay usable.
+
+It also removes the guard against the B1 loop. With a stacked-only `flex-direction: column; gap: 4px` injected (the
+first round's CSS), `c0104289` changes layout 5 to 44 times in 800 ms in all 8 cases tried; `0681931a` never does. The
+unit test cannot see this: its stand-in asks `el.closest('[role="radiogroup"]')`, which finds the copy, not the stacked
+ancestor.
+
+Suggested fix, **not tried**: make the two stacked selectors child selectors (`.segmentedStacked > .segBtn`, and
+`> .segBtn > span`), so they cannot reach a copy nested deeper; or insert the copy outside the group. Add a browser test
+for "opened there" against "widened to there".
+
+### The sheet jump (R1)
+
+**Fixed.** The `R1:` browser test passes, and fails on `0681931a` (212 to 168, 449 to 386, 235 to 190).
+
+| Asked about the copy | Seen (Export, Eraser, Pen, Paper; 20 resizes each with a segment focused) |
+|---|---|
+| Duplicate ids | none |
+| Focus and selection | unchanged; segments are `button`s with `role="radio"`, not named radio inputs, so a copy cannot uncheck one |
+| Screen reader | accessibility snapshot identical before and after; the copy sits in the `aria-hidden` box and is removed in the same task |
+| Leftovers | 0 groups after closing; every copy made was removed |
+| Cost | 0.1 to 1.3 ms mean per copy, 4 ms worst |
+
+**Flips on the real CSS:** none. 808 width and text-size steps with the sheets open (77 stacked/unstacked switches): no
+double change, no idle change, no ResizeObserver loop error. The author's B1 test passes on `chromium-landscape`.
+
+### Slot 6
+
+**Fixed.** The `Slot 6:` test passes, and fails on `0681931a` (right edge 327 of 320 pt). On head at 320 pt and 100 % the
+button spans x=69 to 283 and is 52 pt tall.
+
+- **N2 (nit):** at that size the row label wraps to "Slot" / "6" (24 pt wide).
+- **N3 (nit):** other widths do change at 200 % text. At 820 and 1180 pt the radial palette buttons grow from 44 to 52 pt
+  (the new `padding-block`), moving rows down by 8 to 12 pt. At 820 pt the longest "(unavailable)" button now wraps; on
+  `0681931a` it ran to x=979, so that part is a fix.
+
+Geometry, `0681931a` against head: 31 size and width combinations identical, 4 differ (the 200 % ones above), and 21 could
+not be compared because my probe read the page before the pane had loaded. Most of those are direct-entry ones, including
+320 to 375 pt.
+
+### The Sync popover failure
+
+Nothing on this branch explains it. `b11w-sync-status.spec.ts` passed 40 of 40 (two repeats, `webkit-landscape` and
+`chromium-landscape`), and `1590bcc3..c0104289` adds no URL, image, `fetch` or dynamic import. The resource errors logged
+in that run were expected ones: mocked Drive 403 and 404 replies, and the lazy `LibraryCoverThumbnail` chunk failing to
+load (offline, or a WebKit "internal error"). A late load of that chunk is my guess for the one failure; the failing run's
+URL is not known to me.
+
+### Checks
+
+Typecheck 4 of 4; ESLint and Prettier on changed files pass; Vitest `src/ui`, editor tools, export: 59 files, 607 tests
+pass; `t14-reflow` (`webkit-slim`) 9 pass. Screenshots and data: `.shots/T14j-check2/`; scripts and logs:
+`.shots/review/c2/` (gitignored). Two heavy jobs, under 10 minutes of run time together.
