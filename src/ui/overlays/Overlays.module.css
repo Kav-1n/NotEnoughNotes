@@ -468,7 +468,7 @@
 
 /* EmptyState */
 .empty {
-  max-width: 400px;
+  max-width: min(400px, 100%);
   margin-block: var(--space-8);
   margin-inline: auto;
   text-align: center;
@@ -495,6 +495,7 @@
   line-height: var(--text-title2-lh);
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .emptyBody {
@@ -511,6 +512,16 @@
   gap: var(--space-2);
   flex-wrap: wrap;
   margin-block-start: var(--space-2);
+  max-width: 100%;
+}
+
+/* T14j: large text on a narrow pane; a button too long for its own line wraps instead of running off screen. */
+.emptyActions > button {
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+  text-align: center;
+  padding-block: var(--space-1-5);
 }
 
 /* ProgressIndicator */

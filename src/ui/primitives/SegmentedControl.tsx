@@ -101,17 +101,20 @@ export function SegmentedControl<T extends string>({
     const group = groupRef.current;
     const probe = measureRef.current;
     if (!group || !probe) return;
-    // Respect explicit CSS grid overrides (e.g. V1's 2x2 pen-type grid under large text).
-    if (getComputedStyle(group).display === 'grid') {
-      setStacked((prev) => (prev ? false : prev));
-      return;
-    }
-    const container = findMeasureContainer(group);
-    if (!container) return;
+    // The decision must not depend on its own result, or the control can flip back and forth: stylesheet rules
+    // (ours or a caller's) may restyle segments while stacked. So read everything from the one-row form, by taking
+    // the stacked state off for the length of this synchronous read. Nothing is painted or laid out in between.
+    const stackedClass = styles.segmentedStacked ?? '';
+    const stackedAttr = group.getAttribute('data-stacked');
+    const hadClass = stackedClass !== '' && group.classList.contains(stackedClass);
+    if (hadClass) group.classList.remove(stackedClass);
+    if (stackedAttr !== null) group.removeAttribute('data-stacked');
+    // Explicit CSS grid overrides (e.g. V1's 2x2 pen-type grid under large text) are respected.
+    const isGrid = getComputedStyle(group).display === 'grid';
     // Sync probe item typography/padding/direction from a real segment so custom className
-    // overrides (e.g. compact icon-above-label buttons) are measured accurately without oscillation.
+    // overrides (e.g. compact icon-above-label buttons) are measured accurately.
     const sampleBtn = btnRefs.current[0];
-    if (sampleBtn) {
+    if (sampleBtn && !isGrid) {
       const bcs = getComputedStyle(sampleBtn);
       for (const child of Array.from(probe.children)) {
         if (child instanceof HTMLElement) {
@@ -124,11 +127,19 @@ export function SegmentedControl<T extends string>({
         }
       }
     }
+    if (hadClass) group.classList.add(stackedClass);
+    if (stackedAttr !== null) group.setAttribute('data-stacked', stackedAttr);
+
+    if (isGrid) {
+      setStacked(false);
+      return;
+    }
+    const container = findMeasureContainer(group);
+    if (!container) return;
     const availableWidth = innerContentWidth(container);
     const probeRect = probe.getBoundingClientRect();
     const requiredWidth = Math.max(probe.scrollWidth, probeRect.width);
-    const shouldStack = !segmentedFitsOnOneRow(requiredWidth, availableWidth);
-    setStacked((prev) => (prev === shouldStack ? prev : shouldStack));
+    setStacked(!segmentedFitsOnOneRow(requiredWidth, availableWidth));
   }, []);
 
   const optionSignature = options.map((o) => `${o.value}\0${o.label}\0${o.icon ?? ''}`).join('\n');

@@ -62,8 +62,6 @@
 
 .segmentedStacked .segBtn {
   width: 100%;
-  flex-direction: column;
-  gap: var(--space-1);
   white-space: normal;
   overflow-wrap: break-word;
   text-align: center;

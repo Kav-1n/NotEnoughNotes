@@ -143,3 +143,96 @@ describe('SegmentedControl one-row-or-one-column layout (Q2c R1)', () => {
     expect(container.querySelectorAll('[role="radiogroup"]')).toHaveLength(1);
   });
 });
+
+describe('SegmentedControl stacked layout stability (T14j)', () => {
+  const OPTIONS = [
+    { value: 'nen', label: 'NotEnoughNotes notebook', icon: 'notebook-pen' },
+    { value: 'pdf', label: 'PDF', icon: 'trash' },
+  ] as const;
+
+  function stubResizeObserver(): () => void {
+    const callbacks: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          callbacks.push(cb);
+        }
+        observe(): void {
+          // no-op
+        }
+        disconnect(): void {
+          // no-op
+        }
+      },
+    );
+    return () => {
+      act(() => {
+        callbacks.at(-1)?.([], {} as ResizeObserver);
+      });
+    };
+  }
+
+  it('never changes layout because of its own stacked state, even when stacked CSS restyles segments', () => {
+    const triggerResize = stubResizeObserver();
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    // Stand-in for stylesheet rules that only apply while stacked (narrower icon-above-label segments).
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const real = realGetComputedStyle(el, pseudo);
+      const group = el.closest('[role="radiogroup"]');
+      if (el.tagName !== 'BUTTON' || !group) return real;
+      const stacked = group.hasAttribute('data-stacked');
+      return {
+        display: 'inline-flex',
+        flexDirection: stacked ? 'column' : 'row',
+      } as CSSStyleDeclaration;
+    });
+
+    render(
+      <div data-testid="seg-host">
+        <SegmentedControl label="Format" options={OPTIONS} value="nen" onChange={vi.fn()} />
+      </div>,
+    );
+    const host = screen.getByTestId('seg-host');
+    const group = screen.getByRole('radiogroup', { name: 'Format' });
+    const probe = group.querySelector<HTMLElement>('[aria-hidden="true"] > div');
+    if (!probe) throw new Error('Expected probe');
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => 200 });
+    // The row form needs 300 px; an icon-above-label form would "fit" in 150 px.
+    const width = (): number =>
+      (probe.firstElementChild as HTMLElement).style.flexDirection === 'column' ? 150 : 300;
+    Object.defineProperty(probe, 'scrollWidth', { configurable: true, get: width });
+    probe.getBoundingClientRect = () => ({ width: width() }) as DOMRect;
+
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      triggerResize();
+      seen.push(group.getAttribute('data-stacked'));
+    }
+    expect(seen).toEqual(['true', 'true', 'true', 'true']);
+  });
+
+  it('adds word-break points to camelCase labels only while stacked, without changing the text', () => {
+    const triggerResize = stubResizeObserver();
+    render(
+      <div data-testid="seg-host">
+        <SegmentedControl label="Format" options={OPTIONS} value="nen" onChange={vi.fn()} />
+      </div>,
+    );
+    const host = screen.getByTestId('seg-host');
+    const radio = screen.getByRole('radio', { name: 'NotEnoughNotes notebook' });
+    const probe = screen.getByRole('radiogroup').querySelector<HTMLElement>('[aria-hidden] > div');
+    if (!probe) throw new Error('Expected probe');
+    let available = 500;
+    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => available });
+    Object.defineProperty(probe, 'scrollWidth', { configurable: true, get: () => 300 });
+
+    triggerResize();
+    expect(radio.querySelectorAll('wbr')).toHaveLength(0);
+    available = 200;
+    triggerResize();
+    expect(radio.querySelectorAll('wbr')).toHaveLength(2);
+    expect(radio.textContent).toBe('NotEnoughNotes notebook');
+    expect(screen.getByRole('radio', { name: 'NotEnoughNotes notebook' })).toBe(radio);
+  });
+});

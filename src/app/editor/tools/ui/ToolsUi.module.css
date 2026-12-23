@@ -33,8 +33,7 @@
 .swatchGrid {
   display: grid;
   grid-template-columns: repeat(6, 44px);
-  row-gap: var(--space-1);
-  column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1));
+  gap: var(--space-1);
   justify-content: center;
   width: 100%;
 }
@@ -202,17 +201,8 @@
   font-size: var(--text-footnote-size);
 }
 
-.hexSaveBtn {
-  max-width: 100%;
-  flex-shrink: 1;
-  white-space: normal;
-  text-align: center;
-  padding-block: var(--space-1-5);
-}
-
 .quickRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -249,19 +239,10 @@
 
 .rowBetween {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   min-height: 44px;
-}
-
-.rowBetween > button {
-  max-width: 100%;
-  flex-shrink: 1;
-  white-space: normal;
-  text-align: center;
-  padding-block: var(--space-1-5);
 }
 
 .rowLabel {
@@ -445,4 +426,26 @@
   box-shadow: var(--shadow-md);
   font-size: var(--text-footnote-size);
   color: var(--text-primary);
+}
+
+/* T14j: large text only. 13.75em is under 100 % text on every supported width (the narrowest section is 14em at
+   320 pt), so nothing here changes the normal-size layout. Switch rows keep the switch beside its wrapping label. */
+@container (max-width: 13.75em) {
+  .swatchGrid {
+    column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1));
+  }
+
+  .quickRow,
+  .rowBetween:has(> button:not([role='switch'])) {
+    flex-wrap: wrap;
+  }
+
+  .hexSaveBtn,
+  .rowBetween > button:not([role='switch']) {
+    max-width: 100%;
+    flex-shrink: 1;
+    white-space: normal;
+    text-align: center;
+    padding-block: var(--space-1-5);
+  }
 }

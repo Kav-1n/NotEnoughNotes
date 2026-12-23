@@ -224,6 +224,15 @@ test.describe('T14j reflow at 320 pt and 200 % text & SegmentedControl D1', () =
   }) => {
     await page.goto('./#/settings/general');
     await waitForAppReady(page);
+    // The PWA install card floats over Back on Sync & storage and appears at a random moment, so turn it off.
+    await page.evaluate(async () => {
+      const { __nen } = globalThis as unknown as {
+        __nen: {
+          services: { services: { device: { set(key: string, value: unknown): Promise<void> } } };
+        };
+      };
+      await __nen.services.services.device.set('pwa.installDismissed', true);
+    });
     try {
       await setTextScale(page, 200);
 
@@ -301,15 +310,6 @@ test.describe('T14j reflow at 320 pt and 200 % text & SegmentedControl D1', () =
         expect(metrics.doneSize?.w ?? 0).toBeGreaterThanOrEqual(43.5);
         expect(metrics.doneSize?.h ?? 0).toBeGreaterThanOrEqual(43.5);
 
-        // Dismiss the PWA install coach if it appeared on Sync & storage before clicking Back.
-        const coach = page.getByTestId('nen-install-coach');
-        if (await coach.isVisible().catch(() => false)) {
-          await coach
-            .getByRole('button', { name: /Close|Not now/i })
-            .first()
-            .click();
-          await settleTransitions(page);
-        }
         await page.getByTestId('settings-stack-back').click();
         await settleTransitions(page);
       }
@@ -352,6 +352,34 @@ test.describe('T14j reflow at 320 pt and 200 % text & SegmentedControl D1', () =
         return de.scrollWidth - de.clientWidth;
       });
       expect(docOverflow, '1f Document overflow behind Settings <= 1 px').toBeLessThanOrEqual(1);
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+
+  test('[APP-1] @layout @slim-only 1f: Settings drop-downs stay inside their rows at 320 pt and 300 % text', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/general');
+    await waitForAppReady(page);
+    await page.getByTestId('settings-nav-general').click();
+    const selects = page.locator('select[class*="selectInput"]');
+    await expect(selects.first()).toBeVisible();
+    try {
+      await setTextScale(page, 300);
+      for (const select of await selects.all()) {
+        const overRow = await select.evaluate((rawEl) => {
+          interface El {
+            closest(s: string): El | null;
+            getBoundingClientRect(): { right: number };
+          }
+          const el = rawEl as unknown as El;
+          const row = el.closest('[class*="row" i]');
+          return row ? el.getBoundingClientRect().right - row.getBoundingClientRect().right : null;
+        });
+        expect.soft(overRow, 'select stays inside its row').not.toBeNull();
+        expect.soft(overRow ?? 0, 'select stays inside its row').toBeLessThanOrEqual(1);
+      }
     } finally {
       await resetTextScale(page);
     }
@@ -419,6 +447,183 @@ test.describe('T14j reflow at 320 pt and 200 % text & SegmentedControl D1', () =
 
       await setTextScale(page, 200);
       await expect(group).toHaveAttribute('data-stacked', 'true');
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+});
+
+async function openEraserOptions(page: Page): Promise<void> {
+  const eraser = page.getByRole('button', { name: 'Eraser', exact: true }).first();
+  await eraser.click();
+  await eraser.click();
+  await expect(page.getByRole('radiogroup', { name: 'Eraser' })).toBeVisible();
+}
+
+async function openExportSheet(page: Page): Promise<void> {
+  // Wide toolbars show Share & export as its own button; narrow ones keep it under More options.
+  const direct = page.getByRole('button', { name: 'Share & export', exact: true });
+  if (await direct.isVisible()) {
+    await direct.click();
+  } else {
+    await page
+      .getByRole('button', { name: /More options/i })
+      .first()
+      .click();
+    await page.getByRole('menuitem', { name: /Share & export/i }).click();
+  }
+  await expect(page.getByRole('dialog', { name: 'Export & share' })).toBeVisible();
+}
+
+/** Counts `data-stacked` changes on every segmented control while nothing else is happening. */
+async function stackFlips(page: Page): Promise<number> {
+  await settleTransitions(page);
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const g = globalThis as unknown as {
+          document: { body: unknown };
+          MutationObserver: new (cb: (records: unknown[]) => void) => {
+            observe(target: unknown, options: object): void;
+            disconnect(): void;
+          };
+          setTimeout(cb: () => void, ms: number): void;
+        };
+        let count = 0;
+        const observer = new g.MutationObserver((records) => {
+          count += records.length;
+        });
+        observer.observe(g.document.body, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-stacked'],
+        });
+        g.setTimeout(() => {
+          observer.disconnect();
+          resolve(count);
+        }, 800);
+      }),
+  );
+}
+
+test.describe('T14j review: stable and reachable layouts', () => {
+  test('[APP-1][TOOL-1] B1: stacked segmented controls never flip layout on their own', async ({
+    page,
+  }) => {
+    test.slow();
+    await openNotebook(page, 1);
+    const sweep = async (name: string, cases: readonly (readonly [number, number])[]) => {
+      for (const [width, pct] of cases) {
+        await page.setViewportSize({ width, height: 900 });
+        await setTextScale(page, pct);
+        expect
+          .soft(await stackFlips(page), `${name} at ${String(width)} pt ${String(pct)}%`)
+          .toBe(0);
+      }
+      await resetTextScale(page);
+    };
+
+    await openExportSheet(page);
+    await sweep('Export', [
+      [400, 100],
+      [414, 100],
+      [430, 100],
+      [480, 125],
+      [320, 200],
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Export & share' })).toHaveCount(0);
+
+    await page.setViewportSize({ width: 820, height: 900 });
+    await openEraserOptions(page);
+    await sweep('Eraser', [
+      [320, 100],
+      [320, 125],
+      [340, 125],
+      [350, 125],
+      [350, 150],
+      [820, 150],
+      [430, 200],
+      [450, 200],
+    ]);
+  });
+
+  test('[APP-1] @layout @slim-only M2: segment icons stay beside their labels at normal text size', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    const expectIconBeside = async (name: string): Promise<void> => {
+      for (const radio of await page.getByRole('radiogroup', { name }).getByRole('radio').all()) {
+        const icon = await radio.locator('svg').first().boundingBox();
+        const label = await radio.locator('span').last().boundingBox();
+        expect(
+          (icon?.x ?? 0) + (icon?.width ?? 0),
+          `${name} icon left of label`,
+        ).toBeLessThanOrEqual((label?.x ?? 0) + 1);
+      }
+    };
+    await openExportSheet(page);
+    await expectIconBeside('Format');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Export & share' })).toHaveCount(0);
+    await openEraserOptions(page);
+    await expectIconBeside('Eraser');
+  });
+
+  test('[APP-1] @layout @slim-only M3: a long switch row keeps its switch beside the label', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    await openEraserOptions(page);
+    try {
+      for (const pct of [100, 200]) {
+        await setTextScale(page, pct);
+        for (const toggle of await page.getByRole('switch').all()) {
+          const sw = await toggle.boundingBox();
+          const label = await toggle.locator('xpath=preceding-sibling::span[1]').boundingBox();
+          expect(sw?.y ?? 0, `switch beside its label at ${String(pct)}%`).toBeLessThan(
+            (label?.y ?? 0) + (label?.height ?? 0),
+          );
+        }
+      }
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+
+  test('[APP-1] @layout @slim-only B2: the empty Library stays fully on screen at large text', async ({
+    page,
+  }) => {
+    await page.goto('./');
+    await waitForAppReady(page);
+    const title = page.getByRole('heading', { name: 'Start your first notebook' });
+    await expect(title).toBeVisible();
+    try {
+      for (const width of [320, 375]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const pct of [150, 200]) {
+          await setTextScale(page, pct);
+          const at = `at ${String(width)} pt ${String(pct)}%`;
+          const actions = title.locator('xpath=..').getByRole('button');
+          expect(await actions.count()).toBeGreaterThan(0);
+          for (const el of [title, ...(await actions.all())]) {
+            const box = await el.boundingBox();
+            expect.soft(box?.x ?? -1, `left edge on screen ${at}`).toBeGreaterThanOrEqual(0);
+            expect
+              .soft((box?.x ?? 0) + (box?.width ?? 0), `right edge on screen ${at}`)
+              .toBeLessThanOrEqual(width + 0.5);
+          }
+          const docOverflow = await page.evaluate(() => {
+            const de = (
+              globalThis as unknown as {
+                document: { documentElement: { scrollWidth: number; clientWidth: number } };
+              }
+            ).document.documentElement;
+            return de.scrollWidth - de.clientWidth;
+          });
+          expect.soft(docOverflow, `document does not pan ${at}`).toBeLessThanOrEqual(1);
+        }
+      }
     } finally {
       await resetTextScale(page);
     }
