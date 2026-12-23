@@ -136,6 +136,8 @@ export interface InsertEnv {
   announce(message: string): void;
   /** `state.importError` toast for a file that could not be imported. */
   onImportError(filename: string): void;
+  /** `state.importNotSaved` toast: the image was read, but storage refused it. */
+  onImportNotSaved(filename: string): void;
   readonly insertedAnnouncement: () => string;
 }
 
@@ -214,15 +216,22 @@ export async function insertImageFiles(
   if (page === null) return [];
   const prepared: { image: NormalizedImage; sha256: string }[] = [];
   for (const file of files) {
+    const filename = file.name === undefined || file.name === '' ? 'image' : file.name;
+    let image: NormalizedImage;
     try {
-      const image = await decodeAndNormalizeImage(file, env.codec);
-      const sha256 = await env.blobStore.put(image.blob, image.mime);
-      prepared.push({ image, sha256 });
+      image = await decodeAndNormalizeImage(file, env.codec);
     } catch (err) {
       if (!(err instanceof ImageImportError)) {
         console.error('[images] import failed', err);
       }
-      env.onImportError(file.name === undefined || file.name === '' ? 'image' : file.name);
+      env.onImportError(filename);
+      continue;
+    }
+    try {
+      prepared.push({ image, sha256: await env.blobStore.put(image.blob, image.mime) });
+    } catch (err) {
+      console.error('[images] storing the image failed', err);
+      env.onImportNotSaved(filename);
     }
   }
   if (prepared.length === 0) return [];

@@ -27,6 +27,8 @@ export interface ImagesDeps {
   readonly requestBlob?: ((sha256: string) => void | Promise<void>) | undefined;
   /** Shows the `state.importError` toast (features cannot import `app`). */
   readonly onImportError?: ((filename: string) => void) | undefined;
+  /** Shows the `state.importNotSaved` toast: storage failed (the file is not at fault). */
+  readonly onImportNotSaved?: ((filename: string) => void) | undefined;
   /** Shows the `state.importNotLoaded` toast: the import code itself did not load (the file is not at fault). */
   readonly onImportNotLoaded?: ((filename: string) => void) | undefined;
   /** Test seam: replaces the browser codec. */

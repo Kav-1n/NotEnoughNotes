@@ -180,6 +180,7 @@ describe('insertImageFiles (D5)', () => {
     const set = vi.fn();
     const announce = vi.fn();
     const onImportError = vi.fn();
+    const onImportNotSaved = vi.fn();
     const env: InsertEnv = {
       pages: {
         bounds: () => ({ x: 0, y: 0, w: 612, h: 792 }),
@@ -204,9 +205,20 @@ describe('insertImageFiles (D5)', () => {
       readOnly: () => opts.readOnly === true,
       announce,
       onImportError,
+      onImportNotSaved,
       insertedAnnouncement: () => 'Image inserted',
     };
-    return { env, log, created, puts, set, announce, onImportError, edits: () => edits };
+    return {
+      env,
+      log,
+      created,
+      puts,
+      set,
+      announce,
+      onImportError,
+      onImportNotSaved,
+      edits: () => edits,
+    };
   }
 
   const target = { pageId: 'p1', at: { x: 306, y: 396 }, besideItemId: null };
@@ -257,6 +269,27 @@ describe('insertImageFiles (D5)', () => {
     expect(h.edits()).toBe(0);
     expect(h.puts).toHaveLength(0);
     expect(h.set).not.toHaveBeenCalled();
+  });
+
+  it('reports a storage failure as not saved, not as a damaged picture', async () => {
+    const h = harness();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing: InsertEnv = {
+      ...h.env,
+      blobStore: {
+        put: () => Promise.reject(new DOMException('bad record', 'DataError')),
+      },
+    };
+    const ids = await insertImageFiles(
+      failing,
+      [blobOf(makePng({ width: 20, height: 20 }), 'image/png', 'fine.png')],
+      target,
+    );
+    expect(ids).toEqual([]);
+    expect(h.onImportNotSaved).toHaveBeenCalledWith('fine.png');
+    expect(h.onImportError).not.toHaveBeenCalled();
+    expect(h.edits()).toBe(0);
+    error.mockRestore();
   });
 
   it('imports the good files and reports the bad one', async () => {

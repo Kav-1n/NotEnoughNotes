@@ -74,6 +74,29 @@ test('[IMG-1] the stored JPEG has its EXIF and GPS removed; orientation 6 is bak
   expect(pxOf(item.px)).toEqual({ w: 240, h: 320 });
 });
 
+test('[IMG-1] a picture that storage refuses is reported as not saved, not as damaged', async ({
+  page,
+}) => {
+  await openEditor(page);
+  const photo = await makeImage(page, { name: 'holiday.jpg' });
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      // The store retries transient errors (UnknownError, quota) itself; this one it passes on.
+      if (this.name === 'blobs')
+        throw new DOMException(
+          'Data provided to an operation does not meet requirements.',
+          'DataError',
+        );
+      return put.apply(this, args);
+    };
+  });
+  await insertViaPicker(page, [photo]);
+  await expect(page.getByText("it couldn't be saved on this iPad")).toBeVisible();
+  await expect(page.getByText('appears damaged')).toHaveCount(0);
+  await expectImageCount(page, 0);
+});
+
 test('[IMG-1] an image larger than 4096 px is downscaled', async ({ page }) => {
   await openEditor(page);
   const big = await makeImage(page, { width: 5000, height: 1000, mime: 'image/png' });

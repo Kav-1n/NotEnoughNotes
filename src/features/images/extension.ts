@@ -85,6 +85,7 @@ export function createImagesExtension(
         ctx.announce(m);
       },
       onImportError: (filename) => deps.onImportError?.(filename),
+      onImportNotSaved: (filename) => deps.onImportNotSaved?.(filename),
       insertedAnnouncement: () => t('image.insertedAnnounce'),
     };
 

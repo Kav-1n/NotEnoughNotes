@@ -1119,6 +1119,7 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `state.pdfPasswordTitle` | `Enter PDF password` |
 | `state.pdfPasswordNote` | `Kept in memory for this session only — never stored or synced.` |
 | `state.importError` | `Couldn't import "{filename}" — the file appears damaged or unsupported.` |
+| `state.importNotSaved` | `Couldn't import "{filename}" — it couldn't be saved on this iPad. Try again.` |
 | `state.importNotLoaded` | `Couldn't import "{filename}" — part of the app didn't load. Try again, or reload NotEnoughNotes.` |
 | `state.chooseAnotherFile` | `Choose another file` |
 | `state.storageUnavailableTitle` | `NotEnoughNotes can't open local storage` |

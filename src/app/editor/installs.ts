@@ -219,6 +219,14 @@ function installEditorFeatures(services: AppServices): () => void {
           icon: 'triangle-exclamation-point',
         });
       },
+      onImportNotSaved: (filename) => {
+        showToast({
+          key: 'state.importNotSaved',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
       onImportNotLoaded: (filename) => {
         showToast({
           key: 'state.importNotLoaded',
