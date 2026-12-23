@@ -494,11 +494,6 @@
   border-block-end: 1px solid var(--border-subtle);
 }
 
-.licenseSearchWrap input[type='search']::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
-}
-
 .licenseList {
   list-style: none;
   margin: 0;
