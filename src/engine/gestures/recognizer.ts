@@ -654,7 +654,7 @@ function joinScroll(x: Ctx, k: Track, t: number, n: number): void {
     lastDist: Math.hypot(a.x - b.x, a.y - b.y),
     zooming: false,
     pinchSteps: 0,
-    samples: [{ t, x: cx, y: cy, d: Math.hypot(a.x - b.x, a.y - b.y) }],
+    samples: [{ t, x: cx, y: cy, d: Math.hypot(a.x - b.x, a.y - b.y), pair: [a, b] }],
   };
   d.phase = 'panPinch';
   d.distances = [{ t, d: d.pan.lastDist }];

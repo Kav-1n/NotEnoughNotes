@@ -193,6 +193,30 @@ describe('minimalPanPinch', () => {
     expect(r.effects.at(-1)).toEqual({ kind: 'release' });
   });
 
+  it('never flings when one finger is planted and the other moves across it', () => {
+    const moves: GestureInput[] = [1, 2, 3, 4, 5, 6].map((i) => ({
+      kind: 'move',
+      t: i * 10,
+      contacts: [c(1, 100, 100), c(2, 200, 100 + i * 5)],
+    }));
+    const r = run([...twoDown, ...moves, { kind: 'up', id: 2, t: 65, contacts: [c(1, 100, 100)] }]);
+    expect(r.effects.some((e) => e.kind === 'pan')).toBe(true);
+    expect(r.effects.at(-1)).toEqual({ kind: 'release' });
+  });
+
+  it('still flings a two-finger flick that arrives one finger at a time', () => {
+    const moves: GestureInput[] = [1, 2, 3, 4, 5, 6].flatMap((i): GestureInput[] => [
+      { kind: 'move', t: i * 16, contacts: [c(1, 100, 100 + i * 15), c(2, 200, 85 + i * 15)] },
+      { kind: 'move', t: i * 16 + 1, contacts: [c(1, 100, 100 + i * 15), c(2, 200, 100 + i * 15)] },
+    ]);
+    const r = run([
+      ...twoDown,
+      ...moves,
+      { kind: 'up', id: 2, t: 100, contacts: [c(1, 100, 190)] },
+    ]);
+    expect(r.effects.at(-1)).toMatchObject({ kind: 'momentum' });
+  });
+
   it('ends on pen down, on a third finger and on cancel, and ignores leftovers until all fingers lift', () => {
     const pen = run([
       ...twoDown,

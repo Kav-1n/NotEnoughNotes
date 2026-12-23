@@ -26,6 +26,8 @@ interface Sample {
   readonly y: number;
   /** Finger distance. */
   readonly d: number;
+  /** The two tracked contacts. */
+  readonly pair: readonly GestureContact[];
 }
 
 export interface PanPinchState {
@@ -83,6 +85,15 @@ function tracked(
   return out;
 }
 
+/** One finger has barely left where it started, next to how far the other went. */
+function planted(start: readonly GestureContact[], contacts: readonly GestureContact[]): boolean {
+  const [a = 0, b = 0] = tracked(start, contacts).map((k, i) => {
+    const from = start[i] ?? k;
+    return Math.hypot(k.x - from.x, k.y - from.y);
+  });
+  return Math.min(a, b) * 4 < Math.max(a, b);
+}
+
 function release(state: PanPinchState, t: number, config: GestureConfig): GestureEffect[] {
   if (state.phase !== 'active') return [];
   const window = config.momentumWindowMs;
@@ -95,7 +106,9 @@ function release(state: PanPinchState, t: number, config: GestureConfig): Gestur
     const vy = (last.y - first.y) / dt;
     // A pinch with one finger planted drags the centroid at half the other's speed: that is no pan to fling.
     const pinching = Math.abs(last.d - first.d) > Math.hypot(last.x - first.x, last.y - first.y);
-    if (!(state.zooming && pinching) && Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs) {
+    // Nor is one moving across the planted finger, where the distance barely changes.
+    const flung = Math.hypot(vx, vy) > config.momentumMinVelocityPtPerMs;
+    if (flung && !planted(state.start, last.pair) && !(state.zooming && pinching)) {
       return [{ kind: 'momentum', vx, vy }];
     }
   }
@@ -161,7 +174,7 @@ function step(
             lastDist: d,
             zooming: false,
             pinchSteps: pinched ? 1 : 0,
-            samples: [{ t: input.t, x: c.x, y: c.y, d }],
+            samples: [{ t: input.t, x: c.x, y: c.y, d, pair }],
           },
           effects: [{ kind: 'claimCamera', ids: state.start.map((s) => s.id) }],
         };
@@ -181,7 +194,7 @@ function step(
       const dx = c.x - state.lastCx;
       const dy = c.y - state.lastCy;
       if (dx !== 0 || dy !== 0) effects.push({ kind: 'pan', dx, dy });
-      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y, d }].filter(
+      const samples = [...state.samples, { t: input.t, x: c.x, y: c.y, d, pair }].filter(
         (s) => input.t - s.t <= config.momentumWindowMs,
       );
       return {
