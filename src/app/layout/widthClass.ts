@@ -96,9 +96,18 @@ export function startLayoutObserver(win: Window = window): () => void {
   win.addEventListener('resize', onResize, { passive: true });
 
   let observer: ResizeObserver | null = null;
+  let frame: number | null = null;
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(() => {
-      updateSnapshot(win);
+      // Never restyle inside the delivery. With the compact Settings header's container query on
+      // screen, WebKit delivers this before the `resize` event, so a write here was the first to
+      // change the width class: the Library behind Settings re-laid out, <html> changed height after
+      // it was observed, and the browser raised "ResizeObserver loop" (T14j).
+      if (frame !== null) return;
+      frame = win.requestAnimationFrame(() => {
+        frame = null;
+        updateSnapshot(win);
+      });
     });
     ro.observe(win.document.documentElement);
     observer = ro;
@@ -119,6 +128,7 @@ export function startLayoutObserver(win: Window = window): () => void {
   return () => {
     win.removeEventListener('resize', onResize);
     observer?.disconnect();
+    if (frame !== null) win.cancelAnimationFrame(frame);
     attrObserver?.disconnect();
   };
 }

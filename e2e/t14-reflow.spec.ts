@@ -778,3 +778,56 @@ test.describe('T14j R3: the stacked state never feeds the measurement', () => {
     await resetTextScale(page);
   });
 });
+
+// Resizing is what raised "ResizeObserver loop completed with undelivered notifications". The fixture fails
+// a test on any page error, so these need no listener of their own.
+const RESIZE_WIDTHS = [320, 420, 480, 540, 700, 820, 700, 540, 480, 320];
+
+test.describe('T14j: resizing at 200 % text raises no ResizeObserver loop error', () => {
+  for (const section of ['help', 'about', 'general']) {
+    test(`[APP-1] @layout @slim-only the Settings ${section} pane survives resizing`, async ({
+      page,
+    }) => {
+      await page.goto(`./#/settings/${section}`);
+      await waitForAppReady(page);
+      const nav = page.getByTestId(`settings-nav-${section}`);
+      const pane = page.getByTestId(`settings-pane-${section}`);
+      // The route opens either the section list or the pane itself.
+      await expect(nav.or(pane).first()).toBeVisible();
+      if (!(await pane.isVisible())) await nav.click();
+      await setTextScale(page, 200);
+      for (const width of RESIZE_WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        await settleTransitions(page);
+        // Narrowing from the two-pane view drops back to the section list.
+        if (!(await pane.isVisible())) await nav.click();
+        await expect(pane).toBeVisible();
+        await settleTransitions(page);
+        const title = page.getByTestId('settings-stack').locator('header h2');
+        // The header wraps its title below 16em (544 px at 200 %).
+        if (width <= 540 && (await title.isVisible())) {
+          const cut = await title.evaluate((raw) => {
+            const el = raw as unknown as { scrollWidth: number; clientWidth: number };
+            return el.scrollWidth - el.clientWidth;
+          });
+          expect.soft(cut, `title cut off at ${String(width)} pt`).toBeLessThanOrEqual(1);
+        }
+      }
+      await resetTextScale(page);
+    });
+  }
+
+  test('[APP-1][TOOL-1] @layout @slim-only the Pen options sheet survives resizing', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    await openPenOptions(page);
+    await setTextScale(page, 200);
+    for (const width of RESIZE_WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await settleTransitions(page);
+      await expect(page.getByRole('dialog', { name: /Pen/i })).toBeVisible();
+    }
+    await resetTextScale(page);
+  });
+});
