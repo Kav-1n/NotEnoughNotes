@@ -180,6 +180,12 @@
   background: var(--bg-app);
 }
 
+/* A title that does not fit between Back and Done wraps instead of being cut off ("Handwriting search" at 320 pt). */
+.stackHeader .detailTitle {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 @container (max-width: 16em) {
   .stackHeader {
     flex-wrap: wrap;
@@ -188,10 +194,6 @@
   .stackHeader .detailTitle {
     order: 3;
     flex: 1 0 100%;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    overflow-wrap: break-word;
   }
 }
 

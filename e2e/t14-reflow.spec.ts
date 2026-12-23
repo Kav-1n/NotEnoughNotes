@@ -713,7 +713,33 @@ test.describe('T14j review: stable and reachable layouts', () => {
   });
 });
 
+/** Opens a Settings section and returns how far its header title runs past its own box. */
+async function titleCutOff(page: Page, section: string, scalePct: number): Promise<number> {
+  await page.goto(`./#/settings/${section}`);
+  await waitForAppReady(page);
+  await setTextScale(page, scalePct);
+  const pane = page.getByTestId(`settings-pane-${section}`);
+  const nav = page.getByTestId(`settings-nav-${section}`);
+  await expect(pane.or(nav).first()).toBeVisible();
+  if ((await pane.count()) === 0) await nav.click();
+  await expect(pane).toBeVisible();
+  await settleTransitions(page);
+  const title = page.locator('[class*="stackHeader"] h2, [class*="detailHeader"] h2');
+  return title.evaluate((el) => el.scrollWidth - el.clientWidth);
+}
+
+const LONG_TITLES = ['general', 'toolbar', 'recognition'] as const;
+
 test.describe('Leftovers 15: 320 pt at normal text size', () => {
+  test('[APP-1] @layout @slim-only long Settings titles are shown in full at 320 pt', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    for (const section of LONG_TITLES) {
+      expect.soft(await titleCutOff(page, section, 100), section).toBeLessThanOrEqual(1);
+    }
+  });
+
   test('[TOOL-1] @layout @slim-only Pen options do not pan sideways at 320 pt', async ({
     page,
   }) => {
