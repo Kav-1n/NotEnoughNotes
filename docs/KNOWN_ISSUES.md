@@ -1132,7 +1132,11 @@ the coordinator moves them to **Resolved**.
   "Scroll (recommended)" and "Nothing" at 507 and 744 pt, and "Scroll (recommended)" at 834 pt; and the toolbar position
   segments at 507–1024 pt. Seen at Q2b's head and at its base `58055a3` alike (Q2b review, outside Q2b). The Q2b
   re-check adds the "System setting" selects and the pane titles ("Ges…") at 200 %. Since LEFTOVERS-15 the Settings section titles wrap instead of
-  ending in an ellipsis, at every width and text size; the other labels in this entry are as they were.
+  ending in an ellipsis, at every width and text size, and since TYPE-SCROLL the Settings nav labels wrap without
+  overlapping; the other labels in this entry are as they were.
+- (TYPE-SCROLL, seen in its pictures, both also before it) At 820 pt and 200 % text the "Appearance" row label runs
+  under its segments. At 320 pt and 200 % text the chevrons of "General & appearance" and "Handwriting search" in the
+  Settings section list are partly or wholly past the card's edge.
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
   (`src/features/text/ui/TextToolOptions.tsx:48`), shown in the editor and in Settings → Toolbar & presets
@@ -1394,14 +1398,14 @@ the coordinator moves them to **Resolved**.
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
 - Web apps cannot block iPadOS system gestures (screen edges, 4/5-finger multitasking, Pencil corner swipes).
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
-- (LEFTOVERS-15) While typing near the bottom of a short window, WebKit can scroll the canvas box (`.viewport`, seen
-  `scrollTop` 495) to show the caret. The camera does not know, so the canvas stays shifted against it until the box is
-  resized or scrolled back; not checked on an iPad. `overflow: clip` stops it but also stops keyboard focus from
-  bringing "Add new page" into view, so a fix must turn that scroll into a camera pan.
 - (LEFTOVERS-15) A storage failure while importing a picture as a page template shows no message
   (`importImageTemplate` rejects and `PaperTemplateSheet.tsx` does not catch it). Found by reading the code.
 
 ## Resolved
+
+- (LEFTOVERS-15; fixed in TYPE-SCROLL) WebKit scrolled the canvas box while typing and left it scrolled. A native
+  scroll of the box is now made as a camera pan (`src/engine/core/engine.ts`, `panInsteadOfScroll`). Not tried on an
+  iPad. Not in a release yet.
 
 - (T12b; fixed in train 14) Search fields showed two clear buttons. `SearchField` now hides the native one
   (`src/ui/primitives/Forms.module.css`). Not in a release yet.
