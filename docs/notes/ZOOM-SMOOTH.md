@@ -200,6 +200,21 @@ on all default projects, 2 workers: 142 passed, 27 skipped, 2 failed, both the o
 `gestures-touch.spec.ts:545` (`webkit-landscape`, `webkit-portrait`). That test then passed 20 of 20 repeats on both
 `a8502aab` and the base `ca95f34c`: a timing flake under load. The blank-area probe and pinch bench were not rerun.
 
+### G1: a flick at the end of a pinch lost its glide (`f790505e`)
+
+`planted` judged each finger from where the gesture started, so after a pinch a flick along the same axis cancelled one
+finger's travel. There is now no glide only when a finger looks planted **both** since the start and over the last
+samples, as the recheck suggested (`minimalPanPinch.ts`). The last samples alone would not do: with one event per finger
+they can hold a single step of each. Three pinch-then-flick cases failed before and pass after; both planted-finger
+cases still do not fling. iPad step 3 below now covers it. One narrow case glides again: a planted thumb that rolls more
+than a quarter as far as the moving finger during the last 80 ms.
+
+**Checks** at `f790505e`: `format:check`, `lint`, `typecheck` pass; `src/engine` unit tests 1,420 passed, 2 skipped;
+`build` and `check:bundle` pass, editor chunk 249.5 of 250 KB, library entry 195.6 of 200 KB. Gesture, camera, editor,
+HF4 and palm specs on all default projects, 2 workers: 135 passed, 27 skipped, 3 failed, all seen before this change and
+not rerun here: the one-finger palm step of `gestures-touch.spec.ts:545` on both WebKit projects (20 of 20 repeats
+passed at `a8502aab` and its base) and `hf4d-pen-window.spec.ts:97` on `webkit-portrait` (also fails on `16998271`).
+
 ## 9. iPad steps for Kavin (about 5 minutes, on a build that has this branch)
 
 Use a page that is full of writing.
