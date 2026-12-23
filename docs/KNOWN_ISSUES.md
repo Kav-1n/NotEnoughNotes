@@ -1394,6 +1394,12 @@ the coordinator moves them to **Resolved**.
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
 - Web apps cannot block iPadOS system gestures (screen edges, 4/5-finger multitasking, Pencil corner swipes).
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
+- (LEFTOVERS-15) While typing near the bottom of a short window, WebKit can scroll the canvas box (`.viewport`, seen
+  `scrollTop` 495) to show the caret. The camera does not know, so the canvas stays shifted against it until the box is
+  resized or scrolled back; not checked on an iPad. `overflow: clip` stops it but also stops keyboard focus from
+  bringing "Add new page" into view, so a fix must turn that scroll into a camera pan.
+- (LEFTOVERS-15) A storage failure while importing a picture as a page template shows no message
+  (`importImageTemplate` rejects and `PaperTemplateSheet.tsx` does not catch it). Found by reading the code.
 
 ## Resolved
 
