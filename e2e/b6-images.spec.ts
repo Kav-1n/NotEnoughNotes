@@ -76,7 +76,9 @@ test('[IMG-1] the stored JPEG has its EXIF and GPS removed; orientation 6 is bak
 
 test('[IMG-1] a picture that storage refuses is reported as not saved, not as damaged', async ({
   page,
+  errorGuard,
 }) => {
+  errorGuard.allowConsoleError(/storing the image failed/);
   await openEditor(page);
   const photo = await makeImage(page, { name: 'holiday.jpg' });
   await page.evaluate(() => {
@@ -92,8 +94,9 @@ test('[IMG-1] a picture that storage refuses is reported as not saved, not as da
     };
   });
   await insertViaPicker(page, [photo]);
-  await expect(page.getByText("it couldn't be saved on this iPad")).toBeVisible();
-  await expect(page.getByText('appears damaged')).toHaveCount(0);
+  const toast = page.getByTestId('nen-toast-pill');
+  await expect(toast).toContainText("it couldn't be saved on this iPad");
+  await expect(toast).not.toContainText('damaged');
   await expectImageCount(page, 0);
 });
 
