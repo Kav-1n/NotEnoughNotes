@@ -175,3 +175,45 @@ Not measured: a real iPad (headless has no GPU), and memory on a long notebook a
 
 **iPad step:** on a full page, pinch in to about 600 %, then pinch out very slowly. The page around should stay filled
 (soft is expected), and turn sharp within about a second of lifting.
+
+## 8. Fix 2: recheck nits (2026-12-23)
+
+Branch `Kav-1n/zoom-smooth-fix2`, from `ca95f34c` (`ZOOM-SMOOTH-recheck.md`). Each new test failed before its fix.
+
+| Finding | Change | Commit |
+|---|---|---|
+| N1: a pen stroke after a highlighter could be missing from a tile awaiting its redraw | `append` draws on every tile that still has its canvases, on screen or not (coarse and pending alike) | `90ccfef7` |
+| N2: the coarse layer stayed on screen after a zoom that ended at its starting scale | It now comes off as soon as the camera is at rest and the sharp tiles are whole, not only on a settle update | `27d60ba2` |
+| A planted finger with the other moving across still flung the page | No fling when one finger travelled under a quarter as far as the other since the gesture started | `a8502aab` |
+
+**Left as it is: the Ctrl+wheel cap per event** (`router.ts:1323`). The review names two opposite cases: a browser that
+merges trackpad events would want a higher cap, a mouse that splits one notch into several would want a shared one.
+A cap per time window fixes the second and would cut off a fast trackpad pinch. Neither case was seen on a device, so
+changing it now would be a guess. To decide it, we need the wheel events from a device that zooms too far.
+
+The 4 pt hold limit is unchanged and waits for the iPad check below.
+
+**Checks** at `a8502aab`: `format:check`, `lint`, `typecheck` pass; `src/engine` unit tests 1,417 passed, 2 skipped (one
+earlier run had one failure in the C4 `guides` property test, untouched code); `build` and `check:bundle` pass, editor
+chunk **249.5 of 250 KB** (0.5 KB left), library entry 195.6 of 200 KB. Gesture, camera, editor, ink, HF4 and palm specs
+on all default projects, 2 workers: 142 passed, 27 skipped, 2 failed, both the one-finger real-time palm steps of
+`gestures-touch.spec.ts:545` (`webkit-landscape`, `webkit-portrait`). That test then passed 20 of 20 repeats on both
+`a8502aab` and the base `ca95f34c`: a timing flake under load. The blank-area probe and pinch bench were not rerun.
+
+## 9. iPad steps for Kavin (about 5 minutes, on a build that has this branch)
+
+Use a page that is full of writing.
+
+1. **Slow pinch from far in.** Spread two fingers until the page shows about 600 %. Then bring them together very
+   slowly, in one go. The page around should stay filled (a little soft is fine, white gaps are not) and turn sharp
+   within about a second after you lift.
+2. **Quick pinch.** Pinch in and out fast, five times. No white patches, no stutter, no sudden jump.
+3. **One still finger.** Rest your thumb, move your index finger around in any direction, then lift the index finger
+   first. The page should stay where you left it.
+4. **Two-finger hold, ten times.** Draw about 30 short lines first. Hold two fingers still on the page: five times for
+   about a second, five times for about three seconds. Each hold should undo, and the long ones should keep undoing.
+   Count the holds that did nothing and tell us. Three-finger tap brings lines back.
+5. **Writing on a full page.** Zoom to about 400 %, highlight a word, at once write over it with the Pencil, then pinch
+   out slowly. Everything you wrote should be visible the whole time.
+
+If something is off, note the step number and what you saw.
