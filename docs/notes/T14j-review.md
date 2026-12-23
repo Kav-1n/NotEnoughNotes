@@ -294,3 +294,58 @@ URL is not known to me.
 Typecheck 4 of 4; ESLint and Prettier on changed files pass; Vitest `src/ui`, editor tools, export: 59 files, 607 tests
 pass; `t14-reflow` (`webkit-slim`) 9 pass. Screenshots and data: `.shots/T14j-check2/`; scripts and logs:
 `.shots/review/c2/` (gitignored). Two heavy jobs, under 10 minutes of run time together.
+
+## Check of 333775b0..ea5e8d06 (final state, 2026-12-23)
+
+**Verdict: PASS WITH NITS. It may go into train 14.** No blocker or major found. R3 is fixed.
+
+Head `ea5e8d06`, compared with `333775b0`. Product code unchanged by this check. Browser runs used WebKit
+`webkit-slim`, with viewports set by the probe, on port 4978.
+
+### 1. R3 (stacked state feeding the measurement): fixed
+
+- A stacked-only rule injected both ways (`[data-stacked] button` and the hashed class) on Export, Eraser, Pen and
+  Paper at 10 width/size pairs: 0 flips in 20 cases.
+- Narrow-versus-wide, 14 widths from 320 to 820 pt, waiting until the states held still: **no differences** on Pen,
+  Highlighter, Eraser, Shapes, Export, Paper, page navigator, Elements, Toolbar dock, Shortcuts, the lasso More menu
+  and Settings general (each at 100, 115, 130, 150, 200 %), Settings pencil and toolbar (115, 130, 200 / 115, 130,
+  150 %) and Settings gestures (150 %). A first pass with a 100 ms wait showed differences; they were my probe
+  reading too early and none remained. Search filter, smart view and Settings sync showed none in the first pass.
+  The Text tool popover was not reached (not checked).
+- The measuring copy beside the control: over 96 insertions (Export, Eraser, Pen, Paper) the parent's other children
+  did not move or change margin while it was attached, the slowest measurement took 9 ms, and ids, focus, checked
+  state, group count and the ARIA snapshot were the same before and after. It is `aria-hidden` and
+  `visibility: hidden`, holds no native radio input, and is removed in the same task, so focus and screen readers
+  cannot reach it. No first-child, last-child or sibling rule in the CSS applies to these parents.
+- Mutation: putting the old `SegmentedControl.tsx` back fails 1 of its 4 unit tests.
+
+### 2. `widthClass.ts` (app-wide)
+
+- First load, `resize` (rotation, Split View) and `style`/`class` changes on `<html>` still update synchronously.
+  Only an update that comes from the ResizeObserver alone now waits one frame.
+- The observer is started once for the app, not per page; dispose cancels a pending frame. A hidden page pauses the
+  frame until it is visible again; the `resize` path does not depend on it.
+- Pen stroke with the viewport resized mid-stroke (1180→820, 820→507, 507→1180): every stroke was committed, a
+  following stroke worked, no errors. Same on the old code.
+- No unit test or e2e spec that I ran depended on the class being set in the same frame.
+- **Nit N4.** In compact Settings, 3 of 132 sampled frames during 33 resizes showed the previous `data-width`
+  (0 of 115 before). It lasts one frame and the library (0 of 191) and editor (0 of 66) showed none. This fits the
+  author's finding that WebKit delivers ResizeObserver before `resize` there.
+- **Pre-existing, not from this change.** A root font size change made by a stylesheet only (no `style`/`class`
+  change, no change of the `<html>` box) does not update `data-large-text`, on either version. Whether iPadOS text
+  settings reach the app this way is **unverified**.
+
+### 3. Tests and loop errors
+
+- `e2e/t14-reflow.spec.ts` on head: 15 passed. The new tests on the old `src`: 6 failed, 2 passed (Slot 6, both R3
+  tests, Settings help, about and general panes fail; the Pen options sheet loop test passes either way, as the
+  author says). With only the old `widthClass.ts`: the three Settings pane tests fail, 2 pass.
+- ResizeObserver loop errors over 11 sizes including rotation, at 100 % and 200 %: Library (empty and seeded), all
+  8 Settings sections and the editor (plain, Pen, Eraser, Export, Paper, navigator): **0 on head**. On the old code,
+  2 each in Settings general, gestures, toolbar, sync and recognition at 200 %.
+- `npm run typecheck` passed; ESLint and Prettier on the changed files passed; Vitest `src/ui src/app
+  src/features/export src/features/search`: 198 files, 2038 tests passed.
+- Heavy jobs: 610 s, 561 s and an extra 125 s approved by the coordinator. Job 2 hit a test timeout before the
+  last Settings surfaces, which is why job 3 ran. Job 3's old-code run had one failure from the old loop error.
+
+Probe data is in `.shots/T14j-check3/` (not committed). Full CI was not run.
