@@ -204,16 +204,19 @@ on all default projects, 2 workers: 142 passed, 27 skipped, 2 failed, both the o
 
 Use a page that is full of writing.
 
-1. **Slow pinch from far in.** Spread two fingers until the page shows about 600 %. Then bring them together very
-   slowly, in one go. The page around should stay filled (a little soft is fine, white gaps are not) and turn sharp
-   within about a second after you lift.
-2. **Quick pinch.** Pinch in and out fast, five times. No white patches, no stutter, no sudden jump.
-3. **One still finger.** Rest your thumb, move your index finger around in any direction, then lift the index finger
-   first. The page should stay where you left it.
+1. **Slow pinch from far in.** Spread two fingers (more than once if needed) until the page is about six times its
+   normal size. Then bring them together very slowly, and stop before you lift. The page around should stay filled
+   (a little soft is fine, white gaps are not) and turn sharp within about a second.
+2. **Quick pinch.** Pinch in and out fast, five times. No white patches and no stutter. A quick pinch inwards may jump
+   to full page width; that is meant to happen.
+3. **One still finger, then a flick.** Zoom in. Rest your thumb, move your index finger around, then lift the index
+   finger first. The page should stay where you left it. Then pinch a little and, without lifting, flick both fingers
+   upwards: the page should glide on.
 4. **Two-finger hold, ten times.** Draw about 30 short lines first. Hold two fingers still on the page: five times for
    about a second, five times for about three seconds. Each hold should undo, and the long ones should keep undoing.
-   Count the holds that did nothing and tell us. Three-finger tap brings lines back.
-5. **Writing on a full page.** Zoom to about 400 %, highlight a word, at once write over it with the Pencil, then pinch
-   out slowly. Everything you wrote should be visible the whole time.
+   After each hold, hold three fingers still until all the lines are back. Count the two-finger holds that did nothing
+   and tell us.
+5. **Writing on a full page.** Zoom in, highlight a word, switch to the pen right away and write over it with the
+   Pencil, then pinch out slowly. Everything you wrote should stay visible the whole time.
 
 If something is off, note the step number and what you saw.

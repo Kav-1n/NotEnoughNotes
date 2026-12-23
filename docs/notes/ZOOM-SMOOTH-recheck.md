@@ -98,3 +98,74 @@ touch chunk loading. The layer does add idle rendering that could shift timing, 
 
 The editor chunk grows by about 0.4 KB over the T14d gate (249.0 to 249.4 of 250 KB), which is reasonable for a layer of
 about 100 lines. I did not rerun `check:bundle`.
+
+---
+
+# Check of zoom fix 2 (`ca95f34c..80e26c6a`, 2026-12-23)
+
+Branch `Kav-1n/zoom-smooth-check2`. Docs only were changed.
+
+## Verdict: PASS WITH NITS
+
+The three findings are fixed. The planted-finger fix brings one new, small gesture fault (G1).
+
+| Finding | Result | Where | New test with the fix reverted |
+|---|---|---|---|
+| N1, pen stroke missing from a coarse tile | Fixed | `src/engine/render/tiles.ts:659` (any tile of the page that has canvases gets the ink) | 2 fail (coarse tile and pending tile), 16 pass |
+| N2, coarse layer left on after a zoom that ends where it began | Fixed | `tiles.ts:457` (`hideUnderIfSharp`), called at `:432` and `:595` | 1 fails, 17 pass |
+| Fling with one planted finger | Fixed for that case; see G1 | `src/engine/input/minimalPanPinch.ts:89` and `:111` | 1 fails, 11 pass (the second new test is a guard) |
+
+`vitest run src/engine` at the tip: 1,417 passed, 2 skipped.
+
+**Ctrl+wheel cap left alone:** the reason is sound. The two cases pull in opposite directions, both are theoretical, and
+a cap over a time window would slow a fast trackpad pinch. It needs real wheel events from a device to tune.
+
+## New risks
+
+- **Strokes drawn twice (darker highlighter):** none found. Highlighters never go on the ink canvas, and every queued
+  redraw clears the canvas before drawing.
+- **Work per pen stroke:** unchanged in the steady state. The only extra appends are to tiles that are waiting for a
+  redraw and are not on screen. TAPE-PERF's 11.4 ms was not measured again.
+- **G1 (Low, new): a flick at the end of a pinch can lose its glide.** `planted` measures each finger from the start of
+  the gesture. Pinch apart, then flick both fingers together without lifting: one finger's travel largely cancels, so it
+  counts as planted. Unit probe: with 40 pt of spread per finger a 40 pt flick stops dead; with 100 pt, flicks of 80,
+  100 and 150 pt stop dead. All of them glided before. A plain two-finger flick still glides. No data is at risk.
+  Suggested change at `minimalPanPinch.ts:111`: skip the glide only if the finger was planted both since the start and
+  over the last samples, `!(planted(state.start, last.pair) && planted(first.pair, last.pair))`. Tried temporarily:
+  `src/engine` passed (1,418 with the probe, 2 skipped) and every probe case glided. Not applied.
+
+## Browser results on the tip
+
+The queued job did not fit in one run: the blank-area probe hit its time limit at load 7 to 9 and its preview server
+blocked the gesture spec. The rest was run in further queued jobs.
+
+**Blank share of the page in view:** 0 % in every sample. `chromium-landscape`: slow pinch-out from 300 % and 600 %
+(light and dark), pan to the next page during a pinch, snap-back. `webkit-landscape`: 300 % and 600 % (light) only.
+Cancel, resize and undo were not rerun. Peak canvases 164 tiles / 159 MB, the same as at `7c7a8672`.
+In one `webkit-landscape` 300 % run at load 7.5 the coarse layer and old tiles were still there 3 s after lifting. Three
+repeats at load 2 were all sharp with the layer off at 3 s (and at 8 and 15 s), so it was slow, not stuck.
+
+**Pinch bench** (`P-PAN`, `perf-chromium`, one run each, back to back; base is `src` at `ca95f34c`):
+
+| | Base | Tip |
+|---|---|---|
+| Settle p50 / p95, pinch, 3,000 strokes, ms | 813 / 867 | 802 / 851 |
+| Settle p50 / p95, pinch, pencil page, ms | 583 / 630 | 620 / 642 |
+| Frame p95, pinch, both pages, ms | 16.8 | 16.7–16.8 |
+| Load at start | 6.1 to 11.5 | 4.2 to 5.7 |
+
+No regression seen. The pencil-page settle difference (37 ms in p50, 7 runs) is within what the author's runs show
+(591 to 618 ms) and the load differed. An earlier tip run at load 7 had frame p95 33 ms; it did not repeat.
+
+**`gestures-touch.spec.ts:545`, five repeats:** `webkit-portrait` 5 of 5 passed. `webkit-landscape`: 5 finished with no
+failure reported before the job's time limit (the run was cut off during the portrait repeats that followed).
+
+## iPad steps (`ZOOM-SMOOTH.md` section 9, corrected)
+
+- Step 4 could not work: ten holds undo about 125 steps (4 per 1 s hold, 21 per 3 s hold) and only about 30 lines are
+  drawn. It now restores the lines after each hold.
+- Step 2 asked for "no sudden jump", but a quick pinch-in jumps to fit width by design (Kavin, 2026-12-23).
+- Step 1 now says to stop before lifting; step 3 adds the pinch-then-flick check for G1 (expected to fail on this tip
+  when the flick is short compared with the pinch).
+
+The T14d 4 pt hold limit still waits for the iPad (step 4).
