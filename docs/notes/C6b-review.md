@@ -55,3 +55,51 @@ C6b cleanly resolves all three train 14 follow-up items (`T14o`, `T14p`, `T14m`)
 | Queued `ci-slot.sh -p 5934`: `npm run test:coverage; npx playwright test e2e/v1-visual-baselines.spec.ts --project=webkit-portrait --project=webkit-pro13 --project=webkit-1024 --project=webkit-split --project=webkit-slim --workers=2` | PASS (exit 0) — `test:coverage` 432/433 files (5,806 tests passed, all 10 folder thresholds passed, totals 90.55% stmts / 81.14% branches / 89.59% funcs / 92.23% lines); V1 6 passed, 13 skipped, 0 failed |
 | Kit guard fail-first & mutants in `/tmp/c6b-mutants` (deleted after run) | Guard fail-first 2/2 caught (`tiles.ts` static import of `@/ink/dash` and `@/ink/shapes/arrow` both failed `catalogue-guards.test.ts:690` with full chain). Mutants: (1) `styledOutline` dropping start head killed by 3 tests in `dash.test.ts`; (2) `.moreMenu` `max-height: 60vh` passed `SelectionActionBar.test.tsx` (Finding 3; caught by E2E); (3) `barModel` moving `edit.duplicate` before `saveElement` killed by 2 tests in `barModel.test.ts:178,190` |
 | `node $M/make_sheet.mjs .../c6-fill-dash/.shots/C6b/sheet/sheet.json /tmp/C6b-sheet.jpg` | PASS — exit 0 (824 KB, 3 pairs, inspected and deleted `/tmp/C6b-sheet.jpg`) |
+
+## Re-check 1 (2026-12-22)
+
+- **Range:** `51dc0558..4bc35346` (menu fade CSS, one spec, `C6b.md`), merged into `Kav-1n/c6b-recheck`. No product code changed by this re-check.
+- **Verdict:** **PASS** (`0 blocker, 0 major, 1 minor, 2 nit`). Minor 1 is fixed. Nit 2 stands. Nit 3 was a mistake in the first review and is withdrawn; one new nit replaces it. One new minor (band colour in dark Increase Contrast) dates from C6b itself, not from the fix round.
+
+### Minor 1: fixed
+
+Measured in WebKit (`webkit-slim` project) and Chromium (`chromium-landscape`), each with the viewport set to 1180×820, 320×800 and 1180×420, in light, dark, Increase Contrast light and dark (`contrast: 'more'`), and forced colours (30 of 30 probe tests passed).
+
+| Check | Result |
+| --- | --- |
+| Padding strip | The bands reach the menu's edge. The new test passes on the head and fails with `SelectionActionBar.module.css` put back to `51dc0558`: "outer edge at 769.00, the menu's edge at 774.98" (5.98 px). It checks pixels in light WebKit at 320×800 only. |
+| Light, dark, Increase Contrast | The strip is gone in all four. Band colour matches the menu in light, dark and light Increase Contrast, but not in dark Increase Contrast (new minor 2 below). |
+| Forced colours | Chromium drops the gradient (`background-image: none`), so there is no fade and no strip. Rows clip at the menu edge as in any scroller. The same was true at `51dc0558`. Playwright WebKit kept the gradient; real Safari is unverified. |
+| No added height | `scrollHeight` is the same with `data-fade` set and cleared, in every case. |
+| Right padding, classic scrollbar | Chromium with a 15 px scrollbar: rows end 22 px from the edge (7 + 15) and the bands stay in the content box. WebKit ignored the injected scrollbar style, so this is Chromium only. |
+| Short and tall menus | A menu that fits (1180×820) draws no pseudo-element. At 320×800 and 1180×420 (264 pt tall menu) the bands show at the edges that hide rows. |
+| Keyboard focus | The new test's first and last rings are clear. Arrowing through every row, no ring goes under a band at 320×800. At 1180×420, mid-scroll, a ring's outer 4 to 5 px can sit in the faded tail of a band (at most about 20 % surface colour). Before the fix the band reached 6 pt further, into the row. Not a finding. |
+| `data-fade` timing | Six scroll changes, twice, in WebKit: the attribute was correct within 200 ms every time. It can lag one event behind right after a programmatic scroll; no stale state. |
+
+Screenshots are in `.shots/C6b-recheck/` (not committed). I looked at 1180×820 and 320×800 in light and dark, plus Increase Contrast, forced colours, the scrollbar case and 1180×420. The `*-mid.png` WebKit shots were taken before the scroll event had updated `data-fade`, so some lack the top band; the `*-end.png` shots and the timing probe show it.
+
+### New minor 2: the band is the wrong colour in dark Increase Contrast (system settings)
+
+- **Where:** `SelectionActionBar.module.css` band gradients (`var(--glass-bg)`), against `Overlays.module.css:569-581` and `tokens.css:344-346, 644-658`.
+- **What:** with the system in dark mode and Increase Contrast, and the app theme left on System, the menu is `#101011` (`rgb(16, 16, 17)`) but the band is `#202025` (`rgb(32, 32, 37)`). Both engines. `.menu` takes `--glass-hc-bg` directly, while `--glass-bg` stays `#202025` because the system-dark block `:root:not([data-theme='light'])` is more specific than the contrast block's `:root`. It shows as a lighter rectangle at the faded edge (`webkit-slim-320x800-contrast-dark-end.png`, top).
+- **Impact:** looks wrong for iPad users with both settings on; text and focus are unaffected. Present since C6b added the bands (`0801caf4`). The first review and `C6b.md §4.2` ("the band always matches the surface") missed it.
+- **Fix:** have the bands use `--glass-hc-bg` under `prefers-contrast: more` and `[data-contrast='more']`, as `.menu` does, or fix the specificity in `tokens.css` so `--glass-bg` maps in system dark (wider reach). Add a dark Increase Contrast colour check.
+
+### Nits
+
+- **Nit 2 (worker entry size): stands.** Deferred in `C6b.md §13`. Its reason holds: while the workers still load the arrow kit, moving the head parser alone would not take `shapes/index.ts` out of their graphs. No budget is affected.
+- **Nit 3 (coverage wording): withdrawn, the finding was wrong.** `src/app/editor/selection/barModel.test.ts:232-249` already pins `max-height: none;`. With the CSS mutated to `60vh` that test fails at line 245. The first review ran only `SelectionActionBar.test.tsx` against the mutant. So the original `C6b.md` sentence, "A unit test pins the class and the CSS rule", was true.
+- **New nit (docs): `C6b.md §4.2` and `§13 item 3`** now say the unit test pins only the class and call the old sentence corrected. Fix: restore "A unit test pins the class and the CSS rule" (tests: `SelectionActionBar.test.tsx` and `barModel.test.ts`) and reword §13 item 3.
+
+### Other claims in `C6b.md`
+
+Confirmed: the 5.98 px gap on `51dc0558`; only the note changed after `4f93b9dd`; the ten changed test files pass 204/204. Not re-run here: the format, typecheck, lint, build and bundle results in §13, and Codex's 35 passed / 10 skipped.
+
+### Commands
+
+| Command | Result |
+| --- | --- |
+| `heavy.sh`: `build:e2e`, probe spec (temporary, deleted), new test on head, then on the reverted CSS | build 0; probe 30/30; head 1/1 passed; reverted 1/1 failed as expected |
+| `heavy.sh`: `build:e2e` from the restored CSS, scroll timing probe (temporary, deleted), `--repeat-each=2` | WebKit 2/2 passed; Chromium 2/2 failed on my probe's own precondition (the menu fits at 1180×820, so there is no `bottom` fade) |
+| `vitest run --maxWorkers=2 barModel.test.ts -t 'lifts the shared'` with `max-height: 60vh` | failed as expected; CSS restored |
+| `vitest run --maxWorkers=2` on the ten test files changed since `1590bcc3` | 10 files, 204/204 |

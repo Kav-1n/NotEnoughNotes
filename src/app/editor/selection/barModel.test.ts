@@ -248,8 +248,14 @@ describe('verticalFade: the More menu edges that hide rows (C6b T14o)', () => {
     expect(band).toContain('pointer-events: none;');
     expect(band).toContain('height: var(--space-6);');
     expect(band).toContain('position: sticky;');
-    expect(rules).toContain('linear-gradient(to bottom, var(--glass-bg), transparent)');
-    expect(rules).toContain('linear-gradient(to top, var(--glass-bg), transparent)');
+    expect(more).toContain('--more-surface: var(--glass-bg);');
+    for (const selector of ['@media (prefers-contrast: more)', ":root[data-contrast='more']"]) {
+      expect(rules.split(selector)[1]?.split('}')[0]).toContain(
+        '--more-surface: var(--glass-hc-bg);',
+      );
+    }
+    expect(rules).toContain('linear-gradient(to bottom, var(--more-surface), transparent)');
+    expect(rules).toContain('linear-gradient(to top, var(--more-surface), transparent)');
     // Tokens only: no colour literal.
     expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu);
   });
