@@ -166,7 +166,7 @@ test('[TXT-1][GEST-1][HIST-1] T14h: a palm or a relaxed touch never moves an arm
   expect((await boxOf(host)).x).toBeCloseTo(before.x, 0);
 });
 
-test('[TXT-1][GEST-1][HIST-1] T14h: a palm never sets the width of a text box with its resize pill armed; a finger tap does, in one Undo step', async ({
+test('[TXT-1][GEST-1][HIST-1] T14h: a palm or a relaxed touch never sets the width of a text box with its resize pill armed; a finger tap does, in one Undo step', async ({
   page,
 }, testInfo) => {
   touchProjects(testInfo);
@@ -179,6 +179,10 @@ test('[TXT-1][GEST-1][HIST-1] T14h: a palm never sets the width of a text box wi
   };
 
   await palmTap(page, target);
+  await expectUnplaced(page, host, handle, before);
+
+  // A flat finger (93.8 pt) is only a relaxed touch: it never sets the width either.
+  await touchTap(page, target, 93.8, 320);
   await expectUnplaced(page, host, handle, before);
 
   await touchTap(page, target, IPAD_FINGERTIP_PT, 101);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { ItemFrame } from '@/model';
-import { createHandles } from './handles';
+import { createHandles, frameForTarget } from './handles';
 
 function setup(opts: { readOnly?: boolean } = {}) {
   const host = document.createElement('div');
@@ -143,6 +143,38 @@ describe('handles pointer', () => {
     b.dispatchEvent(ptr('pointermove', { clientX: 50, clientY: 0 }));
     b.dispatchEvent(ptr('pointercancel', {}));
     expect(s.updates).toHaveLength(1);
+  });
+
+  // T14gh review minor 1: a tap while a width pill is armed moves that edge to the tap (`frameForTarget`).
+  for (const [kind, tap, after] of [
+    // The right edge (x 300) moves to the tap's x (400); the left edge stays at 100. The tap's y does not count.
+    ['end', { clientX: 400, clientY: 300 }, { x: 100, y: 100, w: 300, h: 40, rot: 0 }],
+    // The left edge (x 100) moves to the tap's x (40); the right edge stays at 300.
+    ['start', { clientX: 40, clientY: 0 }, { x: 40, y: 100, w: 260, h: 40, rot: 0 }],
+  ] as const) {
+    it(`a tap with the ${kind} width pill armed moves that edge to the tap; the opposite edge stays (T14gh)`, () => {
+      const s = setup();
+      s.key(kind, 'Enter');
+      expect(s.handles.armed()).toBe(kind);
+      expect(s.handles.consumeTap(ptr('pointerup', tap) as PointerEvent)).toBe(true);
+      expect(s.handles.armed()).toBeNull();
+      expect(s.frame()).toEqual(after);
+      expect(s.updates).toEqual([{ frame: after, autoWidth: false }]);
+    });
+  }
+
+  it('a width pill tap on a rotated box counts only the distance along the box axis (T14gh)', () => {
+    // A quarter turn: the box axis points down the page, the start edge's middle at (200, 20) and the end's at (200, 220).
+    const f: ItemFrame = { x: 100, y: 100, w: 200, h: 40, rot: Math.PI / 2 };
+    const expectFrame = (got: ItemFrame, want: ItemFrame): void => {
+      for (const k of ['x', 'y', 'w', 'h', 'rot'] as const) {
+        expect(got[k]).toBeCloseTo(want[k], 9);
+      }
+    };
+    // 80 pt past the end edge along the axis (and 30 pt off it): the end edge moves to (200, 300), the start stays.
+    expectFrame(frameForTarget(f, 'end', { x: 230, y: 300 }), { ...f, x: 60, y: 140, w: 280 });
+    // 20 pt past the start edge along the axis: the start edge moves to (200, 0), the end stays.
+    expectFrame(frameForTarget(f, 'start', { x: 170, y: 0 }), { ...f, x: 90, y: 90, w: 220 });
   });
 
   it('ignores secondary touches and non-primary buttons; destroy removes the UI', () => {
