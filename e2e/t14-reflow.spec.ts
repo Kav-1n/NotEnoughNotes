@@ -965,4 +965,26 @@ test.describe('TYPE-SCROLL: large-text layouts', () => {
     }
     await resetTextScale(page);
   });
+
+  test('[APP-1] @layout @slim-only the handwriting Download button stays inside its card at 320 pt and 200 % text', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('./#/settings/recognition');
+    await waitForAppReady(page);
+    await setTextScale(page, 200);
+    const button = page.getByRole('button', { name: /^Download \(/ });
+    await expect(button).toBeVisible();
+    const card = (await page.locator('section[data-state]').boundingBox()) ?? { x: 0, width: 0 };
+    const box = (await button.boundingBox()) ?? { x: -1, width: 0 };
+    expect(box.x).toBeGreaterThanOrEqual(card.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+    // And its label is not cut off inside it.
+    const hidden = await button.evaluate((el) => {
+      const e = el as unknown as { scrollWidth: number; clientWidth: number };
+      return e.scrollWidth - e.clientWidth;
+    });
+    expect(hidden).toBeLessThanOrEqual(1);
+    await resetTextScale(page);
+  });
 });
