@@ -687,51 +687,21 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
     expect((await lastGesture(page))?.kind).toBe('redo3');
   }
 
-  // 5. Inside the pen window, a palm landing at 93.8 pt is rejected with no camera movement.
-  await penLine(page, 260);
-  await settlePen(page);
-  const topBeforePalm = (await view(page)).topPt;
-  await fingerSequence(
-    vp,
-    [
-      { type: 'down', finger: 0, x: cx, y: cy + 100, t: 0, width: 93.8, height: 93.8 },
-      { type: 'move', finger: 0, x: cx, y: cy - 100, t: 60, width: 93.8, height: 93.8 },
-      { type: 'up', finger: 0, x: cx, y: cy - 100, t: 80, width: 93.8, height: 93.8 },
-    ],
-    { basePointerId: 700 },
-  );
-  await expect
-    .poll(async () => (await lastGesture(page))?.detail)
-    .toMatchObject({ reason: 'size', pointerId: 700 });
-  expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
-
-  // 6. Palm landing small at 52.1 pt and growing to 104.2 pt within 100 ms is rejected with no scroll.
-  await fingerSequence(
-    vp,
-    [
-      { type: 'down', finger: 0, x: cx, y: cy + 100, t: 0, width: 52.1, height: 52.1 },
-      { type: 'move', finger: 0, x: cx, y: cy, t: 30, width: 72.9, height: 72.9 },
-      { type: 'move', finger: 0, x: cx, y: cy - 100, t: 85, width: 104.2, height: 104.2 },
-      { type: 'up', finger: 0, x: cx, y: cy - 100, t: 100, width: 104.2, height: 104.2 },
-    ],
-    { basePointerId: 710 },
-  );
-  await expect
-    .poll(async () => (await lastGesture(page))?.detail)
-    .toMatchObject({ reason: 'size', pointerId: 710 });
-  expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
-
-  // Real-time helper: runs a sequence of PointerEvents with real browser setTimeout delays inside the page so grazing
-  // buffer (50 ms), growth window (150 ms) and penArrivalMs (750 ms) run on real performance.now() without IPC jitter.
-  const runRealTimeTouch = async (
+  // Touch helper for the steps below, in one page call. Each event's `timeStamp` is set to `t` ms after a common start,
+  // so the palm time rules (lockout, pen window, growth window) hold however slowly the browser runs. With `penLineY`
+  // the same call first draws a pen line stamped 400 ms before the touch: past the 300 ms lockout and inside the 1500 ms
+  // pen window, with no gap for a loaded machine to stretch. `paced` also waits the gaps in real time, so the grazing
+  // buffer (50 ms) releases and the camera moves between events.
+  const stampedTouch = async (
     pointerId: number,
     steps: readonly {
       readonly type: 'pointerdown' | 'pointermove' | 'pointerup';
       readonly x: number;
       readonly y: number;
       readonly size: number;
-      readonly waitBeforeMs?: number;
+      readonly t: number;
     }[],
+    options: { readonly penLineY?: number; readonly paced?: boolean } = {},
   ): Promise<void> => {
     await vp.evaluate(
       async (
@@ -740,58 +710,128 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
           id: number;
           left: number;
           top: number;
+          paced: boolean;
+          penLineY: number | null;
           steps: readonly {
             readonly type: 'pointerdown' | 'pointermove' | 'pointerup';
             readonly x: number;
             readonly y: number;
             readonly size: number;
-            readonly waitBeforeMs?: number;
+            readonly t: number;
           }[];
         },
       ) => {
         const g = globalThis as unknown as {
-          PointerEvent: new (type: string, init?: Record<string, unknown>) => unknown;
+          PointerEvent: new (type: string, init?: Record<string, unknown>) => object;
+          performance: { now(): number };
         };
         const targetEl = el as unknown as { dispatchEvent: (ev: unknown) => boolean };
+        const emit = (
+          type: string,
+          pointerType: 'pen' | 'touch',
+          pointerId: number,
+          x: number,
+          y: number,
+          size: number,
+          timeStamp: number,
+        ): void => {
+          const pressed = type !== 'pointerup';
+          const ev = new g.PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            pointerId,
+            pointerType,
+            isPrimary: true,
+            clientX: p.left + x,
+            clientY: p.top + y,
+            width: size,
+            height: size,
+            pressure: pressed ? 0.5 : 0,
+            button: type === 'pointermove' ? -1 : 0,
+            buttons: pressed ? 1 : 0,
+          });
+          Object.defineProperty(ev, 'timeStamp', { value: timeStamp });
+          targetEl.dispatchEvent(ev);
+        };
+        // Unpaced events are dispatched at once, so their stamps end now rather than start now.
+        const start = g.performance.now() - (p.paced ? 0 : (p.steps.at(-1)?.t ?? 0));
+        if (p.penLineY !== null) {
+          const pen = start - 400;
+          emit('pointerdown', 'pen', 1, 200, p.penLineY, 0.5, pen);
+          for (let i = 1; i <= 8; i += 1) {
+            emit('pointermove', 'pen', 1, 200 + (220 * i) / 8, p.penLineY, 0.5, pen + i);
+          }
+          emit('pointerup', 'pen', 1, 420, p.penLineY, 0.5, pen + 8);
+        }
+        let previous = 0;
         for (const s of p.steps) {
-          if (s.waitBeforeMs !== undefined && s.waitBeforeMs > 0) {
+          const gap = s.t - previous;
+          previous = s.t;
+          if (p.paced && gap > 0) {
             await new Promise<void>((resolve) => {
-              setTimeout(resolve, s.waitBeforeMs);
+              setTimeout(resolve, gap);
             });
           }
-          const pressed = s.type !== 'pointerup';
-          targetEl.dispatchEvent(
-            new g.PointerEvent(s.type, {
-              bubbles: true,
-              cancelable: true,
-              composed: true,
-              pointerId: p.id,
-              pointerType: 'touch',
-              isPrimary: true,
-              clientX: p.left + s.x,
-              clientY: p.top + s.y,
-              width: s.size,
-              height: s.size,
-              pressure: pressed ? 0.5 : 0,
-              button: s.type === 'pointermove' ? -1 : 0,
-              buttons: pressed ? 1 : 0,
-            }),
-          );
+          emit(s.type, 'touch', p.id, s.x, s.y, s.size, start + s.t);
         }
       },
-      { id: pointerId, left: box.x, top: box.y, steps },
+      {
+        id: pointerId,
+        left: box.x,
+        top: box.y,
+        paced: options.paced ?? false,
+        penLineY: options.penLineY ?? null,
+        steps,
+      },
     );
   };
 
+  // 5. Inside the pen window, a palm landing at 93.8 pt is rejected with no camera movement.
+  const topBeforePalm = (await view(page)).topPt;
+  await stampedTouch(
+    700,
+    [
+      { type: 'pointerdown', x: cx, y: cy + 100, size: 93.8, t: 0 },
+      { type: 'pointermove', x: cx, y: cy - 100, size: 93.8, t: 60 },
+      { type: 'pointerup', x: cx, y: cy - 100, size: 93.8, t: 80 },
+    ],
+    { penLineY: 260 },
+  );
+  await expect
+    .poll(async () => (await lastGesture(page))?.detail)
+    .toMatchObject({ reason: 'size', pointerId: 700 });
+  expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
+
+  // 6. Palm landing small at 52.1 pt and growing to 104.2 pt within 100 ms is rejected with no scroll.
+  await stampedTouch(
+    710,
+    [
+      { type: 'pointerdown', x: cx, y: cy + 100, size: 52.1, t: 0 },
+      { type: 'pointermove', x: cx, y: cy, size: 72.9, t: 30 },
+      { type: 'pointermove', x: cx, y: cy - 100, size: 104.2, t: 85 },
+      { type: 'pointerup', x: cx, y: cy - 100, size: 104.2, t: 100 },
+    ],
+    { penLineY: 275 },
+  );
+  await expect
+    .poll(async () => (await lastGesture(page))?.detail)
+    .toMatchObject({ reason: 'size', pointerId: 710 });
+  expect((await view(page)).topPt).toBeCloseTo(topBeforePalm, 1);
+
   // 7. Real-time post-window finger: lands at 83.4 pt, survives grazing + 150 ms window, flattens to 104.2 pt -> stays finger.
   const topBeforeLateFinger = (await view(page)).topPt;
-  await runRealTimeTouch(720, [
-    { type: 'pointerdown', x: cx, y: cy + 120, size: 83.4 },
-    { type: 'pointermove', x: cx, y: cy + 80, size: 83.4, waitBeforeMs: 75 },
-    { type: 'pointermove', x: cx, y: cy + 20, size: 93.8 },
-    { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 115 },
-    { type: 'pointerup', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 100 },
-  ]);
+  await stampedTouch(
+    720,
+    [
+      { type: 'pointerdown', x: cx, y: cy + 120, size: 83.4, t: 0 },
+      { type: 'pointermove', x: cx, y: cy + 80, size: 83.4, t: 75 },
+      { type: 'pointermove', x: cx, y: cy + 20, size: 93.8, t: 75 },
+      { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, t: 190 },
+      { type: 'pointerup', x: cx, y: cy - 80, size: 104.2, t: 290 },
+    ],
+    { paced: true },
+  );
   await expect.poll(async () => (await view(page)).topPt).toBeGreaterThan(topBeforeLateFinger + 40);
   expect((await lastGesture(page))?.kind).not.toBe('palm');
 
@@ -870,16 +910,18 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
   };
 
   // 8. Real-time slow palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls, then grows to 114.6 pt after 150 ms -> rejected & rolled back (R2).
-  await penLine(page, 290);
-  await settlePen(page);
   const beforeSlowPalm = await idleTopPt();
-  await runRealTimeTouch(730, [
-    { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },
-    { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, waitBeforeMs: 75 },
-    { type: 'pointermove', x: cx, y: cy - 20, size: 93.8 },
-    { type: 'pointermove', x: cx, y: cy - 80, size: 114.6, waitBeforeMs: 115 },
-    { type: 'pointerup', x: cx, y: cy - 80, size: 114.6 },
-  ]);
+  await stampedTouch(
+    730,
+    [
+      { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5, t: 0 },
+      { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, t: 75 },
+      { type: 'pointermove', x: cx, y: cy - 20, size: 93.8, t: 75 },
+      { type: 'pointermove', x: cx, y: cy - 80, size: 114.6, t: 190 },
+      { type: 'pointerup', x: cx, y: cy - 80, size: 114.6, t: 190 },
+    ],
+    { penLineY: 290, paced: true },
+  );
   await expect
     .poll(async () => (await lastGesture(page))?.detail)
     .toMatchObject({ reason: 'size', pointerId: 730 });
@@ -887,16 +929,18 @@ test('[GEST-1] growing real-size fingers scroll, pan, pinch and tap 10x reliably
 
   // 9. Real-time early palm inside the pen window: lands at 62.5 pt, releases past grazing, scrolls,
   // then grows to 104.2 pt at ~105 ms (within 150 ms window) -> rejected & rolled back (R2).
-  await penLine(page, 310);
-  await settlePen(page);
   const beforeEarlyPalm = await idleTopPt();
-  await runRealTimeTouch(740, [
-    { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5 },
-    { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, waitBeforeMs: 75 },
-    { type: 'pointermove', x: cx, y: cy - 20, size: 93.8 },
-    { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, waitBeforeMs: 30 },
-    { type: 'pointerup', x: cx, y: cy - 80, size: 104.2 },
-  ]);
+  await stampedTouch(
+    740,
+    [
+      { type: 'pointerdown', x: cx, y: cy + 120, size: 62.5, t: 0 },
+      { type: 'pointermove', x: cx, y: cy + 80, size: 72.9, t: 75 },
+      { type: 'pointermove', x: cx, y: cy - 20, size: 93.8, t: 75 },
+      { type: 'pointermove', x: cx, y: cy - 80, size: 104.2, t: 105 },
+      { type: 'pointerup', x: cx, y: cy - 80, size: 104.2, t: 105 },
+    ],
+    { penLineY: 310, paced: true },
+  );
   await expect
     .poll(async () => (await lastGesture(page))?.detail)
     .toMatchObject({ reason: 'size', pointerId: 740 });
