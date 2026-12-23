@@ -2,9 +2,11 @@
 
 Branch `Kav-1n/leftovers-15`, from `c2e386eb`. By Claude Sonnet 5.6. Nothing pushed or deployed. Not reviewed yet.
 
-**One decision is open:** the fix for 3 changes the V1 baseline `settings-general-{light,dark}-webkit-slim.png`
-(320×800): "General & ap…" is now "General &" / "appearance". The task forbids changed baselines, so they are untouched
-and that one V1 test fails.
+**Two visual baselines were re-shot, with the coordinator's OK** (in their own commit):
+`settings-general-{light,dark}-webkit-slim.png` (320×800). "General & ap…" is now "General &" / "appearance". In both,
+the header grows 8 px: the content below moves down 8 px (17 and 19 anti-aliased pixels differ after that shift, all in
+the toggle cut off by the bottom edge) and Back and Done, centred in the header, move down 4 px. No other baseline
+changed. Old and new: `.shots/LEFTOVERS-15/baseline-{light,dark}-{old,new}.png`.
 
 ## Items
 
@@ -49,7 +51,8 @@ On the final tree. Browser runs went through `~/orca/shared/heavy.sh` with `--wo
 | `format:check`, `typecheck`, `lint` | pass |
 | Unit tests (all) | 442 files; 5,922 passed, 2 expected fail, 3 skipped |
 | `build`, `check:bundle`, `check:deps` | pass (initial 195.9 KB of 200, editor 232.3 KB of 250, precache 10.15 MB of 12) |
-| `b6-images`, `search-field`, `t14-reflow`, `v1-visual-baselines`, `editor-camera`, all projects | 146 passed, 20 skipped, **1 failed**: the V1 slim Settings baseline above |
+| `b6-images`, `search-field`, `t14-reflow`, `v1-visual-baselines`, `editor-camera`, all projects | 146 passed, 20 skipped, 1 failed: the V1 slim Settings baseline, before it was re-shot |
+| `v1-visual-baselines`, all projects, after the re-shoot | 19 passed, 15 skipped |
 | `q2-a11y-audit`, `b3x-ink-extras`, `b5-text`, all projects | 110 passed |
 | `b5-text` "simulated soft keyboard", `webkit-landscape`, 60 times | 60 passed |
 
@@ -63,6 +66,6 @@ Seen once, in the first run of the specs, and not again (12 of 12 on both base a
 - `toast` (item 1), `caret` (item 5, eight characters in one frame), `pen-320-100` (3a)
 - `title-{general,toolbar,recognition}-320-{100,200}` (3c), `title-{general,toolbar,recognition}-{545,700,820}-200` (4)
 - `slot6-320-{100,150,200}` (3b, unchanged)
-- `v1-slim-settings-general-light-{expected,actual,diff}.png` (the baseline question)
+- `baseline-{light,dark}-{old,new}.png` (the two re-shot baselines)
 
 Item 2 changes focus behaviour only. Nothing here was tried on a real iPad.
