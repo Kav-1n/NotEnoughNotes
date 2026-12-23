@@ -82,8 +82,14 @@ test('[IMG-1] a picture that storage refuses is reported as not saved, not as da
   await openEditor(page);
   const photo = await makeImage(page, { name: 'holiday.jpg' });
   await page.evaluate(() => {
+    interface Store {
+      readonly name: string;
+      put(this: Store, ...args: unknown[]): unknown;
+    }
+    const { IDBObjectStore } = globalThis as unknown as { IDBObjectStore: { prototype: Store } };
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with apply below
     const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+    IDBObjectStore.prototype.put = function (this: Store, ...args: unknown[]) {
       // The store retries transient errors (UnknownError, quota) itself; this one it passes on.
       if (this.name === 'blobs')
         throw new DOMException(

@@ -725,7 +725,10 @@ async function titleCutOff(page: Page, section: string, scalePct: number): Promi
   await expect(pane).toBeVisible();
   await settleTransitions(page);
   const title = page.locator('[class*="stackHeader"] h2, [class*="detailHeader"] h2');
-  return title.evaluate((el) => el.scrollWidth - el.clientWidth);
+  return title.evaluate((el) => {
+    const box = el as unknown as { scrollWidth: number; clientWidth: number };
+    return box.scrollWidth - box.clientWidth;
+  });
 }
 
 const LONG_TITLES = ['general', 'toolbar', 'recognition'] as const;
