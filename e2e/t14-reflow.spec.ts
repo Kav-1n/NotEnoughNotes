@@ -683,6 +683,8 @@ test.describe('T14j review: stable and reachable layouts', () => {
         .soft((box?.x ?? 0) + (box?.width ?? 0), `${await button.innerText()} right edge`)
         .toBeLessThanOrEqual(320.5);
     }
+    const label = await pane.getByText('Slot 6', { exact: true }).boundingBox();
+    expect(label?.height ?? 99, 'slot label stays on one line at 320 pt').toBeLessThan(24);
     // Where the long label already fits (375 pt), it stays on one line.
     await page.setViewportSize({ width: 375, height: 800 });
     await settleTransitions(page);
@@ -691,5 +693,88 @@ test.describe('T14j review: stable and reachable layouts', () => {
       .last()
       .boundingBox();
     expect(slot?.height ?? 0, 'slot button stays one line at 375 pt').toBeLessThanOrEqual(45);
+    // Wide panes at 200 % text: a short radial button keeps its 44 pt height.
+    try {
+      await setTextScale(page, 200);
+      for (const width of [820, 1180]) {
+        await page.setViewportSize({ width, height: 800 });
+        await settleTransitions(page);
+        const reset = await pane
+          .getByRole('button', { name: 'Reset to defaults', exact: true })
+          .boundingBox();
+        expect(
+          reset?.height ?? 0,
+          `radial button height at ${String(width)} pt`,
+        ).toBeLessThanOrEqual(45);
+      }
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+});
+
+async function openPenOptions(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
+  await expect(page.getByRole('dialog', { name: /Pen/i })).toBeVisible();
+}
+
+test.describe('T14j R3: the stacked state never feeds the measurement', () => {
+  test('[APP-1][TOOL-1] @layout @slim-only Pen colour tabs end the same way whether widened to a width or opened there', async ({
+    page,
+  }) => {
+    test.slow();
+    await openNotebook(page, 1);
+    const dialog = page.getByRole('dialog', { name: /Pen/i });
+    const tabs = dialog.getByRole('tablist').first();
+    const stacked = async (): Promise<boolean> => {
+      await settleTransitions(page);
+      return (await tabs.getAttribute('data-stacked')) === 'true';
+    };
+    const close = async (): Promise<void> => {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    };
+    try {
+      for (const pct of [115, 130, 150]) {
+        await setTextScale(page, pct);
+        for (let width = 356; width <= 476; width += 8) {
+          await page.setViewportSize({ width, height: 900 });
+          await openPenOptions(page);
+          const opened = await stacked();
+          await close();
+          await page.setViewportSize({ width: 320, height: 900 });
+          await openPenOptions(page);
+          await page.setViewportSize({ width, height: 900 });
+          expect
+            .soft(await stacked(), `widened to ${String(width)} pt at ${String(pct)}%`)
+            .toBe(opened);
+          await close();
+        }
+      }
+    } finally {
+      await resetTextScale(page);
+    }
+  });
+
+  test('[APP-1][TOOL-1] @layout @slim-only a rule that only applies while stacked cannot make a control flip', async ({
+    page,
+  }) => {
+    await openNotebook(page, 1);
+    // A descendant rule, as a stylesheet would write it, that makes stacked segments much narrower.
+    await page.addStyleTag({
+      content: '[data-stacked] button { flex-direction: column !important; gap: 4px !important; }',
+    });
+    await openExportSheet(page);
+    for (const [width, pct] of [
+      [400, 100],
+      [430, 100],
+      [480, 125],
+      [320, 200],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await setTextScale(page, pct);
+      expect.soft(await stackFlips(page), `Export at ${String(width)} pt ${String(pct)}%`).toBe(0);
+    }
+    await resetTextScale(page);
   });
 });

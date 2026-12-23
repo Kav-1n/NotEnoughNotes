@@ -251,7 +251,18 @@
   max-width: calc(100% - 2rem);
   white-space: normal;
   text-align: center;
-  padding-block: var(--space-1-5);
+}
+
+/* At 320 pt the row's label ("Slot 6") stays on one line and the long button gives way. */
+@media (max-width: 340px) {
+  .rowBetween:has(> button:not([role='switch'])) > .rowLabel {
+    flex-shrink: 0;
+  }
+
+  .rowBetween > button:not([role='switch']) {
+    flex-shrink: 1;
+    padding-block: var(--space-1-5);
+  }
 }
 
 .rowLabel {

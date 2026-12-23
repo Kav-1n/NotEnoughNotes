@@ -184,8 +184,8 @@ describe('SegmentedControl stacked layout stability (T14j)', () => {
       const real = realGetComputedStyle(el, pseudo);
       const group = el.closest('[role="radiogroup"]');
       if (el.tagName !== 'BUTTON' || !group) return real;
-      // Either hook a stylesheet could use: the stacked class or the attribute.
-      const stacked = group.hasAttribute('data-stacked') || group.classList.contains(stackedClass);
+      // Like a stylesheet's descendant rule: any stacked ancestor counts, by class or by attribute.
+      const stacked = el.closest(`[data-stacked], .${stackedClass}`) !== null;
       return {
         display: 'inline-flex',
         flexDirection: stacked ? 'column' : 'row',

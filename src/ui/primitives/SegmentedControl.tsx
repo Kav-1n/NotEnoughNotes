@@ -71,8 +71,9 @@ function innerContentWidth(el: HTMLElement): number {
  *
  * The fit decision must not depend on its own result, or the control can flip back and forth, and stylesheet rules
  * may restyle segments while stacked. So the styles come from a throwaway copy of the control without the stacked
- * state, placed in the hidden, clipped measure box. The control on screen is never changed: un-stacking it, even for
- * one synchronous read, shortens the sheet and clamps its scroll position.
+ * state, placed beside it: the copy must not be inside the group, or stacked descendant rules would still reach it.
+ * The control on screen is never changed: un-stacking it, even for one synchronous read, shortens the sheet and
+ * clamps its scroll position.
  */
 function readOneRowStyles(
   group: HTMLElement,
@@ -83,9 +84,11 @@ function readOneRowStyles(
   if (styles.segmentedStacked) copy.classList.remove(styles.segmentedStacked);
   copy.removeAttribute('data-stacked');
   copy.style.position = 'absolute';
+  copy.style.visibility = 'hidden';
+  copy.setAttribute('aria-hidden', 'true');
   const sampleCopy = sampleBtn?.cloneNode(true) as HTMLElement | undefined;
   if (sampleCopy) copy.append(sampleCopy);
-  probe.parentElement?.append(copy);
+  group.after(copy);
   const isGrid = getComputedStyle(copy).display === 'grid';
   if (sampleCopy && !isGrid) {
     const bcs = getComputedStyle(sampleCopy);
