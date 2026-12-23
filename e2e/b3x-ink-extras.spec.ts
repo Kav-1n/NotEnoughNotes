@@ -759,13 +759,29 @@ test('[INK-7] Study Tape: stroke & precise erase preserve ink id while removing 
 
 test('[INK-8] Zoom Box: the frame sits on the overview before its first draw', async ({ page }) => {
   await openNotebook(page, 1);
-  // Stretch the overview's 60 ms redraw debounce so the pane stays undrawn long enough to measure.
+  // Hold the overview's 60 ms redraw debounce, so the pane is certainly undrawn when it is first measured.
   await page.evaluate(() => {
     const g = globalThis as unknown as {
       setTimeout: (handler: () => void, ms?: number) => number;
+      releaseRedraws?: () => void;
     };
     const original = g.setTimeout.bind(globalThis);
-    g.setTimeout = (handler, ms) => original(handler, ms === 60 ? 600 : ms);
+    let release = (): void => undefined;
+    const released = new Promise<void>((done) => {
+      release = done;
+    });
+    g.releaseRedraws = () => {
+      release();
+    };
+    g.setTimeout = (handler, ms) =>
+      original(
+        ms === 60
+          ? () => {
+              void released.then(handler);
+            }
+          : handler,
+        ms,
+      );
   });
   await selectMoreItem(page, 'Zoom box');
   const frame = page.getByTestId('zoom-box-frame');
@@ -776,6 +792,9 @@ test('[INK-8] Zoom Box: the frame sits on the overview before its first draw', a
   const early = await frame.boundingBox();
   const earlyCanvas = await canvas.boundingBox();
   expect(await drawn(), 'measured before the first draw').toBe(false);
+  await page.evaluate(() => {
+    (globalThis as unknown as { releaseRedraws: () => void }).releaseRedraws();
+  });
   await expect.poll(drawn).toBe(true);
   const later = await frame.boundingBox();
   const laterCanvas = await canvas.boundingBox();
