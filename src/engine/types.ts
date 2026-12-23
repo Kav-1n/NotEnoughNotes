@@ -176,6 +176,11 @@ export type PointerInterceptor = (p: ToolPointer) => PointerClaim | null;
 
 export interface RevealOptions {
   readonly marginPx?: number;
+  /**
+   * The rect was read from the DOM, which shows the last drawn frame. Pans made since then are taken off it, so that
+   * two reveals within one frame do not pan twice. Leave unset for a rect from `toClient`, which is already current.
+   */
+  readonly measuredOnScreen?: boolean;
 }
 
 export interface CameraApi {

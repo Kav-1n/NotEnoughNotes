@@ -404,6 +404,28 @@ describe('engine integration', () => {
     expect(made.filter((c) => c.width !== 0 || c.height !== 0)).toEqual([]);
   });
 
+  it('pans once for two reveals of an on-screen rect within one frame', async () => {
+    const s = await setup();
+    const engine = s.make();
+    await s.mount(engine);
+    s.frames.flushAll();
+    const camera = engineRuntime(engine)?.camera;
+    if (!camera) throw new Error('Engine did not start');
+    // The viewport spans y 30 to 830, so this rect is 70 px below it.
+    const rect = { x: 100, y: 880, w: 1, h: 20 };
+    const before = camera.state().topPt;
+    camera.reveal(rect, { measuredOnScreen: true });
+    const once = camera.state().topPt;
+    expect(once).toBeGreaterThan(before);
+    camera.reveal(rect, { measuredOnScreen: true });
+    expect(camera.state().topPt).toBe(once);
+    // After a frame the same numbers are a new measurement, so they pan again.
+    s.frames.flushAll();
+    camera.reveal(rect, { measuredOnScreen: true });
+    expect(camera.state().topPt).toBeGreaterThan(once);
+    await engine.destroy();
+  });
+
   it('commits one stroke, undoes and redoes it, and refuses a read-only edit', async () => {
     const s = await setup();
     const engine = s.make();

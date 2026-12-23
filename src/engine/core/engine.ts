@@ -123,6 +123,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let cancelSettle: Unsubscribe | undefined;
   let lastRevision = -1;
   let lastZoom = -1;
+  /** The view the DOM shows: the camera can be ahead of it until the next frame draws. */
+  let drawnView: { readonly x: number; readonly y: number; readonly zoom: number } | null = null;
   let footerLayout: typeof layout | null = null;
   let prefetchPending = false;
   let mountPromise: Promise<void> | undefined;
@@ -264,8 +266,18 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       const bottom =
         Math.min(origin.top + height, vv ? vv.offsetTop + vv.height : Infinity) - margin;
       if (right <= left || bottom <= top) return;
-      const dx = rect.x < left ? rect.x - left : Math.max(0, rect.x + rect.w - right);
-      const dy = rect.y < top ? rect.y - top : Math.max(0, rect.y + rect.h - bottom);
+      let { x, y, w, h } = rect;
+      if (options?.measuredOnScreen === true && drawnView !== null) {
+        // Move the rect to where the camera is now, so a pan that is not drawn yet is not made a second time.
+        const now = cameraModel.view();
+        const scale = now.zoom / drawnView.zoom;
+        x = origin.left + (x - origin.left) * scale + (drawnView.x - now.x) * now.zoom;
+        y = origin.top + (y - origin.top) * scale + (drawnView.y - now.y) * now.zoom;
+        w *= scale;
+        h *= scale;
+      }
+      const dx = x < left ? x - left : Math.max(0, x + w - right);
+      const dy = y < top ? y - top : Math.max(0, y + h - bottom);
       camera.panBy(dx, dy);
     },
     subscribe: (cb) => cameraChanged.subscribe(cb),
@@ -805,6 +817,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const revision = cameraModel.revision();
     if (revision !== lastRevision) {
       lastRevision = revision;
+      drawnView = cameraModel.view();
       const { x, y } = cameraModel.translatePx();
       dom.world.style.transform = `translate(${String(x)}px, ${String(y)}px) scale(${String(camera.zoom())})`;
       const zoom = camera.zoom();

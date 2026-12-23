@@ -369,7 +369,7 @@ export function createController(
         redo: () =>
           void ctx.actions.invoke('history.redo', { screen: 'editor', source: 'keyboard' }),
         reveal: (rect) => {
-          ctx.camera.reveal(rect, { marginPx: 24 });
+          ctx.camera.reveal(rect, { marginPx: 24, measuredOnScreen: true });
         },
         escape,
         tabOut: () => {

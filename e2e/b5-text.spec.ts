@@ -2,7 +2,7 @@ import { expectNoAxeViolations } from './support/axe.ts';
 import { editorViewport, openEditor } from './support/editor.ts';
 import { drawPenStroke } from './support/pen.ts';
 import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
-import { setColorScheme } from './support/media.ts';
+import { setColorScheme, settleTransitions } from './support/media.ts';
 import { expect, test, type ErrorGuard, type Locator, type Page } from './support/test.ts';
 
 /**
@@ -370,4 +370,47 @@ test('[TXT-2] the caret stays above a simulated soft keyboard', async ({ page })
       return caret !== null && caret.bottom <= caret.inner && caret.top >= 0;
     })
     .toBe(true);
+});
+
+test('[TXT-2] several characters arriving within one frame scroll the caret into view once', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await selectTextTool(page);
+  const v = await viewportBox(page);
+  await insertBoxAt(page, 160, v.h - 120);
+  await page.keyboard.type('Low line');
+  const w = page.viewportSize()?.width ?? 800;
+  const h = page.viewportSize()?.height ?? 1000;
+  await page.setViewportSize({ width: w, height: Math.round(h / 2) });
+  // The engine has measured the smaller window once its world layer fits it.
+  await expect.poll(async () => (await viewportBox(page)).h).toBeLessThanOrEqual(Math.round(h / 2));
+  await settleTransitions(page);
+  // Each character is its own input event, all in one task, so no frame is drawn between them.
+  const caret = await page.evaluate(async () => {
+    const g = globalThis as unknown as {
+      document: { execCommand(command: string, ui: boolean, value: string): boolean };
+      getSelection(): { getRangeAt(i: number): { getBoundingClientRect(): CaretRect } };
+      requestAnimationFrame(cb: () => void): void;
+      innerHeight: number;
+    };
+    interface CaretRect {
+      readonly top: number;
+      readonly bottom: number;
+    }
+    for (const ch of ' and more') {
+      g.document.execCommand('insertText', false, ch);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    await new Promise<void>((done) => {
+      g.requestAnimationFrame(() => {
+        g.requestAnimationFrame(done);
+      });
+    });
+    const r = g.getSelection().getRangeAt(0).getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, inner: g.innerHeight };
+  });
+  expect(caret.top).toBeGreaterThanOrEqual(0);
+  expect(caret.bottom).toBeLessThanOrEqual(caret.inner);
 });
