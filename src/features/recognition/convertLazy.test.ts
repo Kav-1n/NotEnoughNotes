@@ -171,4 +171,34 @@ describe('[T14l] lazy handwriting conversion', () => {
 
     ext.destroy();
   });
+
+  it('starts nothing when closed while the conversion code is still loading', async () => {
+    let resolveLoad!: (mod: unknown) => void;
+    vi.doMock(
+      './convert',
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+    const createConvertController = vi.fn();
+
+    const [{ createConvertExtension }, { loadConvert }] = await Promise.all([
+      import('./extension'),
+      import('./convertLoader'),
+    ]);
+    const h = setup();
+    const ext = createConvertExtension(h.deps)(h.ctx);
+    const started = h.actions.invoke('selection.convertToText', TOOLBAR);
+    await vi.waitFor(() => {
+      expect(resolveLoad).toBeDefined();
+    });
+
+    ext.destroy();
+    resolveLoad({ createConvertController });
+    await loadConvert();
+    await started;
+
+    expect(createConvertController).not.toHaveBeenCalled();
+  });
 });

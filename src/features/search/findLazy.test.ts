@@ -156,4 +156,39 @@ describe('[T14l] lazy Find extension', () => {
     expect(openSpy).toHaveBeenCalledWith({ query: 'needle', pageId: 'p2' });
     ext.destroy();
   });
+
+  it.each(['a shortcut', 'a Library search reveal'])(
+    'mounts nothing when closed while Find is still loading after %s',
+    async (opener) => {
+      let resolveLoad!: (mod: unknown) => void;
+      vi.doMock(
+        './extension',
+        () =>
+          new Promise<unknown>((resolve) => {
+            resolveLoad = resolve;
+          }),
+      );
+      const mountFindRuntime = vi.fn();
+
+      await import('@/ui/strings/registerEditor');
+      const [{ createLazyFindExtension }, { setPendingReveal }, { loadFindExtension }] =
+        await Promise.all([import('./lazyExtension'), import('./reveal'), import('./findLoader')]);
+
+      const reveal = opener === 'a Library search reveal';
+      if (reveal) setPendingReveal({ notebookId: 'nb-closed', pageId: 'p2', query: 'needle' });
+      const h = setup('nb-closed');
+      const ext = createLazyFindExtension(h.deps)(h.ctx);
+      const opened = reveal ? undefined : h.actions.invoke('find.inNotebook', SHORTCUT);
+      await vi.waitFor(() => {
+        expect(resolveLoad).toBeDefined();
+      });
+
+      ext.destroy();
+      resolveLoad({ mountFindRuntime });
+      await loadFindExtension();
+      await opened;
+
+      expect(mountFindRuntime).not.toHaveBeenCalled();
+    },
+  );
 });
