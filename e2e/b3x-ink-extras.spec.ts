@@ -757,6 +757,36 @@ test('[INK-7] Study Tape: stroke & precise erase preserve ink id while removing 
   await expect.poll(() => getSelectionStrokeIds(page)).toEqual([tapeId]);
 });
 
+test('[INK-8] Zoom Box: the frame sits on the overview before its first draw', async ({ page }) => {
+  await openNotebook(page, 1);
+  // Stretch the overview's 60 ms redraw debounce so the pane stays undrawn long enough to measure.
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      setTimeout: (handler: () => void, ms?: number) => number;
+    };
+    const original = g.setTimeout.bind(globalThis);
+    g.setTimeout = (handler, ms) => original(handler, ms === 60 ? 600 : ms);
+  });
+  await selectMoreItem(page, 'Zoom box');
+  const frame = page.getByTestId('zoom-box-frame');
+  await expect(frame).toBeVisible();
+  const canvas = page.getByTestId('zoom-box-overview').locator('canvas');
+  const drawn = () => canvas.evaluate((el) => (el as unknown as { width: number }).width !== 300);
+
+  const early = await frame.boundingBox();
+  const earlyCanvas = await canvas.boundingBox();
+  expect(await drawn(), 'measured before the first draw').toBe(false);
+  await expect.poll(drawn).toBe(true);
+  const later = await frame.boundingBox();
+  const laterCanvas = await canvas.boundingBox();
+  if (!early || !later || !earlyCanvas || !laterCanvas) throw new Error('overview missing');
+
+  for (const side of ['x', 'y', 'width', 'height'] as const) {
+    expect(Math.abs(later[side] - early[side]), `frame ${side}`).toBeLessThan(1.5);
+    expect(Math.abs(laterCanvas[side] - earlyCanvas[side]), `overview ${side}`).toBeLessThan(1.5);
+  }
+});
+
 test('[INK-8] Zoom Box: focus, Tab + Enter on controls (n6), frame stability, palm + auto-advance, Return twice & across pages, Close exact CameraState, Tab 2 overview redraw & contact gate, axe', async ({
   page,
   context,

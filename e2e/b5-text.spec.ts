@@ -3,7 +3,19 @@ import { editorViewport, openEditor } from './support/editor.ts';
 import { drawPenStroke } from './support/pen.ts';
 import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
 import { setColorScheme } from './support/media.ts';
-import { expect, test, type Locator, type Page } from './support/test.ts';
+import { expect, test, type ErrorGuard, type Locator, type Page } from './support/test.ts';
+
+/**
+ * WebKit reports a script load that a reload cancels as a page error. Here it is the search worker's script: the
+ * index starts the worker about 2 s after the last change, so it can still be loading when the test reloads.
+ */
+const CANCELLED_SEARCH_WORKER =
+  /^Cannot load http: \/localhost:\d+\/assets\/search-[\w-]{8}\.js due to access control checks\.$/;
+
+async function reload(page: Page, errorGuard: ErrorGuard): Promise<void> {
+  errorGuard.allowPageError(CANCELLED_SEARCH_WORKER);
+  await page.reload();
+}
 
 async function newBox(page: Page, text: string, at: [number, number] = [160, 200]): Promise<void> {
   await openEditor(page);
@@ -12,13 +24,13 @@ async function newBox(page: Page, text: string, at: [number, number] = [160, 200
   await page.keyboard.type(text);
 }
 
-async function smoke(page: Page): Promise<void> {
+async function smoke(page: Page, errorGuard: ErrorGuard): Promise<void> {
   await newBox(page, 'Hello Kav1n');
   await page.keyboard.press('Escape');
   await expect(page.locator('.text-layer', { hasText: 'Hello Kav1n' }).first()).toBeVisible();
   await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
   await page.waitForTimeout(1500);
-  await page.reload();
+  await reload(page, errorGuard);
   await expect(page.locator('.text-layer', { hasText: 'Hello Kav1n' }).first()).toBeVisible();
 }
 
@@ -39,8 +51,8 @@ function strokeCount(page: Page): Promise<number> {
   );
 }
 
-test('[TXT-1] creates a box with the Text tool, types, reloads', async ({ page }) => {
-  await smoke(page);
+test('[TXT-1] creates a box with the Text tool, types, reloads', async ({ page, errorGuard }) => {
+  await smoke(page, errorGuard);
 });
 
 test('[TXT-2] an empty new box is discarded', async ({ page }) => {
@@ -48,23 +60,29 @@ test('[TXT-2] an empty new box is discarded', async ({ page }) => {
 });
 
 // The layout projects (@layout) and chromium-desktop (@desktop) run only tagged specs: same bodies, once per project.
-test('[TXT-1] @layout @layout-only create and reload on the layout matrix', async ({ page }) => {
-  await smoke(page);
+test('[TXT-1] @layout @layout-only create and reload on the layout matrix', async ({
+  page,
+  errorGuard,
+}) => {
+  await smoke(page, errorGuard);
 });
 
 test('[TXT-2] @layout @layout-only empty box discarded on the layout matrix', async ({ page }) => {
   await discard(page);
 });
 
-test('[TXT-1] @desktop create and reload', async ({ page }) => {
-  await smoke(page);
+test('[TXT-1] @desktop create and reload', async ({ page, errorGuard }) => {
+  await smoke(page, errorGuard);
 });
 
 test('[TXT-2] @desktop empty box discarded', async ({ page }) => {
   await discard(page);
 });
 
-test('[TXT-1] formats by shortcut and bar, lists, face, size, undo and redo', async ({ page }) => {
+test('[TXT-1] formats by shortcut and bar, lists, face, size, undo and redo', async ({
+  page,
+  errorGuard,
+}) => {
   await newBox(page, 'plain ');
   await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.type('bold ');
@@ -103,7 +121,7 @@ test('[TXT-1] formats by shortcut and bar, lists, face, size, undo and redo', as
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(staticBox).toBeVisible();
   await page.waitForTimeout(1500);
-  await page.reload();
+  await reload(page, errorGuard);
   await expect(page.locator('.text-layer [data-text-root] h1').first()).toHaveText('Title');
 });
 
@@ -214,6 +232,7 @@ test('[TXT-2] the text layer sits outside the ink role=img', async ({ page }) =>
 // editor toggles by pointer, and the unfocused render and a reload show the same state.
 test('[TXT-1] a checkbox toggles by pointer, and the unfocused render and a reload keep it', async ({
   page,
+  errorGuard,
 }) => {
   await newBox(page, '[ ] buy milk');
   const checkbox = (): Locator => page.locator('[data-text-root] input[role="checkbox"]').first();
@@ -230,7 +249,7 @@ test('[TXT-1] a checkbox toggles by pointer, and the unfocused render and a relo
   await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
   await expect(checkbox()).toHaveAttribute('aria-checked', 'true');
   await page.waitForTimeout(1500);
-  await page.reload();
+  await reload(page, errorGuard);
   await expect(checkbox()).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.text-layer [contenteditable="true"]')).toHaveCount(0);
 });
