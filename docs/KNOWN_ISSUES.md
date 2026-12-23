@@ -913,8 +913,6 @@ the coordinator moves them to **Resolved**.
   workaround: Settings → Gestures → Fast pinch-in fits width off.
 - (ZOOM-SMOOTH) The camera clamps on every pinch step, so the focal point drifts when a pinch touches an edge (about
   1,160 px at the top of a notebook for out-and-back in one gesture).
-- (ZOOM-SMOOTH) `tape.revealAll` / `tape.hideAll` `enabled()` decode every stroke of the current page on each editor
-  re-render: about 38 ms per written stroke on a 3,000-stroke page.
 - (ZOOM-SMOOTH) Ctrl+wheel or a trackpad pinch over the toolbar zooms the browser page, not the notebook (read from
   code only).
 - (B2, Q1) `runBlobGc` (`src/storage/blobGc.ts:253`) takes 727 ms p50 and 738 ms p95 per sweep of 21 notebooks with no
