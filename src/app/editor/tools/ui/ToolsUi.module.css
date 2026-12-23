@@ -34,6 +34,8 @@
   display: grid;
   grid-template-columns: repeat(6, 44px);
   gap: var(--space-1);
+  /* Six 44 pt swatches and 4 px gaps are 284 px, more than a 320 pt sheet holds: only there the gaps give way. */
+  column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1));
   justify-content: center;
   width: 100%;
 }
@@ -451,10 +453,6 @@
 /* T14j: large text only. 13.75em is under 100 % text on every supported width (the narrowest section is 14em at
    320 pt), so nothing here changes the normal-size layout. Switch rows keep the switch beside its wrapping label. */
 @container (max-width: 13.75em) {
-  .swatchGrid {
-    column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1));
-  }
-
   .quickRow,
   .rowBetween:has(> button:not([role='switch'])) {
     flex-wrap: wrap;

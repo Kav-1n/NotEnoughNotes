@@ -713,6 +713,24 @@ test.describe('T14j review: stable and reachable layouts', () => {
   });
 });
 
+test.describe('Leftovers 15: 320 pt at normal text size', () => {
+  test('[TOOL-1] @layout @slim-only Pen options do not pan sideways at 320 pt', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await openNotebook(page, 1);
+    await openPenOptions(page);
+    await settleTransitions(page);
+    const dialog = page.getByRole('dialog', { name: /Pen/i });
+    const result = await measureSheetBody(page, dialog);
+    expect(result).toEqual({ overflow: 0, scrollLeftAfterPan: 0 });
+    for (const swatch of await dialog.locator('[class*="swatchGrid"] [role="radio"]').all()) {
+      const box = await swatch.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(43.5);
+    }
+  });
+});
+
 async function openPenOptions(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
   await expect(page.getByRole('dialog', { name: /Pen/i })).toBeVisible();
