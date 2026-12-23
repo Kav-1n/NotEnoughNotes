@@ -109,7 +109,8 @@ describe('processText', () => {
     expect(seen).toEqual([]);
     expect(processText('東京タワー')).toEqual(['東京タワー']);
     expect(processText('ภาษาไทย')).toEqual(['ภาษาไทย']);
-    expect(seen).toEqual(['東京タワー', 'ภาษาไทย']);
+    // The segmenter also checks each term alone (`aloneTerms`); it never sees the Latin, Greek or Cyrillic text.
+    expect([...new Set(seen)]).toEqual(['東京タワー', 'ภาษาไทย']);
   });
 
   it('is total and idempotent (fast-check)', () => {
@@ -121,13 +122,127 @@ describe('processText', () => {
           expect(processText(once.join(' '))).toEqual(once);
           for (const term of once) expect(term.length).toBeGreaterThan(0);
         }),
-        { numRuns: 300 },
+        // `㌥` (T14u): normalised to `テシ`, which the segmenter cuts into two words.
+        { numRuns: 300, examples: [['㌥'], ['㌕'], ['㏬'], ['嬨〻礼']] },
       );
     }
   });
 });
 
+/** Every code point of the ranges ICU's dictionary segmenters or NFKD make risky (T14u). */
+function riskyCharacters(): string[] {
+  const ranges: readonly (readonly [number, number])[] = [
+    [0x3300, 0x33ff], // CJK compatibility squares
+    [0xf900, 0xfaff], // CJK compatibility ideographs
+    [0x3200, 0x32ff], // enclosed and parenthesised CJK
+    [0xff00, 0xffef], // halfwidth and fullwidth forms
+    [0x3131, 0x318e], // Hangul compatibility jamo
+    [0x3005, 0x3007], // iteration mark, closing mark, zero
+    [0x3040, 0x30ff], // kana, with the voiced marks
+    [0x0e00, 0x0e7f], // Thai
+    [0x0e80, 0x0eff], // Lao
+    [0x1780, 0x17ff], // Khmer
+    [0x1000, 0x109f], // Myanmar
+    [0x2e80, 0x2fdf], // CJK and Kangxi radicals
+    [0x1f200, 0x1f2ff], // enclosed ideographic supplement
+  ];
+  const out: string[] = [];
+  for (const [low, high] of ranges) {
+    for (let code = low; code <= high; code++) out.push(String.fromCodePoint(code));
+  }
+  return out;
+}
+
+describe('idempotence over the risky scripts (T14u)', () => {
+  const risky = riskyCharacters();
+  const other = "aZéß0129αжسلامשלוםनमस्ते글 .,'_\u0301".split('');
+
+  function expectIdempotent(text: string): void {
+    const once = processText(text);
+    expect(processText(once.join(' ')), JSON.stringify(text)).toEqual(once);
+  }
+
+  it('is idempotent for every risky character alone, with both tokenizer paths', () => {
+    for (const fallback of [false, true]) {
+      setSegmenterForTests(fallback ? null : undefined);
+      for (const ch of risky) expectIdempotent(ch);
+    }
+  });
+
+  it('is idempotent for risky characters mixed with the other scripts (fixed seed)', () => {
+    const mixed = fc.array(fc.oneof(fc.constantFrom(...risky), fc.constantFrom(...other)), {
+      maxLength: 12,
+    });
+    for (const fallback of [false, true]) {
+      setSegmenterForTests(fallback ? null : undefined);
+      fc.assert(
+        fc.property(mixed, (chars) => {
+          expectIdempotent(chars.join(''));
+        }),
+        { numRuns: 3000, seed: 20261210 },
+      );
+    }
+  });
+
+  it('gives a compatibility character the terms of its normalised form', () => {
+    expect(processText('㌥')).toEqual(processText('テシ'));
+    expect(processText('㌥')).toEqual(['テ', 'シ']);
+    expect(processText('嬨〻礼')).toEqual(processText(processText('嬨〻礼').join(' ')));
+  });
+
+  it('keeps the offsets on the original text for a compatibility character', () => {
+    expect(sourceWords('x ㌥ y')).toEqual([
+      { start: 0, end: 1, terms: ['x'] },
+      { start: 2, end: 3, terms: ['テ', 'シ'] },
+      { start: 4, end: 5, terms: ['y'] },
+    ]);
+  });
+});
+
+describe('splitting a normalised word again (T14u)', () => {
+  /** A segmenter that cuts the inputs in `cuts` into the given parts and leaves any other input as one word. */
+  function cutting(cuts: Readonly<Record<string, readonly string[]>>) {
+    return {
+      segment(input: string) {
+        let index = 0;
+        return (cuts[input] ?? [input]).map((segment) => {
+          const part = { segment, index, isWordLike: true };
+          index += segment.length;
+          return part;
+        });
+      },
+    };
+  }
+
+  it('cuts a part again until each part segments to itself', () => {
+    // `㌕` normalises to `キロクラム`; no real input needing a second cut is known, hence the stand-in segmenter.
+    setSegmenterForTests(cutting({ キロクラム: ['キロ', 'クラム'], クラム: ['ク', 'ラム'] }));
+    const once = processText('㌕');
+    expect(once).toEqual(['キロ', 'ク', 'ラム']);
+    expect(processText(once.join(' '))).toEqual(once);
+  });
+
+  it('keeps the cut in context of a word that normalisation leaves alone', () => {
+    // As a dictionary segmenter may: one word inside the text, two words when it stands alone.
+    setSegmenterForTests(cutting({ '漢字 x': ['漢字', ' ', 'x'], 漢字: ['漢', '字'] }));
+    expect(sourceWords('漢字 x')[0]?.terms).toEqual(['漢字']);
+  });
+});
+
 describe('snippets', () => {
+  it('highlights a compatibility character for a query typed in any form (T14u)', () => {
+    const text = 'Maß: 5 ㌥ gelten';
+    for (const query of ['㌥', 'デシ', 'テシ', 'テ', 'シ']) {
+      const terms = new Set(processText(query));
+      const ranges = matchRanges(text, terms);
+      expect(
+        ranges.map((r) => text.slice(r.start, r.end)),
+        query,
+      ).toEqual(['㌥']);
+    }
+    expect(makeSnippet(text, new Set(processText('デシ'))).ranges).toHaveLength(1);
+  });
+
   it('finds ranges of matching words', () => {
     const text = 'The Café opens at nine; café owners agree.';
     expect(matchRanges(text, new Set(['cafe']))).toEqual([

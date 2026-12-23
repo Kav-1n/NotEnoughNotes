@@ -65,6 +65,7 @@ function segmenter(): WordSegmenter | null {
  * Test seam: `null` forces the regex fallback (an engine without `Intl.Segmenter`), `undefined` restores the default.
  */
 export function setSegmenterForTests(value: WordSegmenter | null | undefined): void {
+  aloneCache.clear();
   segmenterOverride = value;
 }
 
@@ -114,7 +115,7 @@ function forEachWord(text: string, visit: WordVisitor): void {
   if (seg !== null) {
     for (const part of seg.segment(text)) {
       if (part.isWordLike === false && !TRAILING_MARKS_RE.test(part.segment)) continue;
-      const terms = termsOf(part.segment);
+      const terms = aloneTerms(seg, termsOf(part.segment));
       if (terms.length > 0 && !visit(part.index, part.index + part.segment.length, terms)) return;
     }
     return;
@@ -135,11 +136,62 @@ export function sourceWords(text: string): SourceWord[] {
   return words;
 }
 
+/**
+ * The terms of a word after normalisation. Normalisation can make text the segmenter splits (`㌥` becomes `テシ`, which
+ * ICU's dictionary cuts into `テ` and `シ`), so a word that normalisation changed and that now holds a dictionary
+ * script is segmented again, until each part segments to itself: `processText` stays idempotent. A word that
+ * normalisation leaves alone keeps the segmenter's own cut.
+ */
 function termsOf(segment: string): string[] {
   const normalized = normalizeWord(segment);
   const terms: string[] = [];
+  if (normalized !== segment && DICTIONARY_RE.test(normalized)) {
+    const seg = segmenter();
+    if (seg !== null) {
+      resplit(seg, normalized, terms);
+      return terms;
+    }
+  }
   for (const match of normalized.matchAll(WORD_RE)) terms.push(match[0]);
   return terms;
+}
+
+/** Terms already checked by `aloneTerms` (cleared when full; the answer depends on the segmenter, so it is cleared with it). */
+const aloneCache = new Map<string, boolean>();
+const ALONE_CACHE_MAX = 4096;
+
+/**
+ * Drops a term that the segmenter does not call a word when it stands alone. In context ICU keeps an iteration mark
+ * (`々`, `〻`) as a word-like segment beside ideographs, but `processText` meets the term alone, where it is not
+ * word-like and would vanish: keeping it would break idempotence.
+ */
+function aloneTerms(seg: WordSegmenter, terms: string[]): string[] {
+  return terms.filter((term) => {
+    let alone = aloneCache.get(term);
+    if (alone === undefined) {
+      alone = false;
+      for (const part of seg.segment(term)) {
+        if (part.isWordLike !== false || TRAILING_MARKS_RE.test(part.segment)) alone = true;
+      }
+      if (aloneCache.size >= ALONE_CACHE_MAX) aloneCache.clear();
+      aloneCache.set(term, alone);
+    }
+    return alone;
+  });
+}
+
+/** Pushes the terms of `word` (already normalised), cutting it where the segmenter does, recursively. */
+function resplit(seg: WordSegmenter, word: string, terms: string[]): void {
+  const parts: string[] = [];
+  for (const part of seg.segment(word)) {
+    if (part.isWordLike === false && !TRAILING_MARKS_RE.test(part.segment)) continue;
+    parts.push(part.segment);
+  }
+  for (const part of parts) {
+    const normalized = normalizeWord(part);
+    if (parts.length > 1 && normalized.length < word.length) resplit(seg, normalized, terms);
+    else for (const match of normalized.matchAll(WORD_RE)) terms.push(match[0]);
+  }
 }
 
 function yieldsAny(wordTerms: readonly string[], terms: ReadonlySet<string>): boolean {

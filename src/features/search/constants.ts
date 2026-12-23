@@ -4,7 +4,7 @@
  */
 
 /** Bump when the index shape changes: older records rebuild (B10 item 4). */
-export const INDEX_VERSION = 1;
+export const INDEX_VERSION = 2;
 /** A page re-extracts this long after its last change (item 4). */
 export const INDEX_DEBOUNCE_MS = 2_000;
 /** The holder tab writes changed records at most this often, and on `pagehide` (item 4). */
