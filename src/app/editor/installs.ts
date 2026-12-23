@@ -219,6 +219,14 @@ function installEditorFeatures(services: AppServices): () => void {
           icon: 'triangle-exclamation-point',
         });
       },
+      onImportNotLoaded: (filename) => {
+        showToast({
+          key: 'state.importNotLoaded',
+          params: { filename },
+          tone: 'danger',
+          icon: 'triangle-exclamation-point',
+        });
+      },
       // B11w Deliverable 4: the cache asks once per missing hash, for an image item it is rendering.
       requestBlob: async (sha256) => {
         await requestSyncBlob(sha256, 'visible');

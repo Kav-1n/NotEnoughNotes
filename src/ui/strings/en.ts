@@ -232,6 +232,8 @@ export const en = {
   'state.pdfPasswordTitle': 'Enter PDF password',
   'state.pdfPasswordNote': 'Kept in memory for this session only — never stored or synced.',
   'state.importError': 'Couldn\'t import "{filename}" — the file appears damaged or unsupported.',
+  'state.importNotLoaded':
+    'Couldn\'t import "{filename}" — part of the app didn\'t load. Try again, or reload NotEnoughNotes.',
   'state.chooseAnotherFile': 'Choose another file',
   'export.title': 'Export & share',
   'export.formatPdf': 'PDF',

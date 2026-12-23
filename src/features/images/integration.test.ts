@@ -225,6 +225,7 @@ async function boot(
     failDecode: (blob) => blob.size === opts.failDecodeSize,
   });
   const onImportError = vi.fn();
+  const onImportNotLoaded = vi.fn();
   let captured: EngineExtensionContext | null = null;
   s.deps.extensions.register('probe', (c) => {
     captured = c;
@@ -243,6 +244,7 @@ async function boot(
     bridge: s.bridge,
     codec,
     onImportError,
+    onImportNotLoaded,
     ...(opts.requestBlob === undefined ? {} : { requestBlob: opts.requestBlob }),
   });
   const engine = s.make();
@@ -299,6 +301,7 @@ async function boot(
     blobs,
     codec,
     onImportError,
+    onImportNotLoaded,
   };
 }
 
@@ -351,7 +354,8 @@ describe('images integration (real engine)', () => {
       load.mockResolvedValueOnce(null);
       await submit([file(''), file('named.png')]);
       await h.settle();
-      expect(h.onImportError.mock.calls).toEqual([['image'], ['named.png']]);
+      expect(h.onImportNotLoaded.mock.calls).toEqual([['image'], ['named.png']]);
+      expect(h.onImportError).not.toHaveBeenCalled();
       expect(h.blobs.size).toBe(0);
       expect(h.images()).toHaveLength(0);
       let finish!: (value: typeof ingest) => void;
@@ -371,7 +375,8 @@ describe('images integration (real engine)', () => {
       await submit([file('warm.png')]);
       await h.settle();
       expect(h.images()).toHaveLength(2);
-      expect(h.onImportError).toHaveBeenCalledTimes(2);
+      expect(h.onImportNotLoaded).toHaveBeenCalledTimes(2);
+      expect(h.onImportError).not.toHaveBeenCalled();
     },
   );
 
@@ -390,7 +395,7 @@ describe('images integration (real engine)', () => {
       });
       h.s.bridge.setPickFilesResult([blobOf(new Uint8Array([1]), 'image/png', 'lost.png')]);
       await h.s.deps.actions.invoke('image.insert', ACTX);
-      expect(h.onImportError).not.toHaveBeenCalled();
+      expect(h.onImportNotLoaded).not.toHaveBeenCalled();
       expect(h.blobs.size).toBe(0);
     },
   );

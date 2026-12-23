@@ -1,4 +1,5 @@
 import { openEditor } from './support/editor.ts';
+import { invokeAction } from './support/selection.ts';
 import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 async function checkFirstFrame(page: Page) {
@@ -94,4 +95,31 @@ test('one Library visit precaches cold editor panels for offline use', async ({
   await page.getByRole('button', { name: /1 of 3, page navigator/i }).click();
   await expect(page.locator('[data-page-id] img[src^="blob:"]').first()).toBeVisible();
   expect(failed).toEqual([]);
+});
+
+test.describe('image import code that does not load', () => {
+  // A service worker would answer the chunk from its precache, past the route below.
+  test.use({ serviceWorkers: 'block' });
+
+  test('blames the app, not the picked file', async ({ page, errorGuard }) => {
+    errorGuard.allowConsoleError(/status of 404/);
+    let refused = 0;
+    await page.route(/\/assets\/ingest-[^/]+\.js$/, (route) => {
+      refused += 1;
+      return route.fulfill({ status: 404, body: '' });
+    });
+    await openEditor(page);
+    const chooser = page.waitForEvent('filechooser');
+    const done = invokeAction(page, 'image.insert');
+    await (
+      await chooser
+    ).setFiles({ name: 'holiday.png', mimeType: 'image/png', buffer: Buffer.from('unread') });
+    const toast = page.getByTestId('nen-toast-pill');
+    await expect(toast).toContainText(
+      'Couldn\'t import "holiday.png" — part of the app didn\'t load. Try again, or reload NotEnoughNotes.',
+    );
+    await expect(toast).not.toContainText('damaged');
+    await done;
+    expect(refused).toBeGreaterThan(0);
+  });
 });

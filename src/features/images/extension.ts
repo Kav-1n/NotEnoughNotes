@@ -355,7 +355,9 @@ export function createImagesExtension(
       if (mod === null) {
         if (readOnly() || ctx.pages.bounds(target.pageId) === null) return;
         for (const file of files)
-          deps.onImportError?.(file.name === undefined || file.name === '' ? 'image' : file.name);
+          deps.onImportNotLoaded?.(
+            file.name === undefined || file.name === '' ? 'image' : file.name,
+          );
         return;
       }
       await mod.insertImageFiles(insertEnv, files, target);
