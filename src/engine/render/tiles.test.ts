@@ -338,6 +338,21 @@ describe('createTileManager', () => {
     },
   );
 
+  it('takes the coarse layer off when a zoom ends at its starting scale before the tiles are sharp', () => {
+    const { t, view } = pinchRig();
+    const under = (): boolean => [...t.placed.values()].some((p) => p.under);
+    view(6, true);
+    t.run();
+    // An edit leaves sharp tiles waiting for a redraw as the pinch goes out and comes back.
+    view(1.5, false);
+    expect(under()).toBe(true);
+    t.tiles.invalidate('p1', null);
+    view(6, false);
+    view(6, true);
+    t.run();
+    expect(under()).toBe(false);
+  });
+
   it('drops a pending generation as soon as the zoom changes again', () => {
     const t = setup();
     const page = { pageId: 'p1', size: PAGE.size, visible: FULL, margin: null };

@@ -187,8 +187,9 @@ export function createTileManager<C extends PoolCanvasElement>(
   let pending: Generation<C> | null = null;
   let under: Generation<C> | null = null;
   let underShown = false;
-  /** `zoom × dpr` at the last update. */
+  /** `zoom × dpr` at the last update, and whether the camera was at rest. */
   let cameraScale = 0;
+  let cameraSettled = false;
   const byPoolKey = new Map<string, Tile<C>>();
   const queues: Record<'visible' | 'prefetch', Set<Tile<C>>> = {
     visible: new Set(),
@@ -428,6 +429,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     pool.touch(tile.ink.key);
     if (tile.gen === current || tile.gen === under) place(tile);
     if (tile.gen === pending) maybePromote();
+    if (tile.gen === current) hideUnderIfSharp();
     settleWaiters();
   }
 
@@ -449,6 +451,12 @@ export function createTileManager<C extends PoolCanvasElement>(
     for (const tile of next.tiles.values()) if (tile.state === 'drawn') place(tile);
     if (old !== null) dropGen(old);
     hideUnder();
+  }
+
+  /** A zoom that ends where it began has no swap to take the coarse layer off; the sharp tiles being whole does. */
+  function hideUnderIfSharp(): void {
+    if (!underShown || !cameraSettled || pending !== null || current === null) return;
+    if (current.scale === cameraScale && genReady(current)) hideUnder();
   }
 
   function showUnder(): void {
@@ -560,6 +568,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     const scale = view.zoom * view.dpr;
     if (!(scale > 0) || !Number.isFinite(scale)) return;
     cameraScale = scale;
+    cameraSettled = view.settled;
     if (current === null) {
       current = makeGen(view.zoom, view.dpr);
       current.attached = true;
@@ -583,6 +592,7 @@ export function createTileManager<C extends PoolCanvasElement>(
       cover(pending, view, 'all');
       maybePromote();
     }
+    hideUnderIfSharp();
     settleWaiters();
   }
 
@@ -600,7 +610,6 @@ export function createTileManager<C extends PoolCanvasElement>(
         under ??= make(scale);
         cover(under, wholePages(view, false), 'all');
       }
-      if (pending === null && shown.scale === scale && genReady(shown)) hideUnder();
     } else if (underShown || shown.scale > scale * UNDER_RATIO) {
       under ??= make(shown.scale);
       cover(under, wholePages(view, true), 'visible');
