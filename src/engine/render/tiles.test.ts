@@ -254,6 +254,17 @@ describe('createTileManager', () => {
     expect([...t.placed.values()].some((p) => p.under)).toBe(true);
   });
 
+  it('a pinch-out the old tiles still cover leaves the coarse layer off screen', () => {
+    const { t, view } = pinchRig();
+    view(6, true);
+    t.run();
+    for (let f = 1; f <= 30; f++) {
+      view(6 / 1.7 ** (f / 30), false);
+      t.run(2);
+    }
+    expect([...t.placed.values()].some((p) => p.under)).toBe(false);
+  });
+
   it('a pinch-out that finds no coarse layer renders it on the way', () => {
     const { t, view, blank } = pinchRig();
     view(6, true, false);
