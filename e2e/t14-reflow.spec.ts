@@ -894,3 +894,75 @@ test.describe('T14j: resizing at 200 % text raises no ResizeObserver loop error'
     await resetTextScale(page);
   });
 });
+
+test.describe('TYPE-SCROLL: large-text layouts', () => {
+  test('[APP-1] @layout @slim-only Settings navigation labels do not overlap at 744 to 1024 pt and 200 % text', async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/general');
+    await waitForAppReady(page);
+    await setTextScale(page, 200);
+    for (const width of [744, 820, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settleTransitions(page);
+      // For each item: how far its contents run past its own box, sideways and downwards.
+      const spill = await page.locator('[data-testid^="settings-nav-"]').evaluateAll((items) =>
+        items.map((raw) => {
+          interface Box {
+            readonly left: number;
+            readonly right: number;
+            readonly top: number;
+            readonly bottom: number;
+          }
+          const item = raw as unknown as {
+            textContent: string;
+            getBoundingClientRect(): Box;
+            querySelectorAll(selector: string): Iterable<{ getBoundingClientRect(): Box }>;
+          };
+          const box = item.getBoundingClientRect();
+          const parts = [...item.querySelectorAll('span')].map((el) => el.getBoundingClientRect());
+          const past = parts.map((r) =>
+            Math.max(
+              box.left - r.left,
+              r.right - box.right,
+              box.top - r.top,
+              r.bottom - box.bottom,
+            ),
+          );
+          const wide = item as unknown as { scrollWidth: number; clientWidth: number };
+          return {
+            label: item.textContent,
+            past: Math.max(...past, wide.scrollWidth - wide.clientWidth),
+          };
+        }),
+      );
+      expect(spill.length).toBeGreaterThan(5);
+      // No word is split over two lines.
+      const split = await page.locator('[data-testid^="settings-nav-"]').evaluateAll((items) =>
+        items.flatMap((raw) => {
+          const item = raw as unknown as {
+            ownerDocument: {
+              createRange(): {
+                setStart(node: unknown, offset: number): void;
+                setEnd(node: unknown, offset: number): void;
+                getClientRects(): { readonly length: number };
+              };
+            };
+            lastElementChild: { firstChild: { textContent: string } };
+          };
+          const node = item.lastElementChild.firstChild;
+          return [...node.textContent.matchAll(/\S+/g)].flatMap((word) => {
+            const range = item.ownerDocument.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            return range.getClientRects().length > 1 ? [word[0]] : [];
+          });
+        }),
+      );
+      expect.soft(split, `split words at ${String(width)} pt`).toEqual([]);
+      for (const { label, past } of spill)
+        expect.soft(past, `${label} at ${String(width)} pt`).toBeLessThanOrEqual(1);
+    }
+    await resetTextScale(page);
+  });
+});

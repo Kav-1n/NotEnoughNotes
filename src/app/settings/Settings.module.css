@@ -55,12 +55,16 @@
 
 .navItem {
   display: flex;
+  flex-wrap: wrap;
+  /* The list scrolls; an item is never squeezed below its label, which would run into the next one. */
+  flex: none;
   align-items: center;
   gap: var(--space-3);
   width: 100%;
   min-height: 44px;
   padding-block: var(--space-2);
-  padding-inline: var(--space-3);
+  /* The sidebar does not grow with the text, so its padding gives way: 12px at normal size, 4px at 200 %. */
+  padding-inline: clamp(4px, calc(24px - 0.75rem), 12px);
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -71,6 +75,13 @@
   font-weight: var(--font-weight-medium);
   text-align: start;
   cursor: pointer;
+}
+
+/* Beside its icon while the longest word fits there, else on a line of its own. */
+.navItem > span:last-child {
+  flex: 1 1 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .navItem:hover {
