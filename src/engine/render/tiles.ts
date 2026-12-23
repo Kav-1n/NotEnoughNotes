@@ -8,6 +8,9 @@
  * (the browser scales its canvases with the `.world` transform), up to `STALE_FILL_LIMIT`; once the engine reports a settled new scale, a pending generation
  * renders detached and is swapped in atomically when all of its visible tiles are drawn, so the page never flashes
  * blank or half-sharp. The first generation attaches tile by tile.
+ *
+ * A zoom-out soon leaves the old coverage behind, so a coarse generation of the whole pages renders under the shown one
+ * while the camera moves, and goes once the sharp tiles are up.
  */
 import type { Rect } from '@/lib/pure/geometry';
 import type { Lane, Scheduler } from '@/lib/scheduler';
@@ -28,6 +31,9 @@ export const TILE_PX = 512;
  */
 const STALE_FILL_LIMIT = 2;
 
+/** The shown generation this much finer than the camera starts the coarse layer, before its coverage runs out. */
+const UNDER_RATIO = 1.25;
+
 /**
  * Device-pixel offset from a page's unsnapped world origin to the nearest whole device pixel at
  * `scale` (`zoom × dpr`). Depends only on the page's world origin and `scale` (not camera pan),
@@ -43,8 +49,11 @@ export type TileLayer = 'base' | 'ink';
 
 /** Where one page's tile canvases live (the engine's `.page` element). */
 export interface TilePageHost<C extends PoolCanvasElement = PoolCanvasElement> {
-  /** Shows `canvas` at `rect` (page pt) in `layer`; called again when a canvas moves to a new tile. */
-  place(canvas: C, layer: TileLayer, rect: Rect): void;
+  /**
+   * Shows `canvas` at `rect` (page pt) in `layer`, beneath the sharp tiles when `under`; called again when a canvas moves
+   * to a new tile.
+   */
+  place(canvas: C, layer: TileLayer, rect: Rect, under?: boolean): void;
   remove(canvas: C): void;
 }
 
@@ -161,6 +170,9 @@ export function createTileManager<C extends PoolCanvasElement>(
   let nextGen = 1;
   let current: Generation<C> | null = null;
   let pending: Generation<C> | null = null;
+  let under: Generation<C> | null = null;
+  /** `zoom × dpr` at the last update. */
+  let cameraScale = 0;
   const byPoolKey = new Map<string, Tile<C>>();
   const queues: Record<'visible' | 'prefetch', Set<Tile<C>>> = {
     visible: new Set(),
@@ -211,7 +223,10 @@ export function createTileManager<C extends PoolCanvasElement>(
     if (lost !== null) host?.remove(lost.canvas);
     if (key.endsWith(':b')) tile.base = null;
     else tile.ink = null;
-    if (!tile.gen.visible.has(tile.key)) {
+    // A tile at a scale the camera has left is not redrawn when the coarse layer covers for it: the two would take
+    // each other's canvases for ever.
+    const covered = under !== null && tile.gen === current && tile.gen.scale !== cameraScale;
+    if (covered || !tile.gen.visible.has(tile.key)) {
       // Whatever survives of the pair is dropped too: a tile renders and shows both layers together.
       forget(tile);
       return;
@@ -309,8 +324,9 @@ export function createTileManager<C extends PoolCanvasElement>(
             w: tile.view.rect.w,
             h: tile.view.rect.h,
           };
-    host.place(tile.base.canvas, 'base', rect);
-    host.place(tile.ink.canvas, 'ink', rect);
+    const beneath = tile.gen === under;
+    host.place(tile.base.canvas, 'base', rect, beneath);
+    host.place(tile.ink.canvas, 'ink', rect, beneath);
     tile.placed = true;
   }
 
@@ -393,7 +409,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     tile.state = 'drawn';
     pool.touch(tile.base.key);
     pool.touch(tile.ink.key);
-    if (tile.gen === current) place(tile);
+    if (tile.gen === current || tile.gen === under) place(tile);
     if (tile.gen === pending) maybePromote();
     settleWaiters();
   }
@@ -415,6 +431,13 @@ export function createTileManager<C extends PoolCanvasElement>(
     next.attached = true;
     for (const tile of next.tiles.values()) if (tile.state === 'drawn') place(tile);
     if (old !== null) dropGen(old);
+    dropUnder();
+  }
+
+  function dropUnder(): void {
+    if (under === null) return;
+    dropGen(under);
+    under = null;
   }
 
   function settleWaiters(): void {
@@ -503,6 +526,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     if (destroyed) return;
     const scale = view.zoom * view.dpr;
     if (!(scale > 0) || !Number.isFinite(scale)) return;
+    cameraScale = scale;
     if (current === null) {
       current = makeGen(view.zoom, view.dpr);
       current.attached = true;
@@ -518,6 +542,27 @@ export function createTileManager<C extends PoolCanvasElement>(
       pending = null;
     }
     cover(current, view, coverMode(current, scale));
+    if (
+      under === null &&
+      pending === null &&
+      !view.settled &&
+      current.scale > scale * UNDER_RATIO
+    ) {
+      // 1 device px per pt at most: a few canvases a page, soft when seen but never bare paper.
+      under = makeGen(Math.min(1, current.scale / 2) / view.dpr, view.dpr);
+    }
+    if (under !== null) {
+      if (view.settled && current.scale === scale && genReady(current)) dropUnder();
+      else {
+        const pages = view.pages.map((p) => ({
+          ...p,
+          visible: { x: 0, y: 0, w: p.size.w, h: p.size.h },
+          margin: null,
+        }));
+        // No new coarse tiles while the sharp ones render.
+        cover(under, { ...view, pages }, pending === null ? 'visible' : 'keep');
+      }
+    }
     if (pending !== null) {
       cover(pending, view, 'all');
       maybePromote();
@@ -534,6 +579,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     const out: Generation<C>[] = [];
     if (current !== null) out.push(current);
     if (pending !== null) out.push(pending);
+    if (under !== null) out.push(under);
     return out;
   }
 
@@ -595,6 +641,7 @@ export function createTileManager<C extends PoolCanvasElement>(
     pendingVisible() {
       let n = 0;
       for (const gen of gens()) {
+        if (gen === under) continue;
         for (const key of gen.visible) if (gen.tiles.get(key)?.state !== 'drawn') n++;
       }
       return n;
@@ -613,6 +660,7 @@ export function createTileManager<C extends PoolCanvasElement>(
       for (const gen of gens()) dropGen(gen);
       current = null;
       pending = null;
+      under = null;
       queues.visible.clear();
       queues.prefetch.clear();
       const ready = waiters;

@@ -3,7 +3,7 @@ import type { Rect } from '@/lib/pure/geometry';
 import type { Task } from '@/lib/scheduler';
 import { makeStroke } from '@/test/ink/fixtures';
 import { createStrokeIndex } from '../spatial/strokeIndex';
-import type { PageRecord } from '../types';
+import type { PageRecord, TileView } from '../types';
 import { createCanvasPool, type PoolCanvasElement } from './pool';
 import type { TileRenderer, TileSource } from './tileRenderer';
 import { createTileManager, TILE_PX, type TileLayer, type TilePageHost } from './tiles';
@@ -52,9 +52,10 @@ function setup(capBytes?: number) {
       if (budget !== Infinity) break;
     }
   }
-  const placed = new Map<FakeCanvas, { layer: TileLayer; rect: Rect }>();
+  const placed = new Map<FakeCanvas, { layer: TileLayer; rect: Rect; under: boolean }>();
   const host: TilePageHost<FakeCanvas> = {
-    place: (canvas, layer, rect) => placed.set(canvas, { layer, rect }),
+    place: (canvas, layer, rect, under) =>
+      placed.set(canvas, { layer, rect, under: under === true }),
     remove: (canvas) => placed.delete(canvas),
   };
   const index = createStrokeIndex();
@@ -87,6 +88,14 @@ function setup(capBytes?: number) {
 }
 
 const FULL: Rect = { x: 0, y: 0, w: 600, h: 800 };
+
+/** Base renders made at `scale`. */
+function rendered(
+  renderer: { renderBase: { mock: { calls: unknown[][] } } },
+  scale: number,
+): number {
+  return renderer.renderBase.mock.calls.filter((c) => (c[1] as TileView).scale === scale).length;
+}
 
 describe('createTileManager', () => {
   it('splits a page into 512 device-px tiles with a partial last row and column', () => {
@@ -164,7 +173,7 @@ describe('createTileManager', () => {
     view(2, false);
     t.renderer.renderBase.mockClear();
     t.run(100);
-    expect(t.renderer.renderBase).not.toHaveBeenCalled();
+    expect(rendered(t.renderer, 8)).toBe(0);
     view(2, true);
     for (let i = 0; i < 20 && t.tiles.scale() !== 2; i++) {
       t.run(4);
@@ -173,7 +182,72 @@ describe('createTileManager', () => {
     expect(t.tiles.scale()).toBe(2);
     // 1200 × 1600 device px: 3 × 4 tiles, nothing drawn at the old scale on the way.
     t.run();
-    expect(t.renderer.renderBase).toHaveBeenCalledTimes(12);
+    expect(rendered(t.renderer, 2)).toBe(12);
+    expect(rendered(t.renderer, 8)).toBe(0);
+  });
+
+  /** A portrait iPad page seen through an 834 × 1112 pt viewport at DPR 2, centred. */
+  function pinchRig() {
+    const t = setup();
+    const size = { w: 834, h: 1112 };
+    const clip = (zoom: number, factor: number): Rect => {
+      const w = Math.min(size.w, (size.w / zoom) * factor);
+      const h = Math.min(size.h, (size.h / zoom) * factor);
+      return { x: (size.w - w) / 2, y: (size.h - h) / 2, w, h };
+    };
+    const view = (zoom: number, settled: boolean): void => {
+      const page = { pageId: 'p1', size, visible: clip(zoom, 1), margin: clip(zoom, 2) };
+      t.tiles.update({ zoom, dpr: 2, settled, pages: [page] });
+    };
+    /** Share of the visible page under no drawn canvas. */
+    const blank = (zoom: number): number => {
+      const v = clip(zoom, 1);
+      const rects = [...t.placed.values()].filter((p) => p.layer === 'base').map((p) => p.rect);
+      let bare = 0;
+      for (let i = 0; i < 40; i++) {
+        for (let j = 0; j < 40; j++) {
+          const x = v.x + ((i + 0.5) / 40) * v.w;
+          const y = v.y + ((j + 0.5) / 40) * v.h;
+          if (!rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) bare++;
+        }
+      }
+      return bare / 1600;
+    };
+    return { t, view, blank };
+  }
+
+  it.each([3, 6])('a slow pinch-out from %i× never shows blank paper', (from) => {
+    const { t, view, blank } = pinchRig();
+    view(from, true);
+    t.run();
+    let worst = 0;
+    // 90 frames down to 1×, with room for two tiles a frame.
+    for (let f = 1; f <= 90; f++) {
+      const zoom = from ** (1 - f / 90);
+      view(zoom, false);
+      t.run(2);
+      worst = Math.max(worst, blank(zoom));
+    }
+    expect(worst).toBe(0);
+    // Settled: sharp, and only the sharp generation is left.
+    view(1, true);
+    t.run();
+    view(1, true);
+    expect(t.tiles.scale()).toBe(2);
+    expect([...t.placed.values()].some((p) => p.under)).toBe(false);
+    expect(blank(1)).toBe(0);
+  });
+
+  it('a stroke committed where only the coarse layer covers is drawn on it', () => {
+    const { t, view } = pinchRig();
+    view(4, true);
+    t.run();
+    view(1.5, false);
+    t.run();
+    t.renderer.appendInk.mockClear();
+    t.index.put('corner', makeStroke({ x: [10, 40], y: [10, 40] }));
+    t.tiles.append('p1', t.index.search({ x: 0, y: 0, w: 50, h: 50 }));
+    expect(t.renderer.appendInk).toHaveBeenCalled();
   });
 
   it('drops a pending generation as soon as the zoom changes again', () => {
