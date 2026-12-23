@@ -1137,6 +1137,8 @@ the coordinator moves them to **Resolved**.
 - (TYPE-SCROLL, seen in its pictures, both also before it) At 820 pt and 200 % text the "Appearance" row label runs
   under its segments. At 320 pt and 200 % text the chevrons of "General & appearance" and "Handwriting search" in the
   Settings section list are partly or wholly past the card's edge.
+- (TYPE-SCROLL, also before it) At 320×800, "Choose template…" focused with Tab comes to rest under the page number
+  pill at its left end. It can be scrolled clear.
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
   (`src/features/text/ui/TextToolOptions.tsx:48`), shown in the editor and in Settings → Toolbar & presets
