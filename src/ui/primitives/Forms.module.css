@@ -81,6 +81,20 @@
   pointer-events: none;
 }
 
+.segMeasureSentinel {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: max-content;
+  white-space: nowrap;
+  font-family: var(--font-ui);
+  font-size: var(--text-subhead-size);
+  line-height: var(--text-subhead-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
 .segMeasure {
   position: absolute;
   inset-block-start: 0;
@@ -218,11 +232,14 @@
   border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   min-height: var(--size-touch-min);
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   flex-shrink: 0;
 }
 
 .stepperBtn {
+  flex-shrink: 0;
   min-width: var(--size-touch-min);
   min-height: var(--size-touch-min);
   padding: var(--space-0);
@@ -255,6 +272,7 @@
 }
 
 .stepperVal {
+  flex: 0 1 auto;
   min-width: 56px;
   text-align: center;
   font-family: var(--font-note-mono);
@@ -262,8 +280,10 @@
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   border-inline: 1px solid var(--border-subtle);
+  padding-block: var(--space-1);
   padding-inline: var(--space-2);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
 }
 
 /* TextField & SearchField */

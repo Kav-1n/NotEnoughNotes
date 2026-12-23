@@ -245,6 +245,26 @@
   min-height: 44px;
 }
 
+/* T14j: a slot button with a long label wraps inside itself instead of running off a 320 pt screen. Only its width
+   is capped (leaving room for the row's own label), so a button that fits is laid out as before. */
+.rowBetween > button:not([role='switch']) {
+  max-width: calc(100% - 2rem);
+  white-space: normal;
+  text-align: center;
+}
+
+/* At 320 pt the row's label ("Slot 6") stays on one line and the long button gives way. */
+@media (max-width: 340px) {
+  .rowBetween:has(> button:not([role='switch'])) > .rowLabel {
+    flex-shrink: 0;
+  }
+
+  .rowBetween > button:not([role='switch']) {
+    flex-shrink: 1;
+    padding-block: var(--space-1-5);
+  }
+}
+
 .rowLabel {
   font-size: var(--text-footnote-size);
   color: var(--text-primary);
@@ -426,4 +446,26 @@
   box-shadow: var(--shadow-md);
   font-size: var(--text-footnote-size);
   color: var(--text-primary);
+}
+
+/* T14j: large text only. 13.75em is under 100 % text on every supported width (the narrowest section is 14em at
+   320 pt), so nothing here changes the normal-size layout. Switch rows keep the switch beside its wrapping label. */
+@container (max-width: 13.75em) {
+  .swatchGrid {
+    column-gap: clamp(0px, calc((100% - 264px) / 5), var(--space-1));
+  }
+
+  .quickRow,
+  .rowBetween:has(> button:not([role='switch'])) {
+    flex-wrap: wrap;
+  }
+
+  .hexSaveBtn,
+  .rowBetween > button:not([role='switch']) {
+    max-width: 100%;
+    flex-shrink: 1;
+    white-space: normal;
+    text-align: center;
+    padding-block: var(--space-1-5);
+  }
 }

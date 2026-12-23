@@ -1,10 +1,12 @@
 import {
+  Fragment,
   useCallback,
   useLayoutEffect,
   useRef,
   useState,
   type JSX,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import { Icon, type IconName } from '@/ui/icons';
 import styles from './Forms.module.css';
@@ -63,6 +65,65 @@ function innerContentWidth(el: HTMLElement): number {
   return Math.max(0, el.clientWidth - padL - padR);
 }
 
+/**
+ * Copies the one-row segment typography/padding/direction onto the probe (so caller `className` overrides are
+ * measured accurately) and reports an explicit CSS grid override (V1's 2x2 pen-type grid under large text).
+ *
+ * The fit decision must not depend on its own result, or the control can flip back and forth, and stylesheet rules
+ * may restyle segments while stacked. So the styles come from a throwaway copy of the control without the stacked
+ * state, placed beside it: the copy must not be inside the group, or stacked descendant rules would still reach it.
+ * The control on screen is never changed: un-stacking it, even for one synchronous read, shortens the sheet and
+ * clamps its scroll position.
+ */
+function readOneRowStyles(
+  group: HTMLElement,
+  probe: HTMLElement,
+  sampleBtn: HTMLButtonElement | null,
+): { isGrid: boolean } {
+  const copy = group.cloneNode(false) as HTMLElement;
+  if (styles.segmentedStacked) copy.classList.remove(styles.segmentedStacked);
+  copy.removeAttribute('data-stacked');
+  copy.style.position = 'absolute';
+  copy.style.visibility = 'hidden';
+  copy.setAttribute('aria-hidden', 'true');
+  const sampleCopy = sampleBtn?.cloneNode(true) as HTMLElement | undefined;
+  if (sampleCopy) copy.append(sampleCopy);
+  group.after(copy);
+  const isGrid = getComputedStyle(copy).display === 'grid';
+  if (sampleCopy && !isGrid) {
+    const bcs = getComputedStyle(sampleCopy);
+    for (const child of Array.from(probe.children)) {
+      if (child instanceof HTMLElement) {
+        child.style.flexDirection = bcs.flexDirection;
+        child.style.paddingLeft = bcs.paddingLeft;
+        child.style.paddingRight = bcs.paddingRight;
+        child.style.fontSize = bcs.fontSize;
+        child.style.lineHeight = bcs.lineHeight;
+        child.style.gap = bcs.gap;
+      }
+    }
+  }
+  copy.remove();
+  return { isGrid };
+}
+
+/**
+ * Inserts zero-width `<wbr />` break opportunities at camelCase word boundaries (2+ lowercase letters
+ * followed by an uppercase + lowercase letter, e.g. "NotEnoughNotes" -> "Not<wbr/>Enough<wbr/>Notes")
+ * so narrow stacked segments wrap between words rather than mid-word, while keeping `textContent`
+ * and accessible names identical.
+ */
+function renderLabelWithWbr(text: string): ReactNode {
+  const parts = text.split(/(?<=[a-z]{2})(?=[A-Z][a-z])/);
+  if (parts.length <= 1) return text;
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -73,6 +134,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>): JSX.Element {
   const groupRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLSpanElement | null>(null);
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [stacked, setStacked] = useState(false);
   const itemRole = roleMode === 'tablist' ? 'tab' : 'radio';
@@ -81,34 +143,17 @@ export function SegmentedControl<T extends string>({
     const group = groupRef.current;
     const probe = measureRef.current;
     if (!group || !probe) return;
-    // Respect explicit CSS grid overrides (e.g. V1's 2x2 pen-type grid under large text).
-    if (getComputedStyle(group).display === 'grid') {
-      setStacked((prev) => (prev ? false : prev));
+    const { isGrid } = readOneRowStyles(group, probe, btnRefs.current[0] ?? null);
+    if (isGrid) {
+      setStacked(false);
       return;
     }
     const container = findMeasureContainer(group);
     if (!container) return;
-    // Sync probe item typography/padding/direction from a real segment so custom className
-    // overrides (e.g. compact icon-above-label buttons) are measured accurately without oscillation.
-    const sampleBtn = btnRefs.current[0];
-    if (sampleBtn) {
-      const bcs = getComputedStyle(sampleBtn);
-      for (const child of Array.from(probe.children)) {
-        if (child instanceof HTMLElement) {
-          child.style.flexDirection = bcs.flexDirection;
-          child.style.paddingLeft = bcs.paddingLeft;
-          child.style.paddingRight = bcs.paddingRight;
-          child.style.fontSize = bcs.fontSize;
-          child.style.lineHeight = bcs.lineHeight;
-          child.style.gap = bcs.gap;
-        }
-      }
-    }
     const availableWidth = innerContentWidth(container);
     const probeRect = probe.getBoundingClientRect();
     const requiredWidth = Math.max(probe.scrollWidth, probeRect.width);
-    const shouldStack = !segmentedFitsOnOneRow(requiredWidth, availableWidth);
-    setStacked((prev) => (prev === shouldStack ? prev : shouldStack));
+    setStacked(!segmentedFitsOnOneRow(requiredWidth, availableWidth));
   }, []);
 
   const optionSignature = options.map((o) => `${o.value}\0${o.label}\0${o.icon ?? ''}`).join('\n');
@@ -116,7 +161,7 @@ export function SegmentedControl<T extends string>({
   useLayoutEffect(() => {
     remeasure();
     const group = groupRef.current;
-    const probe = measureRef.current;
+    const sentinel = sentinelRef.current;
     const container = group ? findMeasureContainer(group) : null;
 
     let ro: ResizeObserver | null = null;
@@ -125,7 +170,9 @@ export function SegmentedControl<T extends string>({
         remeasure();
       });
       if (container) ro.observe(container);
-      if (probe) ro.observe(probe);
+      // Observe the unpinned sentinel (not `probe`, which `remeasure()` mutates) so text-size,
+      // font, and label changes trigger a re-measure without ResizeObserver loop errors (Q2d D1).
+      if (sentinel) ro.observe(sentinel);
       if (group && group !== container) ro.observe(group);
     }
 
@@ -181,6 +228,9 @@ export function SegmentedControl<T extends string>({
             </span>
           ))}
         </div>
+        <span ref={sentinelRef} className={styles.segMeasureSentinel}>
+          {options.map((opt) => opt.label).join(' ')}
+        </span>
       </div>
       {options.map((opt, idx) => {
         const selected = opt.value === value;
@@ -209,7 +259,7 @@ export function SegmentedControl<T extends string>({
             }}
           >
             {opt.icon ? <Icon name={opt.icon} size="sm" /> : null}
-            <span>{opt.label}</span>
+            <span>{stacked ? renderLabelWithWbr(opt.label) : opt.label}</span>
           </button>
         );
       })}

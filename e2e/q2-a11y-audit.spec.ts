@@ -1683,8 +1683,7 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         await page.keyboard.press('Escape');
         await expect(exportDlg).toHaveCount(0);
 
-        // 2. Paper & template sheet (C1: 0 px at 100%; at 200% pre-existing PaperTemplateSheet template/size grid
-        //    overflows by 99 px at base fce462a — unclipped Q2c probe was 320 px)
+        // 2. Paper & template sheet (C1 + T14j 1a: "Line spacing" stepper shrinks/wraps cleanly; 0 px overflow at 100% & 200%)
         await page
           .getByRole('button', { name: /More options/i })
           .first()
@@ -1693,19 +1692,14 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         const paperDlg = page.getByRole('dialog', { name: 'Paper & template' });
         await expect(paperDlg).toBeVisible();
         const paperRes = await measureAndPanBody(paperDlg);
-        if (pct === 100) {
-          expect(
-            paperRes.overflow,
-            'Paper & template (100%) body overflow <= 1 px',
-          ).toBeLessThanOrEqual(1);
-          expect(paperRes.scrollLeftAfterPan, 'Paper & template (100%) scrollLeft stays 0').toBe(0);
-        } else {
-          // Pre-existing PaperTemplateSheet 200% overflow (99 px at base fce462a); clipped probe adds 0 px (was 320 px)
-          expect(
-            paperRes.overflow,
-            'Paper & template (200%) body overflow stays at pre-existing <= 99 px (no probe leak)',
-          ).toBeLessThanOrEqual(100);
-        }
+        expect(
+          paperRes.overflow,
+          `Paper & template (${String(pct)}%) body overflow <= 1 px`,
+        ).toBeLessThanOrEqual(1);
+        expect(
+          paperRes.scrollLeftAfterPan,
+          `Paper & template (${String(pct)}%) scrollLeft stays 0 after sideways wheel`,
+        ).toBe(0);
         if (saveShots) {
           await page.screenshot({
             path: path.join(shotsDir, `sheet-paper-320-${String(pct)}-panned.png`),
@@ -1714,19 +1708,40 @@ test.describe('[APP-1] Q2 WCAG 2.2 AA full-application accessibility audit', () 
         await page.keyboard.press('Escape');
         await expect(paperDlg).toHaveCount(0);
 
-        // 3. Pen options sheet (C1: pre-existing 3 px overflow at base fce462a; unclipped Q2c probe was 373 px at 200%)
+        // 3. Pen options sheet (C1 + T14j 1b/1c + D4). At 200% the swatch gap shrinks and "Save custom color" wraps,
+        //    so nothing overflows. At 100% the swatch grid is deliberately left as before: its 3 px overflow at 320 pt
+        //    is transparent button edge, and removing it would move the swatches at normal text size (T14j fix round).
         await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
         const penDlg = page.getByRole('dialog', { name: /Pen/i });
         await expect(penDlg).toBeVisible();
         const penRes = await measureAndPanBody(penDlg);
+        const penBound = pct === 100 ? 4 : 1;
         expect(
           penRes.overflow,
-          `Pen options (${String(pct)}%) body overflow stays at pre-existing <= 3 px (no probe leak)`,
-        ).toBeLessThanOrEqual(4);
+          `Pen options (${String(pct)}%) body overflow <= ${String(penBound)} px`,
+        ).toBeLessThanOrEqual(penBound);
+        if (pct === 200) {
+          expect(penRes.scrollLeftAfterPan, 'Pen options (200%) scrollLeft stays 0').toBe(0);
+        }
         if (saveShots) {
           await page.screenshot({
             path: path.join(shotsDir, `sheet-pen-320-${String(pct)}-panned.png`),
           });
+        }
+
+        if (pct === 200) {
+          // D4 + T14j 1c: Custom color tab at 200% must also have zero horizontal overflow
+          await penDlg.getByRole('tab', { name: /Custom/i }).click();
+          await settleTransitions(page);
+          const customPenRes = await measureAndPanBody(penDlg);
+          expect(
+            customPenRes.overflow,
+            'Pen options Custom (200%) body overflow <= 1 px',
+          ).toBeLessThanOrEqual(1);
+          expect(
+            customPenRes.scrollLeftAfterPan,
+            'Pen options Custom (200%) scrollLeft stays 0 after sideways wheel',
+          ).toBe(0);
         }
         await page.keyboard.press('Escape');
         await expect(penDlg).toHaveCount(0);
