@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Rect } from '@/lib/pure/geometry';
 import type { Task } from '@/lib/scheduler';
 import { makeStroke } from '@/test/ink/fixtures';
+import { TOOL } from '@/ink';
 import { createStrokeIndex } from '../spatial/strokeIndex';
 import type { PageRecord, TileView } from '../types';
 import { createCanvasPool, type PoolCanvasElement } from './pool';
@@ -303,6 +304,39 @@ describe('createTileManager', () => {
     t.tiles.append('p1', t.index.search({ x: 0, y: 0, w: 50, h: 50 }));
     expect(t.renderer.appendInk).toHaveBeenCalled();
   });
+
+  it.each([
+    ['coarse', 1],
+    ['pending', 4],
+  ])(
+    'a pen stroke committed after a highlighter still reaches a %s tile awaiting its redraw',
+    (kind, scale) => {
+      const t = setup();
+      // A margin short of the page, so the coarse layer is made; the pending case zooms to 4 and stops mid-render.
+      const page = { pageId: 'p1', size: PAGE.size, visible: FULL, margin: { ...FULL, h: 700 } };
+      t.tiles.update({ zoom: 2, dpr: 1, settled: true, pages: [page] });
+      t.run();
+      if (kind === 'pending') {
+        t.tiles.update({ zoom: 4, dpr: 1, settled: true, pages: [page] });
+        t.run(3);
+        expect(t.tiles.scale()).toBe(2);
+      }
+      const on = (): number =>
+        t.renderer.appendInk.mock.calls.filter((c) => (c[1] as TileView).scale === scale).length;
+      t.index.put('mark', makeStroke({ tool: TOOL.highlighter, x: [10, 40], y: [10, 40] }));
+      t.tiles.append(
+        'p1',
+        t.index.search({ x: 0, y: 0, w: 50, h: 50 }).filter((s) => s.id === 'mark'),
+      );
+      t.renderer.appendInk.mockClear();
+      t.index.put('pen', makeStroke({ x: [10, 40], y: [10, 40] }));
+      t.tiles.append(
+        'p1',
+        t.index.search({ x: 0, y: 0, w: 50, h: 50 }).filter((s) => s.id === 'pen'),
+      );
+      expect(on()).toBe(1);
+    },
+  );
 
   it('drops a pending generation as soon as the zoom changes again', () => {
     const t = setup();

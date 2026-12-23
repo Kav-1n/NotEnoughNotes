@@ -645,9 +645,9 @@ export function createTileManager<C extends PoolCanvasElement>(
       // endregion C6
       for (const gen of gens()) {
         for (const tile of gen.tiles.values()) {
-          // A queued redraw may still have a visible canvas. Draw the contact's commit now
-          // so a concurrent invalidation cannot leave a gap when the wet layer clears.
-          if (tile.pageId !== pageId || (tile.state !== 'drawn' && !tile.placed)) continue;
+          // A queued redraw keeps its canvases, on screen or not, and may repaint the base alone: draw the contact's
+          // commit on them now, so no gap shows when the wet layer clears or the tile comes on screen.
+          if (tile.pageId !== pageId) continue;
           if (tile.ink !== null && pens.some((s) => strokeMeets(s, tile.view.rect))) {
             renderer.appendInk(tile.ink.ctx, tile.view, src, pens);
           }
