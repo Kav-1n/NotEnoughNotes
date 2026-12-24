@@ -84,3 +84,59 @@ Numbers in the tables above come from temporary specs that are not committed.
   rest on the tests named or on reading the code.
 - A focused control larger than the box was not run. By reading, its top and left edges are shown.
 - The pen-stroke result was read on Chromium only.
+
+## Check 2 (2026-12-24)
+
+**Verdict for the whole line `52805054..89a808f0`: READY.** No blocker and no major finding. The leftovers below are
+narrow and can wait. By Claude Sonnet 5.6, which did not build it. Checked `20801d58..89a808f0` on
+`Kav-1n/type-scroll-check2`. No app or test code changed.
+
+### Check 1 findings
+
+| Check 1 | Now |
+|---|---|
+| 1, closing Find jumped the page | **Fixed.** 0 px with the focused control below and above the view, on all three projects, 3 times each. |
+| 2, two tests forced no collision | **Fixed.** The page-jump tests hold the page's clock and assert the camera was still moving; the closed Zoom Box case asserts the camera moved. All pass, 3 times on three projects. |
+| 3, reveal after a dropped scroll | Left as it is. **Acceptable:** it needs a focus move, a dropped scroll and an element larger than the view in one frame, and it was not reproduced. A tap in a large open box did not move the page in check 1. |
+
+### Leftovers (none blocks)
+
+| # | Severity | Where | Finding |
+|---|---|---|---|
+| 1 | minor, measured, WebKit | `src/engine/core/engine.ts:880` | A text box given focus back with its caret below the view, and typed into **before the next frame**: the browser's scroll for the caret is thrown away (`returning`), and the caret stays off screen for that key. The next key brings it back; no text is lost. One frame later, or in Chromium, it is shown at once. Hard to reach by hand. |
+| 2 | minor, forced | `engine.ts:903-904` | A Tab keydown whose keyup never reaches the page leaves `tabbing` set until any other key event. A focus given back meanwhile is followed, and the page moves to the control. With the keyup it does not. |
+| 3 | minor, by reading | `engine.ts:893-895` | "Last had it" means last in the canvas. If the canvas itself or another control took focus in between, giving focus back to the earlier one is followed and can move the page. |
+| 4 | minor, by reading; the note says so | `engine.ts:893` | A screen reader, or Tab from the browser's own bar, that comes back to the same off-screen control sends no Tab keydown to the page, so the control is not brought into view. |
+
+### The questions on the new rule
+
+| Question | Answer |
+|---|---|
+| Tab that moves no focus (indent, `preventDefault`, a dialog's focus trap) | Its keyup clears `tabbing` (by reading; keydown plus keyup, then a give-back: page stayed). |
+| Keyup never arrives | Leftover 2. Ctrl and Cmd Tab are ignored; Alt (Option) Tab is counted, as it moves focus in Safari. |
+| Shift+Tab out of the canvas and Tab back | The control is brought into view (three projects, 3 times). |
+| Given focus back, then typing | Caret above the view: shown, also in the same task. Caret below: leftover 1. |
+| A user's wheel pan in the same frame as a give-back | Kept (200 px on all three projects). A pan moves the camera directly, not through a box scroll. |
+| Removed element | `focused` holds at most one detached element until the next focus, and a new element never equals it. Window and box listeners are removed on destroy, with the same capture flag (by reading). |
+
+### Regressions and tests
+
+- Double pan: a box off to the left, right and each corner, by `focus()` and Tab, three projects, 5 times each:
+  **180 of 180 on screen**.
+- The two layout fixes are unchanged: since `fe00bb88` the only `src/` file changed is `engine.ts`.
+- With `20801d58`'s `src/`, 12 `type-scroll` runs fail (given-back focus and closing Find, three projects) and 60 pass.
+
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| Unit tests, all (`--maxWorkers=2`) | 442 files passed, 1 skipped; 5,922 passed, 2 expected fail, 3 skipped |
+| `build`, `check:bundle`, `check:deps` | pass (initial 195.9 KB of 200, editor 232.6 KB of 250, precache 10.15 MB of 12) |
+| `type-scroll`, `--repeat-each=3`, its three projects | 216 passed |
+| `b5-text`, `q2-a11y-audit`, `editor-camera`, `gestures-touch`, `t14-reflow`, `b3x-ink-extras`, `v1-visual-baselines`, all projects | 211 passed, 39 skipped, 0 failed |
+
+Figures from my own probes come from temporary specs that are not committed.
+
+### Unproven
+
+Nothing ran on an iPad or in Safari: WebKit's scroll timing there, a real app switch (the tests dispatch the events),
+VoiceOver, the on-screen keyboard, a hardware keyboard's Tab and find-in-page.
