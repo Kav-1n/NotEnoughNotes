@@ -72,3 +72,42 @@ them was not checked here; where the cache works, the second pass finds it and d
 | `library-core`, `b4-pages`, `s1-security`, all their projects, one queue turn | 116 passed |
 
 No iPad, no real Safari.
+
+## COVER-EVICT: blank covers with 65 to 100 notebooks (review finding 4)
+
+Branch `Kav-1n/cover-evict`, from `06260223`. An older fault: the cache held 64 pictures, the Library mounts every card
+up to 100 entries, and a card asks for its cover only when it mounts. An evicted card stayed on the paper preview.
+
+**Fix** (`evictIfNeeded` in `thumbnails.ts`): a cover that a mounted card shows is never evicted and does not count
+against the 64 entries or 16 MB. Nothing is requested on eviction, so cards cannot evict each other in a loop. The page
+sidebar keeps the whole limit to itself, and `setMinEntries` is unchanged (it is one shared value that the sidebar sets).
+
+**Real app** (temporary spec, not committed): 80 notebooks with 30 strokes each plus Welcome, 1180x820; Chromium and
+WebKit, both with a persistent profile. Scroll to the end and back.
+
+| | Blank on screen at the top | Cards with no picture | Pictures made per reload |
+|---|---|---|---|
+| Before, both engines | 8 of 8 | 17 of 81 | 81 (324 in total after one reload) |
+| After, both engines | 0 of 8 | 0 of 81 | 0 (81 in total after one reload) |
+
+The count of pictures made stayed at 81 through two loads, the scrolls and 12 s idle, so there is no endless
+rendering. Opening an 80-page notebook's sidebar afterwards showed every mounted page card with a picture (6, then 10),
+and the Library still had no blank cover on the way back.
+
+**Memory, 100 notebooks:** the cache holds at most one picture per mounted card (100) plus 64 others (at most 16 MB),
+and at most 64 URLs wait to be revoked. Measured: 81 live pictures were 106 to 112 KB, so 100 are about 140 KB.
+Theoretical ceiling, at 443 KB each uncompressed: 44 + 16 + 28 = about 88 MB (tall pages could be larger). Above 100
+entries the Library mounts only the cards near the screen, so only those are held. After the Library closes, its
+pictures stay until the next one is stored, which trims the cache to 64 again.
+
+**Finding 1 of the review** (more than 64 evicted in one pass revokes the oldest at once) can now happen: the first
+picture stored after leaving a large Library may evict over 64. By reading, none of those is on screen: no card shows
+those covers any more, and the sidebar's visible pages were requested last, so they are the newest. Not changed.
+
+**Test:** `LibraryCoverThumbnail.test.tsx`, "mounted cards keep their pictures past the limit": fails on `06260223`
+(1 picture of 3 shown). It replaces the earlier "evicted picture" test, which asserted the fallback.
+
+**Checks:** `format:check`, `typecheck`, `lint`, `check:deps` pass; unit tests 444 files passed, 1 skipped (5,928
+passed, 2 expected failures, 3 skipped); `build`, `check:bundle` (entry 195.9 of 200 KB, editor 232.6 of 250 KB);
+`library-core`, `b4-pages`, `d4b-library`, `s1-security` on all their projects, one queue turn: 146 passed. Not tried:
+over 100 notebooks in the app, an iPad, real Safari.
