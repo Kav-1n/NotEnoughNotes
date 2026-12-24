@@ -1,28 +1,38 @@
 # NEN-COVER-BLOB: "Failed to load resource" for a library cover `blob:` URL
 
-2026-12-24. Branch `Kav-1n/cover-blob` from `2cd1cc31`. **No app code changed.** One unit test and this note.
+2026-12-24. Investigation on `Kav-1n/cover-blob` (from `2cd1cc31`); fix on `Kav-1n/cover-blob-fix` (from `be01e079`).
 
-## Verdict: harmless to the user
+## Verdict
 
-The app does revoke a cover URL while the old `<img>` still holds it, and that is enough for the logged error. It does
-not leave a missing or broken picture: the card moves to the new picture straight after.
+A user does not see a missing or broken cover. The app did revoke a cover URL while the old `<img>` still held it,
+which is enough for the logged error. The coordinator asked for the fix anyway.
 
 ## The order
 
 In `src/features/templates/thumbnails.ts`, `putMemory` (replaced picture) and `evictIfNeeded` call
-`revokeObjectURL` and only then notify the card, which re-renders afterwards. `LibraryCoverThumbnail` and the page
+`revokeObjectURL` (before the fix) and only then notify the card, which re-renders afterwards. `LibraryCoverThumbnail` and the page
 sidebar (`PageNavigator.tsx`) both show the URL with `loading="lazy" decoding="async"`. `destroy` revokes too, at
 teardown.
 
 A replacement happens when a cached picture is shown first and a newer render follows (a page changed since the
 picture was made). If WebKit has started, but not finished, loading the old URL at that moment, it logs the error.
 
+## The fix (`thumbnails.ts` only)
+
+- A replaced or evicted URL is revoked `THUMB_REVOKE_GRACE_MS` (5 s) later.
+- `destroy` revokes everything still waiting, clears those timers, then revokes the cached URLs. A URL leaves the cache
+  once, so none is revoked twice.
+- **Worst case:** at most `MAX_THUMB_PENDING_REVOKES` (64) URLs wait at once, on top of the cache; above that the
+  oldest is revoked at once. Waiting pictures are not counted in the cache's 16 MB. A 280 px wide thumbnail of a normal
+  page is at most about 443 KB even uncompressed, so about 28 MB for 64 of them; tall pages could be larger. Real ones
+  are far smaller. Under that much churn the oldest could still log the error.
+
 ## Proof
 
-1. **App code** (`LibraryCoverThumbnail.test.tsx`, real service and card, fake worker): each replaced URL is revoked
-   while the card still points at it; afterwards the card shows the newest, live URL; after `destroy` the revoked list
-   equals the created list. An evicted card falls back to the paper preview. This records today's order; it passes on
-   the unchanged source and is not a fix test.
+1. **Unit tests.** `LibraryCoverThumbnail.test.tsx` (real service and card): no URL is revoked while a card shows it,
+   and created equals revoked after the wait and after `destroy`. `thumbnails.test.ts`: the LRU test now checks the
+   exact URL, not revoked before 5 s and revoked after; a new test checks the cap, and that each URL is revoked exactly
+   once. All four fail on the old `thumbnails.ts` (with the two new constants added so it compiles).
 2. **Browser engines** (throwaway page, one 1x1 PNG, not the app):
 
 | Case | WebKit | Chromium |
@@ -33,31 +43,31 @@ picture was made). If WebKit has started, but not finished, loading the old URL 
 | Revoke after the picture loaded | no error, picture stays | no error, picture stays |
 
    No `error` event reached an image that stayed on the page and got a new `src`.
-3. **Why nothing is seen** (by reading, not measured): the notification follows the revoke in the same task, so React
-   swaps `src` before the next paint. The covers have `alt=""`, so there is no broken-image label either.
+3. **The real app on Playwright WebKit** (temporary spec, not committed; landscape and portrait, the first picture
+   padded by 8, 32 and 128 MB):
 
-Not shown: the `[SEC-2]` failure itself was not reproduced in the app, and which cover replacement caused it in that
-run is inferred. No iPad, no real Safari.
+| Source | Old URL revoked | Card still held it | Console errors |
+|---|---|---|---|
+| Old | at the replacement | yes, 6 of 6 | none |
+| Fixed | 5 s after the replacement | no, 0 of 6 | none |
 
-## Proposal (not done; the coordinator decides)
+   **The console error could not be forced in the app:** the old picture had always finished loading before the
+   replacement arrived. So the run shows the order is fixed, not that the `[SEC-2]` failure (1 in 20) is gone.
 
-The test error is a real early revoke, so I did not filter it out of the specs. If the flake is worth removing:
+## Found on the way
 
-- In `thumbnails.ts`, revoke replaced and evicted URLs after a grace period (about 5 s) instead of at once, and have
-  `destroy` revoke everything still waiting. Every URL is still revoked; old pictures live a few seconds longer.
-- `setTimeout(0)` is **not** enough: WebKit keeps loading after the `<img>` has moved on (table, row 3).
-- It needs the LRU test in `thumbnails.test.ts` to use fake timers, and adds a few bytes to a lazy chunk, not the
-  Library entry.
+Playwright's WebKit cannot store a Blob in IndexedDB ("Error preparing Blob/File data to be stored in object store"),
+so thumbnails are never cached there and every cover is rendered twice on first show. That is why a replacement, and
+so this error, can happen in a WebKit test with no page change. jsdom does the same. Whether real iPad Safari stores
+them was not checked here; where the cache works, the second pass finds it and draws nothing.
 
-Leaving it as it is costs an occasional red `[SEC-2]` run on WebKit (1 in 20 seen).
-
-## Checks
+## Checks (on the fix)
 
 | Check | Result |
 |---|---|
 | `format:check`, `typecheck`, `lint` | pass |
-| All unit tests | 444 files passed, 1 skipped; 5,926 tests passed, 2 expected failures, 3 skipped |
+| All unit tests | 444 files passed, 1 skipped; 5,927 tests passed, 2 expected failures, 3 skipped |
 | `build`, `check:bundle` (entry 195.9 of 200 KB, editor 232.6 of 250 KB), `check:deps` | pass |
-| `library-core`, `b4-pages`, `s1-security`, all their projects | 116 passed |
+| `library-core`, `b4-pages`, `s1-security`, all their projects, one queue turn | 116 passed |
 
-There is no browser spec for library covers alone; `library-core` and `b4-pages` are the closest.
+No iPad, no real Safari.
