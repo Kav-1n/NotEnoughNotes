@@ -1402,9 +1402,6 @@ the coordinator moves them to **Resolved**.
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
 - Web apps cannot block iPadOS system gestures (screen edges, 4/5-finger multitasking, Pencil corner swipes).
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
-- (TEMPLATE-SAVE) A PDF imported as a page template still ignores a failed write of the picker list: the template is
-  listed until reload, then gone, with no message (`src/features/pdf/templateImporter.ts`; a failed write of the
-  picture itself is reported). Found by reading the code.
 
 ## Resolved
 

@@ -58,6 +58,8 @@ export async function openDeviceSettings(
   const values = new Map<DeviceSettingKey, unknown>();
   const keyEmitters = new Map<DeviceSettingKey, Emitter>();
   const keyGenerations = new Map<DeviceSettingKey, number>();
+  /** Keys with a write running or waiting: the tail of each key's queue. */
+  const writeQueues = new Map<DeviceSettingKey, Promise<void>>();
   let disposed = false;
   const isStopped = (): boolean => disposed || store.closed;
 
@@ -122,7 +124,8 @@ export async function openDeviceSettings(
     });
 
   const reloadKeyFromStore = async (key: DeviceSettingKey): Promise<void> => {
-    if (isStopped()) {
+    // A key with a write of our own still to land keeps the value that write will store.
+    if (isStopped() || writeQueues.has(key)) {
       return;
     }
     const genAtStart = keyGenerations.get(key) ?? 0;
@@ -164,6 +167,40 @@ export async function openDeviceSettings(
     void reloadKeyFromStore(msg.key);
   });
 
+  /**
+   * Stores the key's value in memory (no value: deletes the row), one write at a time for each key. `values` is read
+   * inside the transaction, so a waiting write, and every retry in `LocalStore.tx`, stores the newest value: a late
+   * retry cannot replace a newer one. Other tabs are told only after a write has landed.
+   */
+  const writeKey = (key: DeviceSettingKey): Promise<void> => {
+    const write = async (): Promise<void> => {
+      await store.tx(
+        ['prefs'],
+        'readwrite',
+        async (tx) => {
+          if (values.has(key)) {
+            await tx.objectStore('prefs').put(values.get(key), key);
+          } else {
+            await tx.objectStore('prefs').delete(key);
+          }
+        },
+        { durability: 'strict' },
+      );
+      broadcast.post({ key });
+    };
+
+    const previous = writeQueues.get(key);
+    const result = previous === undefined ? write() : previous.then(write);
+    // The queue goes on after a failed write; the failure belongs to that write's caller.
+    const tail: Promise<void> = result
+      .catch(() => undefined)
+      .then(() => {
+        if (writeQueues.get(key) === tail) writeQueues.delete(key);
+      });
+    writeQueues.set(key, tail);
+    return result;
+  };
+
   const device: DeviceSettingsStore = {
     get<K extends DeviceSettingKey>(key: K): DeviceSettingValue<K> {
       const spec = getSpec(key);
@@ -196,19 +233,7 @@ export async function openDeviceSettings(
       }
 
       try {
-        await store.tx(
-          ['prefs'],
-          'readwrite',
-          async (tx) => {
-            if (isDefault) {
-              await tx.objectStore('prefs').delete(key);
-            } else {
-              await tx.objectStore('prefs').put(validated, key);
-            }
-          },
-          { durability: 'strict' },
-        );
-        broadcast.post({ key });
+        await writeKey(key);
       } catch (error: unknown) {
         onProblem?.({ code: 'device.writeFailed', key, error });
         if (options?.strict === true) throw error;
@@ -228,15 +253,7 @@ export async function openDeviceSettings(
       }
 
       try {
-        await store.tx(
-          ['prefs'],
-          'readwrite',
-          async (tx) => {
-            await tx.objectStore('prefs').delete(key);
-          },
-          { durability: 'strict' },
-        );
-        broadcast.post({ key });
+        await writeKey(key);
       } catch (error: unknown) {
         onProblem?.({ code: 'device.writeFailed', key, error });
       }

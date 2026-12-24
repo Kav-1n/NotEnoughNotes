@@ -33,6 +33,7 @@ No new strings, layout or styles.
 ## Unproven, and left open
 - Not tried on an iPad or with a real full or broken disk: the failures are forced.
 - The list-write failure is tested in unit tests only.
-- A full disk is retried by the local store without end (`src/storage/localStore.ts`), so it shows no message here.
-  Not changed.
-- A PDF imported as a template still ignores a failed write of the picker list (in `docs/KNOWN_ISSUES.md`).
+- A full disk is retried by the local store without end (`src/storage/localStore.ts`). The paper sheet shows nothing
+  while the import waits, but the app's "iPad storage is full" sheet opens over it (`storage.full`,
+  `src/app/services/statusFeeds.ts`). Not changed.
+- A PDF imported as a template ignored a failed write of the picker list. Fixed later, in SETTING-ORDER.

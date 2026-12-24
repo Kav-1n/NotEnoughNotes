@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { openLocalStore } from '@/storage';
-import { createFakeClock, createIsolatedIdb, createMemoryBroadcastHub } from '@/test/data';
+import {
+  createFakeClock,
+  createFaultyIdb,
+  createIsolatedIdb,
+  createMemoryBroadcastHub,
+} from '@/test/data';
 import { getNodeFs, getNodePath, getRepoRoot } from '@/test/nodeFs';
 import {
   createDeviceBroadcast,
   DEVICE_KEY_SPECS,
   type DeviceBroadcastMessage,
   type DeviceSettingKey,
+  type DeviceSettingsStore,
   type DeviceStorageProblem,
   openDeviceSettings,
   PALM_KEY_RANGES,
@@ -446,3 +452,144 @@ describe('src/app/services/device — C4 selection.smartGuides', () => {
   });
 });
 // endregion C4
+
+describe('src/app/services/device — a late retry never replaces a newer value', () => {
+  const tickMacrotask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  async function setup() {
+    const faulty = createFaultyIdb();
+    const clock = createFakeClock(0, 0);
+    const problems: string[] = [];
+    const posted: string[] = [];
+    const store = await openLocalStore({
+      indexedDB: faulty.indexedDB,
+      clock,
+      random: () => 0.5,
+      onProblem: (p) => problems.push(p.code),
+    });
+    const broadcast = createDeviceBroadcast('nen-device', { BroadcastChannel: undefined });
+    const opened = await openDeviceSettings({
+      store,
+      broadcast: { ...broadcast, post: (message) => posted.push(message.key) },
+      onProblem: (p) => problems.push(p.code),
+    });
+
+    return {
+      faulty,
+      store,
+      device: opened.device,
+      problems,
+      posted,
+      /** Every write to `prefs` is refused until `freeSpace()`. */
+      fillDisk(): void {
+        faulty.failNextTxOn(['prefs'], 'readwrite', 'QuotaExceededError', 1_000);
+      },
+      freeSpace(): void {
+        faulty.clearFaults();
+      },
+      /** Waits for the first refused write to be sleeping before its retry. */
+      async untilRefused(): Promise<void> {
+        for (let i = 0; i < 200 && clock.pendingTimers() === 0; i += 1) await tickMacrotask();
+        expect(problems).toContain('storage.full');
+        expect(clock.pendingTimers()).toBe(1);
+      },
+      async runRetries(...writes: readonly Promise<void>[]): Promise<void> {
+        const state = { settled: false };
+        const isSettled = (): boolean => state.settled;
+        const all = Promise.all(writes).finally(() => {
+          state.settled = true;
+        });
+        for (let i = 0; i < 200 && !isSettled(); i += 1) {
+          await tickMacrotask();
+          if (clock.pendingTimers() > 0) clock.advance(10_000);
+        }
+        await all;
+      },
+      async reopen(): Promise<DeviceSettingsStore> {
+        opened.dispose();
+        store.close();
+        const freshStore = await openLocalStore({ indexedDB: faulty.indexedDB, clock });
+        const fresh = await openDeviceSettings({ store: freshStore, broadcast });
+        fresh.dispose();
+        freshStore.close();
+        return fresh.device;
+      },
+    };
+  }
+
+  it('keeps a value set after space was freed, while an older write waits to retry', async () => {
+    const t = await setup();
+    t.fillDisk();
+    const a = t.device.set('palm.cornerPt', 60);
+    await t.untilRefused();
+    t.freeSpace();
+    const b = t.device.set('palm.cornerPt', 72);
+    expect(t.device.get('palm.cornerPt')).toBe(72);
+    // Nothing has reached disk yet, so other tabs have heard nothing.
+    expect(t.posted).toEqual([]);
+    await t.runRetries(a, b);
+    expect(t.posted.length).toBeGreaterThan(0);
+    expect((await t.reopen()).get('palm.cornerPt')).toBe(72);
+  });
+
+  it('keeps a reset made while a refused set() waits to retry', async () => {
+    const t = await setup();
+    t.fillDisk();
+    const a = t.device.set('palm.cornerPt', 60);
+    await t.untilRefused();
+    t.freeSpace();
+    const b = t.device.reset('palm.cornerPt');
+    await t.runRetries(a, b);
+    expect((await t.reopen()).get('palm.cornerPt')).toBe(48);
+  });
+
+  it('does not hold back another key while one key waits to retry', async () => {
+    const t = await setup();
+    t.fillDisk();
+    const a = t.device.set('palm.cornerPt', 60);
+    await t.untilRefused();
+    t.freeSpace();
+    await t.device.set('handedness', 'left');
+    expect(t.posted).toEqual(['handedness']);
+    await t.runRetries(a);
+  });
+
+  it('rejects and reports only the write that failed, and posts only the one written', async () => {
+    const t = await setup();
+    t.faulty.failNextTxOn(['prefs'], 'readwrite', 'ConstraintError');
+    const a = t.device.set('palm.cornerPt', 60, { strict: true });
+    const b = t.device.set('palm.cornerPt', 72, { strict: true });
+    await expect(a).rejects.toThrow();
+    await expect(b).resolves.toBeUndefined();
+    expect(t.problems).toEqual(['device.writeFailed']);
+    expect(t.posted).toEqual(['palm.cornerPt']);
+    expect((await t.reopen()).get('palm.cornerPt')).toBe(72);
+  });
+
+  it('keeps the value waiting to be written when another tab announces the same key', async () => {
+    const faulty = createFaultyIdb();
+    const clock = createFakeClock(0, 0);
+    const hub = createMemoryBroadcastHub<DeviceBroadcastMessage>();
+    const store = await openLocalStore({ indexedDB: faulty.indexedDB, clock });
+    const opened = await openDeviceSettings({
+      store,
+      broadcast: createDeviceBroadcast('nen-device', { BroadcastChannel: hub.BroadcastChannel }),
+    });
+    try {
+      faulty.failNextTxOn(['prefs'], 'readwrite', 'QuotaExceededError', 1_000);
+      const write = opened.device.set('palm.cornerPt', 60);
+      for (let i = 0; i < 200 && clock.pendingTimers() === 0; i += 1) await tickMacrotask();
+      faulty.clearFaults();
+      new hub.BroadcastChannel('nen-device').postMessage({ key: 'palm.cornerPt' });
+      for (let i = 0; i < 20; i += 1) await tickMacrotask();
+      expect(opened.device.get('palm.cornerPt')).toBe(60);
+      clock.advance(10_000);
+      await write;
+    } finally {
+      opened.dispose();
+      opened.broadcast.close();
+      hub.closeAll();
+      store.close();
+    }
+  });
+});
