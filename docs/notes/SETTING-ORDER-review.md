@@ -73,3 +73,57 @@ Probes were temporary specs, removed afterwards.
 No iPad, no real full or broken disk: every failure was forced. Finding 1's window was not reproduced in a browser (a
 killed tab was not tried). Findings 2 and 4 are only partly run: the "B rejects" case was forced in a unit test, its
 template consequence and the queue growth are by reading.
+
+## Check 1
+
+Re-checked `0477b2f4..f974f614` on 2026-12-24 (the queue is gone). No app code changed.
+
+### Verdict: READY
+
+Finding 1 is closed, and every check below passes. One new low finding (6).
+
+### What was asked
+
+- **The pending-write count** (`src/app/services/device/store.ts:181-209`): up before `store.tx`, down in `finally`.
+  After success, 30 quick writes, one refusal, three refusals, `set`/`reset` mixed, a subscriber calling `set`, a
+  throwing `broadcast.post`, a late retry and both missed-announcement cases, a later announcement from another tab
+  was read. With the store closed and disposed while two writes waited, both settled; no re-read runs then. The count
+  stays up only while a write has not settled (a full disk retries without end), which is intended.
+- **Earlier probes:** 42 quick writes gave 42 transactions and announcements, all resolved, last value on disk;
+  `set`/`reset` in both orders correct; a late retry left the newer value (72) on disk; three strict writes refused
+  for good all rejected with three reports; a subscriber's nested `set` held.
+- **Finding 1 closed:** two `set`s in one task open two transactions before either commits. The 2 new tests fail on
+  the `64328ebd` store (13 others pass) and pass now.
+- **Template rollback:** a strict add refused with an announcement missed left no record in memory or on disk. The
+  rollback's own `set` discards the re-read (generation check). With the rollback refused too, memory did not get the
+  record back.
+
+### Findings
+
+6. **Low. The re-read can put an older value over a newer one in memory** (`store.ts:206`). Forced in a unit
+   test: a write waits on a full disk; another tab stores 72 and announces it; this tab then sets 80; both of this
+   tab's writes are refused for good. Memory goes from 80 back to 72, which is what disk holds and a reload would
+   show. It breaks "a failed write keeps the value in memory" (`store.ts:19`). It needs a full disk and then a
+   permanent refusal. Possible fix, not tried: `missedAnnouncements.delete(key)` in `set()` and `reset()`, so only an
+   announcement newer than the last local change is re-read.
+
+Earlier findings: 1 closed. 2 and 5 unchanged. 3 is now partly closed (re-read after a refused last write); a
+rollback still writes over the other tab's entry, as the author's note says (seen in the probe). 4 is replaced: there
+is no queue; on a full disk each write retries on its own, as before `d758ac5c`.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| All unit tests | 5,933 passed, 2 expected failures, 3 skipped |
+| `build:e2e`; `b4-pages`, `b7-pdf`, `storage`, all their projects, one queue turn | 85 passed, 35 skipped, none failed |
+
+Probes were temporary specs, removed.
+
+### Unproven
+
+No iPad, no real full or broken disk. A tab killed between two writes was not tried in a browser; finding 1 is closed
+by the transaction count. A record coming back after a rollback through another of this tab's writes was not tried
+(by reading it would only mirror what disk already holds). `build`, `check:bundle` and `check:deps` were not asked for
+and not re-run here.
