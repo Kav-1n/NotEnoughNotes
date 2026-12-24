@@ -85,14 +85,15 @@ sidebar keeps the whole limit to itself, and `setMinEntries` is unchanged (it is
 **Real app** (temporary spec, not committed): 80 notebooks with 30 strokes each plus Welcome, 1180x820; Chromium and
 WebKit, both with a persistent profile. Scroll to the end and back.
 
-| | Blank on screen at the top | Cards with no picture | Pictures made per reload |
+| | Blank on screen at the top | Cards with no picture | Pictures made in one page load |
 |---|---|---|---|
-| Before, both engines | 8 of 8 | 17 of 81 | 81 (324 in total after one reload) |
-| After, both engines | 0 of 8 | 0 of 81 | 0 (81 in total after one reload) |
+| Before, Chromium | 8 of 8 | 17 of 81 | 243 first load, 324 after a reload |
+| Before, WebKit | 8 of 8 | 17 of 81 | 154 first load, 324 after a reload |
+| After, both | 0 of 8 | 0 of 81 | 81 (one per card) |
 
-The count of pictures made stayed at 81 through two loads, the scrolls and 12 s idle, so there is no endless
-rendering. Opening an 80-page notebook's sidebar afterwards showed every mounted page card with a picture (6, then 10),
-and the Library still had no blank cover on the way back.
+After the fix the count stayed at 81 through the scrolls and 12 s idle, so there is no endless rendering. Opening an
+80-page notebook's sidebar afterwards showed every mounted page card with a picture (6, then 10), and the Library still
+had no blank cover on the way back.
 
 **Memory, 100 notebooks:** the cache holds at most one picture per mounted card (100) plus 64 others (at most 16 MB),
 and at most 64 URLs wait to be revoked. Measured: 81 live pictures were 106 to 112 KB, so 100 are about 140 KB.
