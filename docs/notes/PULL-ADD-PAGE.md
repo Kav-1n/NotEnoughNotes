@@ -72,3 +72,15 @@ sides. The card is as it was; the pictures `*-release-320-200pct.png` show it.
 `.shots/pull-add/`, per project (`chromium-landscape`, `webkit-landscape`, `webkit-portrait`):
 `<project>-pulling-light.png`, `-pulling-dark.png`, `-release-light.png`, `-release-dark.png`,
 `-release-320-200pct.png`.
+
+## Check results (2026-12-24)
+
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| All unit tests (`vitest run --maxWorkers=2`) | 5948 passed, 2 expected fail, 3 skipped (1 file skipped) |
+| `build`, `check:bundle`, `check:deps` | pass; editor 233.2 of 250 KB, library entry 195.9 of 200 KB |
+| `pull-add-page`, `hf7-add-page-card`, `gestures-touch` on `chromium-landscape`, `webkit-landscape`, `webkit-portrait` (final tree) | 90 passed, 21 skipped by project guards |
+| The same plus `b4-pages` and `editor-camera` (before two small last edits: the icon's opacity and a redundant line) | 105 passed, 24 skipped by project guards |
+| Visual baselines (`npm run e2e:baselines`) | 19 passed, 15 skipped by project guards; no baseline changed |
+| New E2E spec on `f4aded21` (`chromium-landscape`) | 4 failed (the tests that add a page or need the sign), 5 passed (the "adds nothing" tests) |
