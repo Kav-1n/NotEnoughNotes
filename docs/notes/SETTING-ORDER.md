@@ -28,7 +28,22 @@ No change of look or text, storage format or the retry in `localStore.ts`.
 - `strict` follows its own transaction, not the value (review finding 2, left as is).
 
 ## Checks
-CHECKS
+First version (`64328ebd`):
+
+- New tests on the old source: 3 of the 5 store tests failed, and the PDF importer test failed. The other 2 store
+  tests pass on both, as guards.
+- `b4-pages`, `b7-pdf`, `q2-a11y-audit`, `t14-reflow`, `c4-align-guides`, `b2w-boot`, `storage`: 177 passed, 35
+  skipped. The `Settings` cases of `d4b-library`, `d4d-geometry`, `b10-search` and `v1-visual-baselines`: 12 passed,
+  3 skipped.
+
+Follow-up without the queue (`29ead386`):
+
+- The 2 new store tests (second write issued and on disk before the first one's retry; another tab's value read after
+  a refused write) fail on `64328ebd` and pass now.
+- `format:check`, `typecheck`, `lint`: pass. All unit tests: 5,933 passed, 2 expected failures, 3 skipped.
+- `build`, `check:bundle` (library entry 195.9 of 200 KB, editor 232.6 of 250 KB), `check:deps`: pass.
+- `b4-pages`, `b7-pdf`, `b2w-boot`, `storage`, all their projects: 106 passed, 35 skipped.
+
 ## Unproven
 No iPad and no real full disk: every failure is forced. The `applyNow` move (finding 4) has no
 test.
