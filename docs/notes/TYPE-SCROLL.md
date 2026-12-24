@@ -10,8 +10,8 @@ Branch `Kav-1n/type-scroll`, from `52805054`. By Claude Sonnet 5.6. Nothing push
    - A `scroll` on the canvas box puts it back to zero and pans the camera by the same amount. This covers typing, focus,
      find-in-page and selection auto-scroll, because all of them end in that event. `overflow: clip` is still not used on
      the canvas box, so the controls below the page can be brought into view.
-   - A native scroll cannot go above or left of the box, so focus moving to something wholly there is revealed by the
-     camera (`focusin`).
+   - A native scroll cannot go above or left of the box, so a focused control still wholly off screen is revealed by the
+     camera a frame after `focusin` (changed in fix 1, below).
    - Page boxes now use `overflow: clip`. They could be scrolled natively too, which would move ink and text off the
      page's coordinates.
 2. **Settings navigation at large text.** The list squeezed its items below their labels. Items keep their height, a
@@ -73,6 +73,41 @@ when focused with Tab. Checked at 320 × 800 with a temporary spec, at fit width
 
 Both hold, so the test now wheels the canvas to the top before its Find bar step. Nothing else in it changed.
 
+## Fix 1, after the review (`docs/notes/TYPE-SCROLL-review.md`)
+
+Branch `Kav-1n/type-scroll-fix1`, from `340c7096`. Not reviewed yet. App change: `src/engine/core/engine.ts` only.
+
+| Fault | Cause | Fix |
+|---|---|---|
+| Review 1: focus left of **and** below the view panned twice (WebKit) | The reveal ran in `focusin`, before the browser's scroll | The reveal runs a frame later. That alone was not enough: in traced runs WebKit made its Tab scroll **after** that frame, too. So around a focus change, a scroll that arrives while the camera has a move not drawn yet is dropped: the browser measured the old drawing |
+| Same family, found while testing: focus moved in the same task as a zoom (234 to 376 px off screen) | The browser measured the old drawing | The same rule |
+| Review 2: the window giving focus back jumped the page to the focused control | `focusin` fires again for the same element | Ignored unless the element really lost the focus (on a window blur it stays `activeElement`) |
+
+One behaviour is wider than before: a control focused while wholly off screen on **any** side is now brought into view,
+where only above or left was. A control partly off the left edge still stays partly off (review finding 3).
+
+**Cases the review had not run** (order forced in each): a bare scroll and `focus()` during a pinch and a glide, during
+an animated page jump, and mid-stroke with the Zoom Box closed and open. None needed a fix. A scroll or a reveal during
+a glide or page jump stops it where it is, as a wheel does; the camera stays free.
+
+**Tests** (`e2e/type-scroll.spec.ts`, new; `webkit-landscape`, `webkit-portrait`, `chromium-landscape`): with
+`340c7096`'s `src/`, 17 fail and 40 pass; with the fix, 57 pass. The failures are the focus and window tests, for Tab and
+`focus()`, in both orientations (the double pan and the undrawn zoom are WebKit only). The ink tests switch hold to snap
+off and look for ink on the ink layers: an earlier version of mine also accepted bare paper, so it proved nothing.
+
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| Unit tests, all (`--maxWorkers=2`) | 442 files passed, 1 skipped; 5,922 passed, 2 expected fail, 3 skipped |
+| `build`, `check:bundle`, `check:deps` | pass (initial 195.9 KB of 200, editor 232.6 KB of 250, precache 10.15 MB of 12) |
+| `type-scroll` (as it then was), `b5-text`, `q2-a11y-audit`, `editor-camera`, `gestures-touch`, `t14-reflow`, `b3x-ink-extras`, `v1-visual-baselines`, all projects | 259 passed, 39 skipped, 0 failed |
+| `type-scroll`, 8 times each (before the jump-scroll and ink-in-motion tests were added) | 384 passed |
+| Its ink and jump-scroll tests in their final form, 10 times each | 150 passed |
+
+**Unproven:** all of this is Playwright's WebKit and Chromium on Linux. The order of WebKit's focus scroll against a
+frame is what the fix turns on, and it was not observed on an iPad, nor was app switching, VoiceOver or the on-screen
+keyboard.
+
 ## Also seen, not fixed
 
 All were there before and are in `docs/KNOWN_ISSUES.md`:
@@ -81,6 +116,8 @@ All were there before and are in `docs/KNOWN_ISSUES.md`:
 - At 320 pt and 200 % two chevrons in the Settings section list are past the card's edge.
 - At 320 × 800, "Choose template…" focused with Tab sits at y = 739 to 783, and the page number pill covers part of its
   left end. Old and new code give the same positions and cover. It can be scrolled clear (y = 617 to 661).
+- The pen does not stop a glide or an animated page jump (`stopAnimation` is called only when a touch gesture begins),
+  so the page moves under a stroke begun during one, and the stroke stays on the page it started on.
 
 ## Pictures (not committed), `.shots/TYPE-SCROLL/`, `webkit-slim` with the window resized
 
