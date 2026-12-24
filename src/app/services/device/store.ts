@@ -16,7 +16,12 @@ export type DeviceStorageProblem =
 
 export interface DeviceSettingsStore {
   get<K extends DeviceSettingKey>(key: K): DeviceSettingValue<K>;
-  set<K extends DeviceSettingKey>(key: K, value: DeviceSettingValue<K>): Promise<void>;
+  /** A failed write is reported to `onProblem` and keeps the value in memory; `strict` also rejects. */
+  set<K extends DeviceSettingKey>(
+    key: K,
+    value: DeviceSettingValue<K>,
+    options?: { readonly strict?: boolean },
+  ): Promise<void>;
   reset(key: DeviceSettingKey): Promise<void>;
   subscribe(key: DeviceSettingKey, cb: () => void): Unsubscribe;
 }
@@ -53,6 +58,10 @@ export async function openDeviceSettings(
   const values = new Map<DeviceSettingKey, unknown>();
   const keyEmitters = new Map<DeviceSettingKey, Emitter>();
   const keyGenerations = new Map<DeviceSettingKey, number>();
+  /** Own writes still to land, for each key. */
+  const pendingWrites = new Map<DeviceSettingKey, number>();
+  /** Keys another tab announced while own writes were still to land. */
+  const missedAnnouncements = new Set<DeviceSettingKey>();
   let disposed = false;
   const isStopped = (): boolean => disposed || store.closed;
 
@@ -120,6 +129,11 @@ export async function openDeviceSettings(
     if (isStopped()) {
       return;
     }
+    // A key with a write of our own still to land keeps the value that write will store.
+    if (pendingWrites.has(key)) {
+      missedAnnouncements.add(key);
+      return;
+    }
     const genAtStart = keyGenerations.get(key) ?? 0;
     try {
       const raw = await store.tx(['prefs'], 'readonly', async (tx) =>
@@ -159,6 +173,41 @@ export async function openDeviceSettings(
     void reloadKeyFromStore(msg.key);
   });
 
+  /**
+   * Stores the key's value in memory (no value: deletes the row). `values` is read inside the transaction, so every
+   * retry in `LocalStore.tx` stores the newest value: a late retry cannot replace a newer one. Other tabs are told
+   * only after a write has landed.
+   */
+  const writeKey = async (key: DeviceSettingKey): Promise<void> => {
+    pendingWrites.set(key, (pendingWrites.get(key) ?? 0) + 1);
+    let landed = false;
+    try {
+      await store.tx(
+        ['prefs'],
+        'readwrite',
+        async (tx) => {
+          if (values.has(key)) {
+            await tx.objectStore('prefs').put(values.get(key), key);
+          } else {
+            await tx.objectStore('prefs').delete(key);
+          }
+        },
+        { durability: 'strict' },
+      );
+      landed = true;
+      broadcast.post({ key });
+    } finally {
+      const left = (pendingWrites.get(key) ?? 1) - 1;
+      if (left > 0) {
+        pendingWrites.set(key, left);
+      } else {
+        pendingWrites.delete(key);
+        // The last write was refused, so disk may hold the value another tab announced.
+        if (missedAnnouncements.delete(key) && !landed) void reloadKeyFromStore(key);
+      }
+    }
+  };
+
   const device: DeviceSettingsStore = {
     get<K extends DeviceSettingKey>(key: K): DeviceSettingValue<K> {
       const spec = getSpec(key);
@@ -168,7 +217,11 @@ export async function openDeviceSettings(
       return spec.defaultValue;
     },
 
-    async set<K extends DeviceSettingKey>(key: K, value: DeviceSettingValue<K>): Promise<void> {
+    async set<K extends DeviceSettingKey>(
+      key: K,
+      value: DeviceSettingValue<K>,
+      options?: { readonly strict?: boolean },
+    ): Promise<void> {
       const spec = getSpec(key);
       const validated = spec.parse(value);
       const isDefault = Object.is(validated, spec.defaultValue);
@@ -187,21 +240,10 @@ export async function openDeviceSettings(
       }
 
       try {
-        await store.tx(
-          ['prefs'],
-          'readwrite',
-          async (tx) => {
-            if (isDefault) {
-              await tx.objectStore('prefs').delete(key);
-            } else {
-              await tx.objectStore('prefs').put(validated, key);
-            }
-          },
-          { durability: 'strict' },
-        );
-        broadcast.post({ key });
+        await writeKey(key);
       } catch (error: unknown) {
         onProblem?.({ code: 'device.writeFailed', key, error });
+        if (options?.strict === true) throw error;
       }
     },
 
@@ -218,15 +260,7 @@ export async function openDeviceSettings(
       }
 
       try {
-        await store.tx(
-          ['prefs'],
-          'readwrite',
-          async (tx) => {
-            await tx.objectStore('prefs').delete(key);
-          },
-          { durability: 'strict' },
-        );
-        broadcast.post({ key });
+        await writeKey(key);
       } catch (error: unknown) {
         onProblem?.({ code: 'device.writeFailed', key, error });
       }

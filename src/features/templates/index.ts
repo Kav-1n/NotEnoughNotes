@@ -8,6 +8,7 @@ import type { PlatformBridge } from '@/platform';
 import type { BlobStore, DocStore, LocalStore } from '@/storage';
 import { createTemplateBackgroundFactory } from './background';
 import {
+  addCustomTemplate,
   deleteCustomTemplate,
   getOutlineSources,
   getPdfTemplateImporter,
@@ -236,6 +237,7 @@ export {
   PT_PER_INCH,
   PT_PER_MM,
   TEMPLATE_LABEL_KEYS,
+  addCustomTemplate,
   createCanvasPathSink,
   createTemplateBackgroundFactory,
   deleteCustomTemplate,

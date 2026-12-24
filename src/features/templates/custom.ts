@@ -30,7 +30,11 @@ export interface CustomTemplateRecord {
 
 export interface CustomTemplateDeviceStore {
   get(key: 'pages.customTemplates'): readonly CustomTemplateRecord[];
-  set(key: 'pages.customTemplates', value: readonly CustomTemplateRecord[]): Promise<void>;
+  set(
+    key: 'pages.customTemplates',
+    value: readonly CustomTemplateRecord[],
+    options?: { readonly strict?: boolean },
+  ): Promise<void>;
   subscribe(key: 'pages.customTemplates', listener: () => void): Unsubscribe;
 }
 
@@ -215,8 +219,29 @@ async function defaultReencodeImage(
 }
 
 /**
+ * Adds a record to the device-local picker list. Rejects when the list cannot be written, after taking the record out
+ * again: it would otherwise be listed until reload and then vanish.
+ */
+export async function addCustomTemplate(
+  device: Pick<CustomTemplateDeviceStore, 'get' | 'set'>,
+  record: CustomTemplateRecord,
+): Promise<void> {
+  const existing = device.get('pages.customTemplates');
+  try {
+    await device.set('pages.customTemplates', [...existing, record], { strict: true });
+  } catch (err) {
+    await device.set(
+      'pages.customTemplates',
+      device.get('pages.customTemplates').filter((entry) => entry.id !== record.id),
+    );
+    throw err;
+  }
+}
+
+/**
  * Validates, decodes (with EXIF orientation applied and EXIF stripped via re-encode), stores in
  * `BlobStore`, and persists a device-local custom template record in `pages.customTemplates` (PAGE-4, N5).
+ * Rejects when storage fails, leaving no record in the list.
  */
 export async function importImageTemplate(
   file: Blob,
@@ -260,8 +285,7 @@ export async function importImageTemplate(
     createdAt: deps.clock.now(),
   };
 
-  const existing = deps.device.get('pages.customTemplates');
-  await deps.device.set('pages.customTemplates', [...existing, record]);
+  await addCustomTemplate(deps.device, record);
   return { ok: true, record };
 }
 

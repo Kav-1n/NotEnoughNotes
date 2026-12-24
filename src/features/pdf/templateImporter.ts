@@ -2,10 +2,12 @@
  * Custom PDF templates (B7 item 7, `PAGE-4`). B4's paper sheet calls the registered `PdfTemplateImporter` with a
  * picked PDF: page 1 is rendered to a PNG whose longest side is at most B4's `MAX_CUSTOM_TEMPLATE_DIM_PX`, then stored the way
  * B4's `importImageTemplate` stores an image (blob, device-local `CustomTemplateRecord`, `sourceKind: 'pdf'`,
- * `naturalSize` in pt). Nothing is written until the PNG exists and fits `MAX_CUSTOM_TEMPLATE_BYTES`.
+ * `naturalSize` in pt). Nothing is written until the PNG exists and fits `MAX_CUSTOM_TEMPLATE_BYTES`. Rejects when
+ * storage fails, leaving no record in the list.
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
+  addCustomTemplate,
   MAX_CUSTOM_TEMPLATE_BYTES,
   MAX_CUSTOM_TEMPLATE_DIM_PX,
   type CustomTemplateDeviceStore,
@@ -137,10 +139,7 @@ export function createPdfTemplateImporter(deps: PdfTemplateImporterDeps): PdfTem
       naturalSize: { w: rendered.naturalSize.w, h: rendered.naturalSize.h },
       createdAt: deps.clock.now(),
     };
-    await deps.device.set('pages.customTemplates', [
-      ...deps.device.get('pages.customTemplates'),
-      record,
-    ]);
+    await addCustomTemplate(deps.device, record);
     return { ok: true, record };
   };
 }

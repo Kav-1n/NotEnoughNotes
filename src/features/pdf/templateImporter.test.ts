@@ -145,6 +145,21 @@ describe('createPdfTemplateImporter', () => {
     );
   });
 
+  it('rejects and takes the record out again when the picker list cannot be written', async () => {
+    const h = harness();
+    h.set.mockImplementationOnce((_key, value, options?: { readonly strict?: boolean }) => {
+      // Like the app's settings store: the value stays in memory and only a `strict` caller hears of it.
+      void h.set(_key, value);
+      return options?.strict === true
+        ? Promise.reject(new DOMException('bad record', 'DataError'))
+        : Promise.resolve();
+    });
+    await expect(createPdfTemplateImporter(h.deps)(pdfFile('links.pdf'), 'x')).rejects.toThrow(
+      'bad record',
+    );
+    expect(h.records()).toEqual([]);
+  });
+
   it('takes the next ladder step when a photographic page is over the byte cap', async () => {
     const h = harness((maxDim) => (maxDim > 3000 ? MAX_CUSTOM_TEMPLATE_BYTES + 1 : 4096));
     const result = await createPdfTemplateImporter(h.deps)(pdfFile('fonts.pdf'), '');

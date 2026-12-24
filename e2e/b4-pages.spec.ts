@@ -1,6 +1,7 @@
 import { expectNoAxeViolations } from './support/axe.ts';
 import { openEditor, openNotebook, strokeCount } from './support/editor.ts';
 import { expectGeometryPass } from './support/geometry.ts';
+import { makeImage } from './support/images.ts';
 import { setColorScheme, setReducedMotion, settleTransitions } from './support/media.ts';
 import { drawPenStroke } from './support/pen.ts';
 import { shot } from './support/shot.ts';
@@ -191,6 +192,42 @@ test('[PAGE-3][PAGE-5][PAGE-6] Paper & template sheet at zoom, custom size valid
   // Close sheet
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
+});
+
+test('[PAGE-4] a template picture that storage refuses is reported as not saved and is not listed', async ({
+  page,
+  errorGuard,
+}) => {
+  errorGuard.allowConsoleError(/saving the template failed/);
+  await openEditor(page);
+  await page.getByRole('button', { name: /1 of 1, page navigator/i }).click();
+  const drawer = page.getByTestId('page-navigator-drawer');
+  await drawer.getByRole('button', { name: 'Paper & template' }).click();
+  const sheet = page.getByTestId('paper-template-sheet');
+  await sheet.getByRole('tab', { name: 'Custom' }).click();
+  const photo = await makeImage(page, { name: 'holiday.jpg' });
+  await page.evaluate(() => {
+    interface Store {
+      name: string;
+      put(...args: unknown[]): unknown;
+    }
+    const { IDBObjectStore } = globalThis as unknown as { IDBObjectStore: { prototype: Store } };
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- re-applied with the store as `this`.
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: Store, ...args: unknown[]) {
+      if (this.name === 'blobs')
+        throw new DOMException(
+          'Data provided to an operation does not meet requirements.',
+          'DataError',
+        );
+      return put.apply(this, args);
+    };
+  });
+  await sheet.locator('input[type="file"]').setInputFiles(photo);
+  await expect(sheet.getByRole('alert')).toHaveText(
+    'Couldn\'t import "holiday" — it couldn\'t be saved on this iPad. Try again.',
+  );
+  await expect(sheet.getByText('No custom templates saved on this iPad yet.')).toBeVisible();
 });
 
 test('[PAGE-2] R1, R7 (P3): 100-page scroll, mode-switch preservation, loaded imgs & bounded blob URLs', async ({
