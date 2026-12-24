@@ -262,6 +262,7 @@ function rig(options: RigOptions = {}) {
   const bridge = createFakeBridge({ caps: { standalone: options.standalone ?? true } });
   const router = { reclassifyAsPalm: vi.fn<(id: number) => void>(), setSpacePanActive: vi.fn() };
   const events: GestureEvent[] = [];
+  const pulls: (number | null)[] = [];
   const strings: Partial<EngineStrings> =
     options.b12Strings === false
       ? {}
@@ -300,6 +301,11 @@ function rig(options: RigOptions = {}) {
     emitGesture: (event) => {
       events.push(event);
     },
+    // NEN-PULL-ADD: the end of the note is in view with nothing left to scroll.
+    pullRoom: () => 0,
+    setPull: (progress) => {
+      pulls.push(progress);
+    },
   };
   const install = installGestures(env);
   if (install === null) throw new Error('installGestures returned null');
@@ -326,6 +332,7 @@ function rig(options: RigOptions = {}) {
 
   return {
     install,
+    pages: env.pages,
     overlay: env.overlay,
     clock,
     actions,
@@ -343,6 +350,7 @@ function rig(options: RigOptions = {}) {
     bridge,
     router,
     events,
+    pulls,
     driver: () => new Driver(install),
     cam: () => cam,
     setCamera: (next: Partial<CameraState>) => {
@@ -904,5 +912,57 @@ describe('[GEST-1] installGestures: destroy', () => {
     // A destroyed shield lets everything pass and reports nothing.
     expect(r.touch('down', 1, { x: 300, y: 300 }, at(0), 120)).toBe('pass');
     expect(r.events).toEqual([]);
+  });
+});
+
+describe('pull past the last page: the host guards (NEN-PULL-ADD)', () => {
+  const PAGES = [{ id: 'p1' }, { id: 'p2' }];
+
+  /** A rig with the add-page and presentation actions, after one slow pull of 200 pt past the end. */
+  function pull(options: { writable?: boolean; presenting?: boolean; editing?: boolean } = {}) {
+    const r = rig();
+    const added: unknown[] = [];
+    r.actions.register<unknown>({
+      id: 'page.insertAfter',
+      title: 'Insert',
+      group: 'pages',
+      enabled: () => options.writable !== false,
+      run: (_ctx, args) => {
+        added.push(args);
+      },
+    });
+    r.actions.register({
+      id: 'view.presentToggle',
+      title: 'Present',
+      group: 'view',
+      enabled: () => true,
+      checked: () => options.presenting === true,
+      run: () => undefined,
+    });
+    Object.assign(r.pages, { list: () => PAGES });
+    if (options.editing === true) r.focus('canvasTextBox');
+    const d = r.driver();
+    d.down(1, 300, 600, at(0));
+    d.move(1, 300, 590, at(20));
+    for (let i = 1; i <= 10; i += 1) d.move(1, 300, 590 - i * 20, at(20 + i * 100));
+    d.up(1, at(1100));
+    return { r, added };
+  }
+
+  it('adds one page after the last one', () => {
+    const { r, added } = pull();
+    expect(added).toEqual([{ pageId: 'p2' }]);
+    expect(r.pulls.at(-1)).toBeNull();
+    expect(r.pulls).toContain(1);
+  });
+
+  it.each([
+    ['a read-only note', { writable: false }],
+    ['presentation mode', { presenting: true }],
+    ['a text box being edited', { editing: true }],
+  ])('does nothing and shows no sign with %s', (_name, options) => {
+    const { r, added } = pull(options);
+    expect(added).toEqual([]);
+    expect(r.pulls).toEqual([]);
   });
 });

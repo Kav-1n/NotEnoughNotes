@@ -3,6 +3,7 @@ import type { Engine } from '@/engine';
 import { Button } from '@/ui/primitives';
 import { t } from '@/ui/strings';
 import { extensionContextOf } from '../extension';
+import { PullToAddSign } from './PullToAddSign';
 import styles from './Pages.module.css';
 
 export interface AddPageEndCardProps {
@@ -64,6 +65,7 @@ export function AddPageEndCard({ engine }: AddPageEndCardProps): JSX.Element | n
             {t('editor.chooseTemplate')}
           </Button>
         </div>
+        <PullToAddSign engine={engine} />
       </div>
     </div>
   );
