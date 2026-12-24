@@ -44,10 +44,12 @@ async function setup(maxEntries: number, notebooks: number) {
     covers.push({ id, page });
   }
 
+  let jobs = 0;
   const worker = {
     onmessage: null as ((ev: MessageEvent<unknown>) => void) | null,
     onerror: null,
     postMessage(msg: { id: string }) {
+      jobs += 1;
       queueMicrotask(() => {
         const blob = new Blob([new Uint8Array([1])], { type: 'image/png' });
         worker.onmessage?.({
@@ -84,7 +86,18 @@ async function setup(maxEntries: number, notebooks: number) {
   const waitOutGrace = async (): Promise<void> => {
     await act(() => vi.advanceTimersByTimeAsync(THUMB_REVOKE_GRACE_MS));
   };
-  return { services, service, waitOutGrace, covers, created, revoked, revokedInUse, srcs, settle };
+  return {
+    services,
+    service,
+    jobs: () => jobs,
+    waitOutGrace,
+    covers,
+    created,
+    revoked,
+    revokedInUse,
+    srcs,
+    settle,
+  };
 }
 
 describe('[NEN-COVER-BLOB] library cover object URLs', () => {
@@ -114,8 +127,8 @@ describe('[NEN-COVER-BLOB] library cover object URLs', () => {
     await t.services.dispose();
   });
 
-  it('an evicted picture: the card falls back to the paper preview, and destroy revokes what still waits', async () => {
-    const t = await setup(1, 2);
+  it('mounted cards keep their pictures past the limit, without rendering for ever (COVER-EVICT)', async () => {
+    const t = await setup(1, 3);
     const view = render(
       <>
         {t.covers.map(({ id }) => (
@@ -125,15 +138,62 @@ describe('[NEN-COVER-BLOB] library cover object URLs', () => {
     );
     await t.settle();
 
-    expect(t.created.length).toBe(2);
-    expect(t.srcs()).toEqual(['blob:cover-2']);
+    await t.settle();
+    const shown = t.srcs();
+    expect(shown).toHaveLength(3);
+    const jobs = t.jobs();
+    const made = t.created.length;
+    // jsdom renders each cover at most twice (see above), never once per eviction.
+    expect(jobs).toBeLessThanOrEqual(6);
+    await t.settle();
+    await t.settle();
+    await t.waitOutGrace();
+    expect(t.jobs()).toBe(jobs);
+    expect(t.created.length).toBe(made);
+    expect(t.srcs()).toEqual(shown);
+
+    // The page sidebar's pictures still have the whole limit to themselves.
+    const [first] = t.covers;
+    if (first === undefined) throw new Error('No cover');
+    const other = { ...first.page, id: 'sidebar-page' };
+    act(() => {
+      t.service.requestPage(other);
+    });
+    await t.settle();
+    expect(t.service.get(other.id)).not.toBeNull();
+    expect(t.srcs()).toEqual(shown);
+
+    // Once the cards are gone, the next picture brings the cache back to its limit.
+    view.unmount();
+    act(() => {
+      t.service.requestPage({ ...other, id: 'another-page' });
+    });
+    await t.settle();
+    expect(t.service.stats().entries).toBe(1);
+    await t.waitOutGrace();
+    expect(t.revoked.length).toBe(t.created.length - 1);
+    t.service.destroy();
+    expect([...t.revoked].sort()).toEqual([...t.created].sort());
+    expect(t.revokedInUse).toEqual([]);
+    await t.services.dispose();
+  });
+
+  it('destroy revokes what still waits, once', async () => {
+    const t = await setup(64, 1);
+    const [cover] = t.covers;
+    if (cover === undefined) throw new Error('No cover');
+    const view = render(<LibraryCoverThumbnail notebookId={cover.id} />);
+    await t.settle();
+    act(() => {
+      t.service.requestPage({ ...cover.page, paper: 'dark' }, { immediate: true });
+    });
+    await t.settle();
     expect(t.revoked).toEqual([]);
     view.unmount();
     t.service.destroy();
     expect(t.revoked).toEqual(t.created);
     await t.waitOutGrace();
     expect(t.revoked).toEqual(t.created);
-    expect(t.revokedInUse).toEqual([]);
     await t.services.dispose();
   });
 });

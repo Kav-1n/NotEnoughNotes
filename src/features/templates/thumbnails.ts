@@ -352,19 +352,32 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     return `data:${blob.type || 'image/png'};base64,`;
   };
 
+  // A cover that a mounted card shows is never evicted and does not count against the limits: a card asks for its
+  // cover only when it mounts, and asking again on eviction would make cards evict each other for ever
+  // (COVER-EVICT). So the cache also holds one picture per mounted card (the Library windows above 100 entries).
   const evictIfNeeded = (): void => {
-    const evictedIds: string[] = [];
-    while (memoryCache.size > effectiveMaxEntries || totalMemoryBytes > maxBytes) {
-      const oldestKey = memoryCache.keys().next().value;
-      if (oldestKey === undefined) break;
-      const entry = memoryCache.get(oldestKey);
-      memoryCache.delete(oldestKey);
-      validatedGenerations.delete(oldestKey);
-      if (entry) {
-        totalMemoryBytes = Math.max(0, totalMemoryBytes - entry.bytes);
-        revokeLater(entry.url);
-        evictedIds.push(oldestKey);
+    const shown = new Set<string>();
+    let spareEntries = memoryCache.size;
+    let spareBytes = totalMemoryBytes;
+    for (const [notebookId, pageId] of coverPageMap) {
+      const entry = memoryCache.get(pageId);
+      if (entry && coverListeners.has(notebookId) && !shown.has(pageId)) {
+        shown.add(pageId);
+        spareEntries -= 1;
+        spareBytes -= entry.bytes;
       }
+    }
+    const evictedIds: string[] = [];
+    for (const [key, entry] of memoryCache) {
+      if (spareEntries <= effectiveMaxEntries && spareBytes <= maxBytes) break;
+      if (shown.has(key)) continue;
+      memoryCache.delete(key);
+      validatedGenerations.delete(key);
+      spareEntries -= 1;
+      spareBytes -= entry.bytes;
+      totalMemoryBytes = Math.max(0, totalMemoryBytes - entry.bytes);
+      revokeLater(entry.url);
+      evictedIds.push(key);
     }
     for (const id of evictedIds) {
       notifyPage(id);

@@ -56,8 +56,9 @@ picture was made). If WebKit has started, but not finished, loading the old URL 
 
 ## Found on the way
 
-Playwright's WebKit cannot store a Blob in IndexedDB ("Error preparing Blob/File data to be stored in object store"),
-so thumbnails are never cached there and every cover is rendered twice on first show. That is why a replacement, and
+An **ephemeral** WebKit session (what Playwright tests use) cannot store a Blob in IndexedDB ("Error preparing Blob/File data to be stored in object store"),
+so thumbnails are never cached there and every cover is rendered twice on first show. A persistent WebKit profile
+stores them and renders each cover once (measured in the review). That is why a replacement, and
 so this error, can happen in a WebKit test with no page change. jsdom does the same. Whether real iPad Safari stores
 them was not checked here; where the cache works, the second pass finds it and draws nothing.
 
