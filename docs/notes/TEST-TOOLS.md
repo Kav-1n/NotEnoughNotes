@@ -20,21 +20,44 @@ Branch `Kav-1n/test-tools` from `5a2b215b`. No app code changed.
 - Cause (Playwright 1.65.2): every context writes its trace, network log, screencast frames and snapshot resources to
   `test-results/.playwright-artifacts-<worker>/traces`, and the folder is removed only when the worker exits.
 - Fix: an automatic fixture in `e2e/support/test.ts` (every spec imports it) deletes the finished tests' files there
-  before the next test starts. Trace settings, tests and checks are unchanged.
-- It relies on Playwright internals (folder name, files named after the test id). If an upgrade changes the folder,
-  the fixture does nothing; re-measure after an upgrade.
+  before the next test starts, only when no context can still need them (below). Trace settings, tests and checks are
+  unchanged.
+- It relies on Playwright internals (folder name, files named after the test id, the context lists and the private
+  `_reuseContext` fixture). After an upgrade, re-measure: a moved folder or a missing list means nothing is deleted; a
+  removed `_reuseContext` fails every spec at setup with an "unknown parameter" message.
 
-Peak size of `test-results` (sampled each second, `chromium-landscape`, 2 workers, same `build:e2e` output):
+### Fix 1, after review (F1 to F6)
+- F1: a context writes each resource once, so one outliving a test still needs old files. Nothing is deleted while any
+  browser context (`playwright._allContexts()`, every browser this worker launched) or API request context
+  (`playwright.request._contexts`) is open. These are the lists Playwright's runner traces. Electron and Android
+  contexts are not in them and cannot be seen this way; the suite has none.
+- F4: the open-context check does not cover reuse (by code reading, a reused context leaves the client list), so the
+  fixture also skips when Playwright's `_reuseContext` is true, which combines `PW_TEST_REUSE_CONTEXT`, the
+  `reuseContext` option and the test server's mode. Only the option was run.
+- F2: `public/about.html`, `privacy.html` and `legal.css` now run `check-dist.test.ts`. A `<script>` added to
+  `privacy.html` made `check-changed.sh` fail (1 of 37); removed.
+- F3: more read calls are detected (`openSync(` only with a bracket: a variable named `openSync` gave a false failure).
+- F5, F6: a last line without a newline is read; git no longer quotes non-ASCII names.
 
-| Specs | Tests | Before | After |
-|---|---|---|---|
-| `d4c-editor` | 12 | 112 MB | 93 MB |
-| `d4c-editor`, `b4-pages` | 23 | 160 MB | 89 MB |
+Traces of a test failing on purpose, referenced files missing from `trace.zip` (temporary specs, since removed; one
+worker):
 
-Before, the size grows with each test until a worker exits. After, it falls back between tests, so the peak is what the
-tests running at that moment write (one `d4c-editor` axe test alone traces about 75 MB) and should not grow with the
-length of the run. A full-length run and WebKit were not measured.
+| Case | Project | No fixture | First fixture | Now |
+|---|---|---|---|---|
+| `beforeAll` context, second test fails | Chromium / WebKit | 0 / 0 | 26 of 117 / 17 of 23 | 0 / 0 |
+| page loaded in `beforeAll`, first test fails | Chromium / WebKit | 0 / 0 | 9 of 92 / 4 of 37 | 0 / 0 |
+| `beforeAll` request context | Chromium / WebKit | 0 / 0 | 1 of 3 / 1 of 2 | 0 / 0 |
+| page tests, third fails (clean-up active) | Chromium / WebKit | 0 / 0 | 0 / 0 | 0 / 0 |
+| `reuseContext: true` | Chromium / WebKit | 0 / 0 | 10 of 15 / 11 of 15 | 0 / 0 |
 
-- A failing trace still opens: a temporary spec (three passing tests, then a failing one, one worker) left a
-  `trace.zip` with 47 referenced files, none missing; `npx playwright trace open` and `trace actions` read it. The spec
-  was removed.
+### Disk peak
+Peak size of `test-results` (sampled each second, `chromium-landscape`, 2 workers, same `build:e2e` output),
+`d4c-editor` and `b4-pages`, 23 tests passed both times: **161 MB without the clean-up, 93 MB with it** (the first,
+unsafe version gave 89 MB).
+
+Without the clean-up the size grows with each test until a worker exits. With it, it falls back between tests, so the
+peak is what the tests running at that moment write (one `d4c-editor` axe test alone traces about 75 MB) and should not
+grow with the length of the run. A full-length run, and disk use on WebKit, were not measured. A spec that leaves a
+context open would stop the clean-up in its worker: safe, but no saving.
+
+`e2e/shell.spec.ts` on all projects: 21 passed, 2 skipped (as before).
