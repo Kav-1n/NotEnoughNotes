@@ -103,3 +103,62 @@ About 20 to 30 s more (17 to 33 %). Acceptable for a pre-commit check, in my vie
 - Video, download and HAR cases were read in the source, not run (the config records no video).
 - A worker-scoped context or request context was not run.
 - Trace completeness was checked by file references and Playwright's `trace` command, not in the graphical viewer.
+
+## Check 1 (fix round 1), 2026-12-24, claude-sonnet-5-6
+
+Re-checked `8f8081d4..bcc19505` on `Kav-1n/test-tools-check1`. No code changed; temporary specs and probes removed.
+
+### Verdict: READY
+
+F1 to F5 are fixed. F6 is fixed for the scan list. One new Low finding (C1), which does not block.
+
+| Finding | Result |
+|---|---|
+| F1 | Fixed. 0 missing files on Chromium and WebKit for: two contexts, `beforeAll` context (second test and first test failing), `beforeAll` request context |
+| F2 | Fixed. A probe in `about.html`, `privacy.html` or `legal.css` runs `check-dist.test.ts`; the two HTML probes fail it (the CSS rule added was harmless and passed) |
+| F3 | Fixed for the listed calls. A comment naming one of them still fails the test (below) |
+| F4 | Fixed. `reuseContext: true` and `PW_TEST_REUSE_CONTEXT=1`: 0 missing on both engines. Test-server mode not run |
+| F5 | Fixed. With no final newline the last entry's test runs |
+| F6 | Fixed for matching: `src/design/zz-é.css` runs its test |
+
+### New findings
+**C1. Low: a renamed `_reuseContext` fails every spec instead of skipping the clean-up.**
+`e2e/support/test.ts:106` asks for it as a fixture. A copy with the name changed stops at load with
+`Fixture "leanTraceFolder" has unknown parameter`, before any test runs. It is loud, loses nothing, can only happen on
+a Playwright upgrade (pinned to 1.65.2) and the builder's note says so. The other two names do fail safe: with
+`_allContexts` and `_contexts` renamed in a copy, 5 tests passed and nothing was deleted. A changed `_reuseContext`
+value (not `false`) also skips.
+
+**C2. Nit (older behaviour): a non-ASCII file name still fails `check-changed.sh`.** `scripts/check-changed.sh:28-29`
+still lets git quote names for Prettier and ESLint, which report "No files matching the pattern". No tracked file has
+such a name.
+
+### Other questions
+- Browser start: the fixture launches none. A test with only this fixture logged 0 browser launches under
+  `DEBUG=pw:browser`; the control with a page is in the checks table. In the real suite every test already opens a page
+  (`autoErrorMonitor`). Timing of the added check was not measured separately; it is two list lengths and one value.
+- The clean-up still runs: `shell.spec.ts` on all projects removed 1,022 trace files (logged by wrapping `fs.rmSync`
+  from outside). A temporary spec found no earlier test's trace files after a page test, a `request` test and a closed
+  context, on both engines. After a context left open it kept them, as intended.
+- Real specs do not leave the clean-up off: the second-device contexts (`e2e/sync/app.ts`) are closed in `afterEach`
+  where `q3-faults` and the two `b11w` specs use them.
+- New false failures: none today. `DISK_READ` now also matches comments or names using `existsSync`, `statSync`,
+  `copyFile`, `cpSync` and similar; the `-` list entry is the way out. A variable named `openSync` passes.
+
+### Checks
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| All unit tests (`--maxWorkers=2`) | 443 files passed, 1 skipped; 5,924 tests passed, 2 expected fail, 3 skipped |
+| `e2e/shell.spec.ts`, all 8 projects | 21 passed, 2 skipped |
+| Trace, reuse and reuse-by-variable specs, both engines | only the deliberate failures; 0 missing files |
+| Browser-launch control | fixture alone: 0 launches; with a page: 1 |
+
+E2E runs used the `dist-e2e` build from the first review (`44d3c794`); `bcc19505` changes no app code.
+
+### Unproven
+- The new disk figures (161 MB to 93 MB) and a full-length run were not measured here.
+- UI mode, the test server's reuse mode and editor integrations were not run.
+- Electron, Android and worker-fixture contexts were not run.
+- The clean-up trusts Playwright's two context lists to stay complete; an upgrade that keeps the names but changes what
+  they hold would not be noticed.
