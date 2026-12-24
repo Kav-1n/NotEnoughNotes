@@ -15,7 +15,15 @@ import type { Point } from '@/lib/pure/geometry';
 import type { GestureActionKey } from '@/model';
 import type { GestureConfig, GestureContact, GestureEffect, GestureInput } from '../input/gesture';
 import { minimalPanPinch, type PanPinchState } from '../input/minimalPanPinch';
-import { movePull, pullAdds, pullProgress, startingPull, type Pull } from './pull';
+import {
+  movePull,
+  pullProgress,
+  pullReadyAt,
+  settlePull,
+  startingPull,
+  zoomPull,
+  type Pull,
+} from './pull';
 
 export type OneFingerMode = 'scroll' | 'draw' | 'nothing';
 
@@ -59,6 +67,8 @@ export interface RecognizerEnv {
    * a page; else `null`.
    */
   pullRoom?(): number | null;
+  /** The camera clamps at its limits instead of rubber banding (NEN-PULL-ADD). */
+  reducedMotion?(): boolean;
 }
 
 /** The gesture an action came from; also the `GestureEvent.kind` the installer emits (J8 chips). */
@@ -321,15 +331,15 @@ function panEffects(effects: readonly GestureEffect[]): RecognizerEffect[] {
 /** A scroll or two-finger pan is starting: note how far the note can still scroll. */
 function startPull(x: Ctx, t: number): void {
   const room = x.d.owned || x.d.relaxed || x.d.cancelled ? null : (x.env.pullRoom?.() ?? null);
-  x.d.pull = room === null ? null : startingPull(room, t);
+  x.d.pull = room === null ? null : startingPull(room, t, x.env.reducedMotion?.() === true);
 }
 
-/** Feeds the camera effects of one step into the pull; any zoom makes this a pinch, which never adds. */
+/** Feeds the camera effects of one step into the pull; a real zoom makes this a pinch, which never adds. */
 function trackPull(x: Ctx, effects: readonly RecognizerEffect[], t: number): void {
   for (const e of effects) {
     if (x.d.pull === null) return;
-    if (e.kind === 'zoom') x.d.pull = null;
-    else if (e.kind === 'pan') x.d.pull = movePull(x.d.pull, e.dy, t);
+    if (e.kind === 'zoom') x.d.pull = zoomPull(x.d.pull, e.factor);
+    else if (e.kind === 'pan') x.d.pull = movePull(x.d.pull, e.dx, e.dy, t);
   }
 }
 
@@ -338,7 +348,7 @@ function liftPull(x: Ctx, t: number): boolean {
   const pull = x.d.pull;
   x.d.pull = null;
   if (pull === null || x.d.cancelled || x.d.relaxed) return false;
-  return pullAdds(pull, t);
+  return settlePull(pull, t).ready;
 }
 
 /** Drops the pull once nothing pans any more, and reports the sign when it changed. */
@@ -353,7 +363,7 @@ function reportPull(x: Ctx): void {
 
 // --- deadlines -----------------------------------------------------------------------------------------------------
 
-type Deadline = 'tap' | 'longPress' | 'hold' | 'multi';
+type Deadline = 'tap' | 'longPress' | 'hold' | 'multi' | 'pull';
 
 function nextDeadline(d: Draft): { readonly at: number; readonly kind: Deadline } | null {
   let best: { at: number; kind: Deadline } | null = null;
@@ -362,6 +372,8 @@ function nextDeadline(d: Draft): { readonly at: number; readonly kind: Deadline 
   };
   if (d.tap !== null) consider(d.tap.fireAt, 'tap');
   consider(d.longPressAt, 'longPress');
+  // NEN-PULL-ADD: a finger held still sends no moves. The deadline goes with the pull, at every end of the gesture.
+  if (d.pull !== null) consider(pullReadyAt(d.pull), 'pull');
   if (d.hold !== null) consider(d.hold.at, 'hold');
   // A double-tap window that closes while a sequence runs is settled when that sequence ends.
   if (d.multi !== null && d.tracks.length === 0) consider(d.multi.deadline, 'multi');
@@ -385,6 +397,9 @@ function runDeadlines(x: Ctx, t: number, strict: boolean): void {
         break;
       case 'multi':
         flushMulti(x);
+        break;
+      case 'pull':
+        if (x.d.pull !== null) x.d.pull = settlePull(x.d.pull, next.at);
         break;
     }
   }
@@ -957,7 +972,7 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
           x.effects.push(...effects);
           d.pan = r.state;
         } else {
-          const add = !cancel && liftPull(x, t);
+          const add = liftPull(x, t);
           if (add) x.effects.push({ kind: 'release' }, { kind: 'pullAdd' });
           else x.effects.push(...effects);
           if (!cancel && pan.zooming)

@@ -945,7 +945,7 @@ describe('pull past the last page: the host guards (NEN-PULL-ADD)', () => {
     d.down(1, 300, 600, at(0));
     d.move(1, 300, 590, at(20));
     for (let i = 1; i <= 10; i += 1) d.move(1, 300, 590 - i * 20, at(20 + i * 100));
-    d.up(1, at(1100));
+    d.up(1, at(1400));
     return { r, added };
   }
 

@@ -11,8 +11,9 @@ import { shot } from './support/shot.ts';
 import { selectTextTool } from './support/text.ts';
 import { expect, test, type Locator, type Page } from './support/test.ts';
 
-// NEN-PULL-ADD: at the end of the last page a finger pull that lifts past the distance adds a page; a glide, a short
-// or withdrawn pull, the Pencil, a palm, a pinch, a cancel, a text box being edited and presentation mode never do.
+// NEN-PULL-ADD: at the end of the last page a finger pull that rests past the distance and lifts adds a page; a swipe,
+// a glide, a short, sideways or withdrawn pull, the Pencil, a palm, a pinch, a cancel, a text box being edited and
+// presentation mode never do.
 
 interface NenHooks {
   readonly services: {
@@ -111,13 +112,57 @@ const lift = (at: TouchPoint, t = 0): TimedTouchStep => ({
   t,
 });
 
+/** When a lift ends a `dragUp` of the default length after a rest long enough for the pull to be ready. */
+const RESTED = 1000;
+
 /** A whole pull: drag up, rest, lift. */
 async function pull(page: Page, rise: number): Promise<void> {
   const from = await start(page);
   await fingerSequence(canvas(page), [
     ...dragUp(from, rise),
-    lift({ x: from.x, y: from.y - rise }, 750),
+    lift({ x: from.x, y: from.y - rise }, RESTED),
   ]);
+}
+
+/** A swipe of `rise` pt over `ms`, lifting `restMs` after its last move. */
+function swipe(from: TouchPoint, rise: number, ms: number, restMs = 0): TimedTouchStep[] {
+  const steps = Math.round(ms / 16);
+  return [
+    ...dragUp(from, rise, steps, ms / steps),
+    lift({ x: from.x, y: from.y - rise }, ms + restMs + 1),
+  ];
+}
+
+/** Two fingers 200 pt apart pull up together, ending `spread` pt further apart than they started. */
+async function twoFingerPull(page: Page, spread: number): Promise<void> {
+  const mid = await start(page);
+  const a = { x: mid.x - 100, y: mid.y };
+  const b = { x: mid.x + 100, y: mid.y };
+  const seq: TimedTouchStep[] = [
+    { type: 'down', finger: 0, x: a.x, y: a.y, t: 0 },
+    { type: 'down', finger: 1, x: b.x, y: b.y, t: 1 },
+  ];
+  for (let i = 1; i <= 20; i++) {
+    const out = (spread * i) / 40;
+    seq.push(
+      { type: 'move', finger: 0, x: a.x - out, y: a.y - 13 * i, t: 30 * i },
+      { type: 'move', finger: 1, x: b.x + out, y: b.y - 13 * i, t: 30 * i + 0.5 },
+    );
+  }
+  seq.push(
+    { type: 'up', finger: 1, x: b.x + spread / 2, y: b.y - 260, t: RESTED },
+    { type: 'up', finger: 0, x: a.x - spread / 2, y: a.y - 260, t: RESTED + 2 },
+  );
+  await fingerSequence(canvas(page), seq);
+}
+
+async function drawWithOneFinger(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await (globalThis as unknown as { __nen: NenHooks }).__nen.services.services.device.set(
+      'oneFingerMode',
+      'draw',
+    );
+  });
 }
 
 /** The page count is `total` and stays so once everything pending has run. */
@@ -198,33 +243,113 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
     await expectPages(page, 3);
   });
 
-  test('two fingers in Draw mode pull a page and draw nothing', async ({ page }) => {
+  test('two fingers in Draw mode pull a page and draw nothing, even when they drift', async ({
+    page,
+  }) => {
     await open(page);
-    await page.evaluate(async () => {
-      await (globalThis as unknown as { __nen: NenHooks }).__nen.services.services.device.set(
-        'oneFingerMode',
-        'draw',
-      );
-    });
-    const a = await start(page);
-    const b = { x: a.x + 120, y: a.y };
-    const seq: TimedTouchStep[] = [
-      { type: 'down', finger: 0, x: a.x, y: a.y, t: 0 },
-      { type: 'down', finger: 1, x: b.x, y: b.y, t: 1 },
-    ];
-    for (let i = 1; i <= 20; i++) {
-      seq.push(
-        { type: 'move', finger: 0, x: a.x, y: a.y - 13 * i, t: 30 * i },
-        { type: 'move', finger: 1, x: b.x, y: b.y - 13 * i, t: 30 * i + 0.5 },
-      );
-    }
-    seq.push(
-      { type: 'up', finger: 1, x: b.x, y: b.y - 260, t: 750 },
-      { type: 'up', finger: 0, x: a.x, y: a.y - 260, t: 752 },
-    );
-    await fingerSequence(canvas(page), seq);
+    await drawWithOneFinger(page);
+    await twoFingerPull(page, 0);
     await expectPages(page, 2);
+
+    await scrollToEnd(page);
+    await twoFingerPull(page, 16);
+    await expectPages(page, 3);
     expect(await strokeCount(page)).toBe(0);
+  });
+
+  test('two fingers that really zoom while pulling add nothing', async ({ page }) => {
+    await open(page);
+    await drawWithOneFinger(page);
+    await twoFingerPull(page, 60);
+    await expectPages(page, 1);
+  });
+
+  test('quick swipes at the end add nothing, one or four in a row', async ({ page }) => {
+    await open(page);
+    const from = await start(page);
+    const rows: readonly (readonly [rise: number, ms: number, rest: number])[] = [
+      [150, 160, 0],
+      [250, 260, 0],
+      [300, 150, 70],
+      [300, 100, 0],
+    ];
+    for (const [rise, ms, rest] of rows) {
+      await fingerSequence(canvas(page), swipe(from, rise, ms, rest));
+      await expectPages(page, 1);
+      await scrollToEnd(page);
+    }
+    for (let i = 0; i < 4; i++) await fingerSequence(canvas(page), swipe(from, 220, 230));
+    await expectPages(page, 1);
+  });
+
+  test('a quick pull held 250 ms and a slow pull each add one page', async ({ page }) => {
+    await open(page);
+    const from = await start(page);
+    await fingerSequence(canvas(page), swipe(from, 300, 150, 250));
+    await expectPages(page, 2);
+
+    await scrollToEnd(page);
+    // 0.14 pt/ms, lifted without a rest.
+    await fingerSequence(canvas(page), swipe(from, 260, 1800));
+    await expectPages(page, 3);
+  });
+
+  test('a mostly sideways pan at the end adds nothing', async ({ page }) => {
+    await open(page);
+    const box = await canvas(page).boundingBox();
+    if (!box) throw new Error('no canvas');
+    const from = { x: box.width * 0.1, y: box.height * 0.8 };
+    const to = { x: box.width * 0.9, y: from.y - 180 };
+    const seq: TimedTouchStep[] = [{ type: 'down', finger: 0, x: from.x, y: from.y, t: 0 }];
+    for (let i = 1; i <= 20; i++) {
+      seq.push({
+        type: 'move',
+        finger: 0,
+        x: from.x + ((to.x - from.x) * i) / 20,
+        y: from.y + ((to.y - from.y) * i) / 20,
+        t: 30 * i,
+      });
+    }
+    await fingerSequence(canvas(page), [...seq, lift(to, RESTED)]);
+    await expectPages(page, 1);
+  });
+
+  test('one slow long scroll that starts above the end adds nothing', async ({ page }) => {
+    await open(page);
+    const box = await canvas(page).boundingBox();
+    if (!box) throw new Error('no canvas');
+    // Back up until the bottom of the last page is below the screen.
+    const back = Math.round(box.height * 0.4) + 50;
+    await canvas(page).evaluate((raw, deltaY) => {
+      const g = globalThis as unknown as {
+        WheelEvent: new (type: string, init: Record<string, unknown>) => object;
+      };
+      (raw as unknown as { dispatchEvent(ev: object): boolean }).dispatchEvent(
+        new g.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY }),
+      );
+    }, -back);
+    await cameraStill(page);
+    const from = await start(page);
+    const rise = back + 260;
+    await fingerSequence(canvas(page), [
+      ...dragUp(from, rise, 40, 50),
+      lift({ x: from.x, y: from.y - rise }, 2500),
+    ]);
+    await expectPages(page, 1);
+  });
+
+  test('with reduced motion, pulling back cancels as the view shows it', async ({ page }) => {
+    await open(page);
+    await setReducedMotion(page);
+    const from = await start(page);
+    await fingerSequence(canvas(page), dragUp(from, 400));
+    await expect(sign(page)).toHaveText('Release to add page');
+    await fingerSequence(canvas(page), [
+      { type: 'move', finger: 0, x: from.x, y: from.y - 180, t: 0 },
+    ]);
+    await expect(sign(page)).toHaveCount(0);
+    await fingerSequence(canvas(page), [lift({ x: from.x, y: from.y - 180 }, 300)]);
+    await expectPages(page, 1);
   });
 
   test('the Pencil, a palm, a pinch and a cancelled touch add nothing', async ({ page }) => {
@@ -234,7 +359,7 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
     // A palm: a contact far wider than a fingertip.
     await fingerSequence(
       canvas(page),
-      [...dragUp(from, 260), lift({ ...from, y: from.y - 260 }, 750)],
+      [...dragUp(from, 260), lift({ ...from, y: from.y - 260 }, RESTED)],
       {
         width: 130,
         height: 130,
@@ -246,7 +371,7 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
     await scrollToEnd(page);
     await fingerSequence(
       canvas(page),
-      [...dragUp(from, 260), { type: 'cancel', finger: 0, x: from.x, y: from.y - 260, t: 750 }],
+      [...dragUp(from, 260), { type: 'cancel', finger: 0, x: from.x, y: from.y - 260, t: RESTED }],
       { basePointerId: 150 },
     );
     await expectPages(page, 1);
@@ -266,7 +391,7 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
     await scrollToEnd(page);
     await pointerSequence(
       canvas(page),
-      [...dragUp(from, 260), lift({ ...from, y: from.y - 260 }, 750)].map((s) => ({
+      [...dragUp(from, 260), lift({ ...from, y: from.y - 260 }, RESTED)].map((s) => ({
         type: s.type,
         pointerType: 'pen' as const,
         pointerId: 160,
@@ -347,7 +472,7 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
         await send('touchMove', 13 * i);
       }
       await expect(sign(page)).toHaveText('Release to add page');
-      await page.waitForTimeout(150);
+      await page.waitForTimeout(300);
       await send('touchEnd', 0);
     } finally {
       await cdp.detach();

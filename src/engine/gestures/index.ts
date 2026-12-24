@@ -177,6 +177,7 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     relaxed: (id) => shield.isRelaxed(id),
     controlAt: (point) => canvasControlAt(viewport, point.x, point.y) !== null,
     pullRoom: () => (canPullAdd() ? (env.pullRoom?.() ?? null) : null),
+    reducedMotion: () => env.camera.reducedMotion,
   };
 
   /** NEN-PULL-ADD: never while a text box is edited, on a read-only note or while presenting. */
