@@ -84,3 +84,18 @@ sides. The card is as it was; the pictures `*-release-320-200pct.png` show it.
 `.shots/pull-add/`, per project (`chromium-landscape`, `webkit-landscape`, `webkit-portrait`):
 `<project>-pulling-light.png`, `-pulling-dark.png`, `-release-light.png`, `-release-dark.png`,
 `-release-320-200pct.png`.
+
+## Check results (2026-12-24, after review fix 1)
+
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| All unit tests (`vitest run --maxWorkers=2`) | 5962 passed, 2 expected fail, 3 skipped (1 file skipped) |
+| `build`, `check:bundle`, `check:deps` | pass; editor 233.6 of 250 KB, library entry 195.9 of 200 KB |
+| `pull-add-page`, `gestures-touch`, `hf7-add-page-card`, `b4-pages`, `editor-camera` on `chromium-landscape`, `webkit-landscape`, `webkit-portrait` | 147 passed, 26 skipped by project guards, 1 failed: the new slow-long-scroll test on `webkit-portrait`, whose setup left the end in view (one page fits that screen) |
+| `pull-add-page` alone, after giving that test three pages | 43 passed, 2 skipped |
+| Visual baselines (`npm run e2e:baselines`) | 19 passed, 15 skipped by project guards; none changed |
+| Guards removed one at a time, unit tests (dwell, stillness, hysteresis, sideways, clamped camera, zoom 0 % and unlimited, end in view, cancel, timer) | each fails at least one test |
+| Guards removed one at a time, browser test (dwell, stillness, sideways, end in view, clamped camera, zoom 0 % and unlimited, timer) | each fails its test |
+
+The sign's look is unchanged; the pictures were taken again.

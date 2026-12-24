@@ -317,7 +317,8 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
   });
 
   test('one slow long scroll that starts above the end adds nothing', async ({ page }) => {
-    await open(page);
+    // Three pages: a single page fits a portrait screen whole, so its end could never be out of view.
+    await open(page, 3);
     const box = await canvas(page).boundingBox();
     if (!box) throw new Error('no canvas');
     // Back up until the bottom of the last page is below the screen.
@@ -331,13 +332,16 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
       );
     }, -back);
     await cameraStill(page);
+    const lastPage = await page.locator('.page').last().boundingBox();
+    if (!lastPage) throw new Error('no last page');
+    expect(lastPage.y + lastPage.height).toBeGreaterThan(box.y + box.height);
     const from = await start(page);
     const rise = back + 260;
     await fingerSequence(canvas(page), [
       ...dragUp(from, rise, 40, 50),
       lift({ x: from.x, y: from.y - rise }, 2500),
     ]);
-    await expectPages(page, 1);
+    await expectPages(page, 3);
   });
 
   test('with reduced motion, pulling back cancels as the view shows it', async ({ page }) => {
