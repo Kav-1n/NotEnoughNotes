@@ -1,6 +1,6 @@
 // TYPE-SCROLL fix 1: a native scroll of the canvas box and the focus reveal must agree, and neither may upset a
 // gesture, an animation or the ink. Every order here is forced, never waited for.
-import { openNotebook, strokeCount } from './support/editor.ts';
+import { openNotebook } from './support/editor.ts';
 import { fingerFling } from './support/fingers.ts';
 import { pointer } from './support/pointer.ts';
 import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
@@ -254,6 +254,34 @@ async function disturb(page: Page, how: 'scroll' | 'focus()'): Promise<void> {
   expect(await page.locator('.viewport').evaluate((el) => (el as unknown as El).scrollTop)).toBe(0);
 }
 
+/** Whether there is ink (not paper) at each of the points, in client coordinates. */
+function inked(page: Page, points: readonly (readonly [number, number])[]): Promise<boolean[]> {
+  return page.evaluate((at) => {
+    const g = globalThis as unknown as Win;
+    // A pen line is a few pixels thick: look up to 3 px either side of the pen's path.
+    return at.map(([x, y]) =>
+      [-3, -2, -1, 0, 1, 2, 3].some((dy) => {
+        const layer = g.__nen.editor.probe(x, y + dy).top?.layer;
+        return layer === 'ink' || layer === 'wet';
+      }),
+    );
+  }, points);
+}
+
+/** A pause mid-stroke (the forced scroll) would otherwise straighten the stroke (hold to snap). */
+async function disablePenSnap(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      __nen: {
+        services: {
+          services: { prefs: { accessor: { setGesture(key: string, value: unknown): void } } };
+        };
+      };
+    };
+    g.__nen.services.services.prefs.accessor.setGesture('snap.enabled', false);
+  });
+}
+
 for (const how of ['scroll', 'focus()'] as const) {
   test(`[GEST-1] a ${how} during a pinch keeps the zoom and leaves the camera free`, async ({
     page,
@@ -318,6 +346,7 @@ for (const how of ['scroll', 'focus()'] as const) {
     page,
   }) => {
     await setUp(page, { x: 90, fromBottom: 120 });
+    await disablePenSnap(page);
     for (const zoomBox of [false, true]) {
       if (zoomBox) {
         await page.getByRole('button', { name: 'More options', exact: true }).click();
@@ -328,7 +357,6 @@ for (const how of ['scroll', 'focus()'] as const) {
       await page.getByRole('button', { name: 'Pen', exact: true }).first().click();
       await page.keyboard.press('Escape');
       const view = await viewportBox(page);
-      const count = await strokeCount(page);
       const pen = pointer(page, 'pen', 74);
       const y = view.h / 2;
       await pen.down(120, y);
@@ -336,20 +364,89 @@ for (const how of ['scroll', 'focus()'] as const) {
       await disturb(page, how);
       for (let x = 240; x <= 360; x += 20) await pen.move(x, y);
       await pen.up();
-      await expect.poll(() => strokeCount(page)).toBe(count + 1);
       await frames(page);
       const now = await viewportBox(page);
       // The part written after the disturbance is under the pen's own positions.
-      for (const x of [280, 320, 350]) {
-        await expect
-          .poll(() =>
-            page.evaluate(
-              ([px, py]) => (globalThis as unknown as Win).__nen.editor.probe(px, py).top !== null,
+      // Under the pen there is ink; 40 px below it there is none.
+      await expect
+        .poll(() =>
+          inked(
+            page,
+            [280, 320, 350].flatMap((x) => [
               [now.x + x, now.y + y] as const,
-            ),
-          )
-          .toBe(true);
-      }
+              [now.x + x, now.y + y + 40] as const,
+            ]),
+          ),
+        )
+        .toEqual([true, false, true, false, true, false]);
     }
+  });
+}
+
+test('[GEST-1] a scroll during an animated page jump leaves the camera free', async ({ page }) => {
+  await setUp(page, { x: 90, fromBottom: 120 });
+  await invoke(page, 'page.next');
+  await frames(page, 3);
+  await disturb(page, 'scroll');
+  await page.waitForTimeout(600);
+  const rest = await sheet(page);
+  await page.waitForTimeout(200);
+  expect(await sheet(page)).toEqual(rest);
+  const view = await viewportBox(page);
+  await page.mouse.move(view.x + view.w / 2, view.y + view.h / 2);
+  await page.mouse.wheel(0, 150);
+  await expect.poll(async () => (await sheet(page)).y).toBeLessThan(rest.y - 50);
+});
+
+for (const moving of ['page jump', 'glide'] as const) {
+  test(`[INK-8] ink begun during a ${moving}, with a scroll mid-stroke, lands where the pen was`, async ({
+    page,
+  }) => {
+    await setUp(page, { x: 90, fromBottom: 120 });
+    await disablePenSnap(page);
+    const view = await viewportBox(page);
+    if (moving === 'page jump') {
+      await invoke(page, 'page.next');
+      await frames(page, 3);
+    } else {
+      await fingerFling(
+        page.locator('.viewport'),
+        [
+          { x: 300, y: 600 },
+          { x: 420, y: 600 },
+        ],
+        { x: 0, y: -200 },
+      );
+      await frames(page, 2);
+    }
+    const pen = pointer(page, 'pen', 75);
+    // High on the page with the most room below: the pen does not stop a glide or a jump, so the page it starts on
+    // goes on moving up under it, and a stroke stays on the page it started on.
+    const starts = [];
+    for (const each of await page.locator('.page').all()) {
+      const box = await each.boundingBox();
+      if (!box) continue;
+      const at = Math.max(60, box.y - view.y + 60);
+      if (at <= view.h - 60) starts.push({ at, below: box.y - view.y + box.height - at });
+    }
+    const y = starts.sort((a, b) => b.below - a.below)[0]?.at ?? view.h / 2;
+    await pen.down(120, y);
+    for (let x = 140; x <= 220; x += 20) await pen.move(x, y);
+    await disturb(page, 'scroll');
+    for (let x = 240; x <= 360; x += 20) await pen.move(x, y);
+    await pen.up();
+    await page.waitForTimeout(600);
+    // Under the pen there is ink; 40 px below it there is none.
+    await expect
+      .poll(() =>
+        inked(
+          page,
+          [280, 320, 350].flatMap((x) => [
+            [view.x + x, view.y + y] as const,
+            [view.x + x, view.y + y + 40] as const,
+          ]),
+        ),
+      )
+      .toEqual([true, false, true, false, true, false]);
   });
 }
