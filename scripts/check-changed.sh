@@ -4,7 +4,9 @@
 #   1. Prettier --check and ESLint --cache (max warnings 0) on the files changed since the merge base with the
 #      integration branch, including uncommitted and untracked files;
 #   2. incremental `tsc --noEmit` for the four TypeScript projects (build info in node_modules/.cache/nen-tsc);
-#   3. `vitest related --run` on the changed code files (vitest.config.ts keeps one worker).
+#   3. `vitest related --run` on the changed code files (vitest.config.ts keeps one worker), plus every test listed in
+#      scripts/scan-tests.txt whose pattern matches a changed or deleted file: those tests read files from disk, which
+#      `related` cannot follow.
 # All three run under `nice -n 10`. Full lint, typecheck and CI run once, at the pre-review or pre-merge gate,
 # through scripts/ci-slot.sh.
 # Usage: check-changed.sh [-b <base ref>] [-T] [-V]   (-T: skip tsc; -V: skip Vitest). Exits 1 if a check fails.
@@ -47,9 +49,23 @@ if [ "$run_tsc" = 1 ]; then
       --tsBuildInfoFile "node_modules/.cache/nen-tsc/${p%.json}.tsbuildinfo" -p "$p" || fail=1
   done
 fi
-if [ "$run_vitest" = 1 ] && [ "${#code[@]}" -gt 0 ]; then
-  echo "check-changed: vitest related"
-  nice -n 10 npx vitest related --run --passWithNoTests "${code[@]}" || fail=1
+if [ "$run_vitest" = 1 ]; then
+  # Deleted and renamed-away paths count too: a scanning test can fail because a file is gone.
+  mapfile -t touched < <({ git diff --name-only --no-renames "$mb"; git ls-files --others --exclude-standard; } |
+    sort -u)
+  scans=()
+  if [ -f scripts/scan-tests.txt ] && [ "${#touched[@]}" -gt 0 ]; then
+    while read -r test pattern; do
+      case $test in '' | '#'*) continue ;; esac
+      [ "$pattern" != - ] && [ -f "$test" ] || continue
+      if printf '%s\n' "${touched[@]}" | grep -qE -- "$pattern"; then scans+=("$test"); fi
+    done <scripts/scan-tests.txt
+  fi
+  # `related` counts a test file as related to itself, so one run covers both lists without running a test twice.
+  if [ $((${#code[@]} + ${#scans[@]})) -gt 0 ]; then
+    echo "check-changed: vitest related (${#scans[@]} disk-reading tests added)"
+    nice -n 10 npx vitest related --run --passWithNoTests "${code[@]}" "${scans[@]}" || fail=1
+  fi
 fi
 if [ "$fail" = 0 ]; then echo "check-changed: PASS"; else echo "check-changed: FAIL" >&2; fi
 exit "$fail"

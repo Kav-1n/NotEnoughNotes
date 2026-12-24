@@ -1,0 +1,56 @@
+# Vitest files that read repo files from disk (or glob non-code files), which `vitest related` cannot see because it
+# follows imports only. check-changed.sh runs a test when a changed or deleted path matches its pattern.
+# Format: <test file> <extended regex on the repo-relative path>, valid as both a bash and a JavaScript regex.
+# `-` instead of a regex: the test only reads files it made itself or installed packages.
+# Built by tracing every fs read of a full unit run (docs/notes/TEST-TOOLS.md); scripts/scan-tests.test.ts keeps it
+# complete for direct reads. Add a line when a test starts to read a repo file.
+
+scripts/bench.test.ts ^docs/perf/bench-baseline\.json$
+scripts/catalogue-guards.test.ts ^src/.*\.tsx?$
+scripts/check-bundle.test.ts -
+scripts/check-deps.test.ts ^(THIRD_PARTY_LICENSES\.md|package\.json|scripts/models\.lock\.json|src/app/settings/licenses\.json)$
+scripts/check-dist.test.ts ^(index\.html|public/terms\.html)$
+scripts/eslint-plugin-nen/index.test.ts -
+scripts/fetch-models.test.ts ^(package\.json|prettier\.config\.js|scripts/models\.lock\.json|src/features/recognition/manifest\.ts)$
+scripts/gen-licenses.test.ts ^(package-lock\.json|src/app/settings/licenses\.json)$
+scripts/prejs-splash.test.ts ^index\.html$
+scripts/scan-tests.test.ts ^scripts/scan-tests\.txt$|\.test\.tsx?$
+scripts/tokens.test.ts ^(docs/design/specimen/tokens\.css|docs/design/tokens\.json|src/design/tokens\.css)$
+src/app/editor/elements/cssTokens.test.ts ^src/app/editor/elements/.*\.css$|^src/design/tokens\.css$
+src/app/editor/selection/barModel.test.ts ^(src/app/editor/selection/SelectionActionBar\.module\.css|src/design/tokens\.css|src/ui/overlays/Overlays\.module\.css)$
+src/app/editor/selection/boundaries.test.ts ^src/app/editor/selection/.*\.(css|tsx?)$
+src/app/services/device/device.test.ts ^src/app/services/device/keys\.ts$
+src/app/services/services.test.tsx ^(src/app/compose\.ts|src/app/services/types\.ts|src/test/services\.ts)$
+src/app/settings/Settings.a11y.test.tsx ^src/app/settings/Settings\.module\.css$
+src/app/settings/catalogues.guard.test.ts ^src/app/(onboarding|settings)/strings\.ts$
+src/app/settings/licenses.test.ts ^(package-lock\.json|src/app/settings/licenses\.json)$
+src/app/settings/themePersistence.test.ts ^public/theme-hint\.js$
+src/app/settings/tokens.guard.test.ts ^src/app/(settings|onboarding)/.*\.css$|^src/app/status/StatusHost\.module\.css$|^src/design/tokens\.css$
+src/app/sync/bootRedirect.test.ts ^src/main\.tsx$
+src/app/sync/strings.test.ts ^src/app/sync/.*\.tsx?$
+src/app/sync/versions/strings.test.ts ^src/app/sync/versions/.*\.tsx?$
+src/design/cssVars.test.ts ^src/.*\.(css|tsx?)$|^index\.html$
+src/design/frozenPalette.test.ts ^docs/design/tokens\.json$
+src/engine/registries/registries.test.ts ^src/engine/.*\.ts$
+src/features/pdf/bootGraph.test.ts ^src/.*\.tsx?$
+src/features/pdf/csp.test.ts -
+src/features/pdf/docs.test.ts ^e2e/fixtures/pdf/
+src/features/pdf/import.test.ts ^e2e/fixtures/pdf/
+src/features/pdf/links.test.ts ^e2e/fixtures/pdf/
+src/features/pdf/outline.test.ts ^e2e/fixtures/pdf/
+src/features/pdf/pendingImports.test.ts ^e2e/fixtures/pdf/
+src/features/pdf/templateImporter.test.ts ^e2e/fixtures/pdf/
+src/features/pdf/text.test.ts ^e2e/fixtures/pdf/
+src/features/text/integration.test.ts ^src/features/text/text\.module\.css$
+src/features/recognition/boot.test.ts ^src/features/recognition/
+src/features/search/boot.test.ts ^src/features/search/|^src/app/compose\.ts$
+src/features/text/pure.test.ts ^src/features/text/|^src/design/(fonts|tokens)\.css$
+src/test/security/archives-and-models.test.ts ^src/.*\.tsx?$|^scripts/models\.lock\.json$|^vite\.config\.ts$
+src/test/security/auth-and-sync.test.ts ^src/.*\.tsx?$
+src/test/security/content-and-paste.test.ts ^src/.*\.tsx?$|^public/theme-hint\.js$
+src/ui/icons/customGlyphs.test.tsx ^docs/design/brand/glyphs/.*\.svg$
+src/ui/primitives/Button.a11y.test.tsx ^(src/ui/primitives/(Button|Forms)\.module\.css|src/ui/toolbar/Toolbar\.module\.css)$
+src/ui/primitives/TagChip.a11y.test.tsx ^src/ui/primitives/Indicators\.module\.css$
+src/ui/strings/noLiterals.test.ts ^src/(ui|app)/.*\.(tsx|css)$|^src/features/[^/]+/ui/.*\.(tsx|css)$
+src/ui/strings/strings.test.ts ^(docs/design/ia\.md|src/ui/strings/editor\.ts|src/ui/strings/en\.ts)$
+src/ui/toolbar/overflow.test.ts ^docs/design/toolbar-rows\.json$
