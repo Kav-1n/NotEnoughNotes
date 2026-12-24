@@ -126,6 +126,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   /** The view the DOM shows: the camera can be ahead of it until the next frame draws. */
   let drawnView: { readonly x: number; readonly y: number; readonly zoom: number } | null = null;
   let footerLayout: typeof layout | null = null;
+  /** The element in the canvas box that has the focus, and the one whose focus change is still to be settled. */
+  let focused: Element | null = null;
+  let focusing: Element | null = null;
+  let focusFrame: number | null = null;
+  let scrollDropped = false;
+  let focusSettling = false;
   let prefetchPending = false;
   let mountPromise: Promise<void> | undefined;
   let destroyPromise: Promise<void> | undefined;
@@ -818,6 +824,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     if (revision !== lastRevision) {
       lastRevision = revision;
       drawnView = cameraModel.view();
+      if (focusing === null) focusSettling = false;
       const { x, y } = cameraModel.translatePx();
       dom.world.style.transform = `translate(${String(x)}px, ${String(y)}px) scale(${String(camera.zoom())})`;
       const zoom = camera.zoom();
@@ -857,22 +864,56 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   /**
    * The canvas box is never left scrolled. The browser scrolls it by itself to show a focused control, the caret or a
    * find-in-page match, which would move the page behind the camera's back, so the same move is made as a camera pan.
-   * (`overflow: clip` would stop it, but then nothing below the page could be brought into view.)
+   * (`overflow: clip` would stop it, but then nothing below the page could be brought into view.) Around a focus change,
+   * a scroll is dropped while the camera has moved since the last drawing: the browser measured the old one, and the
+   * focus reveal moves the camera instead.
    */
   function panInsteadOfScroll(): void {
     const { scrollLeft, scrollTop } = dom.viewport;
     if (scrollLeft === 0 && scrollTop === 0) return;
     dom.viewport.scrollLeft = 0;
     dom.viewport.scrollTop = 0;
-    camera.panBy(scrollLeft, scrollTop);
+    if (focusSettling && drawnView !== cameraModel.view()) scrollDropped = true;
+    else camera.panBy(scrollLeft, scrollTop);
   }
 
-  /** The browser cannot scroll back above or left of the box, so focus moving there is brought into view here. */
-  function revealFocusBefore(event: FocusEvent): void {
-    const rect = (event.target as Element).getBoundingClientRect();
+  /**
+   * The browser scrolls for focus after `focusin`, and cannot scroll above or left of the box, so what it leaves off
+   * screen is brought into view a frame later, once its scroll has been counted. A window that gets the focus back
+   * fires `focusin` again for the same element: that is not a change, and must not move the page.
+   */
+  function onFocusIn(event: FocusEvent): void {
+    const target = event.target as Element;
+    if (target === focused) return;
+    focused = focusing = target;
+    focusSettling = true;
+    scrollDropped = false;
+    if (focusFrame !== null) frames.cancel(focusFrame);
+    focusFrame = frames.request(settleFocus);
+  }
+
+  function onFocusOut(event: FocusEvent): void {
+    // The element stays active when only the window loses the focus.
+    if (container.ownerDocument.activeElement !== event.target) focused = null;
+  }
+
+  /** WebKit may make its focus scroll before this frame or after it, so the reveal cannot count on either order. */
+  function settleFocus(): void {
+    focusFrame = null;
+    panInsteadOfScroll();
+    revealFocused();
+    focusing = null;
+    // With a pan still to draw, the drawing ends the settling: a browser scroll until then was measured without it.
+    if (drawnView === cameraModel.view()) focusSettling = false;
+  }
+
+  function revealFocused(): void {
+    const target = focusing;
+    if (target === null || target !== container.ownerDocument.activeElement) return;
+    const { x, y, width: w, height: h, right, bottom } = target.getBoundingClientRect();
     const box = dom.viewport.getBoundingClientRect();
-    if (rect.bottom > box.top && rect.right > box.left) return;
-    const { x, y, width: w, height: h } = rect;
+    const shows = right > box.left && x < box.right && bottom > box.top && y < box.bottom;
+    if (shows && !scrollDropped) return;
     camera.reveal({ x, y, w, h }, { marginPx: 24, measuredOnScreen: true });
   }
 
@@ -1255,7 +1296,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     resize?.observe(dom.viewport);
     dom.viewport.addEventListener('scroll', panInsteadOfScroll);
-    dom.viewport.addEventListener('focusin', revealFocusBefore);
+    dom.viewport.addEventListener('focusin', onFocusIn);
+    dom.viewport.addEventListener('focusout', onFocusOut);
     const onMotion = () => {
       cameraModel.setReducedMotion(motion?.matches ?? false);
       requestFrame();
@@ -1265,7 +1307,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       win.removeEventListener('resize', measure);
       resize?.disconnect();
       dom.viewport.removeEventListener('scroll', panInsteadOfScroll);
-      dom.viewport.removeEventListener('focusin', revealFocusBefore);
+      dom.viewport.removeEventListener('focusin', onFocusIn);
+      dom.viewport.removeEventListener('focusout', onFocusOut);
+      if (focusFrame !== null) frames.cancel(focusFrame);
       motion?.removeEventListener('change', onMotion);
     });
     updateTiles(true);
