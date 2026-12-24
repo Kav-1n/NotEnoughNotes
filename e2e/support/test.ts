@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   test as base,
   expect,
@@ -49,7 +51,30 @@ export async function waitForAppReady(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Deletes what finished tests left in this worker's trace scratch folder (T14r). Playwright 1.65 keeps every context's
+ * trace, network log, screencast frames and snapshot resources under `<outputDir>/.playwright-artifacts-<n>/traces`
+ * until the worker exits, so a long run piles up gigabytes. A kept trace is already a zip in the test's own output
+ * folder, and each new context writes again every resource it needs. The running test's own files (named after its id)
+ * stay. Not with a reused context (UI mode), which assumes its earlier files are still there.
+ */
+function dropFinishedTraceFiles(testInfo: TestInfo): void {
+  if (process.env.PW_TEST_REUSE_CONTEXT) return;
+  const traces = path.join(
+    testInfo.project.outputDir,
+    `.playwright-artifacts-${String(testInfo.workerIndex)}`,
+    'traces',
+  );
+  if (!fs.existsSync(traces)) return;
+  for (const entry of fs.readdirSync(traces, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && !entry.name.startsWith(testInfo.testId)) {
+      fs.rmSync(path.join(entry.parentPath, entry.name), { force: true });
+    }
+  }
+}
+
 interface NenFixtures {
+  leanTraceFolder: undefined;
   errorGuard: ErrorGuard;
   autoErrorMonitor: undefined;
   // region B13 first run
@@ -58,6 +83,15 @@ interface NenFixtures {
 }
 
 export const test = base.extend<NenFixtures>({
+  // Automatic and without dependencies, so it runs before this test opens any context.
+  leanTraceFolder: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructuring first argument
+    async ({}, use, testInfo) => {
+      dropFinishedTraceFiles(testInfo);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   // region B13 first run
   firstRun: [false, { option: true }],
   errorGuard: async ({ page, firstRun }, use) => {
