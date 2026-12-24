@@ -16,7 +16,12 @@ export type DeviceStorageProblem =
 
 export interface DeviceSettingsStore {
   get<K extends DeviceSettingKey>(key: K): DeviceSettingValue<K>;
-  set<K extends DeviceSettingKey>(key: K, value: DeviceSettingValue<K>): Promise<void>;
+  /** A failed write is reported to `onProblem` and keeps the value in memory; `strict` also rejects. */
+  set<K extends DeviceSettingKey>(
+    key: K,
+    value: DeviceSettingValue<K>,
+    options?: { readonly strict?: boolean },
+  ): Promise<void>;
   reset(key: DeviceSettingKey): Promise<void>;
   subscribe(key: DeviceSettingKey, cb: () => void): Unsubscribe;
 }
@@ -168,7 +173,11 @@ export async function openDeviceSettings(
       return spec.defaultValue;
     },
 
-    async set<K extends DeviceSettingKey>(key: K, value: DeviceSettingValue<K>): Promise<void> {
+    async set<K extends DeviceSettingKey>(
+      key: K,
+      value: DeviceSettingValue<K>,
+      options?: { readonly strict?: boolean },
+    ): Promise<void> {
       const spec = getSpec(key);
       const validated = spec.parse(value);
       const isDefault = Object.is(validated, spec.defaultValue);
@@ -202,6 +211,7 @@ export async function openDeviceSettings(
         broadcast.post({ key });
       } catch (error: unknown) {
         onProblem?.({ code: 'device.writeFailed', key, error });
+        if (options?.strict === true) throw error;
       }
     },
 

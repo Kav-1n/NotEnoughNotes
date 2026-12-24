@@ -353,6 +353,11 @@ describe('src/app/services/device — DeviceSettingsStore validation, clamping, 
     expect(problems).toHaveLength(1);
     expect(problems[0]?.code).toBe('device.writeFailed');
 
+    // A strict caller is told, so it can undo what it added.
+    await expect(opened.device.set('penSeen', false, { strict: true })).rejects.toThrow();
+    expect(opened.device.get('penSeen')).toBe(false);
+    expect(problems).toHaveLength(2);
+
     unsub();
     opened.dispose();
     opened.broadcast.close();

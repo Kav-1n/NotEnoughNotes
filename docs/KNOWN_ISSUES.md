@@ -1402,10 +1402,15 @@ the coordinator moves them to **Resolved**.
 - No Mac/Xcode on the dev machine: native iOS builds can only be produced on cloud macOS CI (needs user OK).
 - Web apps cannot block iPadOS system gestures (screen edges, 4/5-finger multitasking, Pencil corner swipes).
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
-- (LEFTOVERS-15) A storage failure while importing a picture as a page template shows no message
-  (`importImageTemplate` rejects and `PaperTemplateSheet.tsx` does not catch it). Found by reading the code.
+- (TEMPLATE-SAVE) A PDF imported as a page template still ignores a failed write of the picker list: the template is
+  listed until reload, then gone, with no message (`src/features/pdf/templateImporter.ts`; a failed write of the
+  picture itself is reported). Found by reading the code.
 
 ## Resolved
+
+- (LEFTOVERS-15; fixed in TEMPLATE-SAVE) A storage failure while importing a picture as a page template showed no
+  message. The paper sheet now says the picture could not be saved and lists no template. Not tried on an iPad. Not in
+  a release yet.
 
 - (LEFTOVERS-15; fixed in TYPE-SCROLL) WebKit scrolled the canvas box while typing and left it scrolled. A native
   scroll of the box is now made as a camera pan (`src/engine/core/engine.ts`, `panInsteadOfScroll`). Not tried on an

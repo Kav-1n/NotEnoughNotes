@@ -307,36 +307,41 @@ export function PaperTemplateSheet({
 
     const name = customName.trim() || file.name.replace(/\.[^.]+$/, '') || 'Custom template';
 
-    if (file.type === 'application/pdf' && pdfImporter) {
-      const result = await pdfImporter(file, name);
-      if (!result.ok) {
+    try {
+      if (file.type === 'application/pdf' && pdfImporter) {
+        const result = await pdfImporter(file, name);
+        if (!result.ok) {
+          setImportError(t('state.importError', { filename: name }));
+          return;
+        }
+        setSelectedCustomId(result.record.id);
+        setCustomName('');
+        applyNow({ template: toCustomTemplateSpec(result.record) });
+        return;
+      }
+
+      if (!runtime.blobStore || !runtime.device || !runtime.ids || !runtime.clock) {
         setImportError(t('state.importError', { filename: name }));
+        return;
+      }
+
+      const result = await importImageTemplate(file, name, {
+        blobStore: runtime.blobStore,
+        device: runtime.device,
+        ids: runtime.ids,
+        clock: runtime.clock,
+      });
+      if (!result.ok) {
+        setImportError(t(result.errorKey));
         return;
       }
       setSelectedCustomId(result.record.id);
       setCustomName('');
       applyNow({ template: toCustomTemplateSpec(result.record) });
-      return;
+    } catch (err) {
+      console.error('[templates] saving the template failed', err);
+      setImportError(t('state.importNotSaved', { filename: name }));
     }
-
-    if (!runtime.blobStore || !runtime.device || !runtime.ids || !runtime.clock) {
-      setImportError(t('state.importError', { filename: name }));
-      return;
-    }
-
-    const result = await importImageTemplate(file, name, {
-      blobStore: runtime.blobStore,
-      device: runtime.device,
-      ids: runtime.ids,
-      clock: runtime.clock,
-    });
-    if (!result.ok) {
-      setImportError(t(result.errorKey));
-      return;
-    }
-    setSelectedCustomId(result.record.id);
-    setCustomName('');
-    applyNow({ template: toCustomTemplateSpec(result.record) });
   };
 
   const spacingIndex = Math.max(0, SPACING_ORDER.indexOf(spacing));

@@ -30,7 +30,11 @@ export interface CustomTemplateRecord {
 
 export interface CustomTemplateDeviceStore {
   get(key: 'pages.customTemplates'): readonly CustomTemplateRecord[];
-  set(key: 'pages.customTemplates', value: readonly CustomTemplateRecord[]): Promise<void>;
+  set(
+    key: 'pages.customTemplates',
+    value: readonly CustomTemplateRecord[],
+    options?: { readonly strict?: boolean },
+  ): Promise<void>;
   subscribe(key: 'pages.customTemplates', listener: () => void): Unsubscribe;
 }
 
@@ -217,6 +221,7 @@ async function defaultReencodeImage(
 /**
  * Validates, decodes (with EXIF orientation applied and EXIF stripped via re-encode), stores in
  * `BlobStore`, and persists a device-local custom template record in `pages.customTemplates` (PAGE-4, N5).
+ * Rejects when storage fails, leaving no record in the list.
  */
 export async function importImageTemplate(
   file: Blob,
@@ -261,7 +266,16 @@ export async function importImageTemplate(
   };
 
   const existing = deps.device.get('pages.customTemplates');
-  await deps.device.set('pages.customTemplates', [...existing, record]);
+  try {
+    await deps.device.set('pages.customTemplates', [...existing, record], { strict: true });
+  } catch (err) {
+    // The list in memory already holds the record: take it out, or it would vanish on reload.
+    await deps.device.set(
+      'pages.customTemplates',
+      deps.device.get('pages.customTemplates').filter((entry) => entry.id !== record.id),
+    );
+    throw err;
+  }
   return { ok: true, record };
 }
 
