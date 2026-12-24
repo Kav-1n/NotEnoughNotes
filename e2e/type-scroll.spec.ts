@@ -224,23 +224,85 @@ test('[TXT-2] focus given back by the window does not jump the page to an open t
   expect(await sheet(page)).toEqual(before);
 });
 
-test('[TXT-2] focus taken away and given again by the app is a real change', async ({ page }) => {
-  await setUp(page, { x: 160, fromBottom: 120 });
-  await focusBox(page, 'focus()');
-  await frames(page);
-  const view = await viewportBox(page);
-  await page.mouse.move(view.x + view.w / 2, view.y + view.h / 2);
-  await page.mouse.wheel(0, 2500);
-  await frames(page);
-  expect((await place(page)).bottom).toBeLessThan(0);
-  await page.locator(BOX).evaluate((el) => {
-    const box = el as unknown as El;
-    box.blur();
-    box.focus({ preventScroll: true });
+for (const preventScroll of [true, false]) {
+  test(`[TXT-2] focus given back by the app (preventScroll ${String(preventScroll)}) leaves the page, Tab back to it does not`, async ({
+    page,
+  }) => {
+    await setUp(page, { x: 160, fromBottom: 120 });
+    await focusBox(page, 'focus()');
+    await frames(page);
+    const view = await viewportBox(page);
+    await page.mouse.move(view.x + view.w / 2, view.y + view.h / 2);
+    // Scrolled away both ways: the box above the view, then below it.
+    for (const wheel of [2500, -5000]) {
+      await page.mouse.wheel(0, wheel);
+      await frames(page);
+      const away = await place(page);
+      expect(away.bottom < 0 || away.top > away.viewH).toBe(wheel > 0);
+      const before = await sheet(page);
+      await page.locator(BOX).evaluate((el, keep) => {
+        const box = el as unknown as El;
+        box.blur();
+        box.focus({ preventScroll: keep });
+      }, preventScroll);
+      await frames(page);
+      await expect(page.locator(BOX)).toBeFocused();
+      expect(await sheet(page)).toEqual(before);
+    }
+    await page.mouse.wheel(0, 7000);
+    await frames(page);
+    // The user leaving with Shift+Tab and coming back with Tab does go there.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.locator(BOX)).toBeFocused();
+    await frames(page);
+    await expectShown(page);
   });
-  await frames(page);
-  await expectShown(page);
-});
+}
+
+for (const how of ['focus()', 'Tab'] as const) {
+  test(`[APP-1] closing Find leaves the page where it is, focus reached by ${how}`, async ({
+    page,
+  }) => {
+    await openNotebook(page, 3);
+    const add = page.getByRole('button', { name: 'Add new page' });
+    await expect(add).toBeAttached();
+    if (how === 'focus()') await add.focus();
+    else {
+      await page.locator('.viewport').evaluate((el) => {
+        (el as unknown as El).focus({ preventScroll: true });
+      });
+      await page.keyboard.press('Tab');
+    }
+    await expect(add).toBeFocused();
+    await frames(page);
+    const view = await viewportBox(page);
+    await page.mouse.move(view.x + view.w / 2, view.y + view.h / 2);
+    const mod = await page.evaluate(async () => {
+      const { keymap } = (
+        globalThis as unknown as {
+          __nen: {
+            services: {
+              services: { keymap: { whenLoaded(): Promise<unknown>; platform: string } };
+            };
+          };
+        }
+      ).__nen.services.services;
+      await keymap.whenLoaded();
+      return keymap.platform === 'apple' ? 'Meta' : 'Control';
+    });
+    await page.keyboard.press(`${mod}+f`);
+    await expect(page.locator('[data-find-bar="true"]')).toBeVisible();
+    await page.mouse.wheel(0, -9000);
+    await frames(page);
+    const before = await sheet(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-find-bar="true"]')).toHaveCount(0);
+    await expect(add).toBeFocused();
+    await frames(page);
+    expect(await sheet(page)).toEqual(before);
+  });
+}
 
 /** A native scroll by itself, and a focus change, as the two things that can arrive during a gesture. */
 async function disturb(page: Page, how: 'scroll' | 'focus()'): Promise<void> {
@@ -252,6 +314,64 @@ async function disturb(page: Page, how: 'scroll' | 'focus()'): Promise<void> {
   }
   await frames(page);
   expect(await page.locator('.viewport').evaluate((el) => (el as unknown as El).scrollTop)).toBe(0);
+}
+
+/**
+ * Starts an animated page jump and scrolls the box while it runs. The jump lasts 300 ms, which a few slow frames use up,
+ * so the page's clock is held and moved on by hand, 30 ms a frame. With `penY`, a pen stroke runs across the scroll.
+ * Returns whether the camera was still moving when the scroll was forced.
+ */
+function scrollMidJump(page: Page, penY?: number): Promise<boolean> {
+  return page.evaluate(async (y) => {
+    const g = globalThis as unknown as Win & {
+      PointerEvent: new (type: string, init: object) => unknown;
+      performance: { now(): number };
+    };
+    const realNow = g.performance.now.bind(g.performance);
+    let time = realNow();
+    g.performance.now = () => time;
+    const el = g.document.querySelector('.viewport');
+    const sheet = g.document.querySelector('.page');
+    if (!el || !sheet) throw new Error('no viewport');
+    const box = el.getBoundingClientRect();
+    const frame = () =>
+      new Promise<void>((done) => {
+        time += 30;
+        g.requestAnimationFrame(done);
+      });
+    const send = (type: string, x: number) => {
+      if (y === null) return;
+      el.dispatchEvent(
+        new g.PointerEvent(type, {
+          bubbles: true,
+          pointerId: 76,
+          pointerType: 'pen',
+          isPrimary: true,
+          clientX: box.left + x,
+          clientY: box.top + y,
+          pressure: type === 'pointerup' ? 0 : 0.5,
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+        }),
+      );
+    };
+    g.__nen.services.services.actions.invoke('page.next', { screen: 'editor', source: 'menu' });
+    await frame();
+    await frame();
+    send('pointerdown', 120);
+    for (let x = 140; x <= 220; x += 20) send('pointermove', x);
+    const earlier = sheet.getBoundingClientRect().top;
+    await frame();
+    await frame();
+    const moving = sheet.getBoundingClientRect().top !== earlier;
+    el.scrollTop = 100;
+    await frame();
+    await frame();
+    for (let x = 240; x <= 360; x += 20) send('pointermove', x);
+    send('pointerup', 360);
+    g.performance.now = realNow;
+    return moving && el.scrollTop === 0;
+  }, penY ?? null);
 }
 
 /** Whether there is ink (not paper) at each of the points, in client coordinates. */
@@ -342,12 +462,14 @@ for (const how of ['scroll', 'focus()'] as const) {
     await expect.poll(async () => (await sheet(page)).y).toBeLessThan(rest.y - 50);
   });
 
-  test(`[INK-8] ink written through a ${how} lands where the pen was, Zoom Box closed and open`, async ({
-    page,
-  }) => {
-    await setUp(page, { x: 90, fromBottom: 120 });
-    await disablePenSnap(page);
-    for (const zoomBox of [false, true]) {
+  for (const zoomBox of [false, true]) {
+    test(`[INK-8] ink written through a ${how} lands where the pen was, Zoom Box ${zoomBox ? 'open' : 'closed'}`, async ({
+      page,
+    }) => {
+      await setUp(page, { x: 90, fromBottom: 120 });
+      await disablePenSnap(page);
+      // With the box on screen, focusing it would move nothing.
+      if (how === 'focus()' && !zoomBox) await zoomUpAndRight(page);
       if (zoomBox) {
         await page.getByRole('button', { name: 'More options', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Zoom box' }).click();
@@ -361,7 +483,9 @@ for (const how of ['scroll', 'focus()'] as const) {
       const y = view.h / 2;
       await pen.down(120, y);
       for (let x = 140; x <= 220; x += 20) await pen.move(x, y);
+      const still = await sheet(page);
       await disturb(page, how);
+      expect(await sheet(page), 'the disturbance moved the camera').not.toEqual(still);
       for (let x = 240; x <= 360; x += 20) await pen.move(x, y);
       await pen.up();
       await frames(page);
@@ -379,15 +503,13 @@ for (const how of ['scroll', 'focus()'] as const) {
           ),
         )
         .toEqual([true, false, true, false, true, false]);
-    }
-  });
+    });
+  }
 }
 
 test('[GEST-1] a scroll during an animated page jump leaves the camera free', async ({ page }) => {
   await setUp(page, { x: 90, fromBottom: 120 });
-  await invoke(page, 'page.next');
-  await frames(page, 3);
-  await disturb(page, 'scroll');
+  expect(await scrollMidJump(page)).toBe(true);
   await page.waitForTimeout(600);
   const rest = await sheet(page);
   await page.waitForTimeout(200);
@@ -398,55 +520,72 @@ test('[GEST-1] a scroll during an animated page jump leaves the camera free', as
   await expect.poll(async () => (await sheet(page)).y).toBeLessThan(rest.y - 50);
 });
 
-for (const moving of ['page jump', 'glide'] as const) {
-  test(`[INK-8] ink begun during a ${moving}, with a scroll mid-stroke, lands where the pen was`, async ({
-    page,
-  }) => {
-    await setUp(page, { x: 90, fromBottom: 120 });
-    await disablePenSnap(page);
-    const view = await viewportBox(page);
-    if (moving === 'page jump') {
-      await invoke(page, 'page.next');
-      await frames(page, 3);
-    } else {
-      await fingerFling(
-        page.locator('.viewport'),
-        [
-          { x: 300, y: 600 },
-          { x: 420, y: 600 },
-        ],
-        { x: 0, y: -200 },
-      );
-      await frames(page, 2);
-    }
-    const pen = pointer(page, 'pen', 75);
-    // High on the page with the most room below: the pen does not stop a glide or a jump, so the page it starts on
-    // goes on moving up under it, and a stroke stays on the page it started on.
-    const starts = [];
-    for (const each of await page.locator('.page').all()) {
-      const box = await each.boundingBox();
-      if (!box) continue;
-      const at = Math.max(60, box.y - view.y + 60);
-      if (at <= view.h - 60) starts.push({ at, below: box.y - view.y + box.height - at });
-    }
-    const y = starts.sort((a, b) => b.below - a.below)[0]?.at ?? view.h / 2;
-    await pen.down(120, y);
-    for (let x = 140; x <= 220; x += 20) await pen.move(x, y);
-    await disturb(page, 'scroll');
-    for (let x = 240; x <= 360; x += 20) await pen.move(x, y);
-    await pen.up();
-    await page.waitForTimeout(600);
-    // Under the pen there is ink; 40 px below it there is none.
-    await expect
-      .poll(() =>
-        inked(
-          page,
-          [280, 320, 350].flatMap((x) => [
-            [view.x + x, view.y + y] as const,
-            [view.x + x, view.y + y + 40] as const,
-          ]),
-        ),
-      )
-      .toEqual([true, false, true, false, true, false]);
-  });
-}
+test('[INK-8] ink begun during a glide, with a scroll mid-stroke, lands where the pen was', async ({
+  page,
+}) => {
+  await setUp(page, { x: 90, fromBottom: 120 });
+  await disablePenSnap(page);
+  const view = await viewportBox(page);
+  await fingerFling(
+    page.locator('.viewport'),
+    [
+      { x: 300, y: 600 },
+      { x: 420, y: 600 },
+    ],
+    { x: 0, y: -200 },
+  );
+  await frames(page, 2);
+  const pen = pointer(page, 'pen', 75);
+  // High on the page with the most room below: the pen does not stop a glide or a jump, so the page it starts on
+  // goes on moving up under it, and a stroke stays on the page it started on.
+  const starts = [];
+  for (const each of await page.locator('.page').all()) {
+    const box = await each.boundingBox();
+    if (!box) continue;
+    const at = Math.max(60, box.y - view.y + 60);
+    if (at <= view.h - 60) starts.push({ at, below: box.y - view.y + box.height - at });
+  }
+  const y = starts.sort((a, b) => b.below - a.below)[0]?.at ?? view.h / 2;
+  await pen.down(120, y);
+  for (let x = 140; x <= 220; x += 20) await pen.move(x, y);
+  await disturb(page, 'scroll');
+  for (let x = 240; x <= 360; x += 20) await pen.move(x, y);
+  await pen.up();
+  await page.waitForTimeout(600);
+  // Under the pen there is ink; 40 px below it there is none.
+  await expect
+    .poll(() =>
+      inked(
+        page,
+        [280, 320, 350].flatMap((x) => [
+          [view.x + x, view.y + y] as const,
+          [view.x + x, view.y + y + 40] as const,
+        ]),
+      ),
+    )
+    .toEqual([true, false, true, false, true, false]);
+});
+
+test('[INK-8] ink begun during a page jump, with a scroll mid-stroke, lands where the pen was', async ({
+  page,
+}) => {
+  await setUp(page, { x: 90, fromBottom: 120 });
+  await disablePenSnap(page);
+  const view = await viewportBox(page);
+  // High on the page: the jump carries it up under the pen, and a stroke stays on the page it started on.
+  const y = 90;
+  expect(await scrollMidJump(page, y)).toBe(true);
+  await page.waitForTimeout(600);
+  // Under the pen there is ink; 40 px below it there is none.
+  await expect
+    .poll(() =>
+      inked(
+        page,
+        [280, 320, 350].flatMap((x) => [
+          [view.x + x, view.y + y] as const,
+          [view.x + x, view.y + y + 40] as const,
+        ]),
+      ),
+    )
+    .toEqual([true, false, true, false, true, false]);
+});
