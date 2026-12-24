@@ -1,17 +1,17 @@
 /**
- * NEN-COVER-BLOB: the order between `revokeObjectURL` and the card's `<img>`. The service revokes a cover's old URL
- * before the card has re-rendered, so a browser still loading that URL logs "Failed to load resource". These tests
- * force that order and check what is left on the card. See docs/notes/COVER-BLOB.md.
+ * NEN-COVER-BLOB: the order between `revokeObjectURL` and the card's `<img>`. A browser still loading a URL that is
+ * revoked logs "Failed to load resource", so no URL may be revoked while a card shows it. See docs/notes/COVER-BLOB.md.
  */
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { notebookOf, type PageEntry } from '@/model';
 import { createTestServices } from '@/test/services';
 import { setActiveThumbnailService } from '../runtime';
-import { createThumbnailService } from '../thumbnails';
+import { THUMB_REVOKE_GRACE_MS, createThumbnailService } from '../thumbnails';
 import { LibraryCoverThumbnail } from './LibraryCoverThumbnail';
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   setActiveThumbnailService(null);
   vi.restoreAllMocks();
@@ -71,6 +71,7 @@ async function setup(maxEntries: number, notebooks: number) {
     maxEntries,
   });
   setActiveThumbnailService(service);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
 
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 10; i++) {
@@ -80,11 +81,14 @@ async function setup(maxEntries: number, notebooks: number) {
       });
     }
   };
-  return { services, service, covers, created, revoked, revokedInUse, srcs, settle };
+  const waitOutGrace = async (): Promise<void> => {
+    await act(() => vi.advanceTimersByTimeAsync(THUMB_REVOKE_GRACE_MS));
+  };
+  return { services, service, waitOutGrace, covers, created, revoked, revokedInUse, srcs, settle };
 }
 
 describe('[NEN-COVER-BLOB] library cover object URLs', () => {
-  it('a replaced picture: revoked while the old <img> holds it, then the card moves to the new one', async () => {
+  it('a replaced picture is revoked only after the card has left it', async () => {
     const t = await setup(64, 1);
     const [cover] = t.covers;
     if (cover === undefined) throw new Error('No cover');
@@ -97,20 +101,20 @@ describe('[NEN-COVER-BLOB] library cover object URLs', () => {
     });
     await t.settle();
 
-    // The forced order: every replaced URL was revoked while the card still pointed at it. (jsdom's IndexedDB does
-    // not keep a Blob, so the cover can be rendered more than once here; the order is the same each time.)
+    // (jsdom's IndexedDB does not keep a Blob, so the cover can be rendered more than twice here.)
     expect(t.created.length).toBeGreaterThanOrEqual(2);
-    expect(t.revokedInUse).toEqual(t.created.slice(0, -1));
-    // Once React has caught up the card shows the newest picture, which is still alive.
     expect(t.srcs()).toEqual([t.created.at(-1)]);
-    expect(t.revoked).not.toContain(t.created.at(-1));
+    expect(t.revoked).toEqual([]);
+    await t.waitOutGrace();
+    expect(t.revoked).toEqual(t.created.slice(0, -1));
     cleanup();
     t.service.destroy();
     expect(t.revoked).toEqual(t.created);
+    expect(t.revokedInUse).toEqual([]);
     await t.services.dispose();
   });
 
-  it('an evicted picture: the card falls back to the paper preview, never a dead URL', async () => {
+  it('an evicted picture: the card falls back to the paper preview, and destroy revokes what still waits', async () => {
     const t = await setup(1, 2);
     const view = render(
       <>
@@ -123,9 +127,13 @@ describe('[NEN-COVER-BLOB] library cover object URLs', () => {
 
     expect(t.created.length).toBe(2);
     expect(t.srcs()).toEqual(['blob:cover-2']);
+    expect(t.revoked).toEqual([]);
     view.unmount();
     t.service.destroy();
     expect(t.revoked).toEqual(t.created);
+    await t.waitOutGrace();
+    expect(t.revoked).toEqual(t.created);
+    expect(t.revokedInUse).toEqual([]);
     await t.services.dispose();
   });
 });

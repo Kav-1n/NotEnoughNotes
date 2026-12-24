@@ -6,7 +6,9 @@ import { DEFAULT_PAGE_SIZE, pageDocId, pageOf, type PageEntry } from '@/model';
 import { createRecordingContext } from '@/test/recordingContext';
 import { createTestServices } from '@/test/services';
 import {
+  MAX_THUMB_PENDING_REVOKES,
   THUMBNAIL_DEBOUNCE_MS,
+  THUMB_REVOKE_GRACE_MS,
   buildThumbContentBuffer,
   computeThumbContentKey,
   createThumbnailService,
@@ -138,6 +140,7 @@ describe('[PAGE-2] Thumbnail contentKey, debounce, stale-while-revalidate, LRU &
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => {
       revoked.push(url);
     });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
 
     try {
       // Seed 3 derived entries with maxEntries = 2 to verify LRU eviction & revokeObjectURL
@@ -189,19 +192,88 @@ describe('[PAGE-2] Thumbnail contentKey, debounce, stale-while-revalidate, LRU &
       const evictedNotified = vi.fn();
       service.subscribe('p-lru-1', evictedNotified);
 
-      // Requesting a 3rd entry evicts the LRU entry (p-lru-1), revokes its URL, and notifies
+      // Requesting a 3rd entry evicts the LRU entry (p-lru-1), notifies, and revokes its URL after the grace time
+      const evictedUrl = service.get('p-lru-1')?.url;
+      expect(evictedUrl).toBeDefined();
       service.requestPage(makePageEntry('p-lru-3'));
       frames.flushAll();
       await new Promise((r) => setTimeout(r, 40));
       frames.flushAll();
       expect(service.stats().entries).toBeLessThanOrEqual(2);
-      expect(revoked.length).toBeGreaterThanOrEqual(1);
       expect(evictedNotified).toHaveBeenCalled();
       expect(service.get('p-lru-1')).toBeNull();
+      expect(revoked).toEqual([]);
+      await vi.advanceTimersByTimeAsync(THUMB_REVOKE_GRACE_MS);
+      expect(revoked).toEqual([evictedUrl]);
 
       service.destroy();
       expect(service.stats().entries).toBe(0);
+      expect([...revoked].sort()).toEqual(['blob:test-1', 'blob:test-2', 'blob:test-3']);
     } finally {
+      vi.useRealTimers();
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+      await services.dispose();
+    }
+  });
+
+  it('caps the URLs waiting to be revoked and revokes each exactly once (COVER-BLOB)', async () => {
+    const { services, frames } = await createTestServices();
+    const created: string[] = [];
+    const revoked: string[] = [];
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      created.push(`blob:cap-${String(created.length + 1)}`);
+      return created.at(-1) ?? '';
+    });
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => {
+      revoked.push(url);
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+
+    try {
+      // One entry in the cache, so every further page pushes one URL into the waiting list.
+      const over = 3;
+      const pageCount = 1 + MAX_THUMB_PENDING_REVOKES + over;
+      await services.store.tx(['derived'], 'readwrite', async (tx) => {
+        for (let i = 0; i < pageCount; i++) {
+          await tx.objectStore('derived').put(
+            {
+              blob: new Blob([new Uint8Array(10)], { type: 'image/png' }),
+              widthPx: 280,
+              heightPx: 396,
+              updatedAt: i,
+            },
+            ['thumb', `p-cap-${String(i)}`, 'stale-key'],
+          );
+        }
+      });
+      const service = createThumbnailService({
+        store: services.store,
+        docStore: services.docStore,
+        blobStore: services.blobStore,
+        model: services.model,
+        backgrounds: services.backgrounds,
+        scheduler: services.scheduler,
+        clock: services.clock,
+        ids: services.ids,
+        bridge: services.bridge,
+        maxEntries: 1,
+      });
+      for (let i = 0; i < pageCount; i++) service.requestPage(makePageEntry(`p-cap-${String(i)}`));
+      for (let i = 0; i < 100 && created.length < pageCount; i++) {
+        frames.flushAll();
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(created).toHaveLength(pageCount);
+      // Only the oldest ones above the cap were revoked at once.
+      expect(revoked).toEqual(created.slice(0, over));
+
+      service.destroy();
+      expect([...revoked].sort()).toEqual([...created].sort());
+      await vi.advanceTimersByTimeAsync(THUMB_REVOKE_GRACE_MS);
+      expect(revoked).toHaveLength(pageCount);
+    } finally {
+      vi.useRealTimers();
       createSpy.mockRestore();
       revokeSpy.mockRestore();
       await services.dispose();

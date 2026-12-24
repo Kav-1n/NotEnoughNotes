@@ -37,6 +37,10 @@ export const THUMBNAIL_DEBOUNCE_MS = 1_000;
 export const MAX_THUMB_MEMORY_ENTRIES = 64;
 export const MAX_THUMB_MEMORY_BYTES = 16 * 1024 * 1024; // 16 MB
 export const THUMB_WORKER_TIMEOUT_MS = 10_000;
+/** A replaced or evicted URL is revoked this much later: an `<img>` may still be loading it (COVER-BLOB). */
+export const THUMB_REVOKE_GRACE_MS = 5_000;
+/** At most this many URLs wait at once; above it the oldest is revoked at once. */
+export const MAX_THUMB_PENDING_REVOKES = 64;
 const MAX_WORKER_RETRIES = 3;
 const BASE_RETRY_BACKOFF_MS = 500;
 const MAX_RETRY_BACKOFF_MS = 10_000;
@@ -318,6 +322,29 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
     }
   };
 
+  // URLs that have left the cache and are not yet revoked, oldest first.
+  const pendingRevokes = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const revokePending = (url: string): void => {
+    clearTimeout(pendingRevokes.get(url));
+    pendingRevokes.delete(url);
+    revokeUrlSafe(url);
+  };
+
+  const revokeLater = (url: string): void => {
+    if (!url.startsWith('blob:')) return;
+    const oldest = pendingRevokes.keys().next().value;
+    if (oldest !== undefined && pendingRevokes.size >= MAX_THUMB_PENDING_REVOKES) {
+      revokePending(oldest);
+    }
+    pendingRevokes.set(
+      url,
+      setTimeout(() => {
+        revokePending(url);
+      }, THUMB_REVOKE_GRACE_MS),
+    );
+  };
+
   const createObjectUrlSafe = (blob: Blob): string => {
     if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       return URL.createObjectURL(blob);
@@ -335,7 +362,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       validatedGenerations.delete(oldestKey);
       if (entry) {
         totalMemoryBytes = Math.max(0, totalMemoryBytes - entry.bytes);
-        revokeUrlSafe(entry.url);
+        revokeLater(entry.url);
         evictedIds.push(oldestKey);
       }
     }
@@ -350,7 +377,7 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       memoryCache.delete(entry.pageId);
       totalMemoryBytes = Math.max(0, totalMemoryBytes - prev.bytes);
       if (prev.url !== entry.url) {
-        revokeUrlSafe(prev.url);
+        revokeLater(prev.url);
       }
     }
     memoryCache.set(entry.pageId, entry);
@@ -1251,6 +1278,9 @@ export function createThumbnailService(deps: ThumbnailServiceDeps): ThumbnailSer
       workerRetryCounts.clear();
       pendingRerunPages.clear();
       restartWorker('ThumbnailService destroyed');
+      for (const url of [...pendingRevokes.keys()]) {
+        revokePending(url);
+      }
       for (const entry of memoryCache.values()) {
         revokeUrlSafe(entry.url);
       }
