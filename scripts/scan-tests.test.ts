@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Calls that read repo content without an import, so `vitest related` cannot follow them. */
-const DISK_READ = /\b(?:readFileSync|readFile|readdirSync|readdir|globSync)\b|import\.meta\.glob/;
+const DISK_READ =
+  /\b(?:readFileSync|readFile|readdirSync|readdir|opendirSync|opendir|globSync|existsSync|statSync|lstatSync|accessSync|createReadStream|copyFileSync|copyFile|cpSync)\b|\bopenSync\(|import\.meta\.glob/;
 
 const entries = fs
   .readFileSync(path.join(ROOT, 'scripts', 'scan-tests.txt'), 'utf8')

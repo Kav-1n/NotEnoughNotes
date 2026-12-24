@@ -51,11 +51,12 @@ if [ "$run_tsc" = 1 ]; then
 fi
 if [ "$run_vitest" = 1 ]; then
   # Deleted and renamed-away paths count too: a scanning test can fail because a file is gone.
-  mapfile -t touched < <({ git diff --name-only --no-renames "$mb"; git ls-files --others --exclude-standard; } |
+  mapfile -t touched < <({ git -c core.quotePath=false diff --name-only --no-renames "$mb";
+    git -c core.quotePath=false ls-files --others --exclude-standard; } |
     sort -u)
   scans=()
   if [ -f scripts/scan-tests.txt ] && [ "${#touched[@]}" -gt 0 ]; then
-    while read -r test pattern; do
+    while read -r test pattern || [ -n "$test" ]; do
       case $test in '' | '#'*) continue ;; esac
       [ "$pattern" != - ] && [ -f "$test" ] || continue
       if printf '%s\n' "${touched[@]}" | grep -qE -- "$pattern"; then scans+=("$test"); fi

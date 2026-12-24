@@ -51,15 +51,31 @@ export async function waitForAppReady(page: Page): Promise<void> {
   });
 }
 
+/** Playwright 1.65 internals: the same two lists its runner walks to decide which contexts to trace. */
+interface PlaywrightContexts {
+  _allContexts?: () => readonly unknown[];
+  request: { _contexts?: ReadonlySet<unknown> };
+}
+
 /**
  * Deletes what finished tests left in this worker's trace scratch folder (T14r). Playwright 1.65 keeps every context's
  * trace, network log, screencast frames and snapshot resources under `<outputDir>/.playwright-artifacts-<n>/traces`
- * until the worker exits, so a long run piles up gigabytes. A kept trace is already a zip in the test's own output
- * folder, and each new context writes again every resource it needs. The running test's own files (named after its id)
- * stay. Not with a reused context (UI mode), which assumes its earlier files are still there.
+ * until the worker exits, so a long run piles up gigabytes.
+ *
+ * A context writes each resource only once, so one that outlives a test (made in `beforeAll` or a worker fixture) still
+ * needs files written earlier. Nothing is deleted unless it is certain that no context is alive: no browser context
+ * (from any browser this worker launched) and no API request context is open, and contexts are not being reused (a
+ * reused context keeps its list of written files although it looks closed here). If Playwright no longer offers these
+ * lists, nothing is deleted. Electron and Android contexts are not in them; this suite has none.
  */
-function dropFinishedTraceFiles(testInfo: TestInfo): void {
-  if (process.env.PW_TEST_REUSE_CONTEXT) return;
+function dropFinishedTraceFiles(
+  playwright: unknown,
+  reuseContext: unknown,
+  testInfo: TestInfo,
+): void {
+  const contexts = playwright as PlaywrightContexts;
+  if (reuseContext !== false) return;
+  if (contexts._allContexts?.().length !== 0 || contexts.request._contexts?.size !== 0) return;
   const traces = path.join(
     testInfo.project.outputDir,
     `.playwright-artifacts-${String(testInfo.workerIndex)}`,
@@ -75,6 +91,8 @@ function dropFinishedTraceFiles(testInfo: TestInfo): void {
 
 interface NenFixtures {
   leanTraceFolder: undefined;
+  /** Playwright's own private fixture (not defined here): true when contexts are reused, however that was asked for. */
+  _reuseContext: boolean;
   errorGuard: ErrorGuard;
   autoErrorMonitor: undefined;
   // region B13 first run
@@ -83,11 +101,10 @@ interface NenFixtures {
 }
 
 export const test = base.extend<NenFixtures>({
-  // Automatic and without dependencies, so it runs before this test opens any context.
+  // Automatic and needing no context, so it runs before this test's own fixtures open one.
   leanTraceFolder: [
-    // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructuring first argument
-    async ({}, use, testInfo) => {
-      dropFinishedTraceFiles(testInfo);
+    async ({ playwright, _reuseContext }, use, testInfo) => {
+      dropFinishedTraceFiles(playwright, _reuseContext, testInfo);
       await use(undefined);
     },
     { auto: true },

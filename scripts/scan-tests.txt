@@ -9,7 +9,7 @@ scripts/bench.test.ts ^docs/perf/bench-baseline\.json$
 scripts/catalogue-guards.test.ts ^src/.*\.tsx?$
 scripts/check-bundle.test.ts -
 scripts/check-deps.test.ts ^(THIRD_PARTY_LICENSES\.md|package\.json|scripts/models\.lock\.json|src/app/settings/licenses\.json)$
-scripts/check-dist.test.ts ^(index\.html|public/terms\.html)$
+scripts/check-dist.test.ts ^(index\.html|public/(about|privacy|terms)\.html|public/legal\.css)$
 scripts/eslint-plugin-nen/index.test.ts -
 scripts/fetch-models.test.ts ^(package\.json|prettier\.config\.js|scripts/models\.lock\.json|src/features/recognition/manifest\.ts)$
 scripts/gen-licenses.test.ts ^(package-lock\.json|src/app/settings/licenses\.json)$
