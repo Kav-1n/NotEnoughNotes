@@ -58,6 +58,8 @@ describe('pull to add a page', () => {
     ['220 pt in 230 ms', 220, 230, 0],
     ['300 pt at 2 pt/ms, still for 70 ms', 300, 150, 70],
     ['300 pt in 100 ms', 300, 100, 0],
+    // Past the line for far longer than the dwell, but never slow.
+    ['600 pt in 450 ms', 600, 450, 0],
   ])('a swipe of %s is not ready at its lift', (_name, rise, ms, rest) => {
     expect(readyAt(swipe(rise, ms), ms + rest)).toBe(false);
   });

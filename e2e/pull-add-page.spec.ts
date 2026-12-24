@@ -272,6 +272,8 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
       [250, 260, 0],
       [300, 150, 70],
       [300, 100, 0],
+      // Past the line for longer than the dwell, but never slow.
+      [600, 450, 0],
     ];
     for (const [rise, ms, rest] of rows) {
       await fingerSequence(canvas(page), swipe(from, rise, ms, rest));
