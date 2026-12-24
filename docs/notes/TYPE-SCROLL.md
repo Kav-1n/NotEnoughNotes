@@ -91,7 +91,7 @@ an animated page jump, and mid-stroke with the Zoom Box closed and open. None ne
 a glide or page jump stops it where it is, as a wheel does; the camera stays free.
 
 **Tests** (`e2e/type-scroll.spec.ts`, new; `webkit-landscape`, `webkit-portrait`, `chromium-landscape`): with
-`340c7096`'s `src/`, 17 fail and 40 pass; with the fix, 57 pass. The failures are the focus and window tests, for Tab and
+`340c7096`'s `src/`, 16 fail and 41 pass; with the fix, 57 pass. The failures are the focus and window tests, for Tab and
 `focus()`, in both orientations (the double pan and the undrawn zoom are WebKit only). The ink tests switch hold to snap
 off and look for ink on the ink layers: an earlier version of mine also accepted bare paper, so it proved nothing.
 
@@ -107,6 +107,42 @@ off and look for ink on the ink layers: an earlier version of mine also accepted
 **Unproven:** all of this is Playwright's WebKit and Chromium on Linux. The order of WebKit's focus scroll against a
 frame is what the fix turns on, and it was not observed on an iPad, nor was app switching, VoiceOver or the on-screen
 keyboard.
+
+## Fix 2, after check 1 (`docs/notes/TYPE-SCROLL-check1.md`)
+
+Branch `Kav-1n/type-scroll-fix2`, from `20801d58`. Not reviewed yet. App change: `src/engine/core/engine.ts` only.
+
+**The rule, in one place (`onFocusIn`):** focus that comes back to the element in the canvas that last had it, and not by
+Tab, was given back by the app or the window. The page stays where it is: no reveal, and the browser's own scroll for it
+is put back without panning. Focus on any other element, or moved by Tab, is followed as before. This covers Find, menus,
+sheets, dialogs, Settings, the Zoom Box and window switching without a change to any of them. It replaces fix 1's
+`focusout` handling.
+
+What follows from the rule:
+
+- A control that gets the focus back while off screen stays off screen. Tab moves on from it and shows the next one.
+- `focus()` on that same element is treated as given back, whoever calls it. So is VoiceOver returning to it after
+  leaving the canvas for a control that is not in it (by reading, not tried).
+
+**Check 1's tests that forced no collision** are kept and now force it. The two page-jump tests hold the page's clock and
+move it 30 ms a frame, so the 300 ms jump is still running when the box is scrolled. The closed Zoom Box case zooms away
+from the box before calling `focus()`. Each asserts that the disturbance happened while the camera could move. These
+tests guard the camera and the ink; they are not fail-before tests of this fix.
+
+**Not changed:** check 1's finding 3 (after a dropped scroll, an element that still shows is revealed anyway).
+
+**Fail before:** with `20801d58`'s `src/`, the given-back-focus and closing-Find tests fail on all three projects (12
+runs); they pass with the fix.
+
+| Check | Result |
+|---|---|
+| `format:check`, `typecheck`, `lint` | pass |
+| Unit tests, all (`--maxWorkers=2`) | 442 files passed, 1 skipped; 5,922 passed, 2 expected fail, 3 skipped |
+| `build`, `check:bundle`, `check:deps` | pass (initial 195.9 KB of 200, editor 232.6 KB of 250, precache 10.15 MB of 12) |
+| `type-scroll`, `--repeat-each=3`, its three projects | 216 passed |
+| `b5-text`, `b10-search`, `search-field`, `q2-a11y-audit`, `editor-camera`, `t14-reflow`, all projects | 165 passed, 22 skipped, 0 failed |
+
+Unproven as before: nothing ran on an iPad or in Safari, and VoiceOver was not tried.
 
 ## Also seen, not fixed
 
