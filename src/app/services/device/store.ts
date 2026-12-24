@@ -58,8 +58,10 @@ export async function openDeviceSettings(
   const values = new Map<DeviceSettingKey, unknown>();
   const keyEmitters = new Map<DeviceSettingKey, Emitter>();
   const keyGenerations = new Map<DeviceSettingKey, number>();
-  /** Keys with a write running or waiting: the tail of each key's queue. */
-  const writeQueues = new Map<DeviceSettingKey, Promise<void>>();
+  /** Own writes still to land, for each key. */
+  const pendingWrites = new Map<DeviceSettingKey, number>();
+  /** Keys another tab announced while own writes were still to land. */
+  const missedAnnouncements = new Set<DeviceSettingKey>();
   let disposed = false;
   const isStopped = (): boolean => disposed || store.closed;
 
@@ -124,8 +126,12 @@ export async function openDeviceSettings(
     });
 
   const reloadKeyFromStore = async (key: DeviceSettingKey): Promise<void> => {
+    if (isStopped()) {
+      return;
+    }
     // A key with a write of our own still to land keeps the value that write will store.
-    if (isStopped() || writeQueues.has(key)) {
+    if (pendingWrites.has(key)) {
+      missedAnnouncements.add(key);
       return;
     }
     const genAtStart = keyGenerations.get(key) ?? 0;
@@ -168,12 +174,14 @@ export async function openDeviceSettings(
   });
 
   /**
-   * Stores the key's value in memory (no value: deletes the row), one write at a time for each key. `values` is read
-   * inside the transaction, so a waiting write, and every retry in `LocalStore.tx`, stores the newest value: a late
-   * retry cannot replace a newer one. Other tabs are told only after a write has landed.
+   * Stores the key's value in memory (no value: deletes the row). `values` is read inside the transaction, so every
+   * retry in `LocalStore.tx` stores the newest value: a late retry cannot replace a newer one. Other tabs are told
+   * only after a write has landed.
    */
-  const writeKey = (key: DeviceSettingKey): Promise<void> => {
-    const write = async (): Promise<void> => {
+  const writeKey = async (key: DeviceSettingKey): Promise<void> => {
+    pendingWrites.set(key, (pendingWrites.get(key) ?? 0) + 1);
+    let landed = false;
+    try {
       await store.tx(
         ['prefs'],
         'readwrite',
@@ -186,19 +194,18 @@ export async function openDeviceSettings(
         },
         { durability: 'strict' },
       );
+      landed = true;
       broadcast.post({ key });
-    };
-
-    const previous = writeQueues.get(key);
-    const result = previous === undefined ? write() : previous.then(write);
-    // The queue goes on after a failed write; the failure belongs to that write's caller.
-    const tail: Promise<void> = result
-      .catch(() => undefined)
-      .then(() => {
-        if (writeQueues.get(key) === tail) writeQueues.delete(key);
-      });
-    writeQueues.set(key, tail);
-    return result;
+    } finally {
+      const left = (pendingWrites.get(key) ?? 1) - 1;
+      if (left > 0) {
+        pendingWrites.set(key, left);
+      } else {
+        pendingWrites.delete(key);
+        // The last write was refused, so disk may hold the value another tab announced.
+        if (missedAnnouncements.delete(key) && !landed) void reloadKeyFromStore(key);
+      }
+    }
   };
 
   const device: DeviceSettingsStore = {

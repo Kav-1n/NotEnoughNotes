@@ -543,6 +543,24 @@ describe('src/app/services/device — a late retry never replaces a newer value'
     expect((await t.reopen()).get('palm.cornerPt')).toBe(48);
   });
 
+  it('issues a second write at once, on disk before the first one retries', async () => {
+    const t = await setup();
+    t.fillDisk();
+    const a = t.device.set('palm.cornerPt', 60);
+    await t.untilRefused();
+    t.freeSpace();
+    const b = t.device.set('palm.cornerPt', 72);
+    // The clock is not advanced, so the first write's retry has not run.
+    for (let i = 0; i < 20; i += 1) await tickMacrotask();
+    const stored = await t.store.tx(['prefs'], 'readonly', async (tx) =>
+      tx.objectStore('prefs').get('palm.cornerPt'),
+    );
+    expect(stored).toBe(72);
+    expect(t.posted).toEqual(['palm.cornerPt']);
+    await t.runRetries(a, b);
+    expect((await t.reopen()).get('palm.cornerPt')).toBe(72);
+  });
+
   it('does not hold back another key while one key waits to retry', async () => {
     const t = await setup();
     t.fillDisk();
@@ -564,6 +582,41 @@ describe('src/app/services/device — a late retry never replaces a newer value'
     expect(t.problems).toEqual(['device.writeFailed']);
     expect(t.posted).toEqual(['palm.cornerPt']);
     expect((await t.reopen()).get('palm.cornerPt')).toBe(72);
+  });
+
+  it('reads another tab’s value once its own waiting write is refused', async () => {
+    const faulty = createFaultyIdb();
+    const clock = createFakeClock(0, 0);
+    const hub = createMemoryBroadcastHub<DeviceBroadcastMessage>();
+    const store = await openLocalStore({ indexedDB: faulty.indexedDB, clock });
+    const opened = await openDeviceSettings({
+      store,
+      broadcast: createDeviceBroadcast('nen-device', { BroadcastChannel: hub.BroadcastChannel }),
+    });
+    try {
+      faulty.failNextTxOn(['prefs'], 'readwrite', 'QuotaExceededError', 1_000);
+      const write = opened.device.set('palm.cornerPt', 60, { strict: true });
+      const refused = expect(write).rejects.toThrow();
+      for (let i = 0; i < 200 && clock.pendingTimers() === 0; i += 1) await tickMacrotask();
+      faulty.clearFaults();
+      // The other tab's write lands and is announced while ours waits to retry.
+      await store.tx(['prefs'], 'readwrite', async (tx) => {
+        await tx.objectStore('prefs').put(72, 'palm.cornerPt');
+      });
+      new hub.BroadcastChannel('nen-device').postMessage({ key: 'palm.cornerPt' });
+      for (let i = 0; i < 20; i += 1) await tickMacrotask();
+      faulty.failNextTxOn(['prefs'], 'readwrite', 'ConstraintError');
+      clock.advance(10_000);
+      await refused;
+      await vi.waitFor(() => {
+        expect(opened.device.get('palm.cornerPt')).toBe(72);
+      });
+    } finally {
+      opened.dispose();
+      opened.broadcast.close();
+      hub.closeAll();
+      store.close();
+    }
   });
 
   it('keeps the value waiting to be written when another tab announces the same key', async () => {
