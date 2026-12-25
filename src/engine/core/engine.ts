@@ -919,6 +919,11 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     tabbing = event.type === 'keydown' && event.key === 'Tab' && !event.ctrlKey && !event.metaKey;
   }
 
+  /** The Tab's keyup can be lost (to the browser's own controls, another app), so it does not outlive these. */
+  function forgetTab(): void {
+    tabbing = false;
+  }
+
   /** WebKit may make its focus scroll before this frame or after it, so the reveal cannot count on either order. */
   function settleFocus(): void {
     focusFrame = null;
@@ -1360,6 +1365,10 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     dom.viewport.addEventListener('focusin', onFocusIn);
     win.addEventListener('keydown', onTabKey, true);
     win.addEventListener('keyup', onTabKey, true);
+    win.addEventListener('pointerdown', forgetTab, true);
+    // Not capturing: only the window's own blur, not the blur of whatever the Tab leaves.
+    win.addEventListener('blur', forgetTab);
+    win.document.addEventListener('visibilitychange', forgetTab);
     const onMotion = () => {
       cameraModel.setReducedMotion(motion?.matches ?? false);
       requestFrame();
@@ -1372,6 +1381,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       dom.viewport.removeEventListener('focusin', onFocusIn);
       win.removeEventListener('keydown', onTabKey, true);
       win.removeEventListener('keyup', onTabKey, true);
+      win.removeEventListener('pointerdown', forgetTab, true);
+      win.removeEventListener('blur', forgetTab);
+      win.document.removeEventListener('visibilitychange', forgetTab);
       if (focusFrame !== null) frames.cancel(focusFrame);
       motion?.removeEventListener('change', onMotion);
     });

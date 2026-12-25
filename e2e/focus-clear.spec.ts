@@ -1,7 +1,8 @@
 // FOCUS-CLEAR (WCAG 2.4.11): a control reached by Tab does not rest under the page number, the toolbar or a banner.
 // Every covered position is forced by panning the page there before the Tab; none is waited for.
 import { openNotebook } from './support/editor.ts';
-import { viewportBox } from './support/text.ts';
+import { pointer } from './support/pointer.ts';
+import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
 import { expect, test, type Page } from './support/test.ts';
 
 interface Rect {
@@ -24,6 +25,11 @@ interface El {
   contains(other: unknown): boolean;
   matches(selector: string): boolean;
   append(child: El): void;
+}
+
+interface HitDocument {
+  elementFromPoint(x: number, y: number): unknown;
+  querySelector(selector: string): El;
 }
 
 interface Win {
@@ -299,3 +305,183 @@ test('Tab does not move the page while a Pencil or mouse holds it', async ({ pag
   expect(await rectOf(page, CHOOSE)).toEqual(before);
   await page.mouse.up();
 });
+
+/** A 1180 × 820 canvas, a text box being typed in, its top 12 px under the toolbar, the focus on the format bar. */
+async function textBoxUnderToolbar(page: Page, lines: number): Promise<number> {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await openNotebook(page, 3);
+  await selectTextTool(page);
+  const view = await viewportBox(page);
+  await insertBoxAt(page, view.w * 0.1, view.h * 0.45);
+  for (let i = 0; i < lines; i++) {
+    await page.keyboard.type('A fairly long line of notes that fills the width of the box');
+    if (i < lines - 1) await page.keyboard.press('Enter');
+  }
+  await frames(page);
+  const toolbar = Math.max(
+    ...(await page.evaluate(() =>
+      [...(globalThis as unknown as Win).document.querySelectorAll('header button')].map(
+        (b) => b.getBoundingClientRect().bottom,
+      ),
+    )),
+  );
+  await page.mouse.move(view.x + view.w - 60, view.y + view.h / 2);
+  for (let i = 0; i < 8; i++) {
+    const at = await rectOf(page, EDITOR);
+    await page.mouse.wheel(0, at.top - (toolbar - 12));
+    await frames(page);
+  }
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('toolbar', { name: 'Text formatting' })).toContainText('H1');
+  await expect(page.locator(EDITOR)).not.toBeFocused();
+  await frames(page);
+  return toolbar;
+}
+
+const EDITOR = '.text-layer [contenteditable="true"]';
+
+for (const lines of [2, 11]) {
+  test(`Shift+Tab from the format bar into a ${String(lines)}-line text box makes one small move`, async ({
+    page,
+    browserName,
+  }) => {
+    // Chromium focuses the box a frame after the key, so it counts as given back by the app and nothing moves.
+    test.skip(browserName !== 'webkit', 'WebKit only');
+    const toolbar = await textBoxUnderToolbar(page, lines);
+    const before = await rectOf(page, EDITOR);
+    expect(before.top).toBeLessThan(toolbar);
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator(EDITOR)).toBeFocused();
+    await frames(page, 10);
+    const after = await rectOf(page, EDITOR);
+    expect(after.top).toBeGreaterThanOrEqual(toolbar);
+    expect(after.top - before.top).toBeLessThan(40);
+  });
+}
+
+test('a control under the selection bar, which follows the page, stays where it is', async ({
+  page,
+}) => {
+  await setUp(page, LAYOUTS[3]);
+  await openNotebook(page, 1);
+  const stroke = pointer(page, 'pen', 81);
+  await stroke.path([
+    { x: 420, y: 420 },
+    { x: 520, y: 440 },
+    { x: 620, y: 420 },
+  ]);
+  await frames(page);
+  await page.evaluate(() => {
+    const actions = (globalThis as unknown as Win).__nen.services.services.actions;
+    actions.invoke('edit.selectAll', { screen: 'editor', source: 'menu' });
+  });
+  const bar = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(bar).toBeVisible();
+  await frames(page);
+  const box = await bar.boundingBox();
+  if (!box) throw new Error('no selection bar');
+  await addLink(page, box.x + 12, box.y + 14);
+  await focus(page, '.viewport');
+  const before = await rectOf(page, LINK);
+  await page.keyboard.press('Tab');
+  await expect(page.locator(LINK)).toBeFocused();
+  await frames(page);
+  expect(await rectOf(page, LINK)).toEqual(before);
+});
+
+test('one Tab makes at most 200 hit tests, whatever the size of the control', async ({ page }) => {
+  await setUp(page, LAYOUTS[3]);
+  const view = await viewportBox(page);
+  await addLink(page, view.x + 100, view.y + 60);
+  await page.evaluate(() => {
+    const g = globalThis as unknown as Win;
+    const link = g.document.querySelector('[data-testid="focus-link"]');
+    link.style.cssText +=
+      ';display:block;width:900px;height:700px;transform-origin:0 0;transform:scale(0.5)';
+    const sheet = g.document.querySelector('.page');
+    const real = sheet.getBoundingClientRect().width;
+    const scale = real / Number.parseFloat((sheet.style as unknown as { width: string }).width);
+    link.style.cssText += `;transform:scale(${String(1 / scale)})`;
+    const hits = g as unknown as { hits: number; document: HitDocument };
+    const original = hits.document.elementFromPoint.bind(hits.document);
+    hits.hits = 0;
+    hits.document.elementFromPoint = (x, y) => {
+      hits.hits += 1;
+      return original(x, y);
+    };
+  });
+  await focus(page, '.viewport');
+  await page.keyboard.press('Tab');
+  await expect(page.locator(LINK)).toBeFocused();
+  await frames(page);
+  const hits = await page.evaluate(() => (globalThis as unknown as { hits: number }).hits);
+  expect(hits).toBeGreaterThan(0);
+  expect(hits).toBeLessThanOrEqual(200);
+});
+
+for (const lost of ['the window blurs', 'the page is hidden', 'a pointer lands'] as const) {
+  test(`a Tab whose keyup is lost is forgotten when ${lost}`, async ({ page }) => {
+    await setUp(page, LAYOUTS[0]);
+    await focus(page, ADD);
+    await putUnder(page, CHOOSE, PILL);
+    const before = await rectOf(page, CHOOSE);
+    await page.evaluate((how) => {
+      const g = globalThis as unknown as Win & {
+        dispatchEvent(event: unknown): boolean;
+        Event: new (type: string) => unknown;
+        KeyboardEvent: new (type: string, init: object) => unknown;
+      };
+      g.dispatchEvent(new g.KeyboardEvent('keydown', { key: 'Tab' }));
+      if (how === 'the window blurs') g.dispatchEvent(new g.Event('blur'));
+      else if (how === 'the page is hidden') {
+        (g.document as unknown as typeof g).dispatchEvent(new g.Event('visibilitychange'));
+      } else g.dispatchEvent(new g.Event('pointerdown'));
+    }, lost);
+    await focus(page, CHOOSE);
+    expect(await rectOf(page, CHOOSE)).toEqual(before);
+  });
+}
+
+/** How many points of a 9 × 5 grid on the element are under something outside the canvas. */
+async function coveredPoints(page: Page, selector: string): Promise<number> {
+  return page.evaluate((s) => {
+    const { document } = globalThis as unknown as { document: HitDocument };
+    const r = document.querySelector(s).getBoundingClientRect();
+    const view = document.querySelector('.viewport');
+    let covered = 0;
+    for (let i = 0; i <= 8; i++)
+      for (let j = 0; j <= 4; j++) {
+        const hit = document.elementFromPoint(
+          r.left + 1 + ((r.width - 2) * i) / 8,
+          r.top + 1 + ((r.height - 2) * j) / 4,
+        );
+        if (hit && !view.contains(hit)) covered += 1;
+      }
+    return covered;
+  }, selector);
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [1180, 820],
+] as const) {
+  test(`${String(width)} × ${String(height)}: Shift+Tab to a link at the top of page 1 covers it no more than the top of the note does`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openNotebook(page, 1);
+    await frames(page);
+    const view = await viewportBox(page);
+    const sheet = await rectOf(page, '.page');
+    await addLink(page, sheet.left + (sheet.right - sheet.left) * 0.35, sheet.top + 8);
+    const atTop = await coveredPoints(page, LINK);
+    await scrollBy(page, 0, 100_000);
+    await focus(page, '[data-end-card-surface] button');
+    await expect(page.locator(LINK)).toBeAttached();
+    expect((await rectOf(page, LINK)).bottom).toBeLessThan(view.y + view.h);
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator(LINK)).toBeFocused();
+    await frames(page);
+    expect(await coveredPoints(page, LINK)).toBeLessThanOrEqual(atTop);
+  });
+}

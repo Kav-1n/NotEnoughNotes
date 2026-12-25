@@ -160,6 +160,8 @@ export function FormatBar({ engine }: { readonly engine: Engine }): JSX.Element 
       aria-label={t('text.formatBar')}
       data-palm-guarded="true"
       data-placement={soft ? 'keyboard' : 'box'}
+      // Placed by the box, the bar moves with the page; docked over the keyboard it does not (FOCUS-CLEAR).
+      data-nen-follows-page={soft ? undefined : ''}
       style={soft ? undefined : (pos ?? { visibility: 'hidden' })}
       onPointerDown={keep}
     >
