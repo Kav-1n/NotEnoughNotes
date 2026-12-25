@@ -211,3 +211,85 @@ describe('camera screen ↔ page round trip (PAGE-1)', () => {
     );
   });
 });
+
+// PEN-STOP: a Pencil contact holds the view exactly where it is.
+describe('camera hold', () => {
+  function run(cam: ReturnType<typeof camera>, from = 0): void {
+    let t = from;
+    while (cam.step((t += 16)) && t < from + 60_000) {
+      // run to rest
+    }
+  }
+
+  it('stops a glide where it is', () => {
+    const cam = camera();
+    cam.panBy(0, 1000);
+    cam.dragBy(0, 10);
+    cam.release(0, 2, 0);
+    cam.step(16);
+    const at = cam.view();
+    cam.hold();
+    expect(cam.animating()).toBe(false);
+    expect(cam.step(32)).toBe(false);
+    cam.unhold(48);
+    expect(cam.animating()).toBe(false);
+    expect(cam.view()).toEqual(at);
+  });
+
+  it('stops an animated jump where it is', () => {
+    const cam = camera();
+    cam.scrollTo({ y: 2000 }, 300, 0);
+    cam.step(50);
+    const at = cam.view();
+    cam.hold();
+    run(cam, 50);
+    cam.unhold(1000);
+    expect(cam.view()).toEqual(at);
+  });
+
+  it.each(['mid spring back', 'mid drag'] as const)(
+    'keeps an over-scrolled view (%s) until unhold, then springs back',
+    (when) => {
+      const cam = camera();
+      cam.dragBy(0, -200);
+      if (when === 'mid spring back') {
+        cam.release(0, 0, 0);
+        cam.step(30);
+      }
+      const at = cam.view();
+      expect(at.y).toBeLessThan(0);
+      cam.hold();
+      expect(cam.view()).toEqual(at);
+      // A relayout, a late release of the fingers and time itself leave it there.
+      cam.setExtent(LETTER);
+      cam.restore({ x: at.x, y: at.y, zoom: at.zoom, fitWidth: true });
+      cam.release(0, 0, 40);
+      run(cam, 40);
+      expect(cam.view().y).toBeCloseTo(at.y, 6);
+      cam.unhold(100);
+      expect(cam.animating()).toBe(true);
+      expect(cam.view().y).toBeCloseTo(at.y, 6);
+      run(cam, 100);
+      expect(cam.view().y).toBe(0);
+    },
+  );
+
+  it('under reduced motion an unhold past the limits snaps back', () => {
+    const cam = camera();
+    cam.hold();
+    cam.restore({ y: -50, zoom: 1, fitWidth: true });
+    cam.setReducedMotion(true);
+    cam.unhold(0);
+    expect(cam.animating()).toBe(false);
+    expect(cam.view().y).toBe(0);
+  });
+
+  it('unhold without a hold does nothing', () => {
+    const cam = camera();
+    cam.dragBy(0, -200);
+    const revision = cam.revision();
+    cam.unhold(0);
+    expect(cam.revision()).toBe(revision);
+    expect(cam.animating()).toBe(false);
+  });
+});

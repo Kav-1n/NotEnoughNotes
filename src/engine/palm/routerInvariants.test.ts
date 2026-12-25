@@ -349,6 +349,8 @@ function world(options: WorldOptions) {
         release: () => undefined,
         scrollBy: () => undefined,
         rollback: () => undefined,
+        hold: () => undefined,
+        unhold: () => undefined,
       },
       invoke: () => undefined,
       screen: () => SCREEN,

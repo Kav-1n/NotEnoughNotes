@@ -202,6 +202,11 @@ export interface CameraApi {
   /** Page point → client coordinates; `null` when the page is not laid out. */
   toClient(pageId: string, atPt: Point): Point | null;
   readonly reducedMotion: boolean;
+  /**
+   * Grows each time a Pencil or mouse contact stops the page (PEN-STOP). A pan animated outside the camera compares it
+   * between frames and gives up.
+   */
+  readonly holdCount?: number;
   subscribe(cb: () => void): Unsubscribe;
 }
 

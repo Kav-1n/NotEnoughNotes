@@ -225,7 +225,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       fitWidth: cameraModel.isFitWidth(),
     };
   };
+  /** Times a contact has stopped the page (PEN-STOP): animations outside the camera model watch it. */
+  let holds = 0;
   const camera: CameraApi = {
+    get holdCount() {
+      return holds;
+    },
     state: cameraState,
     zoom: () => cameraModel.view().zoom,
     fitWidthZoom: () => cameraModel.fitWidthZoom(),
@@ -1194,6 +1199,14 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
           rollback() {
             dom.world.style.willChange = '';
             if (dragStart !== null) camera.restore(dragStart);
+          },
+          hold() {
+            holds += 1;
+            cameraModel.hold();
+          },
+          unhold() {
+            cameraModel.unhold(now());
+            requestFrame();
           },
         },
       },

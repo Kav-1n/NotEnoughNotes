@@ -136,9 +136,15 @@ export function mountFindRuntime(
       return;
     }
     const start = win.performance.now();
+    const holds = ctx.camera.holdCount;
     let doneX = 0;
     let doneY = 0;
     const tick = (now: number): void => {
+      // The Pencil stopped the page (PEN-STOP): the jump ends where it is.
+      if (ctx.camera.holdCount !== holds) {
+        animation = 0;
+        return;
+      }
       const p = Math.min(1, (now - start) / FIND_JUMP_MS);
       const e = easeOut(p);
       const stepX = dx * e - doneX;

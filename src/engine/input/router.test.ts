@@ -176,6 +176,8 @@ interface Rig {
     release: ReturnType<typeof vi.fn<(vx: number, vy: number) => void>>;
     scrollBy: ReturnType<typeof vi.fn<(dx: number, dy: number) => void>>;
     rollback: ReturnType<typeof vi.fn<(t: number) => void>>;
+    hold: ReturnType<typeof vi.fn<() => void>>;
+    unhold: ReturnType<typeof vi.fn<() => void>>;
   };
   penActive: boolean[];
   markPenSeen: ReturnType<typeof vi.fn<() => void>>;
@@ -213,6 +215,8 @@ function makeRig(
     release: vi.fn<(vx: number, vy: number) => void>(),
     scrollBy: vi.fn<(dx: number, dy: number) => void>(),
     rollback: vi.fn<(t: number) => void>(),
+    hold: vi.fn<() => void>(),
+    unhold: vi.fn<() => void>(),
   };
   const penActive: boolean[] = [];
   const markPenSeen = vi.fn<() => void>();
@@ -1801,5 +1805,63 @@ describe('router: canvas controls (HF7)', () => {
     rig.setNow(20_000 + CONTROL_CLICK_WINDOW_MS);
     expect(platformClick().defaultPrevented).toBe(false);
     expect(clicks).toBe(1);
+  });
+});
+
+// PEN-STOP: the camera is stopped before a tool action's first point is mapped to the page.
+describe('router: the Pencil stops the page', () => {
+  beforeEach(() => {
+    rig = makeRig();
+  });
+
+  const down = (init: PointerInit = {}) => {
+    firePointer(rig.viewport, 'pointerdown', { clientX: 100, clientY: 200, timeStamp: 1, ...init });
+  };
+  const up = (init: PointerInit = {}) => {
+    firePointer(rig.viewport, 'pointerup', { clientX: 100, clientY: 200, timeStamp: 50, ...init });
+  };
+
+  it.each(['pen', 'mouse'] as const)(
+    'holds before the first mapping of a %s stroke and lets go after the tool',
+    (pointerType) => {
+      const toPage = vi.spyOn(rig.host, 'toPage');
+      const ownerAt = vi.spyOn(rig.host, 'ownerAt');
+      down({ pointerType });
+      const held = rig.cam.hold.mock.invocationCallOrder[0] ?? Infinity;
+      expect(held).toBeLessThan(ownerAt.mock.invocationCallOrder[0] ?? 0);
+      expect(held).toBeLessThan(toPage.mock.invocationCallOrder[0] ?? 0);
+      expect(rig.cam.unhold).not.toHaveBeenCalled();
+      up({ pointerType });
+      expect(rig.cam.unhold).toHaveBeenCalledTimes(1);
+      expect(rig.cam.unhold.mock.invocationCallOrder[0]).toBeGreaterThan(
+        rig.spy.up.mock.invocationCallOrder[0] ?? Infinity,
+      );
+    },
+  );
+
+  it('holds for a selection claim (lasso) as for a tool', () => {
+    rig.setInterceptor(() => claimSpy().claim);
+    down();
+    expect(rig.cam.hold).toHaveBeenCalledTimes(1);
+    up();
+    expect(rig.cam.unhold).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets go when the contact is cancelled or the window blurs', () => {
+    down();
+    firePointer(rig.viewport, 'pointercancel', { timeStamp: 20 });
+    expect(rig.cam.unhold).toHaveBeenCalledTimes(1);
+    down({ timeStamp: 100 });
+    rig.router.endAll();
+    expect(rig.cam.unhold).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the camera alone for a hover, a touch and a right button', () => {
+    firePointer(rig.viewport, 'pointermove', { clientX: 10, clientY: 10, timeStamp: 1 });
+    down({ pointerType: 'touch', pointerId: 2, timeStamp: 1000 });
+    up({ pointerType: 'touch', pointerId: 2, timeStamp: 1010 });
+    down({ pointerType: 'mouse', button: 2, pointerId: 3, timeStamp: 2000 });
+    expect(rig.cam.hold).not.toHaveBeenCalled();
+    expect(rig.cam.unhold).not.toHaveBeenCalled();
   });
 });

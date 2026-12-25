@@ -98,6 +98,10 @@ export interface RouterCamera {
   scrollBy(dxPx: number, dyPx: number): void;
   /** Undoes touch-driven camera moves that began at or after `sinceT` (ADR-0006 §2 rule 4). */
   rollback(sinceT: number): void;
+  /** A Pencil or mouse contact is about to act on the page: every camera animation stops where it is (PEN-STOP). */
+  hold(): void;
+  /** No such contact is left: an over-scrolled view may spring back. */
+  unhold(): void;
 }
 
 export interface RouterCaps {
@@ -199,6 +203,8 @@ interface Contact {
   lastY: number;
   lastT: number;
   held: RawPointerEvent[] | null;
+  /** This pen or mouse contact holds the camera still (PEN-STOP). */
+  holds: boolean;
   /** Pen/mouse contacts captured on the viewport. */
   captured: boolean;
   /** The canvas control a `control` contact went down on (HF7). */
@@ -463,6 +469,16 @@ export function createRouter(options: RouterOptions): Router {
     syncWindowListeners();
   }
 
+  /** After an ended contact's tool has run: the page is free again once no contact holds it (PEN-STOP). */
+  function letGo(c: Contact): void {
+    if (!c.holds) return;
+    c.holds = false;
+    for (const other of contacts.values()) if (other.holds) return;
+    safely('camera unhold', () => {
+      host.camera.unhold();
+    });
+  }
+
   function release(c: Contact): void {
     untrack(c.id);
     tokens.release(c.id);
@@ -628,12 +644,11 @@ export function createRouter(options: RouterOptions): Router {
       control === null &&
       (e.pointerType === 'pen' || (e.pointerType === 'mouse' && e.button === 0)) &&
       !spacePan;
-    const owner = host.ownerAt(e.x, e.y, draws);
     const c: Contact = {
       id: e.pointerId,
       type: e.pointerType,
       route: 'ignored',
-      pageId: owner?.pageId ?? '',
+      pageId: '',
       startT: e.t,
       startX: e.x,
       startY: e.y,
@@ -644,6 +659,7 @@ export function createRouter(options: RouterOptions): Router {
       lastY: e.y,
       lastT: e.t,
       held: null,
+      holds: false,
       captured: false,
       control: null,
       drift: 0,
@@ -662,6 +678,15 @@ export function createRouter(options: RouterOptions): Router {
       // Pen-down ends touch gestures (ADR-0006 §1).
       stepGesture({ kind: 'penDown', t: e.t });
     }
+
+    // PEN-STOP: a contact that will act on the page stops it first, so the page is looked up and every sample mapped on
+    // a view that stands still. After `penDown`, whose release of a finger drag may have started a spring back.
+    if (draws && (host.tool() !== null || host.interceptor() !== null)) {
+      c.holds = true;
+      host.camera.hold();
+    }
+    const owner = host.ownerAt(e.x, e.y, draws);
+    c.pageId = owner?.pageId ?? '';
 
     if (e.pointerType === 'touch') {
       if (penDownCount > 0 || e.t < penBusyUntil) return c; // pen lockout
@@ -759,6 +784,11 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   function onUp(e: RawPointerEvent, c: Contact): void {
+    liftContact(e, c);
+    letGo(c);
+  }
+
+  function liftContact(e: RawPointerEvent, c: Contact): void {
     switch (c.route) {
       case 'tool':
       case 'claim': {
@@ -809,6 +839,11 @@ export function createRouter(options: RouterOptions): Router {
 
   /** Ends a contact for a cancel or lifecycle exit. */
   function endContact(c: Contact, reason: 'system' | 'lifecycle', t: number): void {
+    dropContact(c, reason, t);
+    letGo(c);
+  }
+
+  function dropContact(c: Contact, reason: 'system' | 'lifecycle', t: number): void {
     switch (c.route) {
       case 'tool':
       case 'claim':
@@ -866,6 +901,7 @@ export function createRouter(options: RouterOptions): Router {
       lastY: e.y,
       lastT: e.t,
       held: null,
+      holds: false,
       captured: false,
       control: null,
       drift: 0,
@@ -969,6 +1005,7 @@ export function createRouter(options: RouterOptions): Router {
       lastY: e.y,
       lastT: e.t,
       held: null,
+      holds: false,
       captured: false,
       control: null,
       drift: 0,
