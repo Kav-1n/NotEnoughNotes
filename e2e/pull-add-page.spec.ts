@@ -173,6 +173,113 @@ async function expectPages(page: Page, total: number): Promise<void> {
   await expect(sign(page)).toHaveCount(0);
 }
 
+/**
+ * A Pencil stroke across the canvas while the pulling finger is still down; the finger lifts before the Pencil does.
+ * Returns the `.world` transform just after the pen-down and in every later frame of the contact, whether ink shows
+ * under each point of the stroke (wet, then committed), and the transform once the page has rested.
+ */
+async function penDuringPull(
+  page: Page,
+  finger: TouchPoint,
+): Promise<{
+  readonly atDown: string;
+  readonly whileDown: readonly string[];
+  readonly wet: readonly boolean[];
+  readonly committed: readonly boolean[];
+  readonly rest: string;
+}> {
+  return canvas(page).evaluate(async (raw, at) => {
+    const g = globalThis as unknown as {
+      document: { querySelector(selector: string): { style: { transform: string } } };
+      PointerEvent: new (type: string, init: Record<string, unknown>) => object;
+      requestAnimationFrame(cb: () => void): void;
+      __nen: { editor: { probe(x: number, y: number): { top: { layer: string } | null } } };
+    };
+    const view = raw as unknown as {
+      getBoundingClientRect(): { left: number; top: number; width: number };
+      dispatchEvent(event: object): boolean;
+    };
+    const world = g.document.querySelector('.world');
+    const box = view.getBoundingClientRect();
+    const frame = () =>
+      new Promise<void>((done) => {
+        g.requestAnimationFrame(done);
+      });
+    const emit = (type: string, id: number, pointerType: string, x: number, y: number) => {
+      const up = type === 'pointerup';
+      view.dispatchEvent(
+        new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: id,
+          pointerType,
+          isPrimary: true,
+          clientX: box.left + x,
+          clientY: box.top + y,
+          width: pointerType === 'touch' ? 22 : 1,
+          height: pointerType === 'touch' ? 22 : 1,
+          pressure: up ? 0 : 0.5,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: up ? 0 : 1,
+        }),
+      );
+    };
+    const points = [0, 1, 2, 3, 4].map((i) => ({ x: box.width / 2 - 120 + i * 60, y: 220 }));
+    const whileDown: string[] = [];
+    const frames = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        await frame();
+        whileDown.push(world.style.transform);
+      }
+    };
+    emit('pointerdown', 7, 'pen', points[0]?.x ?? 0, 220);
+    const atDown = world.style.transform;
+    for (const point of points.slice(1)) {
+      await frames(2);
+      emit('pointermove', 7, 'pen', point.x, point.y);
+    }
+    emit('pointerup', 101, 'touch', at.x, at.y);
+    // Longer than a spring back (300 ms).
+    await frames(30);
+    /** A pen line is a few pixels thick: look up to 3 px either side of the pen's path. */
+    const shows = (moved: number) =>
+      points.map((p) =>
+        [-3, -2, -1, 0, 1, 2, 3].some((dy) => {
+          const layer = g.__nen.editor.probe(box.left + p.x, box.top + p.y + moved + dy).top?.layer;
+          return layer === 'ink' || layer === 'wet';
+        }),
+      );
+    const wet = shows(0);
+    const translateY = () =>
+      Number(/translate\([-.\d]+px(?:, ([-.\d]+)px)?\)/.exec(world.style.transform)?.[1] ?? 0);
+    const held = translateY();
+    emit('pointerup', 7, 'pen', points[4]?.x ?? 0, 220);
+    let last = world.style.transform;
+    for (let still = 0; still < 20;) {
+      await frame();
+      still = world.style.transform === last ? still + 1 : 0;
+      last = world.style.transform;
+    }
+    // The spring back after the lift carries the stroke with the page.
+    return { atDown, whileDown, wet, committed: shows(translateY() - held), rest: last };
+  }, finger);
+}
+
+/** The `.world` transform as drawn: read after two frames, since a scroll shows only in the frame after it. */
+const worldTransform = (page: Page): Promise<string> =>
+  page.evaluate(async () => {
+    const g = globalThis as unknown as {
+      document: { querySelector(selector: string): { style: { transform: string } } };
+      requestAnimationFrame(cb: () => void): void;
+    };
+    for (let i = 0; i < 2; i++)
+      await new Promise<void>((done) => {
+        g.requestAnimationFrame(done);
+      });
+    return g.document.querySelector('.world').style.transform;
+  });
+
 test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
   test('a pull shows the sign, adds one page on release, goes to it, and one Undo removes it', async ({
     page,
@@ -209,6 +316,38 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expectPages(page, 1);
   });
+
+  // PEN-STOP meets the pull: the pull is older than the palm rule's arrival window, so the Pencil finds the page past
+  // its end and holds it there.
+  for (const [state, rise, text] of [
+    ['pulling', 80, 'Pull to add page'],
+    ['ready to release', 260, 'Release to add page'],
+  ] as const) {
+    test(`[PEN-STOP] the Pencil lands while ${state}: no page, the page stands still, ink under the tip`, async ({
+      page,
+    }) => {
+      await open(page);
+      const end = await worldTransform(page);
+      // Not the top of the note: the scroll to its end has been drawn.
+      expect(end).toContain(', -');
+      const from = await start(page);
+      await fingerSequence(canvas(page), dragUp(from, rise));
+      await expect(sign(page)).toHaveText(text);
+      // Past `penArrivalMs` (750 ms): a younger finger scroll is undone by the palm rule when the Pencil lands.
+      await page.waitForTimeout(800);
+      const pulled = await worldTransform(page);
+      expect(pulled).not.toBe(end);
+
+      const result = await penDuringPull(page, { x: from.x, y: from.y - rise });
+      expect(result.atDown).toBe(pulled);
+      expect(new Set(result.whileDown)).toEqual(new Set([pulled]));
+      expect(result.wet).toEqual([true, true, true, true, true]);
+      expect(result.committed).toEqual([true, true, true, true, true]);
+      expect(result.rest).toBe(end);
+      await expectPages(page, 1);
+      expect(await strokeCount(page)).toBe(1);
+    });
+  }
 
   test('a short pull and a pull taken back add nothing', async ({ page }) => {
     await open(page);
