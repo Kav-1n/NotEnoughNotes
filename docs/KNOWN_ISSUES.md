@@ -1137,9 +1137,10 @@ the coordinator moves them to **Resolved**.
 - (TYPE-SCROLL, seen in its pictures, both also before it) At 820 pt and 200 % text the "Appearance" row label runs
   under its segments. At 320 pt and 200 % text the chevrons of "General & appearance" and "Handwriting search" in the
   Settings section list are partly or wholly past the card's edge.
-- (PEN-STOP, seen in FOCUS-CLEAR) `e2e/type-scroll.spec.ts:569` ("ink begun during a page jump") fails on
-  `chromium-landscape`, `webkit-landscape` and `webkit-portrait`, on `87cd1436` too: it expects the page still to be
-  moving after the pen is down (`:577`), and PEN-STOP stops it there. A full CI run will fail until the test is updated.
+- (FOCUS-CLEAR, cause unknown) Two browser tests each failed once on webkit-landscape in runs of several specs with
+  two workers, and did not fail again: `e2e/q2-a11y-audit.spec.ts:754` (once, error text lost; then 0 of 20 alone and 0
+  of 20 with a second worker, on both `98418ec1`'s app code and `87cd1436`) and the keyboard-only onboarding run,
+  `e2e/b13/onboarding.spec.ts:490` (once, no welcome overlay after "Reopen Welcome"; then 0 of 5 on each).
 - (FOCUS-CLEAR) A control is moved clear of the bars only when Tab or Shift+Tab focuses it. A bar that appears or
   grows afterwards, a rotation or a resize, and focus moved by VoiceOver or Switch Control without a Tab key can still
   leave it covered. Where no place within reach is clear (a control at the top of page 1 under the toolbar, or one
@@ -1423,6 +1424,10 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (PEN-STOP; fixed in FOCUS-CLEAR) `e2e/type-scroll.spec.ts` "ink begun during a page jump" expected the jump to go on
+  after the pen landed, and failed since PEN-STOP. It and the glide test beside it now require the page to stand still
+  from pen-down until the forced scroll.
+
 - (TYPE-SCROLL, older than it; fixed in FOCUS-CLEAR) A control focused with Tab could rest under the page number,
   toolbar or a banner, as "Choose template…" did at 320×800 (WCAG 2.4.11). The page now pans until it is clear
   (`src/engine/core/clearOfBars.ts`, `e2e/focus-clear.spec.ts`). Not tried on an iPad. Not in a release yet.

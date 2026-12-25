@@ -55,7 +55,7 @@ The 481 ran in two turns: the first reached its 40-minute limit after 466 (`spec
 next (`rest.log`, all passed). The limit left this worktree's preview server on port 5665; it was stopped by PID after
 checking its working directory.
 
-The 4 failures:
+The 4 failures (followed up below):
 
 - `type-scroll.spec.ts:569` on chromium-landscape, webkit-landscape and webkit-portrait. **It fails the same way on
   `87cd1436`** (`fails-base.log`). It expects the page jump still to be moving after the pen is down; by reading,
@@ -63,10 +63,45 @@ The 4 failures:
 - `q2-a11y-audit.spec.ts:754`, webkit-landscape, once in the long run. It passed on the rerun on this branch and on the
   base (`fails-fix.log`, `fails-base.log`). Its error text was lost when the run was cut off.
 
+## Follow-up: the two failures (same day)
+
+No app code changed.
+
+### `type-scroll.spec.ts`: stale since PEN-STOP, fixed in the test
+
+- Cause confirmed: "ink begun during a page jump" passes on `b580fb64` and fails on `00c40473`, 3 projects each
+  (`cause-*.log`).
+- `scrollMidJump` now reports that the jump was running before the pen landed and that the page did not move between
+  pen-down and the scroll. The ink check under the pen is unchanged. The glide test beside it gets the same standstill
+  check, and its comment no longer says the pen does not stop a glide.
+- On `b580fb64` app code the 6 runs of those two tests fail at the standstill check (`ts-old.log`); here they pass.
+- 10 repeats of the whole spec on its 3 projects: 720 passed (chromium-landscape in one turn; each WebKit project as
+  two turns of 5, `rep-ts-*.log`). A first WebKit turn of 10 reached the 13-minute limit with no failure
+  (`rep-ts-webkit-landscape.log`).
+- Other specs with a stroke near a jump or wheel move that neither task had run: `b13/onboarding`, `b3e-elements`,
+  `editor-core`, `gestures-hud`, `hf4d-pen-window`: 96 passed, 1 skipped, 1 failed (below). No other outdated
+  expectation found.
+
+### `q2-a11y-audit.spec.ts:754`: cause unknown
+
+| App code, webkit-landscape | 1 worker | 2 workers (two copies at once) |
+|---|---|---|
+| this branch (`98418ec1`) | 0 of 20 failed | 0 of 20 failed |
+| `87cd1436` | 0 of 20 failed | 0 of 20 failed |
+
+The test presses no key, and the new code runs only for focus moved by Tab, so it cannot have run in it. The one
+failure came after 6.4 s (a pass takes about 10 to 16 s); its error text was lost when that run was cut off.
+
+### `b13/onboarding.spec.ts:490`: cause unknown
+
+In the five-spec run the keyboard-only test failed once on webkit-landscape at its last step: no welcome overlay after
+"Reopen Welcome" (`others.log`). It then passed 5 of 5 on this branch and 5 of 5 on `87cd1436` (`onb-*.log`). It
+presses no Tab, so the new code did not run in it either.
+
 ## Also in this branch
 
 `docs/KNOWN_ISSUES.md` (entry moved to Resolved; PEN-STOP review findings, the 50 ms preview budget, TRAIN-15 check
-finding 5, the stale test above) and the iPad list in `docs/notes/TRAIN-15.md` (check findings 2 to 4).
+finding 5, the two unexplained failures) and the iPad list in `docs/notes/TRAIN-15.md` (check findings 2 to 4).
 
 ## Logs
 
