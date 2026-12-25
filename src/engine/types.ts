@@ -576,6 +576,11 @@ export interface GestureSnapshot {
   readonly last: GestureEvent | null;
 }
 
+/** NEN-PULL-ADD: a finger pull past the last page; `progress` 1 means letting go adds a page, `null` no pull. */
+export interface PullSnapshot {
+  readonly progress: number | null;
+}
+
 export interface ToolSnapshot {
   readonly activeId: ToolId | null;
 }
@@ -622,6 +627,7 @@ export interface EngineSnapshots {
   readonly status: StatusSnapshot;
   readonly toolSettings: ToolSettingsSnapshot;
   readonly gesture: GestureSnapshot;
+  readonly pull: PullSnapshot;
   // region B3
   // endregion B3
   // region B3s

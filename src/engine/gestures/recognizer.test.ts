@@ -32,6 +32,8 @@ interface EnvState {
   penBusyUntil: number;
   /** Touch ids whose tap another layer owned at their down (`RecognizerEnv.tapOwned`). */
   owned: Set<number>;
+  /** `RecognizerEnv.pullRoom` (NEN-PULL-ADD): `null` when the note's end is out of view. */
+  pullRoom: number | null;
 }
 
 /** The shipped defaults (`DEFAULT_GESTURES`) as `resolveGestureAction` returns them: `'none'` is `null`. */
@@ -61,6 +63,7 @@ function envState(over: Partial<EnvState> = {}): EnvState {
     lastPenAt: Number.NEGATIVE_INFINITY,
     penBusyUntil: Number.NEGATIVE_INFINITY,
     owned: new Set(),
+    pullRoom: null,
     ...over,
   };
 }
@@ -97,6 +100,7 @@ class Driver {
       lastPenAt: () => s.lastPenAt,
       penBusy: (t) => t < s.penBusyUntil,
       tapOwned: (id) => s.owned.has(id),
+      pullRoom: () => s.pullRoom,
     };
   }
 
@@ -1591,5 +1595,162 @@ describe('[GEST-1] HF7: a 1-finger tap on a canvas control presses it', () => {
     d.tap(1, 300, 630, 0);
     d.wait(5000);
     expect(d.log).toEqual([action('tap1', 'selection.selectAt', { x: 300, y: 630 })]);
+  });
+});
+
+describe('pull past the last page to add a page (NEN-PULL-ADD)', () => {
+  const ROOM = 100;
+  /** One finger from y 600 up to `600 - rise` in ten steps 100 ms apart (the first 10 pt are slop). */
+  function scroll(d: Driver, rise: number, t = 0): number {
+    d.down(1, 300, 600, t);
+    d.move(1, 300, 590, t + 20);
+    for (let i = 1; i <= 10; i += 1) d.move(1, 300, 590 - (rise * i) / 10, t + 20 + i * 100);
+    return t + 1020;
+  }
+  /** Long enough past the last move for the pull to be ready. */
+  const HELD = 300;
+  const adds = (d: Driver): number => d.log.filter((e) => e.kind === 'pullAdd').length;
+  const shown = (d: Driver): (number | null)[] =>
+    d.log.flatMap((e) => (e.kind === 'pull' ? [e.progress] : []));
+
+  it('a held pull past the distance adds one page, springs back and hides the sign', () => {
+    const d = driver({ pullRoom: ROOM });
+    const t = scroll(d, ROOM + 130);
+    d.wait(t + HELD);
+    expect(shown(d).at(-1)).toBe(1);
+    d.take();
+    d.up(1, t + HELD);
+    expect(d.kinds()).toEqual(['release', 'dragEnd', 'pullAdd', 'pull']);
+    expect(shown(d)).toEqual([null]);
+    expect(d.timerAt).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('the sign says ready by a timer, only after the finger has rested past the line', () => {
+    const d = driver({ pullRoom: 0 });
+    d.down(1, 300, 600, 0);
+    d.move(1, 300, 590, 10);
+    d.move(1, 300, 300, 60);
+    expect(shown(d)).toEqual([0.95]);
+    d.wait(259);
+    expect(shown(d)).toEqual([0.95]);
+    d.wait(260);
+    expect(shown(d)).toEqual([0.95, 1]);
+  });
+
+  it('a lift before the rest is over adds nothing and leaves no timer', () => {
+    const d = driver({ pullRoom: 0 });
+    d.down(1, 300, 600, 0);
+    d.move(1, 300, 590, 10);
+    d.move(1, 300, 300, 60);
+    d.up(1, 250);
+    expect(adds(d)).toBe(0);
+    expect(d.timerAt).toBe(Number.POSITIVE_INFINITY);
+    d.wait(5000);
+    expect(shown(d).at(-1)).toBeNull();
+  });
+
+  it('a short pull adds nothing', () => {
+    const d = driver({ pullRoom: ROOM });
+    d.up(1, scroll(d, ROOM + 90) + HELD);
+    expect(adds(d)).toBe(0);
+    expect(shown(d).at(-1)).toBeNull();
+  });
+
+  it('pulling back before the lift cancels', () => {
+    const d = driver({ pullRoom: ROOM });
+    const t = scroll(d, ROOM + 150);
+    d.wait(t + HELD);
+    d.move(1, 300, 590 - ROOM - 60, t + HELD + 100);
+    d.up(1, t + 2000);
+    expect(adds(d)).toBe(0);
+  });
+
+  it('nothing happens when the end was out of view as the scroll began', () => {
+    const d = driver();
+    d.up(1, scroll(d, 500) + HELD);
+    expect(adds(d)).toBe(0);
+    expect(shown(d)).toEqual([]);
+  });
+
+  it.each<[string, (d: Driver, t: number) => void]>([
+    [
+      'a pen down',
+      (d, t) => {
+        d.penDown(t);
+      },
+    ],
+    [
+      'a system cancel',
+      (d, t) => {
+        d.cancel(1, t);
+      },
+    ],
+    [
+      'a third finger',
+      (d, t) => {
+        d.down(2, 400, 500, t);
+        d.down(3, 500, 500, t + 1);
+      },
+    ],
+  ])('%s drops the pull', (_name, stop) => {
+    const d = driver({ pullRoom: 0 });
+    const t = scroll(d, 200);
+    d.wait(t + HELD);
+    stop(d, t + HELD + 10);
+    for (const id of [1, 2, 3]) d.up(id, t + HELD + 20 + id);
+    expect(adds(d)).toBe(0);
+    expect(shown(d).at(-1)).toBeNull();
+    expect(d.timerAt).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  /** Two fingers 200 pt apart moving up by `rise`, ending `spread` pt further apart in all. */
+  function twoFingers(d: Driver, rise: number, spread = 0): number {
+    d.down(1, 300, 600, 0);
+    d.down(2, 500, 600, 10);
+    d.move(1, 300, 580, 30);
+    d.move(2, 500, 580, 31);
+    for (let i = 1; i <= 10; i += 1) {
+      const out = (spread * i) / 20;
+      d.move(1, 300 - out, 580 - (rise * i) / 10, 40 + i * 100);
+      d.move(2, 500 + out, 580 - (rise * i) / 10, 41 + i * 100);
+    }
+    return 1100 + HELD;
+  }
+
+  it('two fingers in Draw mode pull too, adding one page however the fingers lift', () => {
+    const d = driver({ mode: 'draw', page: () => false, pullRoom: 0 });
+    const t = twoFingers(d, 200);
+    d.up(1, t + 20);
+    d.up(2, t + 40);
+    expect(adds(d)).toBe(1);
+  });
+
+  it('a system cancel during a two-finger pan adds nothing', () => {
+    const d = driver({ pullRoom: 0 });
+    const t = twoFingers(d, 200);
+    d.wait(t);
+    expect(shown(d).at(-1)).toBe(1);
+    d.cancel(1, t + 20);
+    d.up(2, t + 40);
+    expect(adds(d)).toBe(0);
+    expect(shown(d).at(-1)).toBeNull();
+  });
+
+  it('fingers that drift a little apart, zooming slightly, still add', () => {
+    const d = driver({ pullRoom: 0 });
+    const t = twoFingers(d, 200, 16);
+    d.up(1, t + 20);
+    d.up(2, t + 40);
+    expect(d.kinds()).toContain('zoom');
+    expect(adds(d)).toBe(1);
+  });
+
+  it('fingers that drift far enough to zoom for real never add', () => {
+    const d = driver({ pullRoom: 0 });
+    const t = twoFingers(d, 200, 50);
+    d.up(1, t + 20);
+    d.up(2, t + 40);
+    expect(adds(d)).toBe(0);
+    expect(shown(d).at(-1)).toBeNull();
   });
 });

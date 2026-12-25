@@ -47,6 +47,8 @@ export const editorStrings = {
   'editor.backToPage': 'Back to page {page}',
   'editor.addPageEndCard': 'Add new page',
   'editor.chooseTemplate': 'Choose template…',
+  'editor.pullToAddPage': 'Pull to add page',
+  'editor.releaseToAddPage': 'Release to add page',
   'toolOptions.penTitle': 'Pen options',
   'toolOptions.curatedColors': 'Curated',
   'toolOptions.colorBlindSafe': 'Color-blind safe',

@@ -543,6 +543,8 @@ Every user-facing string across all 12 screens and mockups lives here (zero inli
 | `editor.backToPage` | `Back to page {page}` |
 | `editor.addPageEndCard` | `Add new page` |
 | `editor.chooseTemplate` | `Choose template…` |
+| `editor.pullToAddPage` | `Pull to add page` |
+| `editor.releaseToAddPage` | `Release to add page` |
 | `editor.notFound` | `Notebook not found` |
 | `editor.toggleEraser` | `Toggle eraser` |
 | `editor.toolOptions` | `Tool options` |

@@ -61,6 +61,10 @@ export interface CameraModel {
   /** Zooms around a viewport-local anchor (default: viewport centre); stops animations. */
   setZoom(zoom: number, anchor?: Point): void;
   fitWidth(): void;
+  /**
+   * CSS px the view can still scroll down, when the bottom of the last page is in view; else `null` (NEN-PULL-ADD).
+   */
+  roomBelow(): number | null;
   /** Hard-clamped pan by CSS px (positive moves content up/left like scrolling). */
   panBy(dxPx: number, dyPx: number): void;
   /** Finger pan by CSS px with rubber banding past the limits (none under reduced motion). */
@@ -273,6 +277,13 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
       fit = true;
       clampPrecise();
       changed();
+    },
+
+    roomBelow(): number | null {
+      const end = extent.contentBottom;
+      // Half a px of slack: the camera sits on fractions of a pt.
+      if (vp.height <= 0 || end <= 0 || (end - py) * zoom > vp.height + 0.5) return null;
+      return Math.max(0, (limitsY(zoom)[1] - py) * zoom);
     },
 
     panBy(dxPx: number, dyPx: number): void {

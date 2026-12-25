@@ -73,6 +73,10 @@ export interface GesturesEnv {
   announce(message: string): void;
   emit(topic: EngineTopic): void;
   emitGesture(event: GestureEvent): void;
+  /** NEN-PULL-ADD: screen pt left to scroll down when the last page's end is in view, else `null`. */
+  pullRoom?(): number | null;
+  /** NEN-PULL-ADD: the pull sign's progress (`null` hides it). */
+  setPull?(progress: number | null): void;
 }
 
 export interface GesturesInstall {
@@ -172,7 +176,30 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
     heldDeadlineWithin: (sinceT, windowMs) => shield.heldDeadlineWithin(sinceT, windowMs),
     relaxed: (id) => shield.isRelaxed(id),
     controlAt: (point) => canvasControlAt(viewport, point.x, point.y) !== null,
+    pullRoom: () => (canPullAdd() ? (env.pullRoom?.() ?? null) : null),
+    reducedMotion: () => env.camera.reducedMotion,
   };
+
+  /** NEN-PULL-ADD: never while a text box is edited, on a read-only note or while presenting. */
+  function canPullAdd(): boolean {
+    const ctx = { screen: 'editor', source: 'gesture' } as const;
+    return (
+      focusedTextBox() === null &&
+      env.actions.get('view.presentToggle')?.checked?.(ctx) !== true &&
+      recognizerEnv.enabled('page.insertAfter')
+    );
+  }
+
+  /** NEN-PULL-ADD: the end card's "Add new page", after the last page. */
+  function pullAdd(): void {
+    if (!canPullAdd()) return;
+    const last = env.pages.list().at(-1);
+    void env.actions.invoke(
+      'page.insertAfter',
+      { screen: 'editor', source: 'gesture' },
+      last && { pageId: last.id },
+    );
+  }
 
   function emit(kind: string, extra: Omit<GestureEvent, 'kind' | 'at'> = {}): void {
     env.emitGesture({ kind, at: env.clock.now(), ...extra });
@@ -290,6 +317,16 @@ export function installGestures(env: GesturesEnv): GesturesInstall | null {
           break;
         case 'blurText':
           out.push(call(() => focusedTextBox()?.blur()));
+          break;
+        case 'pull':
+          out.push(
+            call(() => {
+              env.setPull?.(e.progress);
+            }),
+          );
+          break;
+        case 'pullAdd':
+          out.push(call(pullAdd));
           break;
       }
     }

@@ -211,3 +211,32 @@ describe('camera screen ↔ page round trip (PAGE-1)', () => {
     );
   });
 });
+
+describe('roomBelow (NEN-PULL-ADD)', () => {
+  function camera() {
+    const c = createCameraModel();
+    c.setViewport({ width: 660, height: 800, dpr: 1 });
+    c.setExtent({ maxPageWidth: 612, contentBottom: 3000 });
+    return c;
+  }
+
+  it('is null while the bottom of the last page is out of view', () => {
+    const c = camera();
+    expect(c.roomBelow()).toBeNull();
+    c.panBy(0, 2199);
+    expect(c.roomBelow()).toBeNull();
+  });
+
+  it('is what is left to scroll once the bottom is in view, down to zero', () => {
+    const c = camera();
+    c.panBy(0, 2200);
+    // The limit leaves 35 % of the viewport below the end: 3000 − 0.65 × 800 = 2480.
+    expect(c.roomBelow()).toBeCloseTo(280);
+    c.panBy(0, 5000);
+    expect(c.roomBelow()).toBe(0);
+  });
+
+  it('is null without pages or a viewport', () => {
+    expect(createCameraModel().roomBelow()).toBeNull();
+  });
+});

@@ -15,6 +15,15 @@ import type { Point } from '@/lib/pure/geometry';
 import type { GestureActionKey } from '@/model';
 import type { GestureConfig, GestureContact, GestureEffect, GestureInput } from '../input/gesture';
 import { minimalPanPinch, type PanPinchState } from '../input/minimalPanPinch';
+import {
+  movePull,
+  pullProgress,
+  pullReadyAt,
+  settlePull,
+  startingPull,
+  zoomPull,
+  type Pull,
+} from './pull';
 
 export type OneFingerMode = 'scroll' | 'draw' | 'nothing';
 
@@ -53,6 +62,13 @@ export interface RecognizerEnv {
   relaxed?(id: number): boolean;
   /** A canvas control (`data-nen-canvas-control`, HF7) is under the client point: a 1-finger tap presses it. */
   controlAt?(point: Point): boolean;
+  /**
+   * NEN-PULL-ADD: screen pt the camera can still scroll down, when the last page's end is in view and a pull may add
+   * a page; else `null`.
+   */
+  pullRoom?(): number | null;
+  /** The camera clamps at its limits instead of rubber banding (NEN-PULL-ADD). */
+  reducedMotion?(): boolean;
 }
 
 /** The gesture an action came from; also the `GestureEvent.kind` the installer emits (J8 chips). */
@@ -84,7 +100,11 @@ export type RecognizerEffect =
   /** A pinch ended; `fast` when the fingers were still closing faster than the momentum threshold. */
   | { readonly kind: 'pinchEnd'; readonly fast: boolean }
   /** Blur the focused canvas text box before the touch acts (ADR-0006 §7). */
-  | { readonly kind: 'blurText' };
+  | { readonly kind: 'blurText' }
+  /** NEN-PULL-ADD: the pull sign's progress changed (`null` hides it). */
+  | { readonly kind: 'pull'; readonly progress: number | null }
+  /** NEN-PULL-ADD: a pull was released past the threshold. */
+  | { readonly kind: 'pullAdd' };
 
 export interface RecognizerStep {
   readonly state: RecognizerState;
@@ -168,6 +188,10 @@ export interface RecognizerState {
   /** At least one member of this sequence survived only under relaxed limits: no taps, double taps or holds (HF4d). */
   readonly relaxed: boolean;
   readonly pan: PanPinchState | null;
+  /** NEN-PULL-ADD: the pull of the running scroll or two-finger pan; `null` when it cannot add a page. */
+  readonly pull: Pull | null;
+  /** The sign progress last reported. */
+  readonly pullShown: number | null;
   readonly scroll: readonly Sample[];
   readonly distances: readonly DistanceSample[];
   readonly longPressAt: number;
@@ -204,6 +228,8 @@ const INITIAL: RecognizerState = Object.freeze({
   owned: false,
   relaxed: false,
   pan: null,
+  pull: null,
+  pullShown: null,
   scroll: [],
   distances: [],
   longPressAt: Number.POSITIVE_INFINITY,
@@ -300,9 +326,44 @@ function panEffects(effects: readonly GestureEffect[]): RecognizerEffect[] {
   return out;
 }
 
+// --- pull to add (NEN-PULL-ADD) -------------------------------------------------------------------------------------
+
+/** A scroll or two-finger pan is starting: note how far the note can still scroll. */
+function startPull(x: Ctx, t: number): void {
+  const room = x.d.owned || x.d.relaxed || x.d.cancelled ? null : (x.env.pullRoom?.() ?? null);
+  x.d.pull = room === null ? null : startingPull(room, t, x.env.reducedMotion?.() === true);
+}
+
+/** Feeds the camera effects of one step into the pull; a real zoom makes this a pinch, which never adds. */
+function trackPull(x: Ctx, effects: readonly RecognizerEffect[], t: number): void {
+  for (const e of effects) {
+    if (x.d.pull === null) return;
+    if (e.kind === 'zoom') x.d.pull = zoomPull(x.d.pull, e.factor);
+    else if (e.kind === 'pan') x.d.pull = movePull(x.d.pull, e.dx, e.dy, t);
+  }
+}
+
+/** The fingers lifted: `true` adds the page (the camera then springs back instead of gliding). */
+function liftPull(x: Ctx, t: number): boolean {
+  const pull = x.d.pull;
+  x.d.pull = null;
+  if (pull === null || x.d.cancelled || x.d.relaxed) return false;
+  return settlePull(pull, t).ready;
+}
+
+/** Drops the pull once nothing pans any more, and reports the sign when it changed. */
+function reportPull(x: Ctx): void {
+  const { d } = x;
+  if ((d.phase !== 'scroll' && d.phase !== 'panPinch') || d.relaxed || d.cancelled) d.pull = null;
+  const progress = d.pull === null ? null : pullProgress(d.pull);
+  if (progress === d.pullShown) return;
+  d.pullShown = progress;
+  x.effects.push({ kind: 'pull', progress });
+}
+
 // --- deadlines -----------------------------------------------------------------------------------------------------
 
-type Deadline = 'tap' | 'longPress' | 'hold' | 'multi';
+type Deadline = 'tap' | 'longPress' | 'hold' | 'multi' | 'pull';
 
 function nextDeadline(d: Draft): { readonly at: number; readonly kind: Deadline } | null {
   let best: { at: number; kind: Deadline } | null = null;
@@ -311,6 +372,8 @@ function nextDeadline(d: Draft): { readonly at: number; readonly kind: Deadline 
   };
   if (d.tap !== null) consider(d.tap.fireAt, 'tap');
   consider(d.longPressAt, 'longPress');
+  // NEN-PULL-ADD: a finger held still sends no moves. The deadline goes with the pull, at every end of the gesture.
+  if (d.pull !== null) consider(pullReadyAt(d.pull), 'pull');
   if (d.hold !== null) consider(d.hold.at, 'hold');
   // A double-tap window that closes while a sequence runs is settled when that sequence ends.
   if (d.multi !== null && d.tracks.length === 0) consider(d.multi.deadline, 'multi');
@@ -334,6 +397,9 @@ function runDeadlines(x: Ctx, t: number, strict: boolean): void {
         break;
       case 'multi':
         flushMulti(x);
+        break;
+      case 'pull':
+        if (x.d.pull !== null) x.d.pull = settlePull(x.d.pull, next.at);
         break;
     }
   }
@@ -712,7 +778,11 @@ function onMove(x: Ctx, input: Extract<GestureInput, { kind: 'move' }>): void {
       const k = d.tracks[0];
       const p = before[0];
       if (k === undefined || p === undefined) return;
-      if (k.x !== p.x || k.y !== p.y) x.effects.push({ kind: 'pan', dx: k.x - p.x, dy: k.y - p.y });
+      if (k.x !== p.x || k.y !== p.y) {
+        const pan = { kind: 'pan', dx: k.x - p.x, dy: k.y - p.y } as const;
+        x.effects.push(pan);
+        trackPull(x, [pan], t);
+      }
       d.scroll = within([...d.scroll, { t, x: k.x, y: k.y }], t, config.momentumWindowMs);
       return;
     }
@@ -723,7 +793,9 @@ function onMove(x: Ctx, input: Extract<GestureInput, { kind: 'move' }>): void {
       if (d.pan === null) return;
       const r = minimalPanPinch.step(d.pan, { kind: 'move', t, contacts: d.tracks }, config);
       d.pan = r.state;
-      x.effects.push(...panEffects(r.effects));
+      const effects = panEffects(r.effects);
+      x.effects.push(...effects);
+      trackPull(x, effects, t);
       noteDistance(d, t, config);
       return;
     }
@@ -759,6 +831,7 @@ function moveOne(x: Ctx, t: number): void {
     d.phase = 'scroll';
     d.lastTap = null;
     d.scroll = [{ t, x: k.x, y: k.y }];
+    startPull(x, t);
     if (!d.owned && x.env.textEditing()) x.effects.push({ kind: 'blurText' });
     x.effects.push(
       { kind: 'claimCamera', ids: [k.id] },
@@ -791,6 +864,7 @@ function moveMulti(x: Ctx, t: number): void {
   d.moved = true;
   d.hold = null;
   d.phase = 'panPinch';
+  startPull(x, t);
   const ids = r.state.start.map((s) => s.id);
   let since = t;
   for (const k of d.tracks) if (ids.includes(k.id)) since = Math.min(since, k.t0);
@@ -857,7 +931,12 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
       break;
     case 'scroll':
       if (cancel) x.effects.push({ kind: 'release' });
-      else x.effects.push(fling(d.scroll, t, config), { kind: 'dragEnd', mode: d.mode });
+      else {
+        const release = fling(d.scroll, t, config);
+        const add = liftPull(x, t);
+        x.effects.push(add ? { kind: 'release' } : release, { kind: 'dragEnd', mode: d.mode });
+        if (add) x.effects.push({ kind: 'pullAdd' });
+      }
       d.phase = 'done';
       break;
     case 'drag':
@@ -888,9 +967,14 @@ function onLift(x: Ctx, input: Extract<GestureInput, { kind: 'up' | 'cancel' }>)
           { kind: input.kind, id: k.id, t, contacts: d.tracks },
           config,
         );
-        x.effects.push(...panEffects(r.effects));
-        if (r.state.phase === 'active') d.pan = r.state;
-        else {
+        const effects = panEffects(r.effects);
+        if (r.state.phase === 'active') {
+          x.effects.push(...effects);
+          d.pan = r.state;
+        } else {
+          const add = liftPull(x, t);
+          if (add) x.effects.push({ kind: 'release' }, { kind: 'pullAdd' });
+          else x.effects.push(...effects);
           if (!cancel && pan.zooming)
             x.effects.push({ kind: 'pinchEnd', fast: closingFast(d.distances, t, config) });
           d.pan = null;
@@ -971,6 +1055,7 @@ function context(state: RecognizerState, config: GestureConfig, env: RecognizerE
 }
 
 function finish(x: Ctx): RecognizerStep {
+  reportPull(x);
   const next = nextDeadline(x.d)?.at ?? Number.POSITIVE_INFINITY;
   if (next !== x.d.timerAt) {
     x.effects.push({ kind: 'timer', at: next });

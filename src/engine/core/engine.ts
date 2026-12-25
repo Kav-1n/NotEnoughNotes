@@ -487,6 +487,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     }),
     toolSettings: settings.snapshot(),
     gesture: Object.freeze({ seq: 0, last: null }),
+    pull: Object.freeze({ progress: null }),
   };
 
   function setSnapshot<K extends EngineTopic>(topic: K, value: EngineSnapshots[K]): void {
@@ -1102,6 +1103,10 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
         deps.announce(message);
       },
       emitGesture,
+      pullRoom: () => cameraModel.roomBelow(),
+      setPull: (progress) => {
+        setSnapshot('pull', { progress });
+      },
       router: {
         reclassifyAsPalm: (id) => router?.reclassifyAsPalm(id),
         setSpacePanActive: (active) => router?.setSpacePanActive(active),
