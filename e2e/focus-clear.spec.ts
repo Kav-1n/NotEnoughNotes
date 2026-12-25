@@ -158,9 +158,9 @@ async function addLink(page: Page, x: number, y: number): Promise<void> {
       const g = globalThis as unknown as Win;
       const layers = [...g.document.querySelectorAll('.page .text-layer')];
       const layer = layers.at(-1);
-      const at = layer.getBoundingClientRect();
       const paper = [...g.document.querySelectorAll('.page')].at(-1);
       if (!layer || !paper) throw new Error('no last page');
+      const at = layer.getBoundingClientRect();
       const scale =
         paper.getBoundingClientRect().width /
         Number.parseFloat((paper.style as unknown as { width: string }).width);
