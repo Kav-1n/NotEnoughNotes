@@ -407,6 +407,27 @@ describe("the 'b10.find' extension", () => {
     expect(h.cancelFrame).toHaveBeenCalled();
   });
 
+  it('gives up a running jump when the Pencil stops the page (PEN-STOP)', async () => {
+    h.viewport.remove();
+    h = setup({ reducedMotion: false });
+    const win = document.defaultView;
+    if (win === null) throw new Error('jsdom window');
+    vi.spyOn(win.performance, 'now').mockReturnValue(1000);
+    const camera = h.ctx.camera as { holdCount?: number };
+    camera.holdCount = 0;
+    extension = install(h);
+    const controller = findControllerOf(h.engine);
+    controller?.open({ query: 'beta' });
+    await flushAsync();
+    controller?.next();
+    h.runFrames(1000 + FIND_JUMP_MS / 2);
+    expect(h.panBy).toHaveBeenCalledTimes(1);
+    camera.holdCount = 1;
+    h.runFrames(1000 + FIND_JUMP_MS);
+    h.runFrames(1000 + FIND_JUMP_MS);
+    expect(h.panBy).toHaveBeenCalledTimes(1);
+  });
+
   it("takes a Library result's pending reveal once and opens on that page's first hit", async () => {
     setPendingReveal({ notebookId: 'nb1', pageId: 'p2', query: 'beta' });
     extension = install(h);

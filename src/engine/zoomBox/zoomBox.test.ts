@@ -561,6 +561,8 @@ describe('[INK-8] zoomBoxAdvance filter and extension actions', () => {
           fitWidth: vi.fn(),
           doubleTap: vi.fn(),
           zoom: () => 1,
+          hold: vi.fn(),
+          unhold: vi.fn(),
         },
         invoke: vi.fn(),
         screen: () => ({ width: 800, height: 600 }),

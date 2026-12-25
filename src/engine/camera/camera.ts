@@ -84,6 +84,13 @@ export interface CameraModel {
     readonly fitWidth: boolean;
   }): void;
   stopAnimation(): void;
+  /**
+   * A Pencil or mouse contact is about to act on the page (PEN-STOP): every animation stops and the view stays exactly
+   * where it is, over-scrolled included, until `unhold`.
+   */
+  hold(): void;
+  /** The last such contact ended: an over-scrolled view springs back now. */
+  unhold(now: number): void;
   animating(): boolean;
   /** Advances animations; returns `true` while still animating. */
   step(now: number): boolean;
@@ -137,6 +144,8 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
   let px = 0;
   let py = 0;
   let dragging = false;
+  /** A contact holds the page (`hold`): nothing moves it back inside the limits on its own. */
+  let held = false;
   let anim: Animation | null = null;
   let rev = 0;
   let cached: WorldView | null = null;
@@ -208,6 +217,28 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
     clampPrecise();
   }
 
+  function overLimits(): boolean {
+    const lx = limitsX(zoom);
+    const ly = limitsY(zoom);
+    return px < lx[0] - 1e-9 || px > lx[1] + 1e-9 || py < ly[0] - 1e-9 || py > ly[1] + 1e-9;
+  }
+
+  /** Tweens from the current (over-scrolled) position back inside the limits. */
+  function springBack(now: number): void {
+    anim = {
+      kind: 'tween',
+      fromX: px,
+      fromY: py,
+      toX: clampTo(px, limitsX(zoom)),
+      toY: clampTo(py, limitsY(zoom)),
+      start: now,
+      duration: springBackMs,
+      vx: 0,
+      vy: 0,
+      last: now,
+    };
+  }
+
   function zoomAround(z: number, anchor: Point | undefined): void {
     const a = anchor ?? { x: vp.width / 2, y: vp.height / 2 };
     const nz = clampZoom(z);
@@ -255,7 +286,7 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
       } else {
         zoom = clampZoom(zoom);
       }
-      if (!dragging && anim === null) {
+      if (!dragging && !held && anim === null) {
         clampPrecise();
       }
       changed();
@@ -310,14 +341,11 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
     },
 
     release(vxPxPerMs: number, vyPxPerMs: number, now: number): void {
+      if (held && !dragging) return;
       const shown = displayed();
       const wasDragging = dragging;
       dragging = false;
-      const lx = limitsX(zoom);
-      const ly = limitsY(zoom);
-      const over =
-        wasDragging &&
-        (px < lx[0] - 1e-9 || px > lx[1] + 1e-9 || py < ly[0] - 1e-9 || py > ly[1] + 1e-9);
+      const over = wasDragging && overLimits();
       if (reduced) {
         clampPrecise();
         anim = null;
@@ -325,22 +353,9 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
         return;
       }
       if (over) {
-        const toX = clampTo(px, lx);
-        const toY = clampTo(py, ly);
         px = shown.x;
         py = shown.y;
-        anim = {
-          kind: 'tween',
-          fromX: shown.x,
-          fromY: shown.y,
-          toX,
-          toY,
-          start: now,
-          duration: springBackMs,
-          vx: 0,
-          vy: 0,
-          last: now,
-        };
+        springBack(now);
         changed();
         return;
       }
@@ -396,7 +411,8 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
       zoom = clampZoom(fit ? fitZoom() : view.zoom);
       py = view.y;
       px = view.x ?? limitsX(zoom)[0];
-      clampPrecise();
+      // A relayout under a held page must not pull an over-scrolled view back.
+      if (!held) clampPrecise();
       changed();
     },
 
@@ -406,6 +422,27 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
         clampPrecise();
         changed();
       }
+    },
+
+    hold(): void {
+      if (dragging) {
+        // Keep what shows, rubber band included.
+        const shown = displayed();
+        dragging = false;
+        px = shown.x;
+        py = shown.y;
+      }
+      anim = null;
+      held = true;
+    },
+
+    unhold(now: number): void {
+      if (!held) return;
+      held = false;
+      if (dragging || anim !== null || !overLimits()) return;
+      if (reduced) clampPrecise();
+      else springBack(now);
+      changed();
     },
 
     animating: () => anim !== null,

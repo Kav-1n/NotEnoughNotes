@@ -1139,8 +1139,6 @@ the coordinator moves them to **Resolved**.
   Settings section list are partly or wholly past the card's edge.
 - (TYPE-SCROLL, also before it) At 320×800, "Choose template…" focused with Tab comes to rest under the page number
   pill at its left end. It can be scrolled clear.
-- (TYPE-SCROLL, older than it, by reading) The pen does not stop a glide or an animated page jump, so the page moves
-  under a stroke begun during one; samples past the edge of the page it started on do not show under the pen.
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
   (`src/features/text/ui/TextToolOptions.tsx:48`), shown in the editor and in Settings → Toolbar & presets
@@ -1404,6 +1402,9 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (TYPE-SCROLL, older than it) The pen did not stop a glide or an animated page jump, so the page moved under a stroke
+  begun during one. Fixed by PEN-STOP: a Pencil or mouse contact that starts a tool action stops every camera
+  animation before its first sample is mapped (`e2e/pen-stop.spec.ts`, `docs/notes/PEN-STOP.md`).
 
 - (LEFTOVERS-15; fixed in TEMPLATE-SAVE) A storage failure while importing a picture as a page template showed no
   message. The paper sheet now says the picture could not be saved and lists no template. Not tried on an iPad. Not in
