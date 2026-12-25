@@ -10,22 +10,34 @@ counted as shown.
 
 ## Fix
 
-- `src/engine/core/clearOfBars.ts`: hit tests the control, with 6 px round it for the focus ring. A hit outside the
-  canvas box is something lying over it, so the engine needs no list of bars. If covered, the page pans up or down (up
-  first), by the smallest 8 px step that is clear. If the end of the note stops a pan short and it is still covered,
-  the pan is taken back.
+As of fix 1 (below).
+
+- `src/engine/core/clearOfBars.ts`: walks the DOM outside the canvas box once and takes the outermost elements that
+  take pointer events and lie over it (one hit test each to see that they are on top, at most 200). The engine needs no
+  list of bars. The pan is worked out from those rectangles: the smallest move up or down (up first) that puts the
+  control, with 6 px round it for the focus ring, clear of all of them. Where the end of the note stops every such pan
+  short, the one that leaves the control least covered is kept; if none covers it less, the page stays.
+- What is placed from the page's content is marked `data-nen-follows-page` and does not count, since it moves with the
+  page: the text format bar (not when docked over the on-screen keyboard), the selection bar, the transform overlay and
+  the crop controls. The link chip is placed once where the link was tapped and does not follow, so it counts.
 - `engine.ts`: runs after the existing reveal, only for focus moved by Tab or Shift+Tab, and never while a Pencil or
-  mouse contact holds the page (`camera.held()`, new).
+  mouse contact holds the page (`camera.held()`, new). A Tab whose keyup is lost is forgotten on the next key, a pointer
+  contact, the window's blur or a change of visibility.
 - Unchanged: touch, Pencil, pinch, glide, jump to fit, focus given by the app, and the look.
 
 ## Limits
 
 - Only Tab and Shift+Tab. A bar that appears or grows afterwards, a rotation or resize, and VoiceOver or Switch Control
   without a Tab key can still leave a control covered.
-- Where no place within reach is clear (top of page 1 under the toolbar, or a control taller than the space between the
-  bars), the page stays where it is.
+- In Chromium, Shift+Tab back into a text box is not checked: the box takes focus a frame after the key, so it counts
+  as given back by the app and the page stays, as before this change.
+- Where no place within reach is clear (a control taller than the space between the bars, or at the end of the note)
+  the control stays covered, wholly or in part.
+- A new floating element that follows the page must carry `data-nen-follows-page`, or the page is moved to get out from
+  under it.
 - The pan is vertical only, and happens at once, as the existing reveal does. During a glide it stops the glide, as the
-  existing reveal does for a control off screen.
+  existing reveal does for a control off screen; so does a pan that is tried and taken back.
+- A finger drag does not count as holding the page: Tab during one can move it.
 - The existing reveal of an off-screen control is as before, also during a Pencil contact.
 - Not tried on an iPad. All input in the tests is synthetic.
 
@@ -97,6 +109,30 @@ failure came after 6.4 s (a pass takes about 10 to 16 s); its error text was los
 In the five-spec run the keyboard-only test failed once on webkit-landscape at its last step: no welcome overlay after
 "Reopen Welcome" (`others.log`). It then passed 5 of 5 on this branch and 5 of 5 on `87cd1436` (`onb-*.log`). It
 presses no Tab, so the new code did not run in it either.
+
+## Fix 1 (after the review, `docs/notes/FOCUS-CLEAR-review.md`)
+
+Branch `Kav-1n/focus-clear-fix1` from `4b7b9ce3`.
+
+- **Finding 1** (format bar counted as a bar): marked as following the page. Shift+Tab from it into a text box near the
+  top now makes one small move (under 40 px) for 2 and 11 lines.
+- **Finding 2** (unbounded search): replaced, as above. The whole focus settle callback, 1180 × 820, p95 / max in ms
+  (`timing.log`, probe `zz-timing.spec.ts.txt`; one worker, 40 Tabs per link, 8 to 25 per text box), 4 hit tests
+  per Tab in every case:
+
+  | Case | webkit p95 / max | chromium p95 / max | Before (review, frame times) |
+  |---|---|---|---|
+  | link 900 × 660 (moved) | 2 / 3 | 1.1 / 1.6 | 1,908 and 893 |
+  | link 900 × 700 (no place) | 1 / 3 | 0.9 / 2.2 | 1,167 and 428 |
+  | link 240 × 44 (moved) | 2 / 3 | 0.6 / 0.8 | 116 and 31 |
+  | text box, 2 lines | 1 / 2 | 1.0 / 1.0 | 115 (webkit) |
+  | text box, 11 lines | 1 / 2 | 0.9 / 0.9 | 1,081 (webkit) |
+
+  WebKit's clock steps by 1 ms. In Chromium the text box rows are from the Tab to the format bar (15 and 8 samples),
+  since Shift+Tab into the box is not checked there.
+- **Finding 3** (top of the note): a pan stopped short is kept when the control is then less covered.
+- **Finding 4** (lost keyup): cleared as above.
+- **Finding 5 and the nits**: notes only, in Limits above.
 
 ## Also in this branch
 

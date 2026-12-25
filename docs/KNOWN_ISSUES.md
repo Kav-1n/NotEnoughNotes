@@ -1143,8 +1143,9 @@ the coordinator moves them to **Resolved**.
   `e2e/b13/onboarding.spec.ts:490` (once, no welcome overlay after "Reopen Welcome"; then 0 of 5 on each).
 - (FOCUS-CLEAR) A control is moved clear of the bars only when Tab or Shift+Tab focuses it. A bar that appears or
   grows afterwards, a rotation or a resize, and focus moved by VoiceOver or Switch Control without a Tab key can still
-  leave it covered. Where no place within reach is clear (a control at the top of page 1 under the toolbar, or one
-  taller than the space between the bars) the page stays where it is. Not tried on an iPad.
+  leave it covered. In Chromium, Shift+Tab back into a text box is not checked. Where no place within reach is clear (a
+  control taller than the space between the bars, or at the end of the note) it stays covered, wholly or in part. A
+  finger drag does not hold the page: Tab during one can move it. Not tried on an iPad.
 - (PEN-STOP review) A click or pen tap that draws nothing (on a link with select or the text tool, or a pen in the page
   margin or on a page that is not open yet) stops a glide or a page jump (`src/engine/input/router.ts:684`), as a tap
   on a gliding list usually does.
