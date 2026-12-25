@@ -318,10 +318,20 @@ async function disturb(page: Page, how: 'scroll' | 'focus()'): Promise<void> {
 
 /**
  * Starts an animated page jump and scrolls the box while it runs. The jump lasts 300 ms, which a few slow frames use up,
- * so the page's clock is held and moved on by hand, 30 ms a frame. With `penY`, a pen stroke runs across the scroll.
- * Returns whether the camera was still moving when the scroll was forced.
+ * so the page's clock is held and moved on by hand, 30 ms a frame. With `penY`, a pen stroke begins while the jump runs
+ * and lasts across the scroll; landing stops the jump (PEN-STOP).
  */
-function scrollMidJump(page: Page, penY?: number): Promise<boolean> {
+function scrollMidJump(
+  page: Page,
+  penY?: number,
+): Promise<{
+  /** The page was moving before the pen landed, or before the scroll where there is no pen. */
+  jumping: boolean;
+  /** The page moved in the two frames just before the scroll. */
+  moving: boolean;
+  /** The box was left unscrolled. */
+  unscrolled: boolean;
+}> {
   return page.evaluate(async (y) => {
     const g = globalThis as unknown as Win & {
       PointerEvent: new (type: string, init: object) => unknown;
@@ -355,22 +365,25 @@ function scrollMidJump(page: Page, penY?: number): Promise<boolean> {
         }),
       );
     };
+    const top = () => sheet.getBoundingClientRect().top;
+    const start = top();
     g.__nen.services.services.actions.invoke('page.next', { screen: 'editor', source: 'menu' });
     await frame();
     await frame();
+    const jumping = top() !== start;
     send('pointerdown', 120);
     for (let x = 140; x <= 220; x += 20) send('pointermove', x);
-    const earlier = sheet.getBoundingClientRect().top;
+    const earlier = top();
     await frame();
     await frame();
-    const moving = sheet.getBoundingClientRect().top !== earlier;
+    const moving = top() !== earlier;
     el.scrollTop = 100;
     await frame();
     await frame();
     for (let x = 240; x <= 360; x += 20) send('pointermove', x);
     send('pointerup', 360);
     g.performance.now = realNow;
-    return moving && el.scrollTop === 0;
+    return { jumping, moving, unscrolled: el.scrollTop === 0 };
   }, penY ?? null);
 }
 
@@ -509,7 +522,7 @@ for (const how of ['scroll', 'focus()'] as const) {
 
 test('[GEST-1] a scroll during an animated page jump leaves the camera free', async ({ page }) => {
   await setUp(page, { x: 90, fromBottom: 120 });
-  expect(await scrollMidJump(page)).toBe(true);
+  expect(await scrollMidJump(page)).toEqual({ jumping: true, moving: true, unscrolled: true });
   await page.waitForTimeout(600);
   const rest = await sheet(page);
   await page.waitForTimeout(200);
@@ -536,8 +549,7 @@ test('[INK-8] ink begun during a glide, with a scroll mid-stroke, lands where th
   );
   await frames(page, 2);
   const pen = pointer(page, 'pen', 75);
-  // High on the page with the most room below: the pen does not stop a glide or a jump, so the page it starts on
-  // goes on moving up under it, and a stroke stays on the page it started on.
+  // High on the page with the most room below, so that the stroke starts on a page while the glide is running.
   const starts = [];
   for (const each of await page.locator('.page').all()) {
     const box = await each.boundingBox();
@@ -547,7 +559,11 @@ test('[INK-8] ink begun during a glide, with a scroll mid-stroke, lands where th
   }
   const y = starts.sort((a, b) => b.below - a.below)[0]?.at ?? view.h / 2;
   await pen.down(120, y);
+  const atDown = await sheet(page);
   for (let x = 140; x <= 220; x += 20) await pen.move(x, y);
+  // The pen stopped the glide (PEN-STOP): the page stands still until the scroll.
+  await frames(page);
+  expect(await sheet(page)).toEqual(atDown);
   await disturb(page, 'scroll');
   for (let x = 240; x <= 360; x += 20) await pen.move(x, y);
   await pen.up();
@@ -572,9 +588,10 @@ test('[INK-8] ink begun during a page jump, with a scroll mid-stroke, lands wher
   await setUp(page, { x: 90, fromBottom: 120 });
   await disablePenSnap(page);
   const view = await viewportBox(page);
-  // High on the page: the jump carries it up under the pen, and a stroke stays on the page it started on.
+  // High on the page, so that the stroke starts on a page while the jump is still carrying it up.
   const y = 90;
-  expect(await scrollMidJump(page, y)).toBe(true);
+  // The page stands still from pen-down until the scroll.
+  expect(await scrollMidJump(page, y)).toEqual({ jumping: true, moving: false, unscrolled: true });
   await page.waitForTimeout(600);
   // Under the pen there is ink; 40 px below it there is none.
   await expect
