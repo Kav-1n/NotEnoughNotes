@@ -319,11 +319,13 @@ async function textBoxUnderToolbar(page: Page, lines: number): Promise<number> {
   }
   await frames(page);
   const toolbar = Math.max(
-    ...(await page.evaluate(() =>
-      [...(globalThis as unknown as Win).document.querySelectorAll('header button')].map(
-        (b) => b.getBoundingClientRect().bottom,
-      ),
-    )),
+    ...(
+      await page.evaluate(() =>
+        [...(globalThis as unknown as Win).document.querySelectorAll('header button')].map(
+          (b) => b.getBoundingClientRect().bottom,
+        ),
+      )
+    ).filter((bottom) => bottom < 200), // the toolbar, not the page number at the bottom
   );
   await page.mouse.move(view.x + view.w - 60, view.y + view.h / 2);
   for (let i = 0; i < 8; i++) {
