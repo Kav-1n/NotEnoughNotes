@@ -36,6 +36,37 @@ The Add page, Insert before and Duplicate tests force the order in one script ta
 Insert before adds a page above the written one. The camera re-anchors and rounds to whole device pixels, so the written
 page can shift by 1 px (seen on webkit-portrait). The test allows 1.5 px.
 
+## Fix 1 (after `LEFTOVERS-17-review.md`)
+
+Branch `Kav-1n/leftovers-17-fix1`, from `14551c2c`.
+
+**Finding 1.** A relayout anchored on the page at the **top** of the view, so a change above the page being written on
+moved it from under the Pencil and damaged the stroke. Now, while a Pencil or mouse holds the page:
+
+- `refreshLayout` keeps the contact's page (`router.heldPageId()`) where it is on screen, by shifting the camera as far
+  as that page moved in the layout (`camera.shift`). A contact off every page keeps the top page, as before.
+- The zoom is not changed (`setExtent`). If another page width would have refitted it, fit width is off until the
+  fit-width button is used again.
+- Undo and Redo do not scroll to their page (`revealForHistory`).
+- After the lift, a view left past the start or end of the note (a page deleted or moved down above) springs back.
+
+Without a contact nothing changed. Every other re-anchor was looked at: the zoom box moves the camera only on its own
+controls, the palm rule only rolls back a touch gesture, and rotation or resize is not a layout change (still listed in
+`KNOWN_ISSUES.md`). Nothing on the pointer path changed, so first ink is as before.
+
+**The written page itself removed.** As before this change: the camera anchors on the top page as without a contact, and
+the stroke is **not stored** (`pages.edit` refuses a page that is not in the note). Undo of the removal brings the page
+back without that stroke. A temporary probe gave the same view and the same result on `99b66f16` and on this fix. In
+`KNOWN_ISSUES.md`.
+
+**Finding 2.** The swipe test now waits two drawn frames before it reads the view.
+
+**Finding 3.** When an add, Duplicate or Insert PDF leaves the view where it was, the live region says
+"Page {current} of {total}" (`editor.pageLabel`, existing text). `scrollToPage` returns `false` for a dropped jump.
+Move to page already announces its own result.
+
+**Finding 4** (a mouse click also drops the jump): by design, unchanged.
+
 ## 2. The glide test
 
 `e2e/pen-stop.spec.ts`: one test per input, each with its own fling. The input comes right after the first drawn frame,
@@ -58,8 +89,7 @@ frame callback.
 
 - A page key or page button pressed by a finger after the Pencil is down still moves the page.
 - A Find jump whose results arrive during a stroke still moves it (by reading).
-- At fit width, inserting a PDF whose pages have another width changes the zoom, also under a held Pencil. Seen with
-  `links.pdf`; the Insert PDF test uses a PDF of the notebook's page size. Camera zoom was left alone (not in scope).
+- A stroke on a page that is removed while the Pencil is down is not stored (older than this work).
 - The two FOCUS-CLEAR check nits and its finding 2.
 - Nothing was tried on a real iPad; all input is synthetic.
 
@@ -85,6 +115,28 @@ The shards ran `b4-pages`, `b7-pdf`, `b3s-selection`, `editor-camera`, `focus-cl
 `pen-stop-add`, `pen-stop`, `pull-add-page`, `type-scroll` and the baselines (there is no spec file named templates;
 templates are covered by `b4-pages`, `b7-pdf` and `hf7`). The 3 failures were the new Insert before tests on
 webkit-portrait, the 1 px above: a fault in the test, fixed; no app code changed after the shards.
+
+## Fix 1 checks
+
+| Check | Result |
+|---|---|
+| `pen-stop-lower.spec.ts` (8 cases, chromium-landscape and webkit-portrait) on `99b66f16` app code | 16 of 16 failed |
+| The same with the fix | 16 passed |
+| 10 repeats of it (chromium-landscape, webkit-landscape, webkit-portrait) | 240 passed |
+| Swipe test, 40 runs on webkit-landscape | 40 passed |
+| `format:check`, `typecheck`, `lint` | pass |
+| All unit tests (`--maxWorkers=2`) | 447 files passed, 1 skipped; 6,000 passed, 2 expected fail, 3 skipped |
+| `build`, `check:bundle`, `check:deps`, `build:e2e` | pass; library entry 195.9 of 200 KB, editor 234.9 of 250 KB |
+| 30 spec files on their projects, 8 shards | 854 passed, 90 skipped, 0 failed |
+| Visual baselines (in the shards) | 19 passed; none changed |
+
+The list is in `.shots/leftovers-17-fix1/specs.txt`: the first brief's specs, `b3s-*`, the ink specs, the sync, storage
+and lifecycle specs and the baselines.
+
+One run went wrong on the way, from new test code: the first announcement assertion used a wrong locator, so that run
+hit its own time limit and left its preview server on the port (stopped; it was this worktree's process).
+
+Fix 1 logs: `.shots/leftovers-17-fix1/`.
 
 ## Logs
 

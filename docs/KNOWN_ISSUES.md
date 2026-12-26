@@ -1159,8 +1159,13 @@ the coordinator moves them to **Resolved**.
 - (PEN-STOP review) A page key, or a page button pressed by a finger, after the Pencil is down still moves the page
   under the stroke (`scrollTo`, `camera.ts`). The same holds for a Find jump whose results arrive during a stroke. Found
   by reading, not reproduced. (Add page, Duplicate, Insert PDF and Move to page no longer do: LEFTOVERS-17.)
-- (LEFTOVERS-17) While the page is at fit width, pages of another width arriving (Insert PDF, probably also sync)
-  change the zoom, also while the Pencil is down. Seen in a browser with Insert PDF.
+- (LEFTOVERS-17 fix 1) Pages of another width arriving while the Pencil is down do not change the zoom. Fit width is
+  then off until the fit-width button is used again (`setExtent`, `src/engine/camera/camera.ts`).
+- (LEFTOVERS-17 fix 1, older than it) If the page being written on is removed (another window or sync) while the Pencil
+  is down, the stroke is not stored, and Undo of the removal does not bring it back (`pages.edit`,
+  `src/engine/core/engine.ts`).
+- (LEFTOVERS-17 fix 1) After a page above the written one is deleted or moved down, the view can be past the start or
+  end of the note. It springs back when the Pencil lifts.
 - (PEN-STOP review) The browser budget "text boxes add at most 50 ms before the first preview frame"
   (`e2e/c2b-text-canvas.spec.ts:1199`) is unreliable on this server: on webkit-landscape, 13 runs on each build went
   over it 3 times before PEN-STOP and 2 times after (up to 80 ms; `docs/notes/PEN-STOP-review.md`).
