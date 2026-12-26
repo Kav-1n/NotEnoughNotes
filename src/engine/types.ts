@@ -212,6 +212,8 @@ export interface CameraApi {
 
 export interface ScrollToPageOptions {
   readonly smooth?: boolean;
+  /** `camera.holdCount` when the jump was asked for; no jump if a Pencil or mouse took the page since (PEN-STOP). */
+  readonly since?: number | undefined;
 }
 
 export interface PageAt {

@@ -90,6 +90,7 @@ function PageBadge({
       data-testid="pdf-page-badge"
       data-kind={badge.kind}
       data-page-id={badge.pageId}
+      data-nen-follows-page=""
     >
       {badge.kind === 'locked' ? (
         <Button

@@ -49,7 +49,12 @@ function isReadOnly(ctx: EngineExtensionContext): boolean {
  */
 export function insertPage(
   ctx: EngineExtensionContext,
-  options: { readonly position: 'before' | 'after'; readonly anchorPageId?: string | null },
+  options: {
+    readonly position: 'before' | 'after';
+    readonly anchorPageId?: string | null;
+    /** `camera.holdCount` when the page was asked for. */
+    readonly since?: number | undefined;
+  },
 ): PageEntry | null {
   const nb = ctx.pages.notebook();
   if (!nb || isReadOnly(ctx)) return null;
@@ -84,7 +89,7 @@ export function insertPage(
     nb.pages.create({ order, size, template, paper }, 'local'),
   );
 
-  ctx.pages.scrollToPage(created.id, { smooth: true });
+  ctx.pages.scrollToPage(created.id, { smooth: true, since: options.since });
   return created;
 }
 
@@ -183,6 +188,8 @@ export async function duplicatePages(
   ctx: EngineExtensionContext,
   deps: PageOpsDeps,
   pageIds: readonly string[],
+  /** `camera.holdCount` when the copies were asked for. */
+  since?: number,
 ): Promise<readonly PageEntry[] | null> {
   const nb = ctx.pages.notebook();
   if (!nb || isReadOnly(ctx)) return null;
@@ -313,7 +320,7 @@ export async function duplicatePages(
 
     const firstCreated = createdPages[0];
     if (firstCreated) {
-      ctx.pages.scrollToPage(firstCreated.id, { smooth: true });
+      ctx.pages.scrollToPage(firstCreated.id, { smooth: true, since });
     }
     return createdPages;
   } finally {

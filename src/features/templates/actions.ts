@@ -47,8 +47,9 @@ export function registerPageActions(
       enabled: () => isWritable(ctx),
       async run(actionCtx, args) {
         const anchorPageId = resolvePositionalPageId(ctx, actionCtx, args?.pageId);
+        const since = ctx.camera.holdCount;
         const { insertPage } = await loadOps();
-        insertPage(ctx, { position: 'after', anchorPageId });
+        insertPage(ctx, { position: 'after', anchorPageId, since });
       },
     }),
   );
@@ -63,8 +64,9 @@ export function registerPageActions(
       enabled: () => isWritable(ctx),
       async run(actionCtx, args) {
         const anchorPageId = resolvePositionalPageId(ctx, actionCtx, args?.pageId);
+        const since = ctx.camera.holdCount;
         const { insertPage } = await loadOps();
-        insertPage(ctx, { position: 'before', anchorPageId });
+        insertPage(ctx, { position: 'before', anchorPageId, since });
       },
     }),
   );
@@ -115,8 +117,9 @@ export function registerPageActions(
       async run(_actionCtx, args) {
         const cur = ctx.pages.currentId();
         const ids = args?.pageIds ?? (cur !== null ? [cur] : []);
+        const since = ctx.camera.holdCount;
         const { duplicatePages } = await loadOps();
-        await duplicatePages(ctx, deps, ids);
+        await duplicatePages(ctx, deps, ids, since);
       },
     }),
   );

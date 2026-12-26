@@ -356,6 +356,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     scrollToPage(id, options) {
       const page = layout.get(id);
       if (page === undefined) return;
+      // Asked for before a wait: no jump once the Pencil has taken the page since, or holds it now (PEN-STOP).
+      const since = options?.since;
+      if (since !== undefined && (since !== holds || cameraModel.held())) return;
       cameraModel.scrollTo({ y: page.rect.y }, options?.smooth ? SMOOTH_SCROLL_MS : 0, now());
       requestFrame();
     },

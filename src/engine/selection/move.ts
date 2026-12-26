@@ -104,6 +104,7 @@ export async function moveSelectionToPage(
   if (strokes.length + captured.length === 0) {
     return false;
   }
+  const since = env.camera.holdCount;
   // (2) Hold both documents open; no scroll and no polling.
   const holds = [env.pages.hold(from), env.pages.hold(targetPageId)];
   try {
@@ -201,7 +202,7 @@ export async function moveSelectionToPage(
       strokeIds: newStrokeIds,
       itemIds: newItemIds,
     });
-    env.pages.scrollToPage(targetPageId, { smooth: false });
+    env.pages.scrollToPage(targetPageId, { smooth: false, since });
     return true;
   } finally {
     for (const h of holds) {

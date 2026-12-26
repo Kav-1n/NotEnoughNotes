@@ -77,6 +77,7 @@ async function realEnv(options: Options = {}) {
     gate: null as Promise<void> | null,
     calls: 0,
   };
+  const holdCount = { value: 0 };
   const env = {
     actions: { changed: vi.fn(), invoke: vi.fn() },
     pages: {
@@ -130,6 +131,9 @@ async function realEnv(options: Options = {}) {
     history,
     overlay: { request: vi.fn(), element: { ownerDocument: { defaultView: null } } },
     camera: {
+      get holdCount() {
+        return holdCount.value;
+      },
       state: () => ({}),
       toClient: (_p: string, pt: { x: number; y: number }) => pt,
       zoom: () => 1,
@@ -185,6 +189,7 @@ async function realEnv(options: Options = {}) {
     announce,
     taken,
     scrolls,
+    holdCount,
     prepare,
     watched,
     strokeIds: (id: string) => must(pageDocs.get(id)).strokeIds().sort(),
@@ -220,10 +225,26 @@ describe('move to page through PagesApi.hold (B3s-fix ruling 1)', () => {
     expect([...now.strokeIds].sort()).toEqual(moved);
     expect([...now.itemIds]).toEqual(movedItems);
     // One instant jump, after the write; both holds were released.
-    expect(t.scrolls).toEqual([{ id: pageId(n), options: { smooth: false } }]);
+    expect(t.scrolls).toEqual([{ id: pageId(n), options: { smooth: false, since: 0 } }]);
     expect(t.taken.map((h) => h.id)).toEqual([pageId(1), pageId(n)]);
     expect(t.taken.every((h) => h.released() === 1)).toBe(true);
     expect(t.announce).not.toHaveBeenCalled();
+  });
+
+  it('asks for the jump with the hold count from before the wait (PEN-STOP)', async () => {
+    const t = await realEnv({ strokes: 1, withItem: true });
+    let open: () => void = () => undefined;
+    t.prepare.gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    t.holdCount.value = 4;
+    t.pick(pageId(1));
+    const result = t.move(pageId(12));
+    await flush();
+    t.holdCount.value = 5;
+    open();
+    expect(await result).toBe(true);
+    expect(t.scrolls).toEqual([{ id: pageId(12), options: { smooth: false, since: 4 } }]);
   });
 
   it('keeps the moved strokes createdAt fresh (hlc) and the source order', async () => {

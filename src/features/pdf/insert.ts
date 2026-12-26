@@ -59,6 +59,7 @@ export async function insertPdfPages(
   }
   if (file === undefined || isAborted(options.signal)) return false;
   const picked = file;
+  const since = ctx.camera.holdCount;
   return withImportBlocker(deps.idle, async () => {
     let pre: Preflight | null = null;
     try {
@@ -67,7 +68,7 @@ export async function insertPdfPages(
         picked.name,
         options.signal ? { signal: options.signal } : {},
       );
-      return await writeInsert(ctx, deps, pre, options);
+      return await writeInsert(ctx, deps, pre, options, since);
     } catch (error) {
       const failure = toPdfError(error);
       if (!isPdfError(failure, 'password-cancelled') && !isPdfError(failure, 'cancelled')) {
@@ -90,6 +91,7 @@ async function writeInsert(
   deps: PdfInsertDeps,
   pre: Preflight,
   options: InsertOptions,
+  since: number | undefined,
 ): Promise<boolean> {
   const nb = ctx.pages.notebook();
   if (nb === null || isReadOnly(ctx) || isAborted(options.signal)) {
@@ -193,6 +195,6 @@ async function writeInsert(
   }
   deps.onInserted?.(ctx.notebookId, blobHash);
   const firstId = created[0];
-  if (firstId !== undefined) ctx.pages.scrollToPage(firstId, { smooth: true });
+  if (firstId !== undefined) ctx.pages.scrollToPage(firstId, { smooth: true, since });
   return true;
 }
