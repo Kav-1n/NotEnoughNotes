@@ -44,6 +44,13 @@ function isReadOnly(ctx: EngineExtensionContext): boolean {
   return ctx.engine.getSnapshot('status').readOnly;
 }
 
+/** Goes to an added page; where the view stays for the Pencil, the page count is announced instead. */
+export function jumpOrTell(ctx: EngineExtensionContext, pageId: string, since?: number): void {
+  if (ctx.pages.scrollToPage(pageId, { smooth: true, since }) !== false) return;
+  const current = formatNumber(ctx.pages.indexOf(ctx.pages.currentId() ?? '') + 1);
+  ctx.announce(t('editor.pageLabel', { current, total: formatNumber(ctx.pages.list().length) }));
+}
+
 /**
  * Inserts a new page before or after `anchorPageId` (or the current page) in one `history.run`.
  */
@@ -89,7 +96,7 @@ export function insertPage(
     nb.pages.create({ order, size, template, paper }, 'local'),
   );
 
-  ctx.pages.scrollToPage(created.id, { smooth: true, since: options.since });
+  jumpOrTell(ctx, created.id, options.since);
   return created;
 }
 
@@ -320,7 +327,7 @@ export async function duplicatePages(
 
     const firstCreated = createdPages[0];
     if (firstCreated) {
-      ctx.pages.scrollToPage(firstCreated.id, { smooth: true, since });
+      jumpOrTell(ctx, firstCreated.id, since);
     }
     return createdPages;
   } finally {

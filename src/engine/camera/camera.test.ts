@@ -331,3 +331,35 @@ describe('camera hold', () => {
     expect(cam.animating()).toBe(false);
   });
 });
+
+describe('a relayout under a held page (PEN-STOP)', () => {
+  const wider = { ...LETTER, maxPageWidth: 842 };
+
+  it('keeps the zoom when the column widens, which ends fit width', () => {
+    const cam = camera();
+    const { zoom } = cam.view();
+    cam.hold();
+    cam.setExtent({ ...LETTER });
+    expect(cam.isFitWidth()).toBe(true);
+    cam.setExtent(wider);
+    expect(cam.view().zoom).toBe(zoom);
+    expect(cam.isFitWidth()).toBe(false);
+  });
+
+  it('refits without a contact, as before', () => {
+    const cam = camera();
+    cam.setExtent(wider);
+    expect(cam.view().zoom).toBe(cam.fitWidthZoom());
+    expect(cam.isFitWidth()).toBe(true);
+  });
+
+  it('shifts the view past the limits, and springs back on release', () => {
+    const cam = camera();
+    cam.hold();
+    cam.shift(0, -500);
+    expect(cam.view().y).toBeCloseTo(-500, 0);
+    cam.unhold(0);
+    cam.step(10_000);
+    expect(cam.view().y).toBe(0);
+  });
+});

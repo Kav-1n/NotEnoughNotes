@@ -242,7 +242,8 @@ export interface PagesApi {
   bounds(pageId: string): Rect | null;
   /** Client point → page and page pt; `null` outside every page. */
   pageAt(clientPt: Point): PageAt | null;
-  scrollToPage(pageId: string, options?: ScrollToPageOptions): void;
+  /** `false`: the jump was dropped for `since`. */
+  scrollToPage(pageId: string, options?: ScrollToPageOptions): boolean | undefined;
   /** Re-renders backgrounds (one page or all). */
   invalidateBackground(pageId?: string): void;
   /** `null` while the page is unmounted (T3, T18). */

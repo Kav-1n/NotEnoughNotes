@@ -7,7 +7,7 @@ import type { EngineExtensionContext, HistoryMeta } from '@/engine';
 import type { Scheduler } from '@/lib/scheduler';
 import type { PlatformBridge } from '@/platform';
 import type { BlobStore } from '@/storage';
-import { t } from '@/ui/strings';
+import { formatNumber, t } from '@/ui/strings';
 import { PDF_ASSET_KIND, PDF_MIME } from './constants';
 import { isPdfError, PdfError, toPdfError } from './errors';
 import type { PdfHostStore } from './hostStore';
@@ -195,6 +195,10 @@ async function writeInsert(
   }
   deps.onInserted?.(ctx.notebookId, blobHash);
   const firstId = created[0];
-  if (firstId !== undefined) ctx.pages.scrollToPage(firstId, { smooth: true, since });
+  if (firstId !== undefined && ctx.pages.scrollToPage(firstId, { smooth: true, since }) === false) {
+    // The view stayed for the Pencil: say how many pages there are now.
+    const current = formatNumber(ctx.pages.indexOf(ctx.pages.currentId() ?? '') + 1);
+    ctx.announce(t('editor.pageLabel', { current, total: formatNumber(ctx.pages.list().length) }));
+  }
   return true;
 }

@@ -152,6 +152,8 @@ export interface RouterOptions {
 }
 
 export interface Router {
+  /** The page a Pencil or mouse contact that holds the camera is on, if it is on one (PEN-STOP). */
+  heldPageId(): string | undefined;
   /** B12: turns a live contact into a palm; its claim gets `onPointerCancel(p, 'palm')` once. */
   reclassifyAsPalm(pointerId: number): void;
   /** B12 `view.panHold`: while active, pen and left-mouse downs pan instead of drawing. */
@@ -1585,6 +1587,10 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   return {
+    heldPageId() {
+      for (const c of contacts.values()) if (c.holds && c.pageId !== '') return c.pageId;
+      return undefined;
+    },
     reclassifyAsPalm,
     setSpacePanActive(active) {
       spacePan = active;

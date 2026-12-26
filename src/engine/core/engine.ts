@@ -355,12 +355,13 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     },
     scrollToPage(id, options) {
       const page = layout.get(id);
-      if (page === undefined) return;
+      if (page === undefined) return undefined;
       // Asked for before a wait: no jump once the Pencil has taken the page since, or holds it now (PEN-STOP).
       const since = options?.since;
-      if (since !== undefined && (since !== holds || cameraModel.held())) return;
+      if (since !== undefined && (since !== holds || cameraModel.held())) return false;
       cameraModel.scrollTo({ y: page.rect.y }, options?.smooth ? SMOOTH_SCROLL_MS : 0, now());
       requestFrame();
+      return true;
     },
     invalidateBackground(id) {
       for (const [pageId, view] of views) {
@@ -428,7 +429,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
    */
   function revealForHistory(pageId: string, stored: CameraState | null): void {
     const rect = layout.get(pageId)?.rect;
-    if (rect === undefined) return;
+    // Never under a Pencil or mouse (PEN-STOP).
+    if (rect === undefined || cameraModel.held()) return;
     const { width, height } = cameraModel.viewport();
     const a = cameraModel.toWorld({ x: 0, y: 0 });
     const b = cameraModel.toWorld({ x: width, y: height });
@@ -723,7 +725,12 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       }
     }
     cameraModel.setExtent(layout);
-    if (layout.get(anchor.pageId)) camera.restore(anchor);
+    // Under a Pencil or mouse, the page being written on stays put, whichever page is at the top (PEN-STOP).
+    const kept = cameraModel.held() ? (router?.heldPageId() ?? anchor.pageId) : undefined;
+    const was = kept === undefined ? undefined : previous.get(kept)?.rect;
+    const is = kept === undefined ? undefined : layout.get(kept)?.rect;
+    if (was && is) cameraModel.shift(is.x - was.x, is.y - was.y);
+    else if (layout.get(anchor.pageId)) camera.restore(anchor);
     pagesChanged.emit();
     emit('page');
     emit('status');

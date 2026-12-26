@@ -58,6 +58,8 @@ export interface CameraModel {
   /** Resize: fit-width stays fit-width, otherwise zoom and the top world point stay (ADR-0006 §6). */
   setViewport(vp: CameraViewport): void;
   setExtent(extent: ColumnExtent): void;
+  /** Moves the view with the content (world pt), unclamped: a relayout under a held page (PEN-STOP). */
+  shift(dx: number, dy: number): void;
   /** Zooms around a viewport-local anchor (default: viewport centre); stops animations. */
   setZoom(zoom: number, anchor?: Point): void;
   fitWidth(): void;
@@ -283,7 +285,10 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
 
     setExtent(next: ColumnExtent): void {
       extent = next;
-      if (fit) {
+      if (held) {
+        // No rescale under a held page; a new column width only ends fit width.
+        fit = fit && Math.abs(zoom - fitZoom()) < 1e-6;
+      } else if (fit) {
         zoom = clampZoom(fitZoom());
       } else {
         zoom = clampZoom(zoom);
@@ -291,6 +296,12 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
       if (!dragging && !held && anim === null) {
         clampPrecise();
       }
+      changed();
+    },
+
+    shift(dx: number, dy: number): void {
+      px += dx;
+      py += dy;
       changed();
     },
 
