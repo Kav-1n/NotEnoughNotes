@@ -29,8 +29,9 @@ As of fix 1 (below).
 
 - Only Tab and Shift+Tab. A bar that appears or grows afterwards, a rotation or resize, and VoiceOver or Switch Control
   without a Tab key can still leave a control covered.
-- In Chromium, Shift+Tab back into a text box is not checked: the box takes focus a frame after the key, so it counts
-  as given back by the app and the page stays, as before this change.
+- In Chromium, Shift+Tab back into a text box is checked only sometimes: the box can take focus a frame after the key,
+  so it counts as given back by the app and the page stays, as before this change. It depends on timing (it moved in 19
+  of 24 rounds of the check's probe).
 - Where no place within reach is clear (a control taller than the space between the bars, or at the end of the note)
   the control stays covered, wholly or in part.
 - A new floating element that follows the page must carry `data-nen-follows-page`, or the page is moved to get out from

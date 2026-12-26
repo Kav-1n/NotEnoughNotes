@@ -8,11 +8,13 @@ wrong on the way (below); one of them, a single failure of a PEN-STOP guard test
 
 ## What changed for Kavin
 
-- **Swipe to add a page:** at the end of a note, keep pulling up with a finger. A sign says "Pull to add page", then
-  "Release to add page". Letting go then adds one page. A quick swipe adds nothing.
+- **Swipe to add a page:** at the end of a note, pull up with a finger and hold still for a moment. The sign changes
+  from "Pull to add page" to "Release to add page"; if you keep moving, it does not change. Letting go then adds one
+  page. A quick swipe adds nothing.
 - **The page stops under the Pencil:** if the page is still gliding or jumping when the Pencil touches it, it stops at
-  once, so the ink lands under the tip. If you were pulling past the end, no page is added and the page stays put until
-  you lift the Pencil.
+  once, so the ink lands under the tip. If you were pulling past the end, no page is added. If your finger had been down
+  for more than about three quarters of a second, the page stays put until you lift the Pencil; after a shorter pull it
+  goes back at once to where it was before your finger moved.
 
 Worth knowing:
 
@@ -138,8 +140,8 @@ The known 50 ms budget at `c2b-text-canvas.spec.ts:1199` passed in this run.
 
 Note the step number if something looks wrong.
 
-1. **Swipe adds a page (1 min):** scroll to the end of a note, pull up with one finger until the sign says "Release to
-   add page", and let go. One page should appear. Undo removes it.
+1. **Swipe adds a page (1 min):** scroll to the end of a note, pull up with one finger, hold still for a moment until the
+   sign says "Release to add page", and let go. One page should appear. Undo removes it.
 2. **A quick swipe does not (1 min):** at the end of the note, flick up quickly four or five times. No page should be
    added.
 3. **Writing right after a scroll (2 min):** flick the page and, while it still glides, write a word with the Pencil. The

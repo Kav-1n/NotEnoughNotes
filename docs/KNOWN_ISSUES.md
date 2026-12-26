@@ -1143,18 +1143,24 @@ the coordinator moves them to **Resolved**.
   `e2e/b13/onboarding.spec.ts:490` (once, no welcome overlay after "Reopen Welcome"; then 0 of 5 on each).
 - (FOCUS-CLEAR) A control is moved clear of the bars only when Tab or Shift+Tab focuses it. A bar that appears or
   grows afterwards, a rotation or a resize, and focus moved by VoiceOver or Switch Control without a Tab key can still
-  leave it covered. In Chromium, Shift+Tab back into a text box is not checked. Where no place within reach is clear (a
+  leave it covered. In Chromium, Shift+Tab back into a text box is checked only sometimes (it depends on timing). Where no place within reach is clear (a
   control taller than the space between the bars, or at the end of the note) it stays covered, wholly or in part. A
   finger drag does not hold the page: Tab during one can move it. Not tried on an iPad.
+- (FOCUS-CLEAR check) The selection bar and the placed format bar are not counted also when they are held at the screen
+  edge and no longer follow the page, so a control under one then stays covered. An element behind the canvas or hidden,
+  with its centre under a bar, would be counted with its whole box (`src/engine/core/clearOfBars.ts`; none is known).
+  Both found by reading.
 - (PEN-STOP review) A click or pen tap that draws nothing (on a link with select or the text tool, or a pen in the page
   margin or on a page that is not open yet) stops a glide or a page jump (`src/engine/input/router.ts:684`), as a tap
   on a gliding list usually does.
 - (PEN-STOP review) A held, over-scrolled page is still pulled inside its limits by a rotation, resize, keyboard inset,
   wheel scroll or zoom during a stroke begun past the end (`setViewport`, `panBy`, `setZoom`, `fitWidth` in
   `src/engine/camera/camera.ts`). Found by reading, not reproduced.
-- (PEN-STOP review) A page jump that starts after the Pencil is down (a page key, a page button pressed by a finger, an
-  insert that resolves just after) still moves the page under the stroke (`scrollTo`, `camera.ts`). Found by reading,
-  not reproduced.
+- (PEN-STOP review) A page key, or a page button pressed by a finger, after the Pencil is down still moves the page
+  under the stroke (`scrollTo`, `camera.ts`). The same holds for a Find jump whose results arrive during a stroke. Found
+  by reading, not reproduced. (Add page, Duplicate, Insert PDF and Move to page no longer do: LEFTOVERS-17.)
+- (LEFTOVERS-17) While the page is at fit width, pages of another width arriving (Insert PDF, probably also sync)
+  change the zoom, also while the Pencil is down. Seen in a browser with Insert PDF.
 - (PEN-STOP review) The browser budget "text boxes add at most 50 ms before the first preview frame"
   (`e2e/c2b-text-canvas.spec.ts:1199`) is unreliable on this server: on webkit-landscape, 13 runs on each build went
   over it 3 times before PEN-STOP and 2 times after (up to 80 ms; `docs/notes/PEN-STOP-review.md`).
