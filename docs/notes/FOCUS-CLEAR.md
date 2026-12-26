@@ -134,6 +134,21 @@ Branch `Kav-1n/focus-clear-fix1` from `4b7b9ce3`.
 - **Finding 4** (lost keyup): cleared as above.
 - **Finding 5 and the nits**: notes only, in Limits above.
 
+### Fix 1 checks
+
+| Check | Result |
+|---|---|
+| New tests (format bar with a real text box, selection bar, hit test cap, lost keyup, top of page 1) on fix 1 | chromium-landscape and webkit-landscape: 16 passed, 2 skipped (format bar is WebKit only) |
+| The same on `46881612` app code | all 16 failed |
+| 10 repeats of `focus-clear.spec.ts`, old and new tests | chromium-landscape 500 passed, 10 skipped; webkit-landscape 520 passed; 0 failed |
+| format:check, typecheck, lint | pass |
+| Unit (all, `--maxWorkers=2`) | 446 files passed, 1 skipped; 5,962 passed, 2 expected failures, 3 skipped |
+| build, check:bundle, check:deps | pass; library entry 196.0 of 200 KB, editor 233.5 of 250 KB, precache 10.15 of 12 MB |
+| editor-camera, gestures-touch, gestures-keyboard, pen-stop, type-scroll, b4-pages, q2-a11y-audit, u1-a11y-and-shell, b5-text, c2b-text-canvas, visual baselines, on their projects; focus-clear on webkit-portrait | 425 passed, 43 skipped, 0 failed; no baseline changed |
+
+Each heavy turn was under 15 minutes. Two background shells reached their 2-hour limit while waiting in the shared
+queue; only turns that had not started were queued again. Logs: `.shots/focus-clear-fix1/`.
+
 ## Also in this branch
 
 `docs/KNOWN_ISSUES.md` (entry moved to Resolved; PEN-STOP review findings, the 50 ms preview budget, TRAIN-15 check
