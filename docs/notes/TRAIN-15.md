@@ -95,9 +95,11 @@ Note the step number if something looks wrong.
 1. **Typing near the edge (2 min):** zoom in, add a text box near the bottom right of a page, and type a few lines with
    the on-screen keyboard, then dictate a sentence. The words you are typing should stay in view. Tap Done: the page
    should not be stuck or shifted. Open Find and close it: the page should not jump.
-2. **Large text (1 min):** in Safari raise the page zoom to 200 % (the "aA" button), then open Settings and Pen
-   options. Titles should wrap, labels should not overlap, nothing should slide sideways.
-3. **Covers (1 min):** in the Library, scroll to the bottom and back. Every notebook should show its cover, none blank.
-   (The fault needed more than 64 notebooks.)
-4. **Picture as page template (1 min):** tap the page number, then Paper & template, then Custom, and add a photo. It
-   should be listed and applied, and still be there after closing and reopening the app.
+2. **Large text (1 min):** open the app in a Safari tab (the Home Screen app has no "aA" button, and your notebooks may
+   not be there), raise the page zoom to 200 % with "aA", then open Settings and Pen options. Titles should wrap, labels
+   should not overlap, nothing should slide sideways.
+3. **Covers (1 min):** skip if you have 64 notebooks or fewer. In the Library, scroll to the bottom and back. Every
+   notebook should show its cover, none blank.
+4. **Picture as page template (1 min):** tap the page number, then the Paper & template icon at the bottom of the page
+   list, then Custom, then "Import image or PDF page", and pick a picture. It should be listed and applied, and still be
+   there after closing and reopening the app.

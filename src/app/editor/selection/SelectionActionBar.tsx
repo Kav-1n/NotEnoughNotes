@@ -401,6 +401,7 @@ export function SelectionActionBar({
       role="region"
       aria-label={t('selection.region')}
       className={styles.region}
+      data-nen-follows-page=""
       onFocus={() => {
         focusInside.current = true;
       }}

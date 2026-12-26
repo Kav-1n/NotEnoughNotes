@@ -58,6 +58,7 @@ import {
   emptySelection,
   type EngineFrames,
 } from './defaults';
+import { panClearOfBars } from './clearOfBars';
 import { createEngineDom } from './dom';
 import { createPageView } from './pageView';
 import { registerEngineActions } from './registerActions';
@@ -134,6 +135,8 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   let focusSettling = false;
   /** Set from a Tab keydown until the focus it moves arrives. */
   let tabbing = false;
+  /** The focus change still to be settled was made by Tab. */
+  let tabbed = false;
   /** The focus is being given back, not moved: the browser's scroll for it is not followed. */
   let returning = false;
   let prefetchPending = false;
@@ -281,22 +284,28 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       const bottom =
         Math.min(origin.top + height, vv ? vv.offsetTop + vv.height : Infinity) - margin;
       if (right <= left || bottom <= top) return;
-      let { x, y, w, h } = rect;
-      if (options?.measuredOnScreen === true && drawnView !== null) {
-        // Move the rect to where the camera is now, so a pan that is not drawn yet is not made a second time.
-        const now = cameraModel.view();
-        const scale = now.zoom / drawnView.zoom;
-        x = origin.left + (x - origin.left) * scale + (drawnView.x - now.x) * now.zoom;
-        y = origin.top + (y - origin.top) * scale + (drawnView.y - now.y) * now.zoom;
-        w *= scale;
-        h *= scale;
-      }
+      const { x, y, w, h } = options?.measuredOnScreen === true ? whereNow(rect) : rect;
       const dx = x < left ? x - left : Math.max(0, x + w - right);
       const dy = y < top ? y - top : Math.max(0, y + h - bottom);
       camera.panBy(dx, dy);
     },
     subscribe: (cb) => cameraChanged.subscribe(cb),
   };
+  /**
+   * A rect measured on screen, moved to where the camera is now, so that a pan that is not drawn yet is not made a
+   * second time.
+   */
+  function whereNow(rect: Rect): Rect {
+    if (drawnView === null) return rect;
+    const now = cameraModel.view();
+    const scale = now.zoom / drawnView.zoom;
+    return {
+      x: origin.left + (rect.x - origin.left) * scale + (drawnView.x - now.x) * now.zoom,
+      y: origin.top + (rect.y - origin.top) * scale + (drawnView.y - now.y) * now.zoom,
+      w: rect.w * scale,
+      h: rect.h * scale,
+    };
+  }
   const overlay = createOverlay({
     element: dom.overlay,
     canvas: dom.overlayCanvas,
@@ -897,6 +906,7 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
   function onFocusIn(event: FocusEvent): void {
     const target = event.target as Element;
     returning = target === focused && !tabbing;
+    tabbed = tabbing;
     tabbing = false;
     focused = target;
     focusing = returning ? null : target;
@@ -910,11 +920,17 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     tabbing = event.type === 'keydown' && event.key === 'Tab' && !event.ctrlKey && !event.metaKey;
   }
 
+  /** The Tab's keyup can be lost (to the browser's own controls, another app), so it does not outlive these. */
+  function forgetTab(): void {
+    tabbing = false;
+  }
+
   /** WebKit may make its focus scroll before this frame or after it, so the reveal cannot count on either order. */
   function settleFocus(): void {
     focusFrame = null;
     panInsteadOfScroll();
     revealFocused();
+    clearFocused();
     focusing = null;
     returning = false;
     // With a pan still to draw, the drawing ends the settling: a browser scroll until then was measured without it.
@@ -929,6 +945,35 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     const shows = right > box.left && x < box.right && bottom > box.top && y < box.bottom;
     if (shows && !scrollDropped) return;
     camera.reveal({ x, y, w, h }, { marginPx: 24, measuredOnScreen: true });
+  }
+
+  /**
+   * A control reached by Tab is moved out from under the bars (FOCUS-CLEAR). Never under a Pencil or mouse contact,
+   * which holds the page.
+   */
+  function clearFocused(): void {
+    const target = focusing;
+    if (!tabbed || cameraModel.held()) return;
+    if (target === null || target !== container.ownerDocument.activeElement) return;
+    const { x, y, width: w, height: h } = target.getBoundingClientRect();
+    const at = whereNow({ x, y, w, h });
+    const box = dom.viewport.getBoundingClientRect();
+    const vv = win.visualViewport;
+    panClearOfBars(
+      dom.viewport,
+      { left: at.x, top: at.y, right: at.x + at.w, bottom: at.y + at.h },
+      {
+        left: box.left,
+        right: box.right,
+        top: Math.max(box.top, vv?.offsetTop ?? 0),
+        bottom: Math.min(box.bottom, vv ? vv.offsetTop + vv.height : Infinity),
+      },
+      (dy) => {
+        const before = cameraModel.view();
+        camera.panBy(0, dy);
+        return (cameraModel.view().y - before.y) * before.zoom;
+      },
+    );
   }
 
   function measure(): void {
@@ -1325,6 +1370,10 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
     dom.viewport.addEventListener('focusin', onFocusIn);
     win.addEventListener('keydown', onTabKey, true);
     win.addEventListener('keyup', onTabKey, true);
+    win.addEventListener('pointerdown', forgetTab, true);
+    // Not capturing: only the window's own blur, not the blur of whatever the Tab leaves.
+    win.addEventListener('blur', forgetTab);
+    win.document.addEventListener('visibilitychange', forgetTab);
     const onMotion = () => {
       cameraModel.setReducedMotion(motion?.matches ?? false);
       requestFrame();
@@ -1337,6 +1386,9 @@ export function createEngine(deps: EngineDeps, host: EngineHost = {}): Engine {
       dom.viewport.removeEventListener('focusin', onFocusIn);
       win.removeEventListener('keydown', onTabKey, true);
       win.removeEventListener('keyup', onTabKey, true);
+      win.removeEventListener('pointerdown', forgetTab, true);
+      win.removeEventListener('blur', forgetTab);
+      win.document.removeEventListener('visibilitychange', forgetTab);
       if (focusFrame !== null) frames.cancel(focusFrame);
       motion?.removeEventListener('change', onMotion);
     });

@@ -74,7 +74,7 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
   if (snap.empty || b === null || snap.pageId === null) {
     if (guideNodes.length === 0) return null;
     return (
-      <div className={styles.layer} aria-hidden="true">
+      <div className={styles.layer} aria-hidden="true" data-nen-follows-page="">
         <svg className={styles.svg}>{guideNodes}</svg>
       </div>
     );
@@ -139,7 +139,7 @@ export function TransformOverlay({ engine }: { readonly engine: Engine }): JSX.E
   const nodeR = NODE_SIZE_PT / 2;
 
   return (
-    <div className={styles.layer} aria-hidden="true">
+    <div className={styles.layer} aria-hidden="true" data-nen-follows-page="">
       {preview?.image != null && imgStyle !== null && (
         <img className={styles.preview} src={preview.image} alt="" style={imgStyle} />
       )}

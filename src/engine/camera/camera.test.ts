@@ -250,6 +250,15 @@ describe('camera hold', () => {
     }
   }
 
+  it('says whether a contact holds it', () => {
+    const cam = camera();
+    expect(cam.held()).toBe(false);
+    cam.hold();
+    expect(cam.held()).toBe(true);
+    cam.unhold(0);
+    expect(cam.held()).toBe(false);
+  });
+
   it('stops a glide where it is', () => {
     const cam = camera();
     cam.panBy(0, 1000);

@@ -91,6 +91,8 @@ export interface CameraModel {
   hold(): void;
   /** The last such contact ended: an over-scrolled view springs back now. */
   unhold(now: number): void;
+  /** Whether such a contact is down. */
+  held(): boolean;
   animating(): boolean;
   /** Advances animations; returns `true` while still animating. */
   step(now: number): boolean;
@@ -444,6 +446,8 @@ export function createCameraModel(options: CameraOptions = {}): CameraModel {
       else springBack(now);
       changed();
     },
+
+    held: () => held,
 
     animating: () => anim !== null,
 

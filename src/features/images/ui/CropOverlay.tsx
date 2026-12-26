@@ -355,7 +355,12 @@ function Session({
       : `${String(pct)}%`;
 
   return (
-    <div role="region" aria-label={t('selection.crop')} className={styles.root}>
+    <div
+      role="region"
+      aria-label={t('selection.crop')}
+      className={styles.root}
+      data-nen-follows-page=""
+    >
       <div
         className={styles.backdrop}
         data-testid="image-crop-backdrop"

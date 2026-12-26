@@ -1137,8 +1137,31 @@ the coordinator moves them to **Resolved**.
 - (TYPE-SCROLL, seen in its pictures, both also before it) At 820 pt and 200 % text the "Appearance" row label runs
   under its segments. At 320 pt and 200 % text the chevrons of "General & appearance" and "Handwriting search" in the
   Settings section list are partly or wholly past the card's edge.
-- (TYPE-SCROLL, also before it) At 320×800, "Choose template…" focused with Tab comes to rest under the page number
-  pill at its left end. It can be scrolled clear.
+- (FOCUS-CLEAR, cause unknown) Two browser tests each failed once on webkit-landscape in runs of several specs with
+  two workers, and did not fail again: `e2e/q2-a11y-audit.spec.ts:754` (once, error text lost; then 0 of 20 alone and 0
+  of 20 with a second worker, on both `98418ec1`'s app code and `87cd1436`) and the keyboard-only onboarding run,
+  `e2e/b13/onboarding.spec.ts:490` (once, no welcome overlay after "Reopen Welcome"; then 0 of 5 on each).
+- (FOCUS-CLEAR) A control is moved clear of the bars only when Tab or Shift+Tab focuses it. A bar that appears or
+  grows afterwards, a rotation or a resize, and focus moved by VoiceOver or Switch Control without a Tab key can still
+  leave it covered. In Chromium, Shift+Tab back into a text box is not checked. Where no place within reach is clear (a
+  control taller than the space between the bars, or at the end of the note) it stays covered, wholly or in part. A
+  finger drag does not hold the page: Tab during one can move it. Not tried on an iPad.
+- (PEN-STOP review) A click or pen tap that draws nothing (on a link with select or the text tool, or a pen in the page
+  margin or on a page that is not open yet) stops a glide or a page jump (`src/engine/input/router.ts:684`), as a tap
+  on a gliding list usually does.
+- (PEN-STOP review) A held, over-scrolled page is still pulled inside its limits by a rotation, resize, keyboard inset,
+  wheel scroll or zoom during a stroke begun past the end (`setViewport`, `panBy`, `setZoom`, `fitWidth` in
+  `src/engine/camera/camera.ts`). Found by reading, not reproduced.
+- (PEN-STOP review) A page jump that starts after the Pencil is down (a page key, a page button pressed by a finger, an
+  insert that resolves just after) still moves the page under the stroke (`scrollTo`, `camera.ts`). Found by reading,
+  not reproduced.
+- (PEN-STOP review) The browser budget "text boxes add at most 50 ms before the first preview frame"
+  (`e2e/c2b-text-canvas.spec.ts:1199`) is unreliable on this server: on webkit-landscape, 13 runs on each build went
+  over it 3 times before PEN-STOP and 2 times after (up to 80 ms; `docs/notes/PEN-STOP-review.md`).
+- (TRAIN-15 check) With two windows and a full disk, a refused template's rollback can remove a template the other
+  window added (`src/features/templates/custom.ts:232-236`), and a re-read can put an older value over a newer one in
+  memory (`src/app/services/device/store.ts:206`). Rare; `docs/notes/TEMPLATE-SAVE-review.md` 3,
+  `docs/notes/SETTING-ORDER-review.md` 6.
 - (Q2b review) The font family picker ("JetBrains Mono") overflows by 11 px at 320 pt and 200 % text. It is the
   `FaceRadio` radio group (`src/features/text/ui/FaceRadio.tsx`) of the Text tool options
   (`src/features/text/ui/TextToolOptions.tsx:48`), shown in the editor and in Settings → Toolbar & presets
@@ -1402,6 +1425,14 @@ the coordinator moves them to **Resolved**.
 - Apple Pencil double-tap / squeeze are not exposed to web content (native shell needed).
 
 ## Resolved
+- (PEN-STOP; fixed in FOCUS-CLEAR) `e2e/type-scroll.spec.ts` "ink begun during a page jump" expected the jump to go on
+  after the pen landed, and failed since PEN-STOP. It and the glide test beside it now require the page to stand still
+  from pen-down until the forced scroll.
+
+- (TYPE-SCROLL, older than it; fixed in FOCUS-CLEAR) A control focused with Tab could rest under the page number,
+  toolbar or a banner, as "Choose template…" did at 320×800 (WCAG 2.4.11). The page now pans until it is clear
+  (`src/engine/core/clearOfBars.ts`, `e2e/focus-clear.spec.ts`). Not tried on an iPad. Not in a release yet.
+
 - (TYPE-SCROLL, older than it) The pen did not stop a glide or an animated page jump, so the page moved under a stroke
   begun during one. Fixed by PEN-STOP: a Pencil or mouse contact that starts a tool action stops every camera
   animation before its first sample is mapped (`e2e/pen-stop.spec.ts`, `docs/notes/PEN-STOP.md`).
