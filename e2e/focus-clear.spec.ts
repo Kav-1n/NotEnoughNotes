@@ -1,9 +1,16 @@
 // FOCUS-CLEAR (WCAG 2.4.11): a control reached by Tab does not rest under the page number, the toolbar or a banner.
 // Every covered position is forced by panning the page there before the Tab; none is waited for.
 import { openNotebook } from './support/editor.ts';
+import {
+  importPdfFromLibrary,
+  LOCKED_PASSWORD,
+  openLibrary,
+  waitForImportedEditor,
+} from './support/pdf.ts';
 import { pointer } from './support/pointer.ts';
 import { insertBoxAt, selectTextTool, viewportBox } from './support/text.ts';
-import { expect, test, type Page } from './support/test.ts';
+import { waitForEditorReady } from './support/settle.ts';
+import { expect, test, waitForAppReady, type Page } from './support/test.ts';
 
 interface Rect {
   left: number;
@@ -487,3 +494,31 @@ for (const [width, height] of [
     expect(await coveredPoints(page, LINK)).toBeLessThanOrEqual(atTop);
   });
 }
+
+test('a link under a locked PDF page’s unlock button, which follows the page, stays where it is', async ({
+  page,
+}) => {
+  await openLibrary(page);
+  await importPdfFromLibrary(page, 'locked.pdf');
+  const prompt = page.getByRole('alertdialog', { name: 'Enter PDF password' });
+  await prompt.getByLabel('Password').fill(LOCKED_PASSWORD);
+  await prompt.getByRole('button', { name: 'Unlock' }).click();
+  await waitForImportedEditor(page);
+  await expect(page.getByTestId('pdf-host-pills')).toHaveCount(0, { timeout: 60_000 });
+  // The password lives in memory only, so the pages are locked again.
+  await page.reload();
+  await waitForAppReady(page);
+  await waitForEditorReady(page, 30_000);
+  const unlock = page.locator('[data-testid="pdf-page-badge"][data-kind="locked"] button').first();
+  await expect(unlock).toBeVisible({ timeout: 30_000 });
+  await frames(page);
+  const box = await unlock.boundingBox();
+  if (!box) throw new Error('no unlock button');
+  await addLink(page, box.x + 12, box.y + box.height / 2 - 8);
+  await focus(page, '.viewport');
+  const before = await rectOf(page, LINK);
+  await page.keyboard.press('Tab');
+  await expect(page.locator(LINK)).toBeFocused();
+  await frames(page);
+  expect(await rectOf(page, LINK)).toEqual(before);
+});

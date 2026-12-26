@@ -261,69 +261,72 @@ test('[PEN-STOP] a pen down during the zoom easing back after a hover starts on 
   expect(result.rest).toBe(result.before);
 });
 
-test('[PEN-STOP] a pen hover, a palm and a finger tap leave a glide going', async ({ page }) => {
-  await openNotebook(page, 6);
-  const moved = await page.evaluate(async () => {
-    const g = globalThis as unknown as Win;
-    const view = g.document.querySelector('.viewport');
-    const world = g.document.querySelector('.world');
-    const box = view.getBoundingClientRect();
-    const frame = () =>
-      new Promise<void>((done) => {
-        g.requestAnimationFrame(done);
-      });
-    const emit = (
-      type: string,
-      id: number,
-      pointerType: string,
-      x: number,
-      y: number,
-      size: number,
-      at = g.performance.now(),
-    ) => {
-      const event = new g.PointerEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        pointerId: id,
-        pointerType,
-        clientX: box.left + x,
-        clientY: box.top + y,
-        width: size,
-        height: size,
-        button: type === 'pointermove' ? -1 : 0,
-        buttons: type === 'pointerup' || id === 7 ? 0 : 1,
-      });
-      Object.defineProperty(event, 'timeStamp', { value: at });
-      view.dispatchEvent(event);
-    };
-    const mid = box.width / 2;
-    const base = g.performance.now() - 60;
-    for (const [i, x] of [mid - 60, mid + 60].entries())
-      emit('pointerdown', 101 + i, 'touch', x, 600, 22, base);
-    for (let step = 1; step <= 6; step++)
+// Each input gets its own fling: one glide lasts under 3 s, too short for all three on a slow machine.
+for (const input of ['a pen hover', 'a palm', 'a finger tap'] as const) {
+  test(`[PEN-STOP] ${input} leaves a glide going`, async ({ page }) => {
+    await openNotebook(page, 6);
+    const moved = await page.evaluate(async (kind) => {
+      const g = globalThis as unknown as Win;
+      const view = g.document.querySelector('.viewport');
+      const world = g.document.querySelector('.world');
+      const box = view.getBoundingClientRect();
+      /** After every callback of the next frame has run. */
+      const drawn = () =>
+        new Promise<void>((done) => {
+          g.requestAnimationFrame(() => {
+            setTimeout(done, 0);
+          });
+        });
+      const top = () => Number(/, ([-.\d]+)px\)/.exec(world.style.transform)?.[1] ?? 0);
+      const emit = (
+        type: string,
+        id: number,
+        pointerType: string,
+        x: number,
+        y: number,
+        size: number,
+        at = g.performance.now(),
+      ) => {
+        const event = new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: id,
+          pointerType,
+          clientX: box.left + x,
+          clientY: box.top + y,
+          width: size,
+          height: size,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: type === 'pointerup' || id === 7 ? 0 : 1,
+        });
+        Object.defineProperty(event, 'timeStamp', { value: at });
+        view.dispatchEvent(event);
+      };
+      const mid = box.width / 2;
+      const base = g.performance.now() - 60;
       for (const [i, x] of [mid - 60, mid + 60].entries())
-        emit('pointermove', 101 + i, 'touch', x, 600 - step * 40, 22, base + step * 8 + i);
-    for (const [i, x] of [mid - 60, mid + 60].entries())
-      emit('pointerup', 101 + i, 'touch', x, 360, 22, base + 50 + i);
-    await frame();
-    await frame();
-    const seen: boolean[] = [];
-    const movesOn = async () => {
-      const from = world.style.transform;
-      await frame();
-      await frame();
-      seen.push(world.style.transform !== from);
-    };
-    emit('pointerdown', 201, 'touch', mid, 700, 22);
-    emit('pointerup', 201, 'touch', mid, 700, 22);
-    await movesOn();
-    emit('pointerdown', 202, 'touch', mid + 200, 700, 150);
-    await movesOn();
-    emit('pointermove', 7, 'pen', mid, 300, 1);
-    await movesOn();
-    emit('pointerup', 202, 'touch', mid + 200, 700, 150);
-    return seen;
+        emit('pointerdown', 101 + i, 'touch', x, 600, 22, base);
+      for (let step = 1; step <= 6; step++)
+        for (const [i, x] of [mid - 60, mid + 60].entries())
+          emit('pointermove', 101 + i, 'touch', x, 600 - step * 40, 22, base + step * 8 + i);
+      for (const [i, x] of [mid - 60, mid + 60].entries())
+        emit('pointerup', 101 + i, 'touch', x, 360, 22, base + 50 + i);
+      // Draws the drag and the glide's start, so that any later movement is the glide going on.
+      await drawn();
+      if (kind === 'a finger tap') {
+        emit('pointerdown', 201, 'touch', mid, 700, 22);
+        emit('pointerup', 201, 'touch', mid, 700, 22);
+      } else if (kind === 'a palm') {
+        emit('pointerdown', 202, 'touch', mid + 200, 700, 150);
+      } else {
+        emit('pointermove', 7, 'pen', mid, 300, 1);
+      }
+      const from = top();
+      await drawn();
+      // Onward, the way the fingers went: a page put back would move the other way.
+      return top() < from;
+    }, input);
+    expect(moved).toBe(true);
   });
-  expect(moved).toEqual([true, true, true]);
-});
+}

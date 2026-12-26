@@ -625,3 +625,68 @@ test.describe('[PAGE-1][GEST-1] pull past the last page to add a page', () => {
     await expectPages(page, 2);
   });
 });
+
+test('[PEN-STOP] a Pencil that lands as the pull is let go: the page is added and the view stays', async ({
+  page,
+}) => {
+  await open(page);
+  const from = await start(page);
+  await fingerSequence(canvas(page), dragUp(from, 160));
+  await expect(sign(page)).toContainText('Release to add page');
+  // The lift and the Pencil in one script task, so the Pencil is down before the page is inserted.
+  const moved = await canvas(page).evaluate(async (raw, at) => {
+    const g = globalThis as unknown as {
+      document: { querySelector(selector: string): { style: { transform: string } } };
+      PointerEvent: new (type: string, init: Record<string, unknown>) => object;
+      requestAnimationFrame(cb: () => void): void;
+    };
+    const view = raw as unknown as {
+      getBoundingClientRect(): { left: number; top: number; width: number };
+      dispatchEvent(event: object): boolean;
+    };
+    const box = view.getBoundingClientRect();
+    const world = g.document.querySelector('.world');
+    const emit = (type: string, id: number, pointerType: string, x: number, y: number) => {
+      view.dispatchEvent(
+        new g.PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: id,
+          pointerType,
+          isPrimary: true,
+          clientX: box.left + x,
+          clientY: box.top + y,
+          pressure: type === 'pointerup' ? 0 : 0.5,
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+        }),
+      );
+    };
+    // `fingerSequence` numbers finger 0 as pointer 101.
+    emit('pointerup', 101, 'touch', at.x, at.y - 160);
+    emit('pointerdown', 7, 'pen', box.width / 2, 220);
+    const atDown = world.style.transform;
+    const seen = new Set<string>();
+    for (let i = 0; i < 60; i++) {
+      await new Promise<void>((done) => {
+        g.requestAnimationFrame(done);
+      });
+      seen.add(world.style.transform);
+    }
+    emit('pointerup', 7, 'pen', box.width / 2, 220);
+    return { atDown, seen: [...seen] };
+  }, from);
+  await expectPages(page, 2);
+  expect(moved.seen).toEqual([moved.atDown]);
+  expect(
+    await canvas(page).evaluate(
+      () =>
+        (
+          globalThis as unknown as {
+            document: { querySelector(selector: string): { style: { transform: string } } };
+          }
+        ).document.querySelector('.world').style.transform,
+    ),
+  ).toBe(moved.atDown);
+});
