@@ -137,6 +137,8 @@ for (const action of ['page.insertAfter', 'page.insertBefore', 'page.duplicate']
       await expect.poll(() => total(page)).toBe(4);
       expect(same(await rest(page, id), before)).toBe(true);
       if (order !== 'tap') await send(page, UP);
+      // A screen reader is told, since nothing moved.
+      await expect(page.getByTestId('nen-live-region')).toHaveText(/^Page \d of 4\u200B?$/);
       // Nor after the lift: the Pencil is writing here.
       expect(same(await rest(page, id), before)).toBe(true);
       expect(await inked(page)).toBe(true);

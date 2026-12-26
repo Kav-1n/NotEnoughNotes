@@ -646,6 +646,11 @@ test('[PEN-STOP] a Pencil that lands as the pull is let go: the page is added an
     };
     const box = view.getBoundingClientRect();
     const world = g.document.querySelector('.world');
+    // The finger's last move is drawn before the view is read.
+    for (let i = 0; i < 2; i++)
+      await new Promise<void>((done) => {
+        g.requestAnimationFrame(done);
+      });
     const emit = (type: string, id: number, pointerType: string, x: number, y: number) => {
       view.dispatchEvent(
         new g.PointerEvent(type, {
